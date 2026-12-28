@@ -1109,9 +1109,38 @@ private:
         mir_of_.assign(nb, t3::none);
         edge_target_.assign(nb, {});
         // Machine blocks in layout order: each IR block, then the blocks of
-        // its edges that need one.
+        // its edges that need one. An edge out of a loop whose blocks go on
+        // gets its block behind the loop, so that the loop is in one piece
+        // for the register allocator as well. An edge that carries values
+        // of the loop out of it keeps its block: behind the loop it would
+        // hold their registers, or their places in memory, until then.
         std::vector<std::pair<std::uint32_t, std::uint32_t>> split_of;  // per machine block: (IR block, succ) or none
         std::vector<std::uint32_t> aside;  // edges whose code comes last (Lowered::code_order)
+        struct Behind {
+            const std::vector<std::uint8_t>* loop;
+            std::uint32_t block, succ;
+            std::size_t place;  // in `aside`: the edges' order there is that of their blocks
+        };
+        std::vector<Behind> behind;
+        const auto carries = [&](std::uint32_t b, std::uint32_t s, const std::vector<std::uint8_t>& loop) {
+            for (const auto id : f_.blocks[s].insts) {
+                const auto& in = f_.insts[id];
+                if (in.op != Op::Phi) break;
+                if (counter_[id]) continue;
+                for (std::uint32_t i = 0; i < in.count; ++i) {
+                    if (f_.blocks[s].preds[i] != b) continue;
+                    const auto v = canon(f_.extras[in.extra + i]);
+                    if (!known(v) && loop[block_of_[v]]) return true;
+                }
+            }
+            return false;
+        };
+        const auto add_edge = [&](std::uint32_t b, std::uint32_t k) {
+            blocks.emplace_back();
+            out_.loop_head.push_back(false);
+            split_of.emplace_back(b, k);
+            return edge_target_[b][k] = static_cast<std::uint32_t>(blocks.size() - 1);
+        };
         for (std::size_t i = 0; i < order_.size(); ++i) {
             const auto b = order_[i];
             mir_of_[b] = static_cast<std::uint32_t>(blocks.size());
@@ -1126,15 +1155,26 @@ private:
                 const bool repeated = std::count(succs.begin(), succs.end(), s) > 1;
                 const bool critical = succs.size() > 1 && unit_preds_[s].size() > 1;
                 if (!repeated && !critical) continue;
-                edge_target_[b][k] = static_cast<std::uint32_t>(blocks.size());
-                const bool in_the_way = i + 1 < order_.size() && std::ranges::any_of(loops_, [&](const auto& loop) {
-                    return loop[b] && loop[order_[i + 1]] && !loop[s];
-                });
-                (in_the_way ? aside : out_.code_order).push_back(edge_target_[b][k]);
-                blocks.emplace_back();
-                out_.loop_head.push_back(false);
-                split_of.emplace_back(b, k);
+                // The largest loop that the edge leaves and that goes on.
+                const std::vector<std::uint8_t>* left = nullptr;
+                for (const auto& loop : loops_) {
+                    if (i + 1 == order_.size() || !loop[b] || !loop[order_[i + 1]] || loop[s]) continue;
+                    if (!left || std::ranges::count(loop, 1) > std::ranges::count(*left, 1)) left = &loop;
+                }
+                if (left && carries(b, s, *left)) {
+                    aside.push_back(add_edge(b, k));
+                } else if (left) {
+                    behind.push_back({left, b, k, aside.size()});
+                    aside.push_back(t3::none);
+                } else {
+                    out_.code_order.push_back(add_edge(b, k));
+                }
             }
+            std::erase_if(behind, [&](const Behind& edge) {
+                if (i + 1 < order_.size() && (*edge.loop)[order_[i + 1]]) return false;
+                aside[edge.place] = add_edge(edge.block, edge.succ);
+                return true;
+            });
         }
         out_.code_order.insert(out_.code_order.end(), aside.begin(), aside.end());
         for (const auto b : order_) {

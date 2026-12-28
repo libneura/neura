@@ -2741,6 +2741,126 @@ NEURA_TEST(jit, tier_3_lays_the_ways_out_of_a_loops_middle_behind_its_code) {
     }
 }
 
+// for (o = 0;; ++o) { if (o == slot 0) -> 5 (50);
+//     for (i = 0;;) { if (i == slot 1) -> 5 (60, or o); if (++i == 3) break; } }
+// 5: slot 2 = 5's value. The second way out leaves both loops, and both go on
+// behind it: its block belongs behind the outer one, unless it carries o.
+NEURA_TEST(jit, tier_3_puts_a_way_out_of_two_loops_behind_both) {
+    if (!native_runs()) return;
+    for (const bool carry : {false, true}) {
+        LoopBuilder b(3);
+        b.f.blocks.resize(6);
+        const auto edges = [&](std::uint32_t block, std::vector<std::uint32_t> preds, std::vector<std::uint32_t> succs) {
+            b.f.blocks[block].preds.assign(preds.begin(), preds.end());
+            b.f.blocks[block].succs.assign(succs.begin(), succs.end());
+        };
+        edges(1, {0, 4}, {5, 2});
+        edges(2, {1, 3}, {5, 3});
+        edges(3, {2}, {4, 2});
+        edges(4, {3}, {1});
+        edges(5, {1, 2}, {});
+        const auto n = b.value(0, t3::Op::EntryLoad, 64, 0);
+        const auto m = b.value(0, t3::Op::EntryLoad, 64, 1);
+        const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+        const auto zero = b.value(0, t3::Op::Const, 64, 0);
+        const auto one = b.value(0, t3::Op::Const, 64, 1);
+        const auto fifty = b.value(0, t3::Op::Const, 64, 50);
+        const auto sixty = b.value(0, t3::Op::Const, 64, 60);
+        b.jump(0);
+        const auto o = b.phi(1, {zero, t3::none});
+        b.branch(1, b.lift(1, Opcode::Equal, 1, o, n));
+        const auto i = b.phi(2, {zero, t3::none});
+        b.branch(2, b.lift(2, Opcode::Equal, 1, i, m));
+        const auto next = b.lift(3, Opcode::AddWrapping, 64, i, one);
+        b.set_input(i, 1, next);
+        b.branch(3, b.lift(3, Opcode::Equal, 1, next, b.value(3, t3::Op::Const, 64, 3)));
+        b.set_input(o, 1, b.lift(4, Opcode::AddWrapping, 64, o, one));
+        b.jump(4);
+        b.leave_with(5, b.phi(5, {fifty, carry ? o : sixty}), c);
+
+        const auto lowered = jit::native::lower(b.f, {0});
+        const auto& blocks = lowered.function.blocks;
+        const auto outer = blocks[0].succs.at(0);
+        const auto inner = blocks[blocks[outer].succs.at(1)].succs.at(0);  // through the edge's own block
+        const auto outer_last = *std::ranges::max_element(blocks[outer].preds);
+        check(blocks[outer].succs.at(0) > outer_last, "the way out of the outer loop is behind it");
+        check_equal(blocks[inner].succs.at(0) > outer_last, !carry, "the way out of both loops is behind the outer one");
+        if (carry) check_equal(blocks[inner].succs.at(0), inner + 1, "a way out that carries a value stays at its test");
+
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the loops compile: " + compiled.failure);
+        for (std::uint64_t x = 0; x < 5; ++x) {
+            for (std::uint64_t y = 0; y < 5; ++y) {
+                const auto fake = run(*compiled.program, {x, y, 0x55});
+                check_equal(fake.left_at, 9U, "the loops end");
+                check_equal(fake.slots[2], x != 0 && y < 3 ? std::uint64_t{carry ? 0U : 60U} : std::uint64_t{50}, "the way out it took");
+            }
+        }
+    }
+}
+
+// for (o = 0, s = 0; o != slot 0; ++o) {
+//     for (i = 0, k = 60; i != slot 1;) { if (++i == 3) { k = 1; break; } }
+//     s += k; }
+// slot 2 = s. The way out in the inner loop's middle carries a constant: its
+// block belongs behind the inner loop, and still in the outer one.
+NEURA_TEST(jit, tier_3_puts_a_way_out_of_an_inner_loop_right_behind_it) {
+    if (!native_runs()) return;
+    LoopBuilder b(3);
+    b.f.blocks.resize(6);
+    const auto edges = [&](std::uint32_t block, std::vector<std::uint32_t> preds, std::vector<std::uint32_t> succs) {
+        b.f.blocks[block].preds.assign(preds.begin(), preds.end());
+        b.f.blocks[block].succs.assign(succs.begin(), succs.end());
+    };
+    edges(1, {0, 4}, {5, 2});
+    edges(2, {1, 3}, {4, 3});
+    edges(3, {2}, {4, 2});
+    edges(4, {2, 3}, {1});
+    edges(5, {1}, {});
+    const auto n = b.value(0, t3::Op::EntryLoad, 64, 0);
+    const auto m = b.value(0, t3::Op::EntryLoad, 64, 1);
+    const auto c = b.value(0, t3::Op::EntryCounter, 64, 0);
+    const auto zero = b.value(0, t3::Op::Const, 64, 0);
+    const auto one = b.value(0, t3::Op::Const, 64, 1);
+    const auto sixty = b.value(0, t3::Op::Const, 64, 60);
+    b.jump(0);
+    const auto o = b.phi(1, {zero, t3::none});
+    const auto s = b.phi(1, {zero, t3::none});
+    b.branch(1, b.lift(1, Opcode::Equal, 1, o, n));
+    const auto i = b.phi(2, {zero, t3::none});
+    b.branch(2, b.lift(2, Opcode::Equal, 1, i, m));
+    const auto next = b.lift(3, Opcode::AddWrapping, 64, i, one);
+    b.set_input(i, 1, next);
+    b.branch(3, b.lift(3, Opcode::Equal, 1, next, b.value(3, t3::Op::Const, 64, 3)));
+    const auto k = b.phi(4, {sixty, one});
+    b.set_input(s, 1, b.lift(4, Opcode::AddWrapping, 64, s, k));
+    b.set_input(o, 1, b.lift(4, Opcode::AddWrapping, 64, o, one));
+    b.jump(4);
+    b.leave_with(5, s, c);
+
+    const auto lowered = jit::native::lower(b.f, {0});
+    const auto& blocks = lowered.function.blocks;
+    const auto outer = blocks[0].succs.at(0);
+    auto inner = blocks[outer].succs.at(1);
+    if (blocks[inner].succs.size() == 1) inner = blocks[inner].succs.at(0);  // through the edge's own block
+    const auto inner_last = *std::ranges::max_element(blocks[inner].preds);
+    const auto outer_last = *std::ranges::max_element(blocks[outer].preds);
+    const auto way = blocks[inner].succs.at(0);
+    check(way > inner_last, "the inner loop is in one piece");
+    check(way < outer_last, "the way out of the inner loop is in the outer one");
+    check_equal(lowered.code_order.back(), way, "its code comes last");
+
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the loops compile: " + compiled.failure);
+    for (std::uint64_t x = 0; x < 5; ++x) {
+        for (std::uint64_t y = 0; y < 5; ++y) {
+            const auto fake = run(*compiled.program, {x, y, 0x55});
+            check_equal(fake.left_at, 9U, "the loops end");
+            check_equal(fake.slots[2], x * (y < 3 ? 60U : 1U), "what each way out adds");
+        }
+    }
+}
+
 // A loop in a loop, with n = slot 0 and m = slot 1:
 //
 //     1: if (n == 0) -> 8 (100)

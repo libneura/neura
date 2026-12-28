@@ -115,7 +115,7 @@ jobs:
           NEURA_TIER_EAGER: "1"
         run: |
           python3 scripts/runtime-identity.py capture --neura build/neura --images build/identity/images \
-            --out build/identity/jit-eager --extended --jit on
+            --out build/identity/jit-eager --extended --jit on --run-option=--gc=auto
           python3 scripts/runtime-identity.py compare build/identity/tier0 build/identity/jit-eager
 
       - name: Upload the build log and the differing captures

@@ -149,9 +149,17 @@ using ProofAdvice = backend::GadgetAdvice;
 class OverflowScratch {
 public:
     OverflowScratch();
+    // Tests: with these limits on the key words of the enumerations one
+    // analysis finds again for nothing, which its work depends on, and of
+    // those kept for the next one, in place of those every proof has.
+    OverflowScratch(std::size_t enumerated_words, std::size_t carried_words);
     ~OverflowScratch();
     OverflowScratch(const OverflowScratch&) = delete;
     OverflowScratch& operator=(const OverflowScratch&) = delete;
+
+    // The key words it holds: at most those carried over and twice those of
+    // one analysis (single enumerations and rounds of them).
+    std::size_t kept_words() const;
 
     struct State;
     State& state() { return *state_; }

@@ -157,6 +157,12 @@ private:
 // which finds the buffers allocated and what earlier ones enumerated.
 class Analysis {
 public:
+    void limit(std::size_t enumerated_words, std::size_t carried_words) {
+        max_enumerated_words_ = enumerated_words;
+        max_carried_words_ = carried_words;
+    }
+    std::size_t kept_words() const { return memo_.words() + round_memo_.words(); }
+
     void start(const nvr::Graph& graph, OverflowProof& proof, std::uint64_t* budget = nullptr,
                const ProofAdvice* advice = nullptr, AdviceUse use = AdviceUse::none, bool refine = true) {
         graph_ = &graph;
@@ -190,7 +196,7 @@ public:
         // What this analysis has enumerated itself starts empty: only that
         // costs the caller's work nothing to find again (enumerate()).
         kept_words_ = 0;
-        if (++analysis_ == 0 || memo_.words() + round_memo_.words() > max_carried_words) {
+        if (++analysis_ == 0 || memo_.words() + round_memo_.words() > max_carried_words_) {
             memo_.clear();
             round_memo_.clear();
             rounds_enumerations_.clear();
@@ -1464,7 +1470,7 @@ private:
         const auto keep = [&](std::optional<Interval> result) {
             // Without room for the key the analysis pays for this one each
             // time, so the table would only grow.
-            if (kept_words_ + key.size() > max_enumerated_words) {
+            if (kept_words_ + key.size() > max_enumerated_words_) {
                 unkept_ = true;
                 return result;
             }
@@ -1644,7 +1650,7 @@ private:
         const auto sum = first_round_sum(top, budget);
         // A sum left unfinished by an overflow is not kept: how far it got
         // depends on what the analysis had enumerated.
-        if (unkept_ || !sum || kept != round_memo_.none || round_memo_.words() + key.size() > max_enumerated_words) {
+        if (unkept_ || !sum || kept != round_memo_.none || round_memo_.words() + key.size() > max_enumerated_words_) {
             if (kept != round_memo_.none && !unkept_) round_memo_[kept].analysis = analysis_;
             rounds_enumerations_.resize(first);
             return sum;
@@ -1654,7 +1660,7 @@ private:
     }
 
     // An enumeration the analysis has made, or paid for, costs its caller
-    // nothing to find again, while those keys fit max_enumerated_words.
+    // nothing to find again, while those keys fit max_enumerated_words_.
     // Whether this one now is.
     struct Enumeration {
         std::optional<Interval> range;
@@ -1669,7 +1675,7 @@ private:
     };
     bool own(Enumeration& entry, std::size_t words) {
         if (entry.analysis == analysis_) return true;
-        if (kept_words_ + words > max_enumerated_words) return false;
+        if (kept_words_ + words > max_enumerated_words_) return false;
         kept_words_ += words;
         entry.analysis = analysis_;
         return true;
@@ -1703,7 +1709,7 @@ private:
             units += entry.units;
             words += entry.words;
         }
-        if ((budget_ && *budget_ < units) || kept_words_ + words > max_enumerated_words) return false;
+        if ((budget_ && *budget_ < units) || kept_words_ + words > max_enumerated_words_) return false;
         if (budget_) *budget_ -= units;
         for (auto i = round.first; i < round.last; ++i) {
             auto& entry = memo_[rounds_enumerations_[i]];
@@ -1784,8 +1790,8 @@ private:
     static constexpr std::size_t advice_instances = 64;
     // The most key words of enumerations one analysis finds again for
     // nothing, and the most key words kept for the next analysis.
-    static constexpr std::size_t max_enumerated_words = std::size_t{1} << 21;
-    static constexpr std::size_t max_carried_words = std::size_t{1} << 19;
+    std::size_t max_enumerated_words_ = std::size_t{1} << 21;
+    std::size_t max_carried_words_ = std::size_t{1} << 19;
     // The deepest conditioning of sum_range.
     static constexpr int max_depth = 8;
 
@@ -1956,7 +1962,11 @@ struct OverflowScratch::State {
     Analysis analysis;
 };
 OverflowScratch::OverflowScratch() : state_(std::make_unique<State>()) {}
+OverflowScratch::OverflowScratch(std::size_t enumerated_words, std::size_t carried_words) : OverflowScratch() {
+    state_->analysis.limit(enumerated_words, carried_words);
+}
 OverflowScratch::~OverflowScratch() = default;
+std::size_t OverflowScratch::kept_words() const { return state_->analysis.kept_words(); }
 
 OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint64_t* work,
                                 const OverflowProof* resume, const ProofAdvice* advice, AdviceUse use,

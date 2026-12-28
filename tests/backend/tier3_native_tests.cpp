@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cfenv>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +31,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <thread>
 
 #if defined(__linux__)
 #include <sys/wait.h>
@@ -658,6 +660,47 @@ NEURA_TEST(tier3, a_loop_entry_gets_code_once_its_arrivals_pay_for_it) {
     while (!code->wants_entry(2, run)) ++run;
     check(run >= 5 && run <= 7, "one arrival in each of six runs pays: " + std::to_string(run));
     check(code->wants_entry(0, 1), "the function's entry has its code");
+}
+
+// When a loop entry gets its code depends on what the runs did and never on the
+// clock: caches given the same runs count the same arrivals and make the same
+// entries after each of them, a cache whose runs are far apart included.
+NEURA_TEST(tier3, the_same_runs_make_the_same_loop_entries) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
+    auto options = machine_options();
+    options.native_after = 200;
+    const auto history = [&](std::chrono::milliseconds apart) {
+        nvm::TierCache cache(image, options);
+        std::vector<std::string> states;
+        for (int run = 0; run < 12; ++run) {
+            const auto result = run_at(image, 2, &cache, {"4"}, [](nvm::RunLimits& limits) { limits.profile = false; });
+            check(result.result.completed, "run " + std::to_string(run) + " completes");
+            std::string state;
+            for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+                const auto* region = cache.program(f, 0).region;
+                if (!region) continue;
+                for (unsigned v = 0; v < t3::variant_count; ++v) {
+                    const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                    if (!code || !code->lazy_entries) continue;
+                    for (std::size_t e = 0; e < code->entry_code.size(); ++e) {
+                        const auto& slot = code->lazy_entries[e];
+                        state += std::to_string(f) + "." + std::to_string(v) + "." + std::to_string(e) + ": " +
+                                 std::to_string(slot.arrivals.load()) + (slot.address.load() ? " made" : "") +
+                                 (slot.waiting.load() ? " waits" : "") + (slot.replacement.load() ? " replaced" : "") + "; ";
+                    }
+                }
+            }
+            states.push_back(std::move(state));
+            std::this_thread::sleep_for(apart);
+        }
+        return states;
+    };
+    const auto first = history(std::chrono::milliseconds(0));
+    check(first.front().find(" made") == std::string::npos && first.back().find(" made") != std::string::npos,
+          "entries get their code between the first run and the last: " + first.back());
+    check(history(std::chrono::milliseconds(0)) == first, "the same entries again");
+    check(history(std::chrono::milliseconds(30)) == first, "the same entries with time between the runs");
 }
 
 // The graph with every entry is optimized when an entry needs its code, once:

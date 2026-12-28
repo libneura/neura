@@ -3086,6 +3086,21 @@ std::unique_ptr<tier3::Program> TierCache::rebuild_native(const tier2::Region& p
 const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,
                                                std::span<const tier3::LoopSite> checked_loops,
                                                std::unique_ptr<tier3::Program>* replacement) {
+    // A list, not nested calls: a caller compiled again may settle more, and
+    // the machine stack may be the running program's.
+    WaitingCallers waiting;
+    const auto* result = compile_native(program, variant, checked_loops, replacement, waiting);
+    for (std::size_t i = 0; i < waiting.size(); ++i) {
+        const auto [caller, kind] = waiting[i];
+        compile_native(*caller, kind, {}, nullptr, waiting);
+    }
+    return result;
+}
+
+const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,
+                                               std::span<const tier3::LoopSite> checked_loops,
+                                               std::unique_ptr<tier3::Program>* replacement,
+                                               WaitingCallers& waiting) {
     if (program.program_id >= native_capacity_) return nullptr;
     auto& slot = native_programs_[program.program_id * tier3::variant_count + static_cast<unsigned>(variant)];
     const tier3::Program* expected = nullptr;
@@ -3103,7 +3118,6 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 return programs_[call.first].region != nullptr;
             })) return previous;
     }
-    std::vector<std::pair<const tier2::Region*, tier3::Variant>> waiting;
     bool settles = false;
     if (!previous && !replacement) {
         // Compiled for its own arrivals: it settles for the callers that kept
@@ -3302,13 +3316,15 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 settles = true;
             }
         }
-        if (settles && options_.native_inlining) waiting = waiting_callers(program.function);
+        if (settles && options_.native_inlining) {
+            const auto callers = waiting_callers(program.function);
+            waiting.insert(waiting.end(), callers.begin(), callers.end());
+        }
         // Settlement observes the wait record and this slot under one lock.
         if (!replacement) slot.store(published ? published : previous ? previous : native_failed, std::memory_order_release);
     }
     work.finish(published ? (replacement ? "built" : "published") : "rejected");
-    for (const auto& [caller, kind] : waiting) compile_native(*caller, kind);
-    if (settled_during_build) return compile_native(program, variant);
+    if (settled_during_build) return compile_native(program, variant, {}, nullptr, waiting);
     return published ? published : previous;
 }
 

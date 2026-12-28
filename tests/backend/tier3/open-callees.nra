@@ -10,11 +10,19 @@ import Std.Core.Result as result;
 
 let Tier3OpenCallees = module:program.Entry (
     const Mask: int64 = 1048575;
+    const Low: int8 = 63;
+
+    let Box = class (
+        export let a: int64 = 0;
+        export let b: int64 = 0;
+        export let c: int64 = 0;
+        export let d: int64 = 0;
+    );
 
     .NoInline
     let rare = func(value: int64) -> int64 {
         last first = (value ^ (value >> 3)) & Mask;
-        return (first * 77 + 5) & Mask;
+        return ((first ^ 77) + 5) & Mask;
     };
 
     // Its rare call is all that needs a frame here.
@@ -50,7 +58,7 @@ let Tier3OpenCallees = module:program.Entry (
     };
 
     .NoInline
-    let after = func(value: int64) -> int64 => (value * 31 + 7) & Mask;
+    let after = func(value: int64) -> int64 => ((value ^ 31) + 7) & Mask;
 
     // The call stands behind the loop: nothing is won by its program.
     let behind = func(turns: int64, late: int64) -> int64 {
@@ -253,6 +261,161 @@ let Tier3OpenCallees = module:program.Entry (
         return mixed;
     };
 
+    // Small each, but three are more to prove than one program may ask for.
+    .NoInline
+    let costly0 = func(value: int64) -> int64 => (value ^ (value >> 3)) + 5;
+
+    .NoInline
+    let costly1 = func(value: int64) -> int64 => (value ^ (value >> 3)) + 6;
+
+    .NoInline
+    let costly2 = func(value: int64) -> int64 => (value ^ (value >> 3)) + 7;
+
+    let costly = func(turns: int64, late: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i == late + 0) {
+                total = (total + costly0(i)) & Mask;
+            } else if (i == late + 1) {
+                total = (total + costly1(i)) & Mask;
+            } else if (i == late + 2) {
+                total = (total + costly2(i)) & Mask;
+            }
+            total = (total + i) & Mask;
+        }
+        return total;
+    };
+
+    // Nothing to prove, but many blocks each.
+    .NoInline
+    let chase0 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    .NoInline
+    let chase1 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    .NoInline
+    let chase2 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    .NoInline
+    let chase3 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    .NoInline
+    let chase4 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    .NoInline
+    let chase5 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    .NoInline
+    let chase6 = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        return value;
+    };
+
+    let chase = func(turns: int64, late: int64) -> int64 {
+        last box: Box = new;
+        let total: int64 = 0;
+        for (let i: int64 = 0; i < turns; i++) {
+            if (i == late + 0) {
+                total = (total + chase0(i, box)) & Mask;
+            } else if (i == late + 1) {
+                total = (total + chase1(i, box)) & Mask;
+            } else if (i == late + 2) {
+                total = (total + chase2(i, box)) & Mask;
+            } else if (i == late + 3) {
+                total = (total + chase3(i, box)) & Mask;
+            } else if (i == late + 4) {
+                total = (total + chase4(i, box)) & Mask;
+            } else if (i == late + 5) {
+                total = (total + chase5(i, box)) & Mask;
+            } else if (i == late + 6) {
+                total = (total + chase6(i, box)) & Mask;
+            }
+            total = (total + i) & Mask;
+        }
+        return total;
+    };
+
     // Seven callees that did not run stand before one that runs each turn.
     let crowd = func(turns: int64, late: int64) -> int64 {
         let total: int64 = 0;
@@ -279,9 +442,25 @@ let Tier3OpenCallees = module:program.Entry (
 
     // Small, with a rare call of a callee that is larger than itself.
     .NoInline
+    let broad = func(value: int64) -> int64 {
+        let mixed = (value & 63) as int8;
+        mixed = ((mixed ^ 3) + 7) & Low;
+        mixed = ((mixed ^ 5) + 8) & Low;
+        mixed = ((mixed ^ 7) + 9) & Low;
+        mixed = ((mixed ^ 9) + 10) & Low;
+        mixed = ((mixed ^ 11) + 11) & Low;
+        mixed = ((mixed ^ 13) + 12) & Low;
+        mixed = ((mixed ^ 15) + 13) & Low;
+        mixed = ((mixed ^ 17) + 14) & Low;
+        mixed = ((mixed ^ 19) + 15) & Low;
+        mixed = ((mixed ^ 21) + 16) & Low;
+        return mixed as int64;
+    };
+
+    .NoInline
     let hold = func(value: int64, late: int64) -> int64 {
         if (value >= late) {
-            return wide6(value);
+            return broad(value);
         }
         return value + 1;
     };
@@ -379,52 +558,52 @@ let Tier3OpenCallees = module:program.Entry (
 
     // Few enough blocks for a program, too many for a caller to want it.
     .NoInline
-    let tall = func(value: int64) -> int64 {
-        let mixed = value;
-        mixed = ((mixed ^ (mixed >> 1)) * 3 + 0) & Mask;
-        mixed = ((mixed ^ (mixed >> 2)) * 5 + 1) & Mask;
-        mixed = ((mixed ^ (mixed >> 3)) * 7 + 2) & Mask;
-        mixed = ((mixed ^ (mixed >> 4)) * 9 + 3) & Mask;
-        mixed = ((mixed ^ (mixed >> 5)) * 11 + 4) & Mask;
-        mixed = ((mixed ^ (mixed >> 1)) * 13 + 5) & Mask;
-        mixed = ((mixed ^ (mixed >> 2)) * 15 + 6) & Mask;
-        mixed = ((mixed ^ (mixed >> 3)) * 17 + 7) & Mask;
-        mixed = ((mixed ^ (mixed >> 4)) * 19 + 8) & Mask;
-        mixed = ((mixed ^ (mixed >> 5)) * 21 + 9) & Mask;
-        mixed = ((mixed ^ (mixed >> 1)) * 23 + 10) & Mask;
-        mixed = ((mixed ^ (mixed >> 2)) * 25 + 11) & Mask;
-        mixed = ((mixed ^ (mixed >> 3)) * 27 + 12) & Mask;
-        mixed = ((mixed ^ (mixed >> 4)) * 29 + 13) & Mask;
-        mixed = ((mixed ^ (mixed >> 5)) * 31 + 14) & Mask;
-        mixed = ((mixed ^ (mixed >> 1)) * 33 + 15) & Mask;
-        mixed = ((mixed ^ (mixed >> 2)) * 35 + 16) & Mask;
-        mixed = ((mixed ^ (mixed >> 3)) * 37 + 17) & Mask;
-        mixed = ((mixed ^ (mixed >> 4)) * 39 + 18) & Mask;
-        mixed = ((mixed ^ (mixed >> 5)) * 41 + 19) & Mask;
-        mixed = ((mixed ^ (mixed >> 1)) * 43 + 20) & Mask;
-        mixed = ((mixed ^ (mixed >> 2)) * 45 + 21) & Mask;
-        mixed = ((mixed ^ (mixed >> 3)) * 47 + 22) & Mask;
-        mixed = ((mixed ^ (mixed >> 4)) * 49 + 23) & Mask;
-        mixed = ((mixed ^ (mixed >> 5)) * 51 + 24) & Mask;
-        mixed = ((mixed ^ (mixed >> 1)) * 53 + 25) & Mask;
-        mixed = ((mixed ^ (mixed >> 2)) * 55 + 26) & Mask;
-        mixed = ((mixed ^ (mixed >> 3)) * 57 + 27) & Mask;
-        return mixed;
+    let tall = func(value: int64, box: Box) -> int64 {
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        box.a = value;
+        box.b = value;
+        box.c = value;
+        box.d = value;
+        return value;
     };
 
     .NoInline
-    let reach = func(value: int64, late: int64) -> int64 {
+    let reach = func(value: int64, late: int64, box: Box) -> int64 {
         if (value >= late) {
-            return tall(value);
+            return tall(value, box);
         }
         return value + 1;
     };
 
     let touch = func(turns: int64, late: int64) -> int64 {
+        last box: Box = new;
         let total: int64 = 0;
         for (let i: int64 = 0; i < turns; i++) {
             if (i >= late) {
-                total = (total + tall(i)) & Mask;
+                total = (total + tall(i, box)) & Mask;
             }
             total = (total + i) & Mask;
         }
@@ -432,9 +611,10 @@ let Tier3OpenCallees = module:program.Entry (
     };
 
     let distant = func(turns: int64, late: int64) -> int64 {
+        last box: Box = new;
         let total: int64 = 0;
         for (let i: int64 = 0; i < turns; i++) {
-            total = (total + reach(i, late)) & Mask;
+            total = (total + reach(i, late, box)) & Mask;
         }
         return total;
     };
@@ -541,6 +721,10 @@ let Tier3OpenCallees = module:program.Entry (
             value = distant(turns, late);
         } else if (args[0] == "another") {
             value = another(turns, late);
+        } else if (args[0] == "chase") {
+            value = chase(turns, late);
+        } else if (args[0] == "costly") {
+            value = costly(turns, late);
         } else if (args[0] == "twice") {
             value = twice(turns);
         } else if (args[0] == "within") {

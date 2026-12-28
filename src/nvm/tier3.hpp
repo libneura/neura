@@ -814,8 +814,9 @@ struct InlineSource {
     // The inlining left a call in the body of `within` of a callee that is
     // not settled.
     std::function<void(std::uint32_t function, std::uint32_t within)> left;
-    // Whether an open callee can have a program now, and that program.
-    std::function<bool(std::uint32_t function)> can_form;
+    // What an open callee needs for a program now, in graph nodes to prove
+    // (nothing: it can have none), and that program.
+    std::function<std::optional<std::uint64_t>(std::uint32_t function)> can_form;
     std::function<const tier2::Region*(std::uint32_t function)> form;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
     std::map<std::string, std::uint64_t>& refusals;

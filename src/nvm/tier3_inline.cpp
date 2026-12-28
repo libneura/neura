@@ -102,6 +102,11 @@ constexpr std::uint64_t max_growth = 16;
 // the program's, and this many image blocks to form programs of.
 constexpr std::uint64_t open_share = 4;
 constexpr std::uint64_t max_formed_blocks = 64;
+// The proofs of their blocks take longer than anything else here, about in
+// proportion to the graphs' nodes: this many for one native program, enough
+// for a few cheap operations and too few for a 64-bit multiplication, which
+// a call that is never made may not pay back.
+constexpr std::uint64_t max_proved_nodes = 512;
 // What inlining a function saves is the call. For a large one that is little
 // beside its copies: one that only open callees keep out is made inlinable
 // up to this size, theirs included.
@@ -429,12 +434,10 @@ private:
         for (auto d = dispatches.begin(); d != open_dispatch; ++d) plan_dispatch(f, *d, chain, level, room, grow, plan, false);
         if (open != calls.end() || open_dispatch != dispatches.end()) {
             const auto settled_sites = static_cast<std::size_t>((open - calls.begin()) + (open_dispatch - dispatches.begin()));
-            auto opened_blocks = own.blocks;
+            Opening opened;
             const auto small = [&](std::uint32_t callee) {
-                std::uint64_t blocks = 0;
-                if (!can_open(callee, chain, level + 1, blocks)) return false;
-                opened_blocks += blocks;
-                return formed_blocks_ + blocks <= max_formed_blocks && opened_blocks <= max_opened_blocks;
+                if (!can_open(callee, chain, level + 1, opened)) return false;
+                return within_room(opened) && own.blocks + opened.blocks <= max_opened_blocks;
             };
             const bool alone =
                 level != 0 && own.ops <= max_opened_ops && !unsupported && plan.calls.size() == settled_sites &&
@@ -442,9 +445,9 @@ private:
                 std::all_of(open, calls.end(), [&](auto b) { return small(callee_at(b)); }) &&
                 std::all_of(open_dispatch, dispatches.end(), [&](auto d) { return small(single_exit(d)); });
             const auto in_the_root = [&](std::uint32_t b, std::uint32_t callee) {
-                std::uint64_t blocks = 0;
-                return on_cycle(f, b, false) && can_open(callee, chain, level + 1, blocks) &&
-                       blocks <= max_root_open_blocks && formed_blocks_ + blocks <= max_formed_blocks;
+                Opening one;
+                return on_cycle(f, b, false) && can_open(callee, chain, level + 1, one) &&
+                       one.blocks <= max_root_open_blocks && within_room(one);
             };
             const auto plan_open = [&](std::uint32_t b, std::uint32_t callee, const auto& plan_site) {
                 const auto planned = plan.calls.size();
@@ -576,25 +579,37 @@ private:
         }
     }
 
+    // The image blocks of open callees, and the graph nodes to prove for them.
+    struct Opening {
+        std::uint64_t blocks = 0;
+        std::uint64_t nodes = 0;
+    };
+    bool within_room(const Opening& more) const {
+        return formed_.blocks + more.blocks <= max_formed_blocks && formed_.nodes + more.nodes <= max_proved_nodes;
+    }
+
     // Whether an open callee has a program or can get one that could be
     // inlined at `level` below `chain`, by what the image tells without
-    // forming it: neither may a function it calls stand in the way. Adds the
-    // blocks they have to `blocks`.
-    bool can_open(std::uint32_t function, std::vector<std::uint32_t>& chain, std::uint32_t level, std::uint64_t& blocks) const {
+    // forming it: neither may a function it calls stand in the way. Adds what
+    // they need to `needs`.
+    bool can_open(std::uint32_t function, std::vector<std::uint32_t>& chain, std::uint32_t level, Opening& needs) const {
         if (level > max_depth || std::find(chain.begin(), chain.end(), function) != chain.end()) return false;
         const auto found = source_.program(function, chain.back());
         if (found.region != nullptr) {
-            if (!found.settled) blocks += found.region->blocks.size();
+            if (!found.settled) needs.blocks += found.region->blocks.size();
             return true;
         }
         const auto& image = image_.functions.at(function);
-        blocks += image.blocks.size();
-        if (found.settled || !source_.can_form || blocks > max_formed_blocks || uses_storage_regions(image) ||
-            makes_requests(image) || !source_.can_form(function)) return false;
+        needs.blocks += image.blocks.size();
+        if (found.settled || !source_.can_form || needs.blocks > max_formed_blocks || uses_storage_regions(image) ||
+            makes_requests(image)) return false;
+        const auto nodes = source_.can_form(function);
+        if (!nodes) return false;
+        needs.nodes += *nodes;
         chain.push_back(function);
         const bool calls_too = std::ranges::all_of(image.blocks, [&](const nvr::Block& block) {
             return std::ranges::all_of(block.exits, [&](const nvr::Exit& exit) {
-                return exit.kind != nvr::ExitKind::Call || can_open(exit.target, chain, level + 1, blocks);
+                return exit.kind != nvr::ExitKind::Call || can_open(exit.target, chain, level + 1, needs);
             });
         });
         chain.pop_back();
@@ -626,7 +641,8 @@ private:
         const auto* program = found_program.region;
         if (!found_program.settled) {
             if (wanted && program == nullptr && source_.form) {
-                formed_blocks_ += image_.functions.at(function).blocks.size();
+                formed_.blocks += image_.functions.at(function).blocks.size();
+                formed_.nodes += source_.can_form(function).value_or(0);
                 program = source_.form(function);
             }
             if (!wanted || program == nullptr) {
@@ -1438,10 +1454,10 @@ private:
     const Variant variant_;
     std::uint64_t limit_ = 0;
     std::uint64_t total_ = 0;
-    // Of open callees: their ops in the root, apart from `total_`, the image
-    // blocks of the programs formed for them, and their calls inlined.
+    // Of open callees: their ops in the root, apart from `total_`, what the
+    // programs formed for them took, and their calls inlined.
     std::uint64_t total_open_ = 0;
-    std::uint64_t formed_blocks_ = 0;
+    Opening formed_;
     std::uint64_t opened_ = 0;
     // Callees prepared so far, by inline chain, function and level.
     std::map<std::vector<std::uint32_t>, PreparedCallee> prepared_;

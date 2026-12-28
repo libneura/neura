@@ -412,7 +412,7 @@ NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) 
     const auto image = open_image(environment);
     for (const auto& [kind, turns] : std::vector<std::pair<std::string, int>>{
              {"nested", 600}, {"direct", 600}, {"behind", 600}, {"circle", 600}, {"trap", 600}, {"beside", 600},
-             {"crowd", 300}, {"copies", 130}, {"bulky", 300}, {"touch", 300}, {"distant", 300},
+             {"crowd", 300}, {"costly", 300}, {"chase", 300}, {"copies", 130}, {"bulky", 300}, {"touch", 300}, {"distant", 300},
              {"within", 900}, {"ahead", 300}, {"both", 600}}) {
         // Never, late, soon after the caller was compiled, and from the start.
         for (const auto& late : {std::string("5000"), std::to_string(turns - 10), std::to_string(turns / 2), std::string("0")}) {
@@ -493,15 +493,43 @@ NEURA_TEST(tier3, callees_that_did_not_run_leave_the_room_to_one_that_runs) {
         for (unsigned k = 0; k < 7 && ir != nullptr; ++k) {
             check(!inlines(*ir, function_named(image, "wide" + std::to_string(k))), "crowd: a large one that did not run is not");
         }
-        // Their programs come out of 64 image blocks: five have 11 each.
-        check_equal(formed(cache, "crowd"), std::uint64_t{5}, "crowd: the programs formed for them");
+        // No proof is made for them either: that is what takes long.
+        check_equal(formed(cache, "crowd"), std::uint64_t{0}, "crowd: no program is formed for them");
+        auto options = open_options();
+        options.native_inlining = false;
+        nvm::TierCache plain(image, options);
+        compare_with_tier_0(image, plain, "crowd without inlining", {"crowd", "2000", "5000"});
+        check_equal(cache.statistics().attempted, plain.statistics().attempted, "crowd: and nothing is proved for them");
+    }
+    {
+        // Three cheap ones are still more than is proved for one program.
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "costly", {"costly", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "costly"));
+        unsigned inlined = 0;
+        for (unsigned k = 0; k < 3 && ir != nullptr; ++k) {
+            inlined += inlines(*ir, function_named(image, "costly" + std::to_string(k)));
+        }
+        check_equal(inlined, 2U, "costly: two of the callees that did not run are inlined");
+        check_equal(formed(cache, "costly"), std::uint64_t{2}, "costly: and no program is formed for the third");
+    }
+    {
+        // Programs come out of 64 image blocks, also with nothing to prove.
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "chase", {"chase", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "chase"));
+        check(ir != nullptr, "chase: it has native code");
+        for (unsigned k = 0; k < 7 && ir != nullptr; ++k) {
+            check(!inlines(*ir, function_named(image, "chase" + std::to_string(k))), "chase: a large one that did not run is not inlined");
+        }
+        check_equal(formed(cache, "chase"), std::uint64_t{5}, "chase: the programs formed");
     }
     {
         // Every copy of `hold` brings the callee that did not run with it.
         nvm::TierCache cache(image, open_options());
         compare_with_tier_0(image, cache, "copies", {"copies", "2000", "5000"});
         const auto* ir = native_ir(cache, function_named(image, "copies"));
-        check(ir != nullptr && inlines(*ir, function_named(image, "wide6")), "copies: the callee that did not run is inlined");
+        check(ir != nullptr && inlines(*ir, function_named(image, "broad")), "copies: the callee that did not run is inlined");
         check(ir != nullptr && inlines(*ir, function_named(image, "wide7")), "copies: and so is the one that runs after them");
         check(cache.statistics().native_inline_refusals.contains("caller growth limit"), "copies: not in every copy");
     }

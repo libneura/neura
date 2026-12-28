@@ -1107,7 +1107,55 @@
         context->flag_bias = reinterpret_cast<std::intptr_t>(record->initialized) -
                              static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(record->slots) >> 3);
         context->slot_end = record->slots + record->slot_capacity;
-        context->native_limit = tier3::native_limit(context->max_frames, record->size);
+    }
+
+    // The frame that called the native frame `f`, which is not on the frame
+    // stack yet. Each frame is past its caller's in the arena.
+    static std::uint64_t* tier3_native_caller(const tier3::Context* context, const std::uint64_t* f) noexcept {
+        auto* caller = reinterpret_cast<std::uint64_t*>(f[-2]);
+        if (caller >= f || caller < context->slots) {
+            std::fprintf(stderr, "neura: internal error: tier 3: a broken native frame link\n");
+            std::abort();
+        }
+        return caller;
+    }
+
+    // tier3::Context::count_frames. The asking frame and those 1, 2, 4, 8
+    // and so on before it keep their numbers (tier3_counted_, by address): a
+    // chain that comes back to count again after it lost n frames passes
+    // about n of the old ones.
+    static std::uint64_t tier3_native_count(tier3::Context* context) noexcept {
+        if (util::stack_bounds::here() < context->stack_floor) return 0;
+        auto& counted = tier3_self(context).tier3_counted_;
+        std::array<std::uint64_t*, 64> kept;
+        std::size_t keeps = 0;
+        std::uint64_t passed = 0;
+        auto* f = context->native_frame;
+        std::uint64_t number = 0;
+        for (;; f = tier3_native_caller(context, f), ++passed) {
+            // What is past a frame of the chain has returned.
+            while (!counted.empty() && counted.back().frame > f) counted.pop_back();
+            if (f == context->slots) {
+                number = context->frames->size + passed;
+                break;
+            }
+            if (!counted.empty() && counted.back().frame == f) {
+                if (f[-1] == reinterpret_cast<std::uint64_t>(&counted.back().link)) {
+                    number = counted.back().number + passed;
+                    break;
+                }
+                counted.pop_back();
+            }
+            if ((passed & (passed - 1)) == 0) kept[keeps++] = f;
+        }
+        while (keeps-- > 0) {
+            auto* frame = kept[keeps];
+            const auto before = keeps == 0 ? 0 : std::uint64_t{1} << (keeps - 1);
+            counted.push_back({*reinterpret_cast<const tier3::NativeLink*>(frame[-1]), frame, number - before});
+            frame[-1] = reinterpret_cast<std::uint64_t>(&counted.back().link);
+        }
+        context->call_room = tier3::call_room(context->max_frames, number + 1);
+        return context->call_room;
     }
 
     // Writes the native frames past the innermost frame of the stack
@@ -1122,17 +1170,13 @@
         const auto link_of = [](const std::uint64_t* f) -> const tier3::NativeLink& {
             return *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
         };
-        const auto outer_of = [](const std::uint64_t* f) { return reinterpret_cast<std::uint64_t*>(f[-2]); };
         const auto require = [](bool holds, const char* broken) {
             if (holds) return;
             std::fprintf(stderr, "neura: internal error: tier 3: %s\n", broken);
             std::abort();
         };
         std::size_t count = 0;
-        for (auto* f = top; f != context->slots; f = outer_of(f)) {
-            require(f != nullptr && count < context->native_frames, "a broken native frame link");
-            ++count;
-        }
+        for (auto* f = top; f != context->slots; f = tier3_native_caller(context, f)) ++count;
         auto& frames = tier3_self(context).frames_;
         // Read before the headers can move.
         auto block = *context->block;
@@ -1143,7 +1187,7 @@
         auto limit = record->slot_capacity;
         const auto slot_size = static_cast<std::size_t>(top - record->slots) + link_of(top).slots;
         auto ahead = count;
-        for (auto* f = top; f != context->slots; f = outer_of(f)) {
+        for (auto* f = top; f != context->slots; f = tier3_native_caller(context, f)) {
             const auto& link = link_of(f);
             const auto base = static_cast<std::size_t>(f - record->slots);
             require(base + link.slots <= limit, "a native frame outside its place in the slot arena");
@@ -1267,6 +1311,7 @@
         ++context->native_depth;
         context->program = code;
         context->region = code->ir.region;
+        context->call_room = tier3::call_room(context->max_frames, context->frames->size);
         auto& self = tier3_self(context);
         self.tier3_values(*context, *code);
         self.tier3_cache_callee(callee, *code);
@@ -1291,10 +1336,10 @@
         if (program == nullptr || !code.machine) return;
         if (!code.ir.clean_slots.empty() && !code.ir.clean_slots.front().empty()) return;
         if (code.entry_code.at(0) == jit::native::lazy) return;
+        if (code.ir.max_inline_depth > tier3::spare_frames) return;
         auto& cell = tier3_cells_[callee];
         cell.program = &code;
         cell.region = code.ir.region;
-        cell.frames = code.ir.max_inline_depth;
         cell.entry = code.machine->address() + code.entry_code.at(0);
     }
 
@@ -1634,10 +1679,10 @@
             context.inline_calls = 0;
             context.inline_returns = 0;
             context.sync_frames = &State::tier3_native_sync;
+            context.count_frames = &State::tier3_native_count;
             for (;;) {
                 const auto& running = *selected.program;
                 context.native_depth = 1;
-                context.native_frames = 0;
                 context.status = 0;
                 context.program = &running;
                 context.region = running.ir.region;

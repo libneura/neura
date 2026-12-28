@@ -1017,7 +1017,8 @@ namespace {
 
 std::vector<Arguments> deep_calls(const std::string& depth) {
     return {{"mutual", depth, "2"}, {"method", depth, "2"}, {"value", depth, "2"}, {"build", depth, "2"}, {"loop", depth, "2"},
-            {"wide", depth, "2"},   {"read", depth, "2"},   {"fall", depth, "2"},  {"grow", depth, "4"}};
+            {"wide", depth, "2"},   {"read", depth, "2"},   {"fall", depth, "2"},  {"grow", depth, "4"},
+            {"sway", depth, "2"},   {"real", depth, "2"}};
 }
 
 // A collection looks at every frame: with thousands of them, one comes after
@@ -1138,6 +1139,13 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
         pair.compare(label + " profiled", arguments, with_deep_frames([](nvm::RunLimits& limits) { limits.profile = true; }));
         // The frame limit, inside the chain, at its end and past it.
         std::vector<std::uint32_t> limits{257, 4500, 8999, 9000, 9001, 9002, 9003};
+        if (arguments[0] == "sway") {
+            // The chains of small calls take 9,306 to 9,312 frames in the
+            // first round and 9,314 to 9,320 in the second, when nothing has
+            // to grow: the limit is met in each of them.
+            limits = {257, 4500, 9002, 9100};
+            for (std::uint32_t frames = 9305; frames <= 9320; ++frames) limits.push_back(frames);
+        }
         bool enough = false;  // for the run to complete: it is then the run without a limit
         for (const auto frames : limits) {
             const auto adjust = with_deep_frames([&](nvm::RunLimits& limits) { limits.max_frames = frames; });
@@ -1152,6 +1160,22 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
     const auto reference = pair.compare("past the frame limit", deeper, with_deep_frames());
     check(!reference.result.completed, "the frame limit ends the run");
     for (int i = 0; i < 2; ++i) pair.against(reference, "past the frame limit", deeper, with_deep_frames());
+}
+
+// An activation holds the frames of what is inlined in it as well: every
+// frame limit up to and past the depth of the innermost of them.
+NEURA_TEST(tier3, the_frame_limit_counts_the_frames_inlined_in_a_chain) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    const Arguments arguments{"nested", "40", "12"};
+    Pair pair(image);
+    for (int i = 0; i < 3; ++i) check(pair.compare("nested", arguments).result.completed, "the run completes");
+    if (goes_on()) check(pair.native.statistics().native_inlined > 0, "functions are inlined");
+    std::uint32_t completed = 0;
+    for (std::uint32_t frames = 1; frames <= 64; ++frames) {
+        completed += pair.compare("nested with " + std::to_string(frames) + " frames", arguments,
+                                  [&](nvm::RunLimits& limits) { limits.max_frames = frames; }).result.completed;
+    }
+    check(completed > 5 && completed < 25, "limits on both sides of the depth: " + std::to_string(completed));
 }
 
 NEURA_TEST(tier3, step_and_cell_limits_stop_a_deep_chain_where_tier_0_stops) {

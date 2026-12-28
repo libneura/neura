@@ -210,6 +210,7 @@ std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
 bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs,
                              bool starts) {
     if (checked_loops.empty()) return false;
+    if (checked_loops.front() == every_loop) return true;
     const auto state = head_state(f, loop);
     if (state == none) return false;
     const auto& header = f.states[state];

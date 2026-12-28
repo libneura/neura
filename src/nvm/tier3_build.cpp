@@ -3283,6 +3283,8 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
                                                  std::span<const tier3::LoopSite> failed) {
     std::vector<tier3::LoopSite> sites;
     CheckedBuild* build = nullptr;
+    std::size_t covers = 0;
+    unsigned for_sites = 0;
     const auto* beside = native_code(program, variant);
     {
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
@@ -3294,16 +3296,24 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
             needed = std::max(needed, static_cast<std::size_t>(found - known.begin()) + 1);
         }
         build = &checked_builds_[{&program, variant}];
-        if (build->sites >= needed && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
+        const bool every = build->for_sites > checked_build_limit;
+        const bool covered = every || build->sites >= needed;
+        if (covered && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
         if (build->building) return {nullptr, false};
         build->building = true;
+        // What the build covers is said when it is done: until then the other
+        // runs that need it wait in tier 1.
+        for_sites = build->for_sites + (covered ? 0 : 1);
+        covers = known.size();
         sites = known;
+        if (for_sites > checked_build_limit) sites = {tier3::every_loop};
     }
     std::unique_ptr<tier3::Program> made;
     compile_native(program, variant, sites, &made);
     const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
     build->versions.push_back(std::move(made));
-    build->sites = sites.size();
+    build->sites = covers;
+    build->for_sites = for_sites;
     build->beside = beside;
     build->building = false;
     return {build->versions.back().get(), true};

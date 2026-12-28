@@ -452,6 +452,7 @@ NEURA_TEST(jit, tier_3_checked_unsigned_constant_products_stop_at_the_last_fitti
             }
         }
     }
+    check(tally.failures == 0, std::to_string(tally.failures) + " of " + std::to_string(tally.cases) + " constant products differ");
 }
 
 NEURA_TEST(jit, tier_3_checked_integer_operations_match_evaluate_at_every_width_class) {

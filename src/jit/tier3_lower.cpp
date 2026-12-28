@@ -1041,6 +1041,36 @@ private:
         return std::nullopt;
     }
 
+    // (x & bits) == 0 or != 0, where nothing else reads the masked value: one
+    // test of x, which leaves x as it is. The bits are such that an
+    // instruction can hold them.
+    struct BitTest {
+        std::uint32_t masked = t3::none;
+        std::uint32_t x = t3::none;
+        std::uint64_t bits = 0;
+    };
+
+    std::optional<BitTest> match_bit_test(const t3::Inst& compare, std::uint32_t b) {
+        if (compare.lifted.op != Opcode::Equal && compare.lifted.op != Opcode::NotEqual) return std::nullopt;
+        const auto masked = compare.operands[0];
+        const auto zero = compare.operands[1];
+        if (!is_const(zero) || known_value(zero) != 0 || is_const(masked)) return std::nullopt;
+        if (canon(masked) != masked || uses_[masked] != 1 || block_of_[masked] != b) return std::nullopt;
+        const auto& in = f_.insts[masked];
+        BitTest found{masked, in.operands[0], 0};
+        if (in.op == Op::Mask) {
+            found.bits = lift::mask_of(static_cast<unsigned>(in.imm));
+        } else if (in.op == Op::Lift && in.lifted.op == Opcode::BitAnd && (in.flags & t3::Checked) == 0) {
+            const unsigned k = is_const(in.operands[1]) ? 1 : 0;
+            if (!is_const(in.operands[k])) return std::nullopt;
+            found.x = in.operands[1 - k];
+            found.bits = known_value(in.operands[k]);
+            if (width_of(in.operands[0]) > in.lifted.width || width_of(in.operands[1]) > in.lifted.width) return std::nullopt;
+        }
+        if (found.bits == 0 || found.bits > 0xFFFFFFFFU || is_const(found.x)) return std::nullopt;
+        return found;
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -1090,6 +1120,7 @@ private:
             if (!is_compare(compare.lifted.op) && !is_float_compare(compare.lifted.op)) continue;
             if (lift_shape(compare.lifted, lift_step(c)).evaluate) continue;
             fused_[c] = 1;
+            if (const auto bits = match_bit_test(compare, b)) fused_[bits->masked] = 1;
         }
         // A known value is materialized only for an operand that needs it
         // in a register (frame states and write-backs store its bits), at
@@ -1668,7 +1699,7 @@ private:
             return;
         }
         case Op::Mask: {
-            if (canon(id) != id) return;
+            if (fused_[id] || canon(id) != id) return;
             const auto operand = use_as(in.operands[0], mir::RegClass::Gpr);
             Step step;
             step.kind = Kind::Mask;
@@ -1927,6 +1958,12 @@ private:
             if (fused_[c]) {
                 auto step = lift_step(c);
                 step.kind = Kind::CompareBranch;
+                if (const auto bits = match_bit_test(f_.insts[c], block_of_[id])) {
+                    const auto x = use_as(bits->x, mir::RegClass::Gpr);
+                    step.test = bits->bits;
+                    emit(std::move(step)).uses.push_back(reg(x));
+                    return;
+                }
                 const auto shape = lift_shape(f_.insts[c].lifted, step);
                 const auto uses = lift_uses(f_.insts[c], shape);
                 auto& inst = emit(std::move(step));

@@ -1279,7 +1279,9 @@ private:
                     if (s.imm > 64 || loop.cost > 65535) return;
                     loop.cost += static_cast<std::uint32_t>(s.imm);
                 } else if (s.kind == Kind::CompareBranch) {
-                    if (block.succs.size() != 2) return;
+                    // A branch on some bits of a value compares those with
+                    // 0, not the value with b_value.
+                    if (block.succs.size() != 2 || s.test != 0) return;
                     const auto& op = f_.insts[s.inst].lifted;
                     // The match test comes after the bound test, or before
                     // it in a loop that tests its bound at the end.
@@ -1760,7 +1762,7 @@ private:
             return {};
         const auto& test = head.insts.back();
         const auto& check = l_.steps[test.opcode];
-        if (check.kind != Kind::CompareBranch || !check.b_constant || test.uses.size() != 1 ||
+        if (check.kind != Kind::CompareBranch || check.test != 0 || !check.b_constant || test.uses.size() != 1 ||
             f_.insts[check.inst].lifted.op != Opcode::NotEqual || f_.insts[check.inst].lifted.width != 64)
             return {};
         const unsigned x = head.phis[0].def.id == test.uses[0].vreg.id ? 0 : 1;
@@ -3128,6 +3130,14 @@ private:
         case Kind::CompareBranch: {
             no_moves_after(ia);
             const auto& in = f_.insts[step.inst].lifted;
+            if (step.test != 0) {
+                const auto x = gpr(ia.uses[0]);
+                if (step.test <= 0xFF) a_.test(S8, x, imm32(step.test));
+                else a_.test(S32, x, Imm32{static_cast<std::int32_t>(static_cast<std::uint32_t>(step.test))});
+                const auto& succs = l_.function.blocks[block_].succs;
+                branch(in.op == Opcode::Equal ? Cond::e : Cond::ne, succs[0], succs[1]);
+                return;
+            }
             const auto shape = lift_shape(in, step);
             if (shape.a_xmm) {
                 float_compare(in, step, shape, ia);

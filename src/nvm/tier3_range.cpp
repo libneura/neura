@@ -520,6 +520,8 @@ struct Node {
     std::uint32_t parent = none;
     std::uint32_t cmp = none;
     bool sense = true;
+    // Most recent dominating unsigned upper guard against a literal.
+    std::uint32_t limit = none;
     // One bit per operand id modulo 64 on this path. A collision
     // merely keeps a redundant check in the walk up the chain.
     std::uint64_t operands = 0;
@@ -674,7 +676,8 @@ private:
     std::uint32_t push(std::uint32_t parent, std::uint32_t cmp, bool sense) {
         const auto& c = f_.insts[cmp];
         const auto mask = bit(c.operands[0]) | bit(c.operands[1]) | (parent == none ? 0 : nodes_[parent].operands);
-        nodes_.push_back({parent, cmp, sense, mask});
+        const auto limit = parent == none ? none : nodes_[parent].limit;
+        nodes_.push_back({parent, cmp, sense, limit, mask});
         return static_cast<std::uint32_t>(nodes_.size() - 1);
     }
 
@@ -718,6 +721,9 @@ private:
                 if (in.op == Op::Guard) {
                     if (!is_compare(f_, in.operands[0])) continue;
                     node = push(node, in.operands[0], true);
+                    const auto& test = f_.insts[in.operands[0]];
+                    if (test.lifted.op == lift::Opcode::LessEqual && !test.lifted.is_signed && test.lifted.width == 64 &&
+                        f_.insts[test.operands[1]].op == Op::Const) nodes_[node].limit = in.operands[0];
                     guard_node_[id] = node;
                 } else if (tracked(in)) {
                     pending.push_back({id, node, b});
@@ -739,8 +745,18 @@ private:
         const auto other = v == x ? y : x;
         if (!tracked(f_.insts[other]) || !tracked(f_.insts[v])) return;
         if (v == y) rel = flip(rel);
-        const auto& o = base_[other];
+        auto o = base_[other];
         if (o.bottom) return;
+        // If x < n and a dominating guard established n <= k, bound
+        // the word n before interpreting it in x's comparison.
+        if (fact.limit != none) {
+            const auto& limit = f_.insts[fact.limit];
+            if (limit.operands[0] == other) {
+                o.u.hi = std::min<i128>(o.u.hi, f_.insts[limit.operands[1]].imm);
+                reduce(o, declared_width(f_, other));
+                if (o.bottom) return;
+            }
+        }
         refine_by(rel, is_signed, w, r, o, declared_width(f_, v), declared_width(f_, other));
     }
 
@@ -1417,6 +1433,55 @@ std::uint64_t floor_sqrt(std::uint64_t value) {
     return low;
 }
 
+// Estimate when one guard on a loop limit can protect sums of indices
+// and their product. A strict index contributes n - 1, an inclusive one
+// n. Keep each estimated factor within the square root of the maximum.
+// This only chooses a preflight. Range analysis must independently prove
+// the arithmetic at each instruction before it can drop a check.
+std::uint64_t factor_limit(const Function& f, const Analysis& analysis, const Loop& loop, std::uint32_t bound) {
+    for (const auto b : loop.body) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            if (in.op != Op::Lift || !(in.flags & Checked) || in.lifted.op != lift::Opcode::Multiply ||
+                !full_width_arithmetic(f, in)) continue;
+            const auto maximum = in.lifted.is_signed ? smax(in.lifted.width) : umax(in.lifted.width);
+            const auto factor = floor_sqrt(static_cast<std::uint64_t>(maximum));
+            bool checked_sum = false;
+            const auto limit_for = [&](std::uint32_t value) -> std::uint64_t {
+                unsigned indices = 0;
+                i128 offset = 0;
+                // At most four terms, with room for four 64-bit literals.
+                const auto sum = [&](auto&& self, std::uint32_t v, unsigned depth) -> bool {
+                    const auto& term = f.insts[v];
+                    if (term.op == Op::Const) {
+                        offset += term.imm;
+                        return true;
+                    }
+                    if (depth && full_width_arithmetic(f, term) && term.lifted.op == lift::Opcode::Add) {
+                        if (term.flags & Checked) checked_sum = true;
+                        return self(self, term.operands[0], depth - 1) && self(self, term.operands[1], depth - 1);
+                    }
+                    for (const auto upper : analysis.upper_bounds(v, analysis.start_node(b))) {
+                        if (upper.value != bound) continue;
+                        ++indices;
+                        if (!upper.inclusive) --offset;
+                        return true;
+                    }
+                    return false;
+                };
+                if (!sum(sum, value, 2) || !indices || offset >= factor) return 0;
+                return static_cast<std::uint64_t>((factor - offset) / indices);
+            };
+            const auto left = limit_for(in.operands[0]);
+            if (!left) continue;
+            const auto limit = std::min(left, limit_for(in.operands[1]));
+            const auto range = analysis.base(bound).u;
+            if (checked_sum && limit && range.lo <= limit && range.hi > limit) return limit;
+        }
+    }
+    return 0;
+}
+
 struct AffineBound {
     HeapBound proof;
     std::uint32_t row, column, product, sum;
@@ -1470,7 +1535,8 @@ bool available_at_header(const Function& f, const Cfg& cfg, const Places& places
            (block != none && block != loop.header && !loop.in_body[block] && cfg.dominates(block, loop.header));
 }
 
-std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state) {
+std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state,
+                                std::uint64_t factor_limit) {
     const auto guard = [&](lift::Opcode op, std::uint32_t lhs, std::uint32_t rhs) {
         Inst compare;
         compare.op = Op::Lift;
@@ -1488,14 +1554,17 @@ std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32
         return add_inst(f, preheader, check);
     };
     auto bound = proof.bound;
+    auto fits = none;
     if (f.insts[bound].op == Op::Const) bound = add_inst(f, preheader, f.insts[bound]);
-    if (proof.square_limit != 0) {
+    if (proof.square_limit || factor_limit) {
         Inst limit;
         limit.op = Op::Const;
         limit.type = {Type::Int, 64};
-        limit.imm = proof.square_limit;
+        limit.imm = proof.square_limit ? proof.square_limit : factor_limit;
         const auto max_factor = add_inst(f, preheader, limit);
-        const auto fits = guard(lift::Opcode::LessEqual, bound, max_factor);
+        fits = guard(lift::Opcode::LessEqual, bound, max_factor);
+    }
+    if (proof.square_limit) {
         Inst square;
         square.op = Op::Lift;
         square.type = {Type::Int, 64};
@@ -1834,6 +1903,7 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
     struct Plan {
         std::vector<std::uint32_t> checks;
         std::vector<std::uint32_t> arithmetic;
+        std::uint64_t factor_limit = 0;
     };
     std::map<std::uint32_t, std::map<HeapBound, Plan>> plans;
     const auto proved_at = [&](std::uint32_t value, std::uint32_t bound, std::uint32_t block) {
@@ -1883,6 +1953,16 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
     }
 
     if (plans.empty()) return false;
+    // Try a single dynamic bound per loop before modifying its graph.
+    for (const auto& loop : loops) {
+        const auto found = plans.find(loop.header);
+        if (found == plans.end()) continue;
+        for (auto& [proof, plan] : found->second) {
+            if (proof.square_limit || f.insts[proof.bound].op == Op::Const) continue;
+            plan.factor_limit = factor_limit(f, analysis, loop, proof.bound);
+            break;
+        }
+    }
     std::vector<std::uint32_t> guard_of(f.insts.size(), none);
     for (const auto& [header, group] : plans) {
         // Other preheaders can have inserted blocks inside this loop.
@@ -1893,7 +1973,8 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         const auto state = preheader_state(f, *loop, preheader);
         f.states[state].loop_preflight = true;
         for (const auto& [proof, plan] : group) {
-            const auto guard = insert_heap_bound(f, proof, preheader, state);
+            const auto guard = insert_heap_bound(f, proof, preheader, state, plan.factor_limit);
+            if (plan.factor_limit) ++counts["guard.factor_limit"];
             ++counts[proof.square_limit == 0 ? "guard.heap_bounds" : "guard.heap_affine"];
             for (const auto check : plan.checks) {
                 guard_of[check] = guard;

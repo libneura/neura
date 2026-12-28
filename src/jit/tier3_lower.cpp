@@ -2650,6 +2650,11 @@ bool constant_divisor(const lift::Instruction& in, std::uint64_t value) {
     return y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0;
 }
 
+bool converts_in_place(const lift::Instruction& in, const Step& step) {
+    if (in.is_signed) return in.width == 64 || (in.width == 32 && step.a_width <= 32);
+    return step.a_width < 64;
+}
+
 LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
     using U = LiftShape::Use;
     using D = LiftShape::Def;
@@ -2718,7 +2723,7 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         case Opcode::FloatFromInteger:
             if (!hardware_float(in.to_format) || w == 0 || w > 64) return evaluate();
             shape.def_xmm = true;
-            shape.temps = 1;
+            shape.temps = converts_in_place(in, step) ? 0 : 1;
             return shape;
         case Opcode::FloatToInteger:
             if (!hardware_float(in.format) || in.to_width == 0 || in.to_width > 64) return evaluate();

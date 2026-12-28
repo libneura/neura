@@ -5040,8 +5040,16 @@ struct ParallelScheduler::Impl {
                 case nvr::ExitKind::Continue:
                     cur_f.current_block = exit.resume;
                     if (exit.poll && native_loops_ && !should_yield && !sampling) {
-                        const auto loop = prepare_loop(worker_id, task, max_slice - slice_steps);
+                        // With nobody waiting the task would start turn after
+                        // turn here. It may as well take them as one batch,
+                        // which looks for a collection as often.
+                        const bool alone = !recorder_ && !replayer_ && worker_count_ > 1 &&
+                                           config_.enable_work_stealing && max_slice > 1 && !scratch.next_local &&
+                                           !pool_.approx_queued();
+                        const auto loop = alone ? prepare_loop(worker_id, task, max_slice, 32)
+                                                : prepare_loop(worker_id, task, max_slice - slice_steps);
                         slice_steps += commit_loop(worker_id, task, loop);
+                        if (alone && slice_steps > max_slice) slice_steps = (slice_steps - 1) % max_slice + 1;
                     }
                     break;
 

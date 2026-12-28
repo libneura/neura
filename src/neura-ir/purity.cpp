@@ -13,8 +13,11 @@
 #include "util/work_counts.hpp"
 
 #include <algorithm>
-#include <utility>
+#include <map>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace neura {
 namespace {
@@ -69,6 +72,36 @@ std::string type_key(const IrType& type) {
     append_type_key(key, type);
     work::add(work::Count::TypeKeyCharacters, key.size());
     return key;
+}
+
+// The functions of `called` in an order that puts each one after those it
+// calls: the postorder of a depth-first search. Functions that call one
+// another have no such order among themselves, but whatever calls into such a
+// group from outside still comes after all of it.
+std::vector<SymbolId> callees_first(const std::map<SymbolId, std::vector<SymbolId>>& called) {
+    std::vector<SymbolId> order;
+    std::set<SymbolId> seen;
+    struct Visit {
+        SymbolId function;
+        const std::vector<SymbolId>* callees;
+        std::size_t next = 0;
+    };
+    std::vector<Visit> stack;
+    for (const auto& [root, callees_of_root] : called) {
+        if (seen.insert(root).second) stack.push_back({root, &callees_of_root});
+        while (!stack.empty()) {
+            auto& top = stack.back();
+            if (top.next == top.callees->size()) {
+                order.push_back(top.function);
+                stack.pop_back();
+                continue;
+            }
+            const auto found = called.find((*top.callees)[top.next++]);
+            if (found != called.end() && seen.insert(found->first).second)
+                stack.push_back({found->first, &found->second});
+        }
+    }
+    return order;
 }
 
 } // namespace
@@ -764,19 +797,8 @@ private:
     // closure's body run on the target, so its own summary applies, not the
     // one a function-value call would give. `values` are the operands' roots.
     bool unique_borrow(const IrNode& node, SymbolId target, const std::vector<Roots>& values, Roots& result) {
-        if (!a_.valid(target) || node.operands.size() != 2 || values.size() != 2) return false;
-        const auto& method = a_.symbol(target);
-        if (!(method.name == "with_mut" || method.name.starts_with("with_read")) ||
-            pointer_class(a_.program_, method.owner) != PointerKind::Unique ||
-            !trusted_pointer_declaration(a_.program_, target))
-            return false;
-        const auto& literal = node.operands.back();
-        if (literal.op != IrOp::Allocate || !a_.valid(literal.symbol)) return false;
-        const auto cls = a_.symbol(literal.symbol).owner;
-        if (!a_.valid(cls) || !a_.symbol(cls).name.starts_with("$closure")) return false;
-        SymbolId invoke = no_symbol;
-        for (const auto member : a_.dispatch_.declared(cls, "$invoke")) invoke = member;
-        if (invoke == no_symbol || !a_.summary(invoke)) return false;
+        const auto invoke = a_.borrow_callback(node, target);
+        if (invoke == no_symbol || !a_.summary(invoke) || values.size() != 2) return false;
         write(values.front(), Reason{"counts a borrow of the owner", node.span, target, std::nullopt});
         result = apply({invoke}, {values.back(), step(values.front())}, node.span);
         merge_facts(target, node.span);
@@ -1177,6 +1199,13 @@ public:
 
 PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque,
                                std::set<SymbolId> tracked)
+    : PurityAnalysis(program, std::move(opaque), std::move(tracked), nullptr) {}
+
+PurityAnalysis::PurityAnalysis(const IrProgram& program, std::set<SymbolId> tracked, Audit& audit)
+    : PurityAnalysis(program, {}, std::move(tracked), &audit) {}
+
+PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque,
+                               std::set<SymbolId> tracked, Audit* audit)
     : program_(program), opaque_(std::move(opaque)), dispatch_(program), modules_(program),
       tracked_(std::move(tracked)) {
     for (const auto& body : program.bodies) bodies_[body.owner].push_back(&body);
@@ -1282,23 +1311,39 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
     }
     // Callers, to revisit a body when a summary it applies changes.
     std::map<SymbolId, std::set<SymbolId>> callers;
-    std::vector<SymbolId> order;
+    std::map<SymbolId, std::vector<SymbolId>> called;
+    std::map<SymbolId, std::size_t> nodes;
     for (const auto& [owner, bodies] : bodies_) {
         if (is_opaque(owner)) continue;
-        order.push_back(owner);
         summaries_.emplace(owner, Summary{});
-        std::vector<SymbolId> out;
+        auto& out = called[owner];
+        auto& size = nodes[owner];
         for (const auto* body : bodies) {
-            each_node(body->instructions, [&](const IrNode& node) { callees(node, out); });
+            each_node(body->instructions, [&](const IrNode& node) {
+                callees(node, out);
+                ++size;
+            });
         }
+        std::ranges::sort(out);
+        out.erase(std::ranges::unique(out).begin(), out.end());
         for (const auto callee : out) callers[callee].insert(owner);
     }
-    std::set<SymbolId> queued(order.begin(), order.end());
-    std::vector<SymbolId> pending(order.rbegin(), order.rend());
+    // The first pending function in this order: a caller waits until the
+    // summaries of its callees are final, except within a group of functions
+    // that call one another.
+    auto order = callees_first(called);
+    if (audit && audit->arrange) audit->arrange(order);
+    std::map<SymbolId, std::size_t> place;
+    std::set<std::size_t> pending;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        place.emplace(order[i], i);
+        pending.insert(pending.end(), i);
+    }
     while (!pending.empty()) {
-        const auto owner = pending.back();
-        pending.pop_back();
-        queued.erase(owner);
+        const auto owner = order[*pending.begin()];
+        pending.erase(pending.begin());
+        work::add(work::Count::PurityNodes, nodes.at(owner));
+        if (audit) reads_ = {audit, owner, &called.at(owner)};
         auto summary = PurityWalker(*this, owner).run(bodies_.at(owner));
         if (is_static_initializer(symbol(owner)) && !summary.class_init) {
             const auto cls = valid(symbol(owner).owner) ? symbol(symbol(owner).owner).owner : no_symbol;
@@ -1313,11 +1358,10 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
         current = std::move(summary);
         if (!changed) continue;
         if (const auto found = callers.find(owner); found != callers.end()) {
-            for (const auto caller : found->second) {
-                if (queued.insert(caller).second) pending.push_back(caller);
-            }
+            for (const auto caller : found->second) pending.insert(place.at(caller));
         }
     }
+    reads_ = {};
     for (auto& [id, summary] : summaries_) finish(id, summary);
 }
 
@@ -1426,6 +1470,8 @@ std::optional<PurityAnalysis::Cause> PurityAnalysis::origin(SymbolId function, F
 }
 
 const PurityAnalysis::Summary* PurityAnalysis::summary(SymbolId function) const {
+    if (reads_.audit && bodies_.contains(function) && !std::ranges::binary_search(*reads_.named, function))
+        reads_.audit->unnamed.emplace(reads_.function, function);
     const auto found = summaries_.find(function);
     return found == summaries_.end() ? nullptr : &found->second;
 }
@@ -1549,15 +1595,36 @@ std::vector<SymbolId> PurityAnalysis::construction(SymbolId cls, SymbolId init) 
     return result;
 }
 
+SymbolId PurityAnalysis::borrow_callback(const IrNode& call, SymbolId target) const {
+    if (!valid(target) || call.operands.size() != 2) return no_symbol;
+    const auto& method = symbol(target);
+    if (!(method.name == "with_mut" || method.name.starts_with("with_read")) ||
+        pointer_class(program_, method.owner) != PointerKind::Unique || !trusted_pointer_declaration(program_, target))
+        return no_symbol;
+    const auto& literal = call.operands.back();
+    if (literal.op != IrOp::Allocate || !valid(literal.symbol)) return no_symbol;
+    const auto cls = symbol(literal.symbol).owner;
+    if (!valid(cls) || !symbol(cls).name.starts_with("$closure")) return no_symbol;
+    SymbolId invoke = no_symbol;
+    for (const auto member : dispatch_.declared(cls, "$invoke")) invoke = member;
+    return invoke;
+}
+
 void PurityAnalysis::callees(const IrNode& node, std::vector<SymbolId>& out) const {
     switch (node.op) {
     case IrOp::Call:
     case IrOp::ExternalCall:
         out.push_back(node.symbol);
+        if (const auto callback = borrow_callback(node, node.symbol); callback != no_symbol) out.push_back(callback);
         break;
-    case IrOp::VirtualCall:
-        for (const auto id : targets(node)) out.push_back(id);
+    case IrOp::VirtualCall: {
+        const auto found = targets(node);
+        out.insert(out.end(), found.begin(), found.end());
+        if (found.size() == 1) {
+            if (const auto callback = borrow_callback(node, found.front()); callback != no_symbol) out.push_back(callback);
+        }
         break;
+    }
     case IrOp::BaseInitialize:
         for (const auto id : construction(!node.operands.empty() && node.operands.front().type.kind == TypeKind::Object
                                               ? node.operands.front().type.symbol

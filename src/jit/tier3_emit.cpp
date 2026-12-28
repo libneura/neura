@@ -4035,9 +4035,22 @@ private:
             else a_.alu(Alu::cmp, S64, memory(ia.uses[2]), imm32(step.imm));
             a_.jcc(Cond::ne, wide);
             access(step.imm);
-            a_.jmp(done);
-            a_.bind(wide);
-            access(8);
+            if (step.from_entry) {
+                // A combined load checks the width at each access. Let
+                // the declared width fall through. The other edge still
+                // has the data in scratch and the original index in i.
+                const auto cls = inst.defs[0].vreg.cls;
+                const auto to = ia.defs[0];
+                cold_.push_back([this, wide, done, cls, to, i] {
+                    a_.bind(wide);
+                    load_heap_payload(cls, to, Mem::at(scratch, i, 8, 0), 8);
+                    a_.jmp(done);
+                });
+            } else {
+                a_.jmp(done);
+                a_.bind(wide);
+                access(8);
+            }
             a_.bind(done);
             return;
         }

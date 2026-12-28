@@ -325,6 +325,36 @@ NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_c
     }
 }
 
+// A buffered message is a heap cell, and the send that would pass the limit
+// is the trap. One task fills a large channel, so that for many limits the
+// cells run out between two sends.
+NEURA_TEST(tier3_tasks, a_buffered_send_stops_at_the_heap_limit_of_tier_0) {
+    const auto image = native_tasks(environment);
+    Subject subject{image, {"filled"}, "a task filling a large channel"};
+    const auto unobserved = [](nvm::RunLimits& limits) {
+        limits.observer = nullptr;
+        limits.gc = nvm::GCMode::Serial;
+    };
+    const auto whole = subject.compare("whole", unobserved).captured.result;
+    check(whole.completed && whole.peak_queued_messages == 200, "one task fills the channel");
+    std::set<std::uint64_t> stopped;
+    for (std::uint64_t cells = whole.peak_heap_cells > 230 ? whole.peak_heap_cells - 230 : 1; cells <= whole.peak_heap_cells;
+         ++cells) {
+        const auto limited = [&](nvm::RunLimits& limits) {
+            unobserved(limits);
+            limits.max_heap_cells = cells;
+        };
+        const auto name = std::to_string(cells) + " heap cells";
+        const auto run = subject.compare(name, limited).captured.result;
+        subject.compare_heap(name, limited);
+        if (!run.completed && run.trap.kind == nvm::TrapKind::HeapLimit) stopped.insert(run.peak_queued_messages);
+    }
+    check(stopped.size() > 150, "the limits stop the task at many places between its sends");
+    if (nvm::tier_ceiling() < 2) return;
+    check(subject.interpreter.statistics().native.steps > 0, "the sends run in native programs");
+    if (jit::native::supported()) check(subject.machine.statistics().native.steps > 0, "the sends run in machine code");
+}
+
 NEURA_TEST(tier3_tasks, waking_a_channel_peer_keeps_fifo_order_and_the_remaining_quantum) {
     const auto image = native_tasks(environment);
     for (const std::string mode : {"rendezvous", "refill", "cancel-send",

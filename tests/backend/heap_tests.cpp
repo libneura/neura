@@ -330,6 +330,29 @@ NEURA_TEST(heap, background_release_owns_and_drains_detached_batches) {
     // Destruction must drain the accepted work, including a pending batch.
 }
 
+NEURA_TEST(heap, destroying_live_pages_leaves_the_next_heap_empty_slots) {
+    // Leave the handles live until destruction. A large list buffer is
+    // independent of its pooled header, even on an otherwise regular page.
+    for (int pass = 0; pass < 6; ++pass) {
+        Heap heap;
+        const auto first = heap.create_object(7, 2);
+        check_equal(first, std::uint64_t{1}, "fresh numbering");
+        check_equal(heap.check(), std::string(), "no entries left in the reused page");
+        for (int i = 0; i < 530; ++i) heap.create_object(7, 2);
+        if (pass % 3 != 0) {
+            heap.create_filled(EntryKind::List, 8, ElementWidth::W1, 64, 9);
+            heap.create_filled(EntryKind::List, 8, ElementWidth::W8, 257, 42);
+        }
+        if (pass % 3 == 2) {
+            heap.retain_storage(first, live(heap, first));
+            const auto array = heap.create_filled(EntryKind::Array, 8, ElementWidth::W1, 100, 1);
+            heap.set_element(live(heap, array), 99, 1024);
+            heap.create_text(EntryKind::Text, 2, std::string(4096, 'a'));
+        }
+        check_equal(heap.check(), std::string(), "consistent before destruction");
+    }
+}
+
 NEURA_TEST(heap, background_release_preserves_handle_and_alias_semantics) {
     Heap heap;
     const auto cell = heap.create_object(7, 12'000);

@@ -252,10 +252,14 @@ public:
         return child;
     }
 #endif
-    // Ends the thread. The connections stay as they are.
+    // Ends the thread. The connections stay as they are, until serve() goes on
+    // with them.
     void pause() {
         worker_.request_stop();
         worker_.join();
+    }
+    void serve() {
+        worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
     }
     std::string url(const std::string& path) const { return "http://" + host + ":" + std::to_string(port) + path; }
     void release(bool value = true) { released_ = value; }
@@ -274,10 +278,6 @@ private:
         bool answered = false;
         bool parted = false;
     };
-
-    void serve() {
-        worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
-    }
 
     void run(std::stop_token stop) {
         auto& clients = clients_;
@@ -1386,6 +1386,10 @@ void closed_on_exec() {
         State state;
         const auto operations = start(state, peer, "/left", limit);
         assert(peer.wait_open(limit));
+        // The peer closes its ends once the exchanges are gone. ThreadSanitizer
+        // does not see that a socket orders this after the checks below, but
+        // sees that the thread which closes them starts after the checks.
+        peer.pause();
         int sockets = 0;
         for (const int descriptor : open()) {
             const int flags = ::fcntl(descriptor, F_GETFD);
@@ -1395,6 +1399,7 @@ void closed_on_exec() {
             sockets += ::fstat(descriptor, &status) == 0 && S_ISSOCK(status.st_mode);
         }
         assert(sockets >= 2 * limit); // Both ends of each exchange.
+        peer.serve();
     }
 }
 #endif

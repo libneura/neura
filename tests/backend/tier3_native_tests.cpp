@@ -897,7 +897,7 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
 // of its entry has run for long, and serves the entry only when it costs less.
 NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_for_long) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-appends.nra"});
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-divides.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     check(reference.result.completed, "tier 0 completes");
@@ -1091,7 +1091,7 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
 // generic code.
 NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-appends.nra"});
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-divides.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     // What waits after three runs, and what the cache says it holds.

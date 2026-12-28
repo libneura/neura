@@ -1,20 +1,19 @@
-// A loop whose OSR graph hoists no heap preflight, since the list it reads
-// grows in it. No other loop is around it. Its inner loop divides as the code
-// before it does. In the loop's own graph the inner loop is reached only from
-// there, and the second division goes; in the graph with every entry the
-// inner loop is an entry too, and the division stays. So the loop's own graph
-// costs clearly less, with and without the verifier. The argument is the
+// An inner loop that reads no list, so that its OSR graph hoists no heap
+// preflight in it, and whose own graph costs clearly less than the graph
+// with every entry, with and without the verifier. A run arrives first at the
+// head of the inner loop. No turn calls a function: how calls and returns are
+// run then changes nothing about where a run arrives. The argument is the
 // number of rounds of eight turns.
 import Std.Core.Int32 as int32s;
 import Std.Core.Result as result;
 import Std.Io.Console as console;
 import Std.Program as program;
 
-export let OsrAppends = module:program.Entry (
+export let OsrDivides = module:program.Entry (
     const Size: int = 64;
 
     let Cell = class (
-        export last weight: int;
+        export let weight: int;
         export last step: int;
 
         export let init = func(start: int, stride: int) {
@@ -29,16 +28,14 @@ export let OsrAppends = module:program.Entry (
         for (let i = 0; i < Size; i += 1) {
             cells.append(new Cell(i, i % 7 + 1));
         }
-        // After a call of the host a run arrives at the loop again.
         console.println("{}", cells.length);
         let state = 1;
         let total = 0;
         for (let turn = 0; turn < turns; turn += 1) {
             last size = cells.length;
             state = (state + turn / size + turn % size) & 63;
-            // The runs arrive at the outer loop first.
-            if (turn > 1000) {
-                for (let step = 0; step < 4; step += 1) {
+            if (turn != 3) {
+                for (let step = 0; step < 16; step += 1) {
                     state = (state * 5 + step) & 63;
                     if (state != step) {
                         state = (state + turn / size + turn % size + step) & 63;
@@ -46,11 +43,8 @@ export let OsrAppends = module:program.Entry (
                 }
             }
             last cell = cells[state];
-            last fresh = new Cell((cell.weight + turn) & 1023, state % 7 + 1);
-            total = (total + cell.weight * fresh.step + fresh.weight * cell.step) & 1048575;
-            if (turn % 16 == 0) {
-                cells.append(fresh);
-            }
+            cell.weight = (cell.weight + turn) & 1023;
+            total = (total + cell.weight * cell.step) & 1048575;
         }
         console.println("{}", total);
         return program.ExitCode.Ok;

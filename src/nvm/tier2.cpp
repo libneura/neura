@@ -1023,7 +1023,10 @@ private:
         const auto words = (count + 63) / 64;
         using Vector = std::vector<std::uint64_t>;
         const auto set = [](Vector& v, std::uint32_t slot) { v[slot / 64] |= std::uint64_t{1} << (slot % 64); };
-        const auto has = [](const Vector& v, std::size_t slot) { return ((v[slot / 64] >> (slot % 64)) & 1U) != 0; };
+        // Of the vector whose words start at `at`.
+        const auto has = [](const Vector& v, std::size_t at, std::size_t slot) {
+            return ((v[at + slot / 64] >> (slot % 64)) & 1U) != 0;
+        };
         const auto done = [&] {
             for (auto& entry : region_.entries) entry.flags.assign(count, Region::flag_unknown);
         };
@@ -1040,7 +1043,11 @@ private:
                 if (exit.error_slot < count) set(odd, exit.error_slot);
             }
         }
-        std::vector<std::vector<Vector>> reaching(n);
+        // The vectors that reach each block, `words` words each, in the order
+        // found, and how many of them went on through its exits: a vector
+        // does so once, however often others arrive after it.
+        std::vector<Vector> reaching(n);
+        std::vector<std::size_t> passed(n, 0);
         std::vector<std::uint32_t> work;
         std::vector<std::uint8_t> queued(n, 0);
         bool overflow = false;
@@ -1050,16 +1057,14 @@ private:
                 return;
             }
             auto& vectors = reaching[target];
-            for (const auto& known : vectors) {
-                bool same = true;
-                for (std::size_t w = 0; w < words && same; ++w) same = known[w] == v[w];
-                if (same) return;
+            for (std::size_t at = 0; at < vectors.size(); at += words) {
+                if (std::equal(v.begin(), v.end(), vectors.begin() + static_cast<std::ptrdiff_t>(at))) return;
             }
-            if (vectors.size() >= max_flag_vectors) {
+            if (vectors.size() >= max_flag_vectors * words) {
                 overflow = true;
                 return;
             }
-            vectors.push_back(v);
+            vectors.insert(vectors.end(), v.begin(), v.end());
             if (!queued[target]) {
                 queued[target] = 1;
                 work.push_back(target);
@@ -1068,26 +1073,32 @@ private:
         Vector start(words, 0);
         for (std::uint32_t slot = 0; slot < function_.parameter_count; ++slot) set(start, slot);
         add(0, start);
+        Vector written(words);
+        Vector v(words);
         while (!work.empty() && !overflow) {
             const auto b = work.back();
             work.pop_back();
             queued[b] = 0;
-            const auto vectors = reaching[b];
+            const auto first = std::exchange(passed[b], reaching[b].size());
+            const auto last = passed[b];
             for (const auto& exit : function_.blocks[b].exits) {
                 if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
                     exit.kind == nvr::ExitKind::MessageTrap) {
                     continue;
                 }
-                for (auto v : vectors) {
-                    for (const auto& assignment : exit.assignments) {
-                        if (assignment.slot < count) set(v, assignment.slot);
+                std::ranges::fill(written, 0);
+                for (const auto& assignment : exit.assignments) {
+                    if (assignment.slot < count) set(written, assignment.slot);
+                }
+                if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
+                    exit.result_slot < count) {
+                    const auto results = result_slot_count(image_, exit);
+                    for (std::uint32_t word = 0; word < results; ++word) {
+                        if (exit.result_slot + word < count) set(written, exit.result_slot + word);
                     }
-                    if ((exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::State) &&
-                        exit.result_slot < count) {
-                        for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
-                            if (exit.result_slot + word < count) set(v, exit.result_slot + word);
-                        }
-                    }
+                }
+                for (auto at = first; at < last; at += words) {
+                    for (std::size_t w = 0; w < words; ++w) v[w] = reaching[b][at + w] | written[w];
                     add(exit.resume, v);
                     if (exit.kind == nvr::ExitKind::Host) add(exit.error_resume, v);
                 }
@@ -1107,10 +1118,10 @@ private:
             // among themselves only: no one reads it before a write.
             std::vector<std::pair<std::uint32_t, bool>> representatives;
             for (std::uint32_t slot = 0; slot < count; ++slot) {
-                if (has(odd, slot)) continue;
+                if (has(odd, 0, slot)) continue;
                 std::size_t ones = 0;
-                for (const auto& v : vectors) ones += has(v, slot) ? 1 : 0;
-                if (ones == 0 || ones == vectors.size()) {
+                for (std::size_t at = 0; at < vectors.size(); at += words) ones += has(vectors, at, slot) ? 1 : 0;
+                if (ones == 0 || ones == vectors.size() / words) {
                     entry.flags[slot] = ones == 0 ? 0U : 1U;
                     continue;
                 }
@@ -1123,7 +1134,9 @@ private:
                 std::size_t k = 0;
                 for (; k < representatives.size(); ++k) {
                     bool same = dead == representatives[k].second;
-                    for (const auto& v : vectors) same = same && has(v, slot) == has(v, representatives[k].first);
+                    for (std::size_t at = 0; at < vectors.size(); at += words) {
+                        same = same && has(vectors, at, slot) == has(vectors, at, representatives[k].first);
+                    }
                     if (same) break;
                 }
                 if (k == representatives.size()) representatives.emplace_back(slot, dead);

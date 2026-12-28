@@ -1306,12 +1306,15 @@ int text_suite() {
     CHECK_EQ(split(run, "a").size(), run.size() + 1);
     // The time of a search stays linear in the text for these as well.
     const std::string middle = std::string(1u << 14, 'a') + "b" + std::string(1u << 14, 'a');
+    const std::string late = std::string(1u << 14, 'a') + "baaa";
     const auto before = std::chrono::steady_clock::now();
     for (int i = 0; i < 8; ++i) {
-        CHECK(neura_k_text_contains(text(run), text(middle)) == 0);
-        CHECK_EQ(index_of(run, middle), -1);
-        CHECK_EQ(count_of(run, middle), 0);
-        CHECK_EQ(replaced(run, middle, "x"), run);
+        for (const auto& needle : {middle, late}) {
+            CHECK(neura_k_text_contains(text(run), text(needle)) == 0);
+            CHECK_EQ(index_of(run, needle), -1);
+            CHECK_EQ(count_of(run, needle), 0);
+            CHECK_EQ(replaced(run, needle, "x"), run);
+        }
     }
     CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(20));
     return failures;

@@ -5480,6 +5480,30 @@ NEURA_TEST(tier3, a_switch_on_the_top_bit_is_a_branch_on_a_comparison_with_zero)
     }
 }
 
+NEURA_TEST(tier3, a_top_bit_beside_another_lane_is_no_sign_test) {
+    // As in a word turned left by one, whose first lane is the top bit.
+    Ir ir(1);
+    const auto head = ir.block(1), yes = ir.block(2), no = ir.block(3);
+    const auto entry = ir.entry(1, head);
+    t3::Inst lanes;
+    lanes.op = t3::Op::Gather;
+    lanes.type = {t3::Type::Int, 2};
+    lanes.imm = 2;
+    lanes.extra = static_cast<std::uint32_t>(ir.f.extras.size());
+    lanes.count = 4;
+    for (const std::uint32_t v : {entry.slot[0], 31U, entry.slot[0], 0U}) ir.f.extras.push_back(v);
+    const auto turned = ir.add(head, lanes);
+    ir.branch(head, ir.lift(head, Opcode::Equal, false, turned, ir.konst(head, 1, 2), false, t3::none, 2), yes, no);
+    ir.deopt(yes, entry.counter, ir.state(2, entry.counter));
+    ir.deopt(no, entry.counter, ir.state(3, entry.counter));
+    ir.finish();
+    ir.expect_valid("before");
+    d3::simplify(ir.f, ir.counts);
+    ir.expect_valid("after");
+    check(ir.f.insts[turned].op == t3::Op::Gather && ir.f.insts[turned].imm == 2, "both lanes are left");
+    check_equal(ir.count_of("fold.sign-test"), std::uint64_t{0}, "no sign test is made of them");
+}
+
 NEURA_TEST(tier3, every_comparison_with_zero_is_a_branch_on_a_comparison) {
     if (!programs_run() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "sign-tests.nra"});

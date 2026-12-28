@@ -541,17 +541,28 @@ std::uint32_t index_input(const Function& f, std::uint32_t index) {
 }
 
 class Analysis {
+    struct Work {
+        std::uint32_t id, node, block;
+    };
+
+    struct History {
+        std::uint8_t growth = 0;
+        bool fixed = false;
+    };
+
 public:
     Analysis(const Function& f, const Cfg& cfg) : f_(f), cfg_(cfg) {}
 
     // False when the intervals did not settle: none of them may be used.
     bool run() {
         if (f_.insts.size() > 60000) return false;
-        build_facts();
+        std::vector<Work> pending;
+        pending.reserve(f_.insts.size());
+        build_facts(pending);
         base_.assign(f_.insts.size(), bottom_range());
-        grown_.assign(f_.insts.size(), 0);
+        std::vector<History> history(f_.insts.size());
         for (unsigned round = 0; round < 80; ++round) {
-            if (!sweep()) return true;
+            if (!sweep(pending, history, round == 0)) return true;
         }
         return false;
     }
@@ -667,7 +678,25 @@ private:
         return static_cast<std::uint32_t>(nodes_.size() - 1);
     }
 
-    void build_facts() {
+    // A true conjunction or a false disjunction fixes both inputs.
+    // Only follow this implication, with a bounded walk even if the input
+    // is shared by many tests. Neither input is fixed on the other arm.
+    std::uint32_t condition(std::uint32_t parent, std::uint32_t v, bool sense, unsigned depth = 0) {
+        if (v == none) return parent;
+        const auto& in = f_.insts[v];
+        if (is_compare(f_, v)) {
+            // An induction exit's strict order belongs to its own true edge.
+            if (depth != 0 && in.guard != none) return parent;
+            return push(parent, v, sense);
+        }
+        if (depth == 4 || in.op != Op::Lift) return parent;
+        if (in.lifted.op == lift::Opcode::Not) return condition(parent, in.operands[0], !sense, depth + 1);
+        if (in.lifted.op != (sense ? lift::Opcode::And : lift::Opcode::Or)) return parent;
+        parent = condition(parent, in.operands[0], sense, depth + 1);
+        return condition(parent, in.operands[1], sense, depth + 1);
+    }
+
+    void build_facts(std::vector<Work>& pending) {
         const auto n = f_.blocks.size();
         fin_.assign(n, none);
         fout_.assign(n, none);
@@ -680,17 +709,18 @@ private:
                 const auto& xb = f_.blocks[x];
                 if (cfg_.reachable(x) && xb.succs.size() == 2 && xb.succs[0] != xb.succs[1] && !xb.insts.empty()) {
                     const auto& last = f_.insts[xb.insts.back()];
-                    if (last.op == Op::Branch && is_compare(f_, last.operands[0])) {
-                        node = push(fout_[x], last.operands[0], xb.succs[0] == b);
-                    }
+                    if (last.op == Op::Branch) node = condition(fout_[x], last.operands[0], xb.succs[0] == b);
                 }
             }
             fin_[b] = node;
             for (const auto id : block.insts) {
                 const auto& in = f_.insts[id];
-                if (in.op == Op::Guard && is_compare(f_, in.operands[0])) {
+                if (in.op == Op::Guard) {
+                    if (!is_compare(f_, in.operands[0])) continue;
                     node = push(node, in.operands[0], true);
                     guard_node_[id] = node;
+                } else if (tracked(in)) {
+                    pending.push_back({id, node, b});
                 }
             }
             fout_[b] = node;
@@ -714,32 +744,43 @@ private:
         refine_by(rel, is_signed, w, r, o, declared_width(f_, v), declared_width(f_, other));
     }
 
-    // One pass over every value; whether any interval changed.
-    bool sweep() {
+    // A fact about an operand can change its interval when the other
+    // side of the comparison changes. The mask may give a false positive.
+    bool has_fact(std::uint32_t v, std::uint32_t node) const {
+        return node != none && (nodes_[node].operands & bit(v));
+    }
+
+    // Keep the original order and widening schedule. After the first
+    // sweep a full interval cannot grow. A non-phi transfer whose input
+    // ranges are already fixed cannot add any more values either.
+    // Only a phi reads ranges outside the instruction's operand array.
+    bool sweep(std::vector<Work>& pending, std::vector<History>& history, bool first) {
         bool changed = false;
-        for (const auto b : cfg_.rpo) {
-            auto node = fin_[b];
-            for (const auto id : f_.blocks[b].insts) {
-                const auto& in = f_.insts[id];
-                if (in.op == Op::Guard) {
-                    node = after(node, id);
-                    continue;
-                }
-                if (!tracked(in)) continue;
-                Range next = transfer(id, in, node, b);
-                const auto w = in.type.width;
-                if (next.bottom || next == base_[id]) continue;
-                Range joined = join(base_[id], next);
-                if (in.op == Op::Phi && !base_[id].bottom && joined != base_[id]) {
-                    if (grown_[id] >= 2) joined = widen(base_[id], joined, w);
-                    ++grown_[id];
-                }
-                if (joined != base_[id]) {
-                    base_[id] = joined;
-                    changed = true;
-                }
+        std::size_t keep = 0;
+        for (const auto [id, node, block] : pending) {
+            const auto& in = f_.insts[id];
+            const auto w = in.type.width;
+            const auto next = transfer(in, node, block);
+            auto& value = history[id];
+            if (first) {
+                const auto fixed = [&](std::uint32_t v) {
+                    return v == none || (history[v].fixed && !has_fact(v, node));
+                };
+                value.fixed = next == top(w) || (in.op != Op::Phi && std::ranges::all_of(in.operands, fixed));
+                if (!value.fixed) pending[keep++] = {id, node, block};
+            }
+            if (next.bottom || next == base_[id]) continue;
+            Range joined = join(base_[id], next);
+            if (in.op == Op::Phi && !base_[id].bottom && joined != base_[id]) {
+                if (value.growth >= 2) joined = widen(base_[id], joined, w);
+                ++value.growth;
+            }
+            if (joined != base_[id]) {
+                base_[id] = joined;
+                changed = true;
             }
         }
+        if (first) pending.resize(keep);
         return changed;
     }
 
@@ -748,13 +789,13 @@ private:
         if (!tracked(in)) return top(64);
         Range r = base_[v];
         if (r.bottom) return r;
-        for (auto n = node; n != none && !r.bottom && (nodes_[n].operands & bit(v)); n = nodes_[n].parent) {
+        for (auto n = node; !r.bottom && has_fact(v, n); n = nodes_[n].parent) {
             apply(nodes_[n], v, r);
         }
         return r;
     }
 
-    Range transfer(std::uint32_t id, const Inst& in, std::uint32_t node, std::uint32_t block) const {
+    Range transfer(const Inst& in, std::uint32_t node, std::uint32_t block) const {
         const auto w = in.type.width;
         switch (in.op) {
         case Op::Const: return exact(w, in.imm);
@@ -790,7 +831,6 @@ private:
         }
         default: return top(w);
         }
-        (void)id;
     }
 
     // The result of a lifted instruction on operands in these ranges, on
@@ -814,7 +854,6 @@ private:
     const Function& f_;
     const Cfg& cfg_;
     std::vector<Range> base_;
-    std::vector<std::uint8_t> grown_;
     std::vector<Node> nodes_;
     std::vector<std::uint32_t> fin_;
     std::vector<std::uint32_t> fout_;

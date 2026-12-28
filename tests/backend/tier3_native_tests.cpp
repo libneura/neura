@@ -1907,6 +1907,90 @@ NEURA_TEST(tier3, a_caller_omits_dead_slots_unless_its_inlined_callee_can_show_t
     check(needed != 0, "such a caller names a slot that is read after the call");
 }
 
+// A value may be spilled into its own frame slot while a later instruction
+// shows the frame. A state that omits the slot says nothing of the value there,
+// so the slot is no home for a value that is live at that instruction. No run's
+// output depends on it, so the lowered code is asked.
+NEURA_TEST(tier3, an_omitted_slot_is_no_home_of_a_live_value) {
+    using LowerKind = jit::native::Kind;
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
+    std::size_t omitted = 0;
+    for (const std::string file : {"append-runs.nra", "call-assignments.nra", "carried.nra", "resumed-slots.nra", "slices.nra"}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / file});
+        auto options = machine_options();
+        options.native_after = 20;
+        nvm::TierCache cache(image, options);
+        const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+        for (int i = 0; i < 2; ++i) run_at(image, 2, &cache, {"30", "7"}, serial);
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+            if (!resolved.region) continue;
+            const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+            if (!code) continue;
+            const auto& ir = code->function_entry ? code->function_entry->ir : code->ir;
+            for (const auto& unit : jit::native::entry_units(ir)) {
+                auto lowered = jit::native::lower(ir, unit);
+                jit::native::undo_on_overflow(ir, lowered);
+                const auto& fn = lowered.function;
+                using Live = std::set<std::uint32_t>;
+                std::vector<Live> live_in(fn.blocks.size());
+                const auto walk = [&](std::uint32_t b, const auto& at) {
+                    const auto& block = fn.blocks[b];
+                    Live live;
+                    for (const auto s : block.succs) {
+                        live.insert(live_in[s].begin(), live_in[s].end());
+                        const auto& preds = fn.blocks[s].preds;
+                        const auto k = static_cast<std::size_t>(std::ranges::find(preds, b) - preds.begin());
+                        for (const auto& phi : fn.blocks[s].phis) live.insert(phi.inputs.at(k).id);
+                    }
+                    for (auto i = block.insts.size(); i > 0; --i) {
+                        const auto& inst = block.insts[i - 1];
+                        const auto after = live;
+                        for (const auto& def : inst.defs) live.erase(def.vreg.id);
+                        for (const auto& use : inst.uses) live.insert(use.vreg.id);
+                        for (const auto& use : inst.state_uses) live.insert(use.vreg.id);
+                        at(inst, live);
+                        at(inst, after);
+                    }
+                    for (const auto& phi : block.phis) live.erase(phi.def.id);
+                    return live;
+                };
+                for (bool changed = true; changed;) {
+                    changed = false;
+                    for (auto b = static_cast<std::uint32_t>(fn.blocks.size()); b > 0; --b) {
+                        auto live = walk(b - 1, [](const auto&, const Live&) {});
+                        if (live == live_in[b - 1]) continue;
+                        live_in[b - 1] = std::move(live);
+                        changed = true;
+                    }
+                }
+                for (std::uint32_t b = 0; b < fn.blocks.size(); ++b) {
+                    walk(b, [&](const auto& inst, const Live& live) {
+                        const auto& step = lowered.steps[inst.opcode];
+                        const bool runs_reference = step.kind == LowerKind::Helper || step.kind == LowerKind::Call;
+                        if (!runs_reference && step.kind != LowerKind::WriteBack && step.kind != LowerKind::AllocObject &&
+                            step.kind != LowerKind::Append && step.kind != LowerKind::FastOp) {
+                            return;
+                        }
+                        auto s = runs_reference ? ir.insts[step.inst].state : step.state;
+                        if (s == t3::none) return;
+                        while (ir.states[s].caller != t3::none) s = ir.states[s].caller;
+                        const auto& slots = ir.states[s].slots;
+                        omitted += std::ranges::count_if(slots, [](const auto& slot) { return slot.kind == t3::StateSlot::Kind::Dead; }) != 0;
+                        for (const auto v : live) {
+                            const auto home = fn.spill_home[v];
+                            if (home < 0) continue;
+                            check(slots.at(static_cast<std::size_t>(home)).kind != t3::StateSlot::Kind::Dead,
+                                  file + ": slot " + std::to_string(home) + " is omitted and the home of a live value");
+                        }
+                    });
+                }
+            }
+        }
+    }
+    check(omitted != 0, "an instruction that shows the frame omits a slot");
+}
+
 // A checked sum in a loop is made in place: its state no longer names the old
 // sum, which the stub of the overflow computes from the wrapped one. The runs
 // overflow by one, where the interpreter traps again only with the exact old

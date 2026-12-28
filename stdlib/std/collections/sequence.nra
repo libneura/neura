@@ -171,7 +171,7 @@ export let Sequence = module (
             last pull = next;
             last done = cell.of<bool>(false);
             last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            return queued<T>(buffer, new func(request: Pull) -> bool {
                 if (done.value) {
                     return false;
                 }
@@ -194,7 +194,7 @@ export let Sequence = module (
             last pull = next;
             last started = cell.of<bool>(false);
             last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            return queued<T>(buffer, new func(request: Pull) -> bool {
                 if (!started.value) {
                     started.value = true;
                     while (more(Pull.Next)) {
@@ -381,7 +381,7 @@ export let Sequence = module (
             last pull = next;
             last seen = hash_set.create<T>();
             last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            return queued<T>(buffer, new func(request: Pull) -> bool {
                 while (more(Pull.Next)) {
                     last value = pull(Pull.Next);
                     if (seen.add(value)) {
@@ -642,6 +642,23 @@ export let Sequence = module (
         /// @brief Names the iterator.
         export override let to_string = func -> string => "SequenceIterator";
     );
+
+    /// @brief A sequence of the elements that `refill` appends to `waiting`, at
+    /// most one at a time unless a callback asks this sequence for elements.
+    /// next takes its element out, so none is held longer. `refill` returns
+    /// whether it appended one.
+    let queued = func<U>(waiting: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
+        return new Sequence<U>(new func(request: Pull) -> bool {
+            return waiting.length > 0 || refill(Pull.Next);
+        }, new func(request: Pull) -> U {
+            if (waiting.length == 0 && !refill(Pull.Next)) {
+                trap_with_message("no such element");
+            }
+            last value = waiting[0];
+            waiting.remove_at(0);
+            return value;
+        }, Pull.Next);
+    };
 
     /// @brief A sequence whose elements come from `buffer`, which `refill` appends
     /// to when it is used up. `refill` returns false at the end and true only

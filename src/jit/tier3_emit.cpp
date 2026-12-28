@@ -159,13 +159,10 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
     if (!t3::inline_overwrites(f.variant) || f.check_heap || std::getenv("NEURA_TIER3_COUNTS")) return;
     if (std::none_of(l.steps.begin(), l.steps.end(), [](const auto& s) { return s.kind == Kind::AllocObject; })) return;
     auto& fn = l.function;
-    std::vector<unsigned> uses(fn.vreg_count);
+    const auto uses = use_counts(fn);
     std::vector<bool> zero(fn.vreg_count);
     for (const auto& b : fn.blocks) {
-        for (const auto& phi : b.phis) for (const auto& v : phi.inputs) ++uses[v.id];
         for (const auto& i : b.insts) {
-            for (const auto& u : i.uses) ++uses[u.vreg.id];
-            for (const auto& u : i.state_uses) ++uses[u.vreg.id];
             const auto& s = l.steps[i.opcode];
             if (s.kind == Kind::Const && s.imm == 0 && i.defs.size() == 1)
                 zero[i.defs[0].vreg.id] = true;
@@ -399,8 +396,13 @@ public:
                 if (flushes_[b] && j + 1 == block.insts.size()) materialize();
                 for (const auto& move : ia.before) emit_move(move);
                 next_ = j + 1 < block.insts.size() ? &l_.steps[block.insts[j + 1].opcode] : nullptr;
-                emit(block.insts[j], ia);
-                for (const auto& move : ia.after) emit_move(move);
+                if (next_ && next_->kind == Kind::Lift && !(flushes_[b] && j + 2 == block.insts.size()) &&
+                    emit_element_arithmetic(block.insts[j], ia, block.insts[j + 1], allocated.insts[j + 1])) {
+                    ++j;
+                } else {
+                    emit(block.insts[j], ia);
+                }
+                for (const auto& move : allocated.insts[j].after) emit_move(move);
             }
             if (block.succs.size() == 1) {
                 if (blocks[block.succs[0]].preds.size() > 1) materialize();
@@ -500,6 +502,7 @@ private:
     std::uint32_t block_ = 0;
     // The step after the one being emitted, in the same block.
     const Step* next_ = nullptr;
+    std::vector<unsigned> element_uses_;
     // Block steps counted but not yet added to r12 (design 4.1: one add per
     // straight-line run): C is r12 + pending_.
     std::uint64_t pending_ = 0;
@@ -7457,6 +7460,51 @@ private:
         a_.ucomis(prec, xmm(a), b_constant ? XmmRm(constant(step.b_value)) : xmm_rm(ia.uses.at(1)));
     }
 
+    // Fold after register allocation so grouped loops still see every
+    // load. With no moves in between, the base and index still name
+    // the checked address. Preserve the load if another instruction,
+    // phi or frame state also needs the value.
+    bool emit_element_arithmetic(const mir::Inst& load, const mir::InstAllocation& ia,
+                                 const mir::Inst& use, const mir::InstAllocation& arithmetic) {
+        const auto& s = l_.steps[load.opcode];
+        if (s.kind != Kind::LoadElement || !s.b_constant || s.from_entry || count_operations_ ||
+            !ia.after.empty() || !arithmetic.before.empty() || load.defs[0].vreg.cls != mir::RegClass::Xmm ||
+            use.uses.size() != 2 || use.uses[1].vreg.id != load.defs[0].vreg.id) return false;
+        const auto& ir = f_.insts[next_->inst];
+        const auto& in = ir.lifted;
+        if (in.op != Opcode::FloatAdd && in.op != Opcode::FloatSubtract &&
+            in.op != Opcode::FloatMultiply && in.op != Opcode::FloatDivide) return false;
+        if (!((in.format == lift::FloatType::Binary64 && s.imm == 8) ||
+              (in.format == lift::FloatType::Binary32 && s.imm == 4))) return false;
+        if (element_uses_.empty()) element_uses_ = use_counts(l_.function);
+        if (element_uses_[load.defs[0].vreg.id] != 1) return false;
+        const auto at = Mem::at(gpr(ia.uses[0]), gpr(ia.uses[1]), static_cast<unsigned>(s.imm), 0);
+        float_arithmetic(ir, *next_, arithmetic, XmmRm(at));
+        return true;
+    }
+
+    void float_arithmetic(const t3::Inst& ir, const Step& step, const mir::InstAllocation& ia, XmmRm b) {
+        const auto& in = ir.lifted;
+        const bool dbl = in.format == lift::FloatType::Binary64;
+        const auto prec = dbl ? Prec::dbl : Prec::single;
+        const unsigned width = dbl ? 64 : 32;
+        const auto d = xmm(ia.defs.at(0));
+        const auto op = in.op == Opcode::FloatAdd        ? x64::Fp::add
+                        : in.op == Opcode::FloatSubtract ? x64::Fp::sub
+                        : in.op == Opcode::FloatMultiply ? x64::Fp::mul
+                                                         : x64::Fp::div;
+        // Without AVX the allocation gives `a` the result's register. The
+        // operands keep their order: it decides the payload of a NaN.
+        const auto a = xmm(ia.uses.at(0));
+        if (a == d) a_.arith(op, prec, d, b);
+        else a_.arith(op, prec, d, a, b);
+        // ADDSS and its peers preserve the high lanes of their left
+        // input. A binary32 arithmetic result is a zero-extended word.
+        if (!dbl && step.a_width > 32) a_.andpd(d, constant(0xFFFFFFFFULL));
+        // The hardware's NaN stays only in a Deferred result.
+        if ((ir.flags & t3::Deferred) == 0) canonicalize(d, width);
+    }
+
     // A Lift whose operands or result are floats in XMM registers (design
     // 7.1), each the scalar SSE2 form of lift::evaluate_float, or its AVX form with
     // a separate result.
@@ -7466,7 +7514,6 @@ private:
         const auto& in = ir.lifted;
         const bool dbl = in.format == lift::FloatType::Binary64;
         const auto prec = dbl ? Prec::dbl : Prec::single;
-        const unsigned width = dbl ? 64 : 32;
         const auto b = [&]() -> XmmRm {
             if (shape.b == LiftShape::Use::Immediate) return XmmRm(constant(step.b_value));
             return xmm_rm(ia.uses.at(1));
@@ -7476,21 +7523,7 @@ private:
         case Opcode::FloatSubtract:
         case Opcode::FloatMultiply:
         case Opcode::FloatDivide: {
-            const auto d = xmm(ia.defs.at(0));
-            const auto op = in.op == Opcode::FloatAdd        ? x64::Fp::add
-                            : in.op == Opcode::FloatSubtract ? x64::Fp::sub
-                            : in.op == Opcode::FloatMultiply ? x64::Fp::mul
-                                                             : x64::Fp::div;
-            // Without AVX the allocation gives `a` the result's register. The
-            // operands keep their order: it decides the payload of a NaN.
-            const auto a = xmm(ia.uses.at(0));
-            if (a == d) a_.arith(op, prec, d, b());
-            else a_.arith(op, prec, d, a, b());
-            // ADDSS and its peers preserve the high lanes of their left
-            // input. A binary32 arithmetic result is a zero-extended word.
-            if (!dbl && step.a_width > 32) a_.andpd(d, constant(0xFFFFFFFFULL));
-            // The hardware's NaN stays only in a Deferred result.
-            if ((ir.flags & t3::Deferred) == 0) canonicalize(d, width);
+            float_arithmetic(ir, step, ia, b());
             return;
         }
         case Opcode::FloatNegate:

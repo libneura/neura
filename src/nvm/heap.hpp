@@ -50,10 +50,10 @@
 // tell AddressSanitizer which part of a list's buffer holds elements, with
 // __sanitizer_annotate_contiguous_container, so that an access in the spare
 // capacity [count, capacity) is reported as a container overflow. Only the
-// heap writes a list's count, so only the heap annotates. Machine code and the
-// Tier 3 interpreter's inline append write it themselves, and would leave the
-// annotation behind the count: run with NEURA_TIER3=off and --jit=off (the
-// Tier 3 interpreter returns to this heap's append under the option).
+// heap annotates, so only the heap may write a list's count. Machine code that
+// appends inline would leave the annotation behind the count, but it does so
+// only where native_allocation() holds, which is false in every ASan build.
+// The Tier 3 interpreter returns to this heap's append under the option.
 #if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
 #undef NEURA_HEAP_ANNOTATE_LISTS
 #endif

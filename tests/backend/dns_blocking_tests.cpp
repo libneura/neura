@@ -65,6 +65,13 @@ extern "C" int __wrap_poll(pollfd* fds, nfds_t n, int timeout) {
     return result;
 }
 
+// What poll() is where the compiler knows the size of the list (glibc's
+// _FORTIFY_SOURCE), as in a sanitizer build.
+extern "C" int __wrap___poll_chk(pollfd* fds, nfds_t n, int timeout, std::size_t room) {
+    check(n <= room / sizeof(pollfd), "poll past its list");
+    return __wrap_poll(fds, n, timeout);
+}
+
 template<typename Ready>
 void until(Ready ready) {
     const auto limit = BlockingPool::Clock::now() + 2s;

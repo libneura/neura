@@ -25,7 +25,7 @@ struct BlockingPool::Job {
 
     // Requires mutex. Store a terminal bit independently of Result, since
     // taking the answer must not reopen a cancelled/consumed job.
-    void publish(Outcome outcome, std::optional<HostCompletion> answer = std::nullopt) {
+    void publish(Outcome outcome, std::optional<HostCompletion>&& answer = std::nullopt) {
         if (settled) return;
         result.emplace(Result{outcome, std::move(answer)});
         settled = true;

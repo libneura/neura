@@ -1,0 +1,138 @@
+// Element accesses around ops that change the list (docs/design/MemorySafety031.md,
+// gap 31, and the verifier's rule V16): a length, a data pointer and a storage
+// width read before an append or a removal are not the list's after it. The
+// first argument picks the case, the second the number of turns.
+// tests/backend/tier3_heap_tests.cpp runs each case in tier 3 against tier 0.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let ListState = module:program.Entry (
+    // The length before an append and the length after it, as values.
+    let lengths = func(n: int32) -> int64 {
+        let items: List<int64> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            let before = items.length;
+            items.append((i as int64) * 7);
+            let after = items.length;
+            sum = sum * 3 % 1000003 + (after as int64) * 5 + (before as int64);
+        }
+        return sum;
+    };
+
+    // The length before an append is the index of the appended element.
+    let appended = func(n: int32) -> int64 {
+        let items: List<int64> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            let before = items.length;
+            items.append((i as int64) * 7);
+            sum = (sum * 3 + items[before]) % 1000003;
+        }
+        return sum;
+    };
+
+    // The last turn reads at the length the list had before the removal.
+    let removed = func(n: int32) -> int64 {
+        let items: List<int64> = new;
+        for (let i = 0; i < 8; i = i + 1) {
+            items.append((i as int64) + 100);
+        }
+        let sum: int64 = 0;
+        for (let i = 0; i < n; i = i + 1) {
+            items.append(7);
+            let top = items.length - 1;
+            sum = (sum + items[top]) % 1000003;
+            items.remove_at(0);
+            sum = sum * 1000 % 1000003 + items[top - 1 + i / (n - 1)];
+        }
+        return sum;
+    };
+
+    // Loops whose head reads an element of a narrow list or array: loop
+    // inversion copies the head, and the storage width stays one read.
+    let head_reads = func(n: int32) -> int64 {
+        let bytes: List<uint8> = new;
+        let halves: List<uint16> = new;
+        let words: List<int32> = new;
+        let flat: uint8[] = [5, 4, 3, 2, 1, 6, 7, 8, 0];
+        for (let i = 0; i < 64; i = i + 1) {
+            bytes.append((i % 50 + 1) as uint8);
+            halves.append((i * 300 + 1) as uint16);
+            words.append(i * 70000 + 1);
+        }
+        bytes.append(0);
+        halves.append(0);
+        words.append(0);
+        let sum: int64 = 0;
+        for (let round = 0; round < n; round = round + 1) {
+            let i = 0;
+            while (bytes[i] != 0) {
+                sum = sum + (bytes[i] as int64);
+                i = i + 1;
+            }
+            i = 0;
+            while (halves[i] != 0) {
+                sum = sum + (halves[i] as int64);
+                i = i + 1;
+            }
+            i = 0;
+            while (words[i] != 0) {
+                sum = sum + (words[i] as int64);
+                i = i + 1;
+            }
+            i = 0;
+            while (flat[i] != 0) {
+                sum = sum + (flat[i] as int64);
+                i = i + 1;
+            }
+            i = 0;
+            while (i < bytes.length && bytes[i] < 40) {
+                bytes[i] = bytes[i];
+                i = i + 1;
+            }
+            sum = sum % 1000003;
+        }
+        return sum;
+    };
+
+    // The bytes of a text parameter, whose width is a constant.
+    let bytes_of = func(text: string, n: int32) -> int64 {
+        let sum: int64 = 0;
+        for (let round = 0; round < n; round = round + 1) {
+            let i = 0;
+            while (text.byte_at(i) != 33) {
+                sum = (sum * 5 + (text.byte_at(i) as int64)) % 1000003;
+                i = i + 1;
+            }
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kind = "lengths";
+        let turns = 3000;
+        if (args.length > 0) {
+            kind = args[0];
+        }
+        if (args.length > 1) {
+            turns = result.value_or<int32>(int32s.parse(args[1]), 3000);
+        }
+        let value: int64 = 0;
+        if (kind == "lengths") {
+            value = lengths(turns);
+        } else if (kind == "appended") {
+            value = appended(turns);
+        } else if (kind == "removed") {
+            value = removed(turns);
+        } else if (kind == "head-reads") {
+            value = head_reads(turns / 10);
+        } else if (kind == "bytes") {
+            value = bytes_of("a text of some length!", turns);
+        }
+        console.print_line(kind + " " + value.to_string());
+        return program.ExitCode.Ok;
+    };
+);

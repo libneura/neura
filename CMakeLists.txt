@@ -78,10 +78,11 @@ endif()
 configure_file(src/cli/version.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/neura/version.hpp" @ONLY)
 
 # With AddressSanitizer, tell it which part of a list buffer holds elements
-# (docs/design/MemorySafety031.md, gap 6); the Tier 3 native code and its
-# interpreter write a list's count themselves, so such a run needs --jit=off
-# and NEURA_TIER3=off. Off by default and in every release build.
-option(NEURA_HEAP_ANNOTATE_LISTS "Mark the spare capacity of NVM list buffers as unaddressable under AddressSanitizer (run with --jit=off and NEURA_TIER3=off)" OFF)
+# (docs/design/MemorySafety031.md, gap 6). Only the heap marks it. Machine
+# code can append without the heap, but not in an AddressSanitizer build
+# (Heap::native_allocation()), so every tier can run. Off by default and in
+# every release build.
+option(NEURA_HEAP_ANNOTATE_LISTS "Mark the spare capacity of NVM list buffers as unaddressable under AddressSanitizer" OFF)
 if(NEURA_HEAP_ANNOTATE_LISTS)
     add_compile_definitions(NEURA_HEAP_ANNOTATE_LISTS=1)
 endif()
@@ -93,6 +94,10 @@ endif()
 # heap must see the same setting, so it applies to the whole build.
 option(NEURA_HEAP_POOL_UNDER_SANITIZERS "Keep the NVM heap's size-class pool under AddressSanitizer" OFF)
 if(NEURA_HEAP_POOL_UNDER_SANITIZERS)
+    if(NEURA_HEAP_ANNOTATE_LISTS)
+        message(FATAL_ERROR "NEURA_HEAP_ANNOTATE_LISTS and NEURA_HEAP_POOL_UNDER_SANITIZERS are not tested together: "
+            "the pool marks its free blocks itself")
+    endif()
     add_compile_definitions(NEURA_HEAP_POOL_UNDER_SANITIZERS=1)
 endif()
 
@@ -1638,7 +1643,8 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(neura_dns_blocking_tests tests/backend/dns_blocking_tests.cpp)
     target_link_libraries(neura_dns_blocking_tests PRIVATE neura_nvm Threads::Threads)
     target_include_directories(neura_dns_blocking_tests PRIVATE src)
-    target_link_options(neura_dns_blocking_tests PRIVATE -Wl,--wrap=getaddrinfo -Wl,--wrap=connect -Wl,--wrap=poll)
+    target_link_options(neura_dns_blocking_tests PRIVATE -Wl,--wrap=getaddrinfo -Wl,--wrap=connect
+        -Wl,--wrap=poll -Wl,--wrap=__poll_chk)
     neura_target_defaults(neura_dns_blocking_tests)
     add_test(NAME nvm-dns-blocking COMMAND neura_dns_blocking_tests)
 
@@ -4694,7 +4700,8 @@ if(BUILD_TESTING AND NEURA_SDK)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NEURA_ENABLE_SERVER_TLS)
         add_executable(neura_tls_resolver_deadline_tests tests/backend/tls_resolver_deadline_tests.cpp)
         target_link_libraries(neura_tls_resolver_deadline_tests PRIVATE neura_nvm neura_openssl)
-        target_link_options(neura_tls_resolver_deadline_tests PRIVATE -Wl,--wrap=getaddrinfo)
+        target_link_options(neura_tls_resolver_deadline_tests PRIVATE -Wl,--wrap=getaddrinfo
+            -Wl,--wrap=pthread_create -Wl,--wrap=pthread_cond_clockwait -Wl,--wrap=_ZNSt6chrono3_V212steady_clock3nowEv)
         neura_target_defaults(neura_tls_resolver_deadline_tests)
         add_test(NAME tls-resolver-deadline COMMAND neura_tls_resolver_deadline_tests)
         set_tests_properties(tls-resolver-deadline PROPERTIES TIMEOUT 10)

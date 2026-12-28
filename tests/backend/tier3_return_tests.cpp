@@ -587,23 +587,24 @@ NEURA_TEST(tier3, native_code_is_made_for_an_entry_that_runs_often) {
 NEURA_TEST(tier3, native_code_that_goes_on_keeps_the_interval_between_clock_reads) {
     // The deadline passes while the program's first request is answered. The
     // run stops at the next clock read, at most an interval after the one
-    // before the request, and at the same step as at tier 0.
+    // before the request, and at the same step as at tier 0. The request's
+    // clock stands still until then, however long the code before takes to make.
     const auto image = returns_image(environment);
-    const auto now = [] {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    };
     nvm::TierCache cache(image, options_for(Tier3::Native));
     for (int i = 0; i < 3; ++i) run_captured(image, limits_at(2, &cache), std::nullopt, {"mutual", "400", "3"});
     const std::atomic<bool> cancelled{false};
     const auto stopped_after = [&](std::uint8_t tier, const Arguments& arguments) {
         auto limits = limits_at(tier, tier == 0 ? nullptr : &cache);
         limits.request_cancelled = &cancelled;
-        limits.request_deadline = now() + 300'000'000;
+        std::int64_t time = 0;
+        const std::function<std::int64_t()> clock = [&] { return time; };
+        limits.request_deadline = 1;
+        limits.request_clock = &clock;
         nvm::Execution execution(image, arguments, limits);
         const auto event = execution.advance();
         check(event.kind == nvm::Event::Kind::HostRequest, "the program's first request");
         const auto requested = execution.steps();
-        while (now() <= limits.request_deadline) {}
+        time = limits.request_deadline;
         execution.complete(nvm::HostCompletion::ok());
         std::string error;
         try {
@@ -981,6 +982,31 @@ NEURA_TEST(tier3, the_steps_before_the_last_return_are_counted_once) {
         for (const std::uint64_t steps : {7, 8, 9}) {
             pair.compare(label + " with " + std::to_string(steps) + " steps", {},
                          [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    }
+}
+
+// Native frames are written to the run's stack only where something reads
+// it. Here many are at once: more than the stack has headers for at first,
+// each with its own block and size. Tier 1 goes on in them where a step limit
+// ends native code, and a small heap has them hold the roots of a collection.
+NEURA_TEST(tier3, many_native_frames_are_written_to_the_stack_at_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-frames.nra"});
+    for (const auto& arguments : std::vector<Arguments>{{"1", "2"}, {"9", "4"}, {"40", "6"}, {"41", "1"}, {"300", "50"}}) {
+        Pair pair(image);
+        const auto label = named(arguments);
+        Captured whole;
+        for (int i = 0; i < 4; ++i) whole = pair.compare(label, arguments);
+        check(whole.result.completed, label + ": the run completes");
+        const auto stride = std::max<std::uint64_t>(1, whole.result.steps / 25) | 1;
+        for (std::uint64_t steps = whole.result.steps / 3; steps < whole.result.steps; steps += stride) {
+            pair.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        for (const auto cells : {whole.result.peak_heap_cells, whole.result.peak_heap_cells - 1,
+                                 whole.result.peak_heap_cells * 3 / 4, whole.result.peak_heap_cells / 2}) {
+            pair.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
         }
     }
 }

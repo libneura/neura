@@ -411,6 +411,7 @@ public:
         chunks();
         floats();
         guards();
+        entry_states();
         regions();
         entries();
         frame_cells();
@@ -2345,7 +2346,8 @@ private:
                 continue;
             }
             const auto& check = f_.insts[in.guard];
-            if (check.op != Op::Guard && (!element || check.op != Op::CheckIndex)) {
+            const bool proven = element && (in.flags & BoundsProven) != 0;
+            if (proven ? check.op != Op::LoadLength : check.op != Op::Guard && (!element || check.op != Op::CheckIndex)) {
                 fail("V10", at(id) + " names an invalid guard");
                 continue;
             }
@@ -2361,18 +2363,116 @@ private:
                 fail("V10", at(id) + " is not dominated by the guard that covers it");
                 continue;
             }
+            if (proven && in.op != Op::Widen && !detail::same_entry(f_, detail::element_entry(f_, in), check.operands[0])) {
+                fail("V10", at(id) + " names the length %" + std::to_string(in.guard) + " of another entry");
+            }
             if (in.op == Op::Lift && in.lifted.op == lift::Opcode::NotEqual) {
                 const auto wrong = not_equal_order(in);
                 if (!wrong.empty()) fail("V10", at(id) + " " + wrong);
             }
             if (element) {
-                const auto change = length_change_between(in.guard, id);
+                const auto change = change_between(in.guard, block_of_[id], position_[id], detail::changes_lengths);
                 if (change != none) {
                     fail("V10", at(id) + " is reached from its check %" + std::to_string(in.guard) + " through %" +
                                     std::to_string(change) + ", which may change the entry's length");
                 }
             }
         }
+    }
+
+    // --- V16: an element access uses one state of its entry ------------------------------------
+    //
+    // The data pointer and the storage width of a LoadElement or StoreElement, and the length its
+    // CheckIndex or Guard compares, are reads of one entry. On no path from one of these reads to
+    // its use lies an op that may change what it read: the length detail::changes_lengths, the
+    // data and the width also a Widen. V10 has the way on from the check to the access. An access
+    // whose check the range pass removed names the length of its proof while passes still move
+    // reads (forget_lengths). From there on it has no evidence for its bound. That rests on the
+    // passes after dead code removal: they copy heads without effects and change branches, and
+    // none carries a read across an op that may change a list. A pass that does has to keep the
+    // names. A constant width is what a Guard compared the entry's width with.
+
+    static bool moves_elements(const Inst& in) { return in.op == Op::Widen || detail::changes_lengths(in); }
+
+    void entry_states() {
+        std::vector<std::uint8_t> checked(f_.insts.size(), 0);
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if (block_of_[id] == none || !reachable(block_of_[id])) continue;
+            const bool element = in.op == Op::LoadElement || in.op == Op::StoreElement;
+            if (!element && in.op != Op::Widen) continue;
+            if (in.guard < f_.insts.size() && block_of_[in.guard] != none && !checked[in.guard]) {
+                checked[in.guard] = 1;
+                length_state(in.guard);
+            }
+            if (!element) continue;
+            const auto entry = detail::element_entry(f_, in);
+            if (entry == none) {
+                fail("V16", at(id) + " has a data pointer that is not read from an entry");
+                continue;
+            }
+            if (const auto change = change_between(in.operands[0], block_of_[id], position_[id], moves_elements); change != none) {
+                fail("V16", at(id) + " uses the data pointer %" + std::to_string(in.operands[0]) + " read before %" +
+                                std::to_string(change) + ", which may move the elements");
+            }
+            width_state(id, entry);
+        }
+    }
+
+    // The length that the CheckIndex or Guard `check` compares is still the entry's there.
+    void length_state(std::uint32_t check) {
+        const auto& in = f_.insts[check];
+        auto length = none;
+        if (in.op == Op::CheckIndex) length = in.operands[1];
+        else if (in.op == Op::Guard && in.operands[0] < f_.insts.size()) length = f_.insts[in.operands[0]].operands[1];
+        if (length >= f_.insts.size()) return;
+        if (f_.insts[length].op == Op::Lift && f_.insts[length].lifted.op == lift::Opcode::Divide) length = f_.insts[length].operands[0];
+        // V10 says what the comparison has to be.
+        if (length >= f_.insts.size() || f_.insts[length].op != Op::LoadLength) return;
+        if (const auto change = change_between(length, block_of_[check], position_[check], detail::changes_lengths); change != none) {
+            fail("V16", at(check) + " compares with the length %" + std::to_string(length) + " read before %" +
+                            std::to_string(change) + ", which may change it");
+        }
+    }
+
+    // The width the access `id` uses is the storage width of `entry`, and still is there.
+    void width_state(std::uint32_t id, std::uint32_t entry) {
+        const auto width = f_.insts[id].operands[2];
+        if (width >= f_.insts.size()) return; // V2 reports it.
+        const auto& read = f_.insts[width];
+        if (read.op == Op::LoadStorage) {
+            if (read.operands[0] != entry) {
+                fail("V16", at(id) + " uses the storage width %" + std::to_string(width) + " of another entry");
+            } else if (const auto change = change_between(width, block_of_[id], position_[id], moves_elements); change != none) {
+                fail("V16", at(id) + " uses the storage width %" + std::to_string(width) + " read before %" +
+                                std::to_string(change) + ", which may change it");
+            }
+            return;
+        }
+        if (read.op != Op::Const) {
+            fail("V16", at(id) + " has a storage width that is not read from an entry");
+            return;
+        }
+        // Storage is no wider than eight bytes, and no narrower than declared.
+        if (read.imm == 8 && f_.insts[id].imm == 8) return;
+        for (std::uint32_t g = 0; g < f_.insts.size(); ++g) {
+            const auto& guard = f_.insts[g];
+            // A text or a byte string holds bytes.
+            if (guard.op == Op::CheckKind && block_of_[g] != none && guard.operands[0] == entry && read.imm == 1 &&
+                guard.imm < f_.type_tests.size() && available(g, block_of_[id], position_[id])) {
+                const auto kind = static_cast<EntryKind>(f_.type_tests[guard.imm].kind);
+                if (kind == EntryKind::Text || kind == EntryKind::Bytes) return;
+            }
+            if (guard.op != Op::Guard || block_of_[g] == none || guard.operands[0] >= f_.insts.size()) continue;
+            const auto& compare = f_.insts[guard.operands[0]];
+            if (compare.op != Op::Lift || compare.lifted.op != lift::Opcode::Equal) continue;
+            const auto& storage = f_.insts[compare.operands[0]];
+            const auto& value = f_.insts[compare.operands[1]];
+            if (storage.op != Op::LoadStorage || storage.operands[0] != entry || value.op != Op::Const || value.imm != read.imm) continue;
+            if (available(g, block_of_[id], position_[id]) &&
+                change_between(compare.operands[0], block_of_[id], position_[id], moves_elements) == none) return;
+        }
+        fail("V16", at(id) + " has a constant storage width that no guard shows to be its entry's");
     }
 
     // What is wrong with the order that the NotEqual `in` claims through its guard, or nothing.
@@ -2449,22 +2549,22 @@ private:
                ((in.operands[0] == v && one(in.operands[1])) || (in.operands[1] == v && one(in.operands[0])));
     }
 
-    // The first op on some path from `from` to `to` (which `from` dominates)
-    // that may change an entry's length (detail::changes_lengths), or none.
+    // The first op that `changes` selects on some path from `from` to the
+    // place `to` in block `to_block` (which `from` dominates), or none.
     // A path that returns to `from`'s block passes `from` again, so within
     // one block only the ops between the two count.
-    std::uint32_t length_change_between(std::uint32_t from, std::uint32_t to) const {
+    template <typename Changes>
+    std::uint32_t change_between(std::uint32_t from, std::uint32_t to_block, std::size_t to, Changes changes) const {
         const auto from_block = block_of_[from];
-        const auto to_block = block_of_[to];
         const auto scan = [&](std::uint32_t b, std::size_t begin, std::size_t end) -> std::uint32_t {
             const auto& insts = f_.blocks[b].insts;
             for (auto k = begin; k < end && k < insts.size(); ++k) {
-                if (detail::changes_lengths(f_.insts[insts[k]])) return insts[k];
+                if (changes(f_.insts[insts[k]])) return insts[k];
             }
             return none;
         };
-        if (from_block == to_block) return scan(to_block, position_[from] + 1, position_[to]);
-        if (const auto hit = scan(to_block, 0, position_[to]); hit != none) return hit;
+        if (from_block == to_block) return scan(to_block, position_[from] + 1, to);
+        if (const auto hit = scan(to_block, 0, to); hit != none) return hit;
         std::vector<std::uint8_t> seen(f_.blocks.size(), 0);
         // A copy, not the iterator-range constructor: GCC 14 inlines that one
         // into a false -Wfree-nonheap-object warning here.

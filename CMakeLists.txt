@@ -1619,7 +1619,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     add_executable(neura_host_completion_bridge_tests
         src/nvm/reactor_wakeup.cpp src/nvm/host_completion_bridge.cpp
-        src/nvm/pending_requests.cpp tests/backend/host_completion_bridge_tests.cpp)
+        src/nvm/environment.cpp src/nvm/pending_requests.cpp tests/backend/host_completion_bridge_tests.cpp)
     target_include_directories(neura_host_completion_bridge_tests PRIVATE src)
     target_link_libraries(neura_host_completion_bridge_tests PRIVATE Threads::Threads)
     neura_target_defaults(neura_host_completion_bridge_tests)
@@ -2376,6 +2376,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
     add_executable(neura_blocking_pool_tests
         src/nvm/blocking_pool.cpp
+        src/nvm/environment.cpp
         src/nvm/pending_requests.cpp
         tests/backend/blocking_pool_tests.cpp)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2405,6 +2406,7 @@ endif()
 
 if(BUILD_TESTING AND NEURA_SDK)
     add_executable(neura_wait_source_tests
+        src/nvm/environment.cpp
         src/nvm/pending_requests.cpp
         tests/backend/wait_source_tests.cpp)
     target_include_directories(neura_wait_source_tests PRIVATE src)

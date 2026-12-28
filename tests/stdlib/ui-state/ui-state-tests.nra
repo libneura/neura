@@ -890,6 +890,27 @@ let UiStateTests = module (
             + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":null}; "
             + "commit 4 on root 1: 1 render, 1 operations; "
             + "  {\"op\":\"setText\",\"id\":10,\"value\":\"7\"}", join(host.log));
+        // Keep the first row. In the suffix the first rise follows two
+        // minima, then a new minimum starts the chosen subsequence.
+        host.clear_log();
+        root.post(4, top, false, new func() {
+            order.set(frozen.of<int32>(0, 3, 1, 2, 4, 5));
+        });
+        root.run();
+        // A decreasing suffix has no rise and keeps its last row.
+        root.post(5, top, false, new func() {
+            order.set(frozen.of<int32>(0, 5, 4, 2, 1, 3));
+        });
+        root.run();
+        test.assert_equal_string("commit 5 on root 1: 1 render, 3 operations; "
+            + "  {\"op\":\"move\",\"id\":11,\"parent\":1,\"before\":14}; "
+            + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":14}; "
+            + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":14}; "
+            + "commit 6 on root 1: 1 render, 4 operations; "
+            + "  {\"op\":\"move\",\"id\":17,\"parent\":1,\"before\":11}; "
+            + "  {\"op\":\"move\",\"id\":14,\"parent\":1,\"before\":11}; "
+            + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":11}; "
+            + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":11}", join(host.log));
         root.close();
     };
 

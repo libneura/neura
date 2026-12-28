@@ -11,8 +11,8 @@ off, interpreted and native, with programs formed without tier 3
 (NEURA_TIER_PROGRAMS=1), with every run checked against a shadow run at
 tier 1 (NEURA_TIER_CHECK=2), with native tier 3 checked by its verifier
 (NEURA_TIER3_VERIFY=1), and with native code off (NEURA_JIT=off).
-The native and the verified modes of tier 3 take --gc=auto, the others the
-serial collector.
+These modes take --gc=auto. One mode for each of tiers 0 to 3 runs again
+without a --gc option, which is the serial collector.
 
 Every image round-trips through disassemble and assemble byte for byte,
 and decompiles with and without provenance. A program with a generator
@@ -114,19 +114,24 @@ if os.name == 'nt':
 TIMEOUT = 300 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 SANITIZERS = os.environ.get('NEURA_TEST_SANITIZERS') == '1'
 # (name, environment, run options)
-MODES = [
+AUTOMATIC = [
     ('tier0', {}, ['--tier=0']),
     ('tier1', {}, ['--tier=1']),
     ('tier2-jit-off', {'NEURA_TIER3': 'off'}, ['--tier=2', '--jit=off']),
     ('tier2-jit-on', {'NEURA_TIER3': 'off'}, ['--tier=2', '--jit=on']),
     ('eager-tier3-off', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'off'}, ['--jit=on']),
     ('eager-tier3-interp', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'interp'}, ['--jit=on']),
-    ('eager-tier3-native', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native'}, ['--jit=on', '--gc=auto']),
+    ('eager-tier3-native', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native'}, ['--jit=on']),
     ('eager-programs', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER_PROGRAMS': '1'}, ['--jit=on']),
     ('eager-check2', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER_CHECK': '2'}, ['--jit=on']),
-    ('eager-verify', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native', 'NEURA_TIER3_VERIFY': '1'}, ['--jit=on', '--gc=auto']),
+    ('eager-verify', {'NEURA_TIER_EAGER': '1', 'NEURA_TIER3': 'native', 'NEURA_TIER3_VERIFY': '1'}, ['--jit=on']),
     ('eager-jit-env-off', {'NEURA_TIER_EAGER': '1', 'NEURA_JIT': 'off'}, []),
 ]
+# The collector of a run without --gc, at each tier. The program must also do
+# there what `<name>.deopt` says of the mode it repeats.
+REPEATED = ('tier0', 'tier1', 'tier2-jit-on', 'eager-tier3-native')
+MODES = [(name, environment, [*options, '--gc=auto']) for name, environment, options in AUTOMATIC]
+MODES += [(name + '-default-gc', environment, options) for name, environment, options in AUTOMATIC if name in REPEATED]
 STATS = re.compile(r'^stats: steps (\d+), peak heap cells (\d+)', re.M)
 NATIVE = re.compile(r'^tier: native programs (\d+) ', re.M)
 NATIVE_BY_DEFAULT = sys.platform.startswith('linux') and os.uname().machine in ('x86_64', 'amd64')
@@ -310,6 +315,7 @@ def main():
             status = int(status_path.read_text()) if status_path.exists() else 0
             deopt_path = expected_path.with_suffix('.deopt')
             deopt_modes = set(deopt_path.read_text().split()) if deopt_path.exists() else set()
+            deopt_modes |= {name + '-default-gc' for name in deopt_modes if name in REPEATED}
             # A mode that leaves NEURA_TIER3 unset has native tier 3 only where
             # it is the default, x86-64 Linux (docs/runtime/NVM.md); elsewhere
             # it forms no programs, so only the modes that name tier 3 expect one.
@@ -323,6 +329,7 @@ def main():
             if skip_path.exists():
                 reason, *names = skip_path.read_text().splitlines()
                 skipped = {name.strip() for name in names if name.strip()}
+                skipped |= {name + '-default-gc' for name in skipped}
                 print(f'{source.name}: skips {", ".join(sorted(skipped))}: {reason}')
             generator = YIELD.search(source.read_text()) is not None
             module = scratch / (source.name + '.nir')

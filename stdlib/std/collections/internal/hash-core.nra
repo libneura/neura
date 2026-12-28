@@ -56,6 +56,9 @@ export let HashCore = module (
     export const Empty: int = -1;
     /// @brief A previously occupied slot through which lookup continues.
     export const Tombstone: int = -2;
+    /// @brief Slot 0 of an index that a rebuild or clear() replaced. Only a search
+    /// that was in its key comparison meanwhile can still see it.
+    export const Replaced: int = -3;
     /// @brief The bit of an occupied slot that some insertion's walk went past.
     export const Passed: int = 1073741824;
     /// @brief The bits of an occupied slot that hold the entry number.
@@ -213,6 +216,7 @@ export let HashCore = module (
 
         /// @brief Rebuilds only the index when every dense entry is live.
         export let reindex = func(table_size: int) {
+            index[0] = Replaced;
             index = filled_index(hashes, table_size);
             mask = table_size - 1;
             tombstones = 0;
@@ -221,6 +225,7 @@ export let HashCore = module (
 
         /// @brief Empties the core at its initial table size.
         export let reset = func {
+            index[0] = Replaced;
             index = lists.filled<int>(initial_size, Empty);
             hashes = new;
             live = new;

@@ -424,18 +424,22 @@ export let Map = module (
                     // HashCore.EntryBits, and below Passed and Tombstone, as literals.
                     last entry = held & 1073741823;
                     if (cached[entry] == hash) {
+                        last expected = hash_table.modifications;
                         last equal = same(key, stored_keys[entry]);
-                        // The comparison may have changed this collection, so
-                        // read the slot again. A slot that lost its entry gives
-                        // a number no entry has, which is a bounds failure
-                        // where it is used.
-                        held = hash_table.index[slot];
-                        if (equal) {
-                            return held & 1073741823;
+                        if (hash_table.modifications != expected) {
+                            // The comparison changed this collection. A bounds
+                            // failure when the index was replaced (HashCore's
+                            // Replaced), else what the slot holds now.
+                            held = slots[if (slots[0] == -3) -1 else slot];
+                            if (held == -2 && !equal) {
+                                // Other walks may go on past this slot.
+                                held = 1073741824;
+                            }
                         }
-                        if (held == -2) {
-                            // Other walks may go on past this slot.
-                            held = 1073741824;
+                        if (equal) {
+                            // No entry's number when the slot lost its entry,
+                            // which is a bounds failure where it is used.
+                            return held & 1073741823;
                         }
                     }
                     if (held < 1073741824) {

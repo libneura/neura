@@ -457,6 +457,10 @@ NEURA_TEST(jit, tier_3_checked_integer_operations_match_evaluate_at_every_width_
                         extra.push_back((std::uint64_t{1} << k) + 1);
                     }
                     extra.push_back(std::uint64_t{1} << (w - 2 < 64 ? w - 2 : 0));
+                    // A 64-bit remainder masks with an immediate up to 2^30.
+                    if (w == 64) {
+                        for (const unsigned k : {31U, 32U, 33U}) extra.push_back(std::uint64_t{1} << k);
+                    }
                 }
                 sweep(in, extra, tally,
                       std::string(op == Opcode::Add ? "add" : op == Opcode::Subtract ? "subtract"

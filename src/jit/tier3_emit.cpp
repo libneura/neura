@@ -982,7 +982,9 @@ private:
                 } else if (s.kind == Kind::CompareBranch) {
                     if (block.succs.size() != 2) return;
                     const auto& op = f_.insts[s.inst].lifted;
-                    if (loop.compare) {
+                    // The match test comes after the bound test, or before
+                    // it in a loop that tests its bound at the end.
+                    if (loop.compare || (s.b_constant && i.uses.size() == 1)) {
                         if (loop.match || i.uses.size() != 1 || !s.b_constant || s.b_value > 255 ||
                             op.width < 8 || (op.op != Opcode::Equal && op.op != Opcode::NotEqual)) return;
                         loop.match = &i;
@@ -1113,8 +1115,10 @@ private:
         return true;
     }
 
-    // Write the same primitive value at a positive stride. Only the
-    // induction variable may change at the loop header. No read, helper,
+    // Write the same primitive value, a constant or one held in a register,
+    // at a positive stride. Only the induction variable may change at the
+    // loop header. Without an index check of its own the scalar turn is known
+    // to stay in bounds, and a group makes only turns that loop would make. No read, helper,
     // mutable bound, reference barrier or change of storage is allowed.
     void strided_fill(const CountedLoop& loop) {
         auto index = t3::none, next = t3::none;
@@ -1133,7 +1137,7 @@ private:
         for (unsigned j = 0; j < loop.size; ++j) {
             const auto& i = *loop.body[j];
             const auto& s = l_.steps[i.opcode];
-            if (s.kind == Kind::Const && !constant && i.defs.size() == 1 &&
+            if (s.kind == Kind::Const && !constant && value == t3::none && i.defs.size() == 1 &&
                 i.defs[0].vreg.cls == mir::RegClass::Gpr) {
                 constant = &s;
                 value = i.defs[0].vreg.id;
@@ -1141,7 +1145,9 @@ private:
                        i.uses[0].vreg.id == cursor) {
                 length = i.uses[1].vreg.id;
             } else if (s.kind == Kind::StoreElement && s.b_constant && !s.ref_write && !scale &&
-                       i.uses.size() == 3 && i.uses[1].vreg.id == cursor && i.uses[2].vreg.id == value) {
+                       i.uses.size() == 3 && i.uses[1].vreg.id == cursor &&
+                       (i.uses[2].vreg.id == value || (!constant && i.uses[2].vreg.cls == mir::RegClass::Gpr))) {
+                value = i.uses[2].vreg.id;
                 scale = static_cast<std::uint32_t>(s.imm);
                 data = i.uses[0].vreg.id;
             } else if (s.kind == Kind::Lift && i.defs.size() == 1 && !i.uses.empty()) {
@@ -1162,9 +1168,9 @@ private:
                 } else return;
             } else return;
         }
-        if (!constant || !scale || length == t3::none ||
-            (scale == 1 && constant->imm > 0xff) || (scale == 2 && constant->imm > 0xffff) ||
-            (scale == 8 && !simm32(constant->imm))) return;
+        if (!scale || value == index || value == next ||
+            (constant && ((scale == 1 && constant->imm > 0xff) || (scale == 2 && constant->imm > 0xffff) ||
+                          (scale == 8 && !simm32(constant->imm))))) return;
         if (widened != t3::none) {
             if (stride != widened) return;
             stride = source;
@@ -1172,7 +1178,9 @@ private:
         if (stride == index || length == index || data == index) return;
         const auto i = loop_register(loop, index), n = loop_register(loop, loop.limit);
         const auto len = loop_register(loop, length), p = loop_register(loop, data), step = loop_register(loop, stride);
-        if (i == scratch || n == scratch || len == scratch || p == scratch || (!fixed && step == scratch)) return;
+        const auto held = loop_register(loop, value);
+        if (i == scratch || n == scratch || p == scratch || (length != t3::none && len == scratch) ||
+            (!fixed && step == scratch) || (!constant && held == scratch)) return;
         if (i == step || i == n || i == len || i == p) return;
         if (std::getenv("NEURA_TIER_DUMP"))
             std::fprintf(stderr, "strided fill f%u head %u step %u\n", f_.function, loop.head, loop.cost);
@@ -1188,7 +1196,7 @@ private:
         below();
         a_.jcc(Cond::b, grouped);
         a_.bind(scalar);
-        cold_.push_back([this, i, n, len, p, step, fixed, scale, constant, below, grouped, scalar, loop] {
+        cold_.push_back([this, i, n, len, p, step, fixed, scale, constant, held, below, grouped, scalar, loop] {
             const auto again = a_.label();
             a_.bind(grouped);
             // In these bounds every cast, index check and checked increment
@@ -1197,8 +1205,8 @@ private:
             a_.jcc(Cond::a, scalar);
             a_.alu(Alu::cmp, S64, i, n);
             a_.jcc(Cond::a, scalar);
-            a_.alu(Alu::cmp, S64, n, len);
-            a_.jcc(loop.compare->op == Opcode::Less ? Cond::a : Cond::ae, scalar);
+            if (len != scratch) a_.alu(Alu::cmp, S64, n, len);
+            if (len != scratch) a_.jcc(loop.compare->op == Opcode::Less ? Cond::a : Cond::ae, scalar);
             if (!fixed) {
                 a_.lea(S64, scratch, Mem::at(step, -1));
                 a_.alu(Alu::cmp, S64, scratch, Imm32{0x7ffffffe});
@@ -1210,7 +1218,9 @@ private:
             group_room(loop, scalar);
             const auto width = scale == 1 ? S8 : scale == 2 ? S16 : scale == 4 ? S32 : S64;
             for (unsigned j = 0; j < group_turns; ++j) {
-                a_.mov(width, Mem::at(p, i, scale, static_cast<std::int32_t>(j * fixed * scale)), imm32(constant->imm));
+                const auto at = Mem::at(p, i, scale, static_cast<std::int32_t>(j * fixed * scale));
+                if (constant) a_.mov(width, at, imm32(constant->imm));
+                else a_.mov(width, at, held);
                 if (!fixed) a_.alu(Alu::add, S64, i, step);
             }
             if (fixed) a_.alu(Alu::add, S64, i, imm32(group_turns * fixed));
@@ -1228,8 +1238,8 @@ private:
         if (loop.loads_entry || loop.stores || head.preds.size() != 2 || loop.hit <= loop.back ||
             l_.function.blocks[loop.back].succs.size() != 1 ||
             loop.compare->op != Opcode::Less || loop.compare->width != 32 || loop.kernel != t3::none) return;
-        const auto index = loop.tested;
-        std::uint32_t data = t3::none, next = t3::none, byte = t3::none;
+        std::uint32_t index = t3::none, data = t3::none, next = t3::none, byte = t3::none;
+        auto from = t3::none;
         const auto& bound = f_.insts[loop.bound];
         if (bound.op != t3::Op::Lift || bound.lifted.op != Opcode::ConvertInteger ||
             bound.lifted.to_width != 32) return;
@@ -1241,20 +1251,23 @@ private:
             if (s.kind == Kind::Const) continue;
             if (i.defs.size() != 1) return;
             if (s.kind == Kind::LoadElement && s.imm == 1 && s.b_constant &&
-                byte == t3::none && i.uses.size() == 2 && i.uses[1].vreg.id == index) {
+                byte == t3::none && i.uses.size() == 2) {
                 const auto& load = f_.insts[s.inst];
                 const auto& pointer = f_.insts[load.operands[0]];
                 if (pointer.op != t3::Op::LoadData || pointer.operands[0] != length.operands[0]) return;
                 data = i.uses[0].vreg.id;
+                index = i.uses[1].vreg.id;
                 byte = i.defs[0].vreg.id;
             } else if (s.kind == Kind::Lift && s.b_constant && s.b_value == 1 && next == t3::none &&
-                       i.uses.size() == 1 && i.uses[0].vreg.id == index) {
+                       i.uses.size() == 1) {
                 const auto& add = f_.insts[s.inst].lifted;
                 if (add.op != Opcode::AddWrapping || add.width != 32) return;
                 next = i.defs[0].vreg.id;
+                from = i.uses[0].vreg.id;
             } else return;
         }
-        if (next == t3::none || byte == t3::none || loop.match->uses[0].vreg.id != byte) return;
+        if (next == t3::none || byte == t3::none || from != index || loop.match->uses[0].vreg.id != byte ||
+            (loop.tested != index && loop.tested != next)) return;
         bool carried = false;
         for (const auto& phi : head.phis) {
             if (phi.def.id == loop.limit || phi.def.id == data) return;

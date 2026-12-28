@@ -56,7 +56,18 @@ decompiler-behavior-scalar-equivalence 285
 lifecycle-components 281
 stdlib-net-http-proto 275
 expressions-equivalence 268
-backend-nir 268
+backend-nir-1 24  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-2 42  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-3 66  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-4 2  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-5 2  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-6 3  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-7 7  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-8 13  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-9 13  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-10 18  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-11 76  # share: the whole suite took 268 s, divided by the Release times on Linux
+backend-nir-12 2  # share: the whole suite took 268 s, divided by the Release times on Linux
 pointer-qualification 259
 backend-conversion 228
 lift-floats 227
@@ -68,12 +79,21 @@ lifecycle-install 180
 lifecycle-migrate 175
 stdlib-reflect-dynamic 170
 lifecycle-service 168
-backend-tier-off 166
+backend-tier-off-1 65  # share: the whole suite took 166 s, divided by the Release times on Linux
+backend-tier-off-2 25  # share: the whole suite took 166 s, divided by the Release times on Linux
+backend-tier-off-3 39  # share: the whole suite took 166 s, divided by the Release times on Linux
+backend-tier-off-4 37  # share: the whole suite took 166 s, divided by the Release times on Linux
 concurrency-programs 165
 stdlib-regex 161
 stdlib-net-core 159
-backend-tier-interpreter 159
-backend-tier 151
+backend-tier-interpreter-1 56  # share: the whole suite took 159 s, divided by the Release times on Linux
+backend-tier-interpreter-2 26  # share: the whole suite took 159 s, divided by the Release times on Linux
+backend-tier-interpreter-3 38  # share: the whole suite took 159 s, divided by the Release times on Linux
+backend-tier-interpreter-4 39  # share: the whole suite took 159 s, divided by the Release times on Linux
+backend-tier-1 57  # share: the whole suite took 151 s, divided by the Release times on Linux
+backend-tier-2 24  # share: the whole suite took 151 s, divided by the Release times on Linux
+backend-tier-3 37  # share: the whole suite took 151 s, divided by the Release times on Linux
+backend-tier-4 34  # share: the whole suite took 151 s, divided by the Release times on Linux
 lifecycle-archives 143
 doc-examples 125
 expressions-range-loop-stack 115

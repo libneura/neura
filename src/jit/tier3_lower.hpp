@@ -158,6 +158,9 @@ struct Step {
 struct Lowered {
     mir::Function function;
     std::vector<Step> steps;
+    // Indexed by SSA name, or empty. A Budget stub writes zero for
+    // the reference when the named initialized flag is clear.
+    std::vector<std::uint32_t> recovery_flags;
     // By machine block: whether a loop starts there (its code is aligned).
     std::vector<bool> loop_head;
     // The machine blocks in the order of their code: that of `function`, but

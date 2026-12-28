@@ -2707,6 +2707,67 @@ struct LoopBuilder : Builder {
     }
 };
 
+// The two reference phis describe slots that first get written on
+// the back edge. Their flags have separate names even when congruent.
+// One inconsistent flag rules out recovery for the whole reference class.
+NEURA_TEST(jit, tier_3_recovers_loop_references_only_with_matching_flags) {
+    if (!native_runs()) return;
+    for (const bool matching : {false, true}) {
+        LoopBuilder b(3);
+        b.f.blocks.resize(3);
+        b.f.blocks[1].preds = {0, 2};
+        b.f.blocks[1].succs = {2};
+        b.f.blocks[2].preds = {1};
+        b.f.blocks[2].succs = {1};
+        const auto object = b.value(0, t3::Op::EntryLoad, 64, 0);
+        const auto c = b.value(0, t3::Op::EntryCounter, 64);
+        const auto zero = b.value(0, t3::Op::Const, 1, 0);
+        const auto one = b.value(0, t3::Op::Const, 1, 1);
+        const auto empty = b.value(0, t3::Op::Const, 64, 0);
+        const auto field = b.value(0, t3::Op::LoadField, 64, 0, object);
+        b.f.insts[field].aux = 1;
+        b.jump(0);
+        const auto count = b.phi(1, {c, t3::none});
+        const auto a = b.phi(1, {empty, field});
+        const auto d = b.phi(1, {empty, field});
+        const auto x = b.phi(1, {zero, one});
+        const auto y = b.phi(1, {matching ? zero : one, one});
+        b.f.insts[x].type.width = b.f.insts[y].type.width = 1;
+        for (const auto id : {empty, field, a, d}) b.f.insts[id].type = {t3::Type::Ref, 64};
+        t3::Inst budget;
+        budget.op = t3::Op::Budget;
+        budget.operands[0] = count;
+        budget.imm = 1;
+        budget.flags = t3::Checked;
+        budget.state = b.state(count, 1);
+        auto& state = b.f.states[budget.state];
+        state.slots[1] = {t3::StateSlot::Kind::Value, a};
+        state.slots[2] = {t3::StateSlot::Kind::Value, d};
+        state.flags[1] = {t3::StateFlag::Kind::Value, x};
+        state.flags[2] = {t3::StateFlag::Kind::Value, y};
+        b.add(1, budget);
+        b.jump(1);
+        b.set_input(count, 1, b.value(2, t3::Op::CounterAdd, 64, 1, count));
+        b.jump(2);
+
+        const auto lowered = jit::native::lower(b.f, {0});
+        check(!lowered.recovery_flags.empty() == matching, "only matching flags can stand in for the references");
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the reference loop compiles: " + compiled.failure);
+        constexpr auto word = nvm::Heap::first_field_offset(1) / 8;
+        std::array<std::uint64_t, word + 1> fields{};
+        fields[word] = 42;
+        for (const auto room : {0U, 1U, 5U}) {
+            const auto fake = run(*compiled.program, {reinterpret_cast<std::uintptr_t>(fields.data()), 0, 0}, room);
+            const auto value = room == 0 ? 0U : 42U;
+            check(fake.deopt_state == 0 && fake.deopt_counter == room, "the loop stops at its exact step limit");
+            check(fake.values[a] == value && fake.values[d] == value, "both slots have the reference or zero");
+            check(fake.values[x] == (room != 0) && fake.values[y] == (!matching || room != 0),
+                  "recovery stores each slot's own initialized flag");
+        }
+    }
+}
+
 // for (i = 0, a = 0;; ++i, a += 3) with a way out in each of its three
 // blocks: at i == slot 0 with i, at a == slot 1 with a, and at the end, where
 // i == 9, with 77. The edges out of the first two blocks carry a move, and

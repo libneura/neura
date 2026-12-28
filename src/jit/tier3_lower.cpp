@@ -819,6 +819,108 @@ private:
             }
         }
         merge_congruent_phis(phis);
+        recover_references(phis);
+    }
+
+    // Some loop-carried references only keep a slot recoverable at a
+    // Budget. If each incoming pair (word, initialized) is either (0, 0)
+    // or (the same dominating field load, 1), its flag carries the whole
+    // choice. Leave the load live and make the choice in the deopt stub.
+    void recover_references(const std::vector<std::uint32_t>& phis) {
+        if (std::ranges::none_of(phis, [&](auto id) {
+                return in_loop_[block_of_[id]] && f_.insts[id].type.type == t3::Type::Ref && !known(id);
+            })) return;
+        struct Choice {
+            std::uint32_t flag = t3::none;
+            std::uint32_t source = t3::none;
+            bool reject = false;
+        };
+        std::vector<Choice> choices(f_.insts.size());
+        std::vector<std::uint32_t> flags(f_.insts.size(), t3::none);
+        const auto reject = [&](auto v) { choices[canon(v)].reject = true; };
+        // Congruent phis share a register. Require every use of the
+        // class to qualify, but save each state's original flag name.
+        for (const auto b : order_) {
+            for (const auto id : f_.blocks[b].insts) {
+                const auto& in = f_.insts[id];
+                for_each_value_use(in, reject);
+                if (in.state == t3::none) continue;
+                if (in.op != Op::Budget) {
+                    for_each_state_value(in.state, reject);
+                    continue;
+                }
+                for (auto s = in.state; s != t3::none; s = f_.states[s].caller) {
+                    const auto& state = f_.states[s];
+                    if (state.slots.size() != state.flags.size()) refuse("a malformed recovery state");
+                    for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                        const auto& slot = state.slots[i];
+                        if (slot.kind != t3::StateSlot::Kind::Value) continue;
+                        const auto v = static_cast<std::uint32_t>(slot.value);
+                        if (f_.insts[v].type.type != t3::Type::Ref) continue;
+                        auto& choice = choices[canon(v)];
+                        const auto& flag = state.flags[i];
+                        if (flag.kind != t3::StateFlag::Kind::Value ||
+                            (flags[v] != t3::none && flags[v] != flag.value) ||
+                            (choice.flag != t3::none && choice.flag != canon(flag.value))) {
+                            choice.reject = true;
+                        } else {
+                            flags[v] = flag.value;
+                            choice.flag = canon(flag.value);
+                        }
+                    }
+                }
+            }
+        }
+        std::optional<t3::detail::Cfg> cfg;
+        using Pair = std::pair<std::uint32_t, std::uint32_t>;
+        std::vector<Pair> pairs;
+        bool any = false;
+        for (const auto id : phis) {
+            auto& choice = choices[id];
+            if (choice.reject || choice.flag == t3::none || known(id) || !in_loop_[block_of_[id]]) continue;
+            pairs.clear();
+            auto source = t3::none;
+            const auto check = [&](auto&& self, std::uint32_t v, std::uint32_t flag) -> bool {
+                v = canon(v);
+                flag = canon(flag);
+                if (known(flag)) {
+                    if (known_value(flag) == 0) return known(v) && known_value(v) == 0;
+                    if (known_value(flag) != 1 || f_.insts[v].op != Op::LoadField ||
+                        (source != t3::none && source != v)) return false;
+                    source = v;
+                    return true;
+                }
+                const auto& word = f_.insts[v];
+                const auto& bit = f_.insts[flag];
+                if (word.op != Op::Phi || bit.op != Op::Phi || block_of_[v] != block_of_[flag]) return false;
+                if (std::ranges::find(pairs, Pair{v, flag}) != pairs.end()) return true;
+                if (pairs.size() >= 32) return false;  // Bound the recursion and the linear searches.
+                pairs.emplace_back(v, flag);
+                for (const auto i : unit_preds_[block_of_[v]]) {
+                    if (!self(self, f_.extras[word.extra + i], f_.extras[bit.extra + i])) return false;
+                }
+                return true;
+            };
+            if (!check(check, id, choice.flag) || source == t3::none) continue;
+            // An enclosing loop may reload the field. Every phi through
+            // which the choice travels must be strictly below that load.
+            if (!cfg) cfg.emplace(f_);
+            const auto def = block_of_[source];
+            if (std::ranges::any_of(pairs, [&](auto p) {
+                    const auto b = block_of_[p.first];
+                    return def == b || !cfg->dominates(def, b);
+                })) continue;
+            choice.source = source;
+            any = true;
+        }
+        if (!any) return;
+        for (std::uint32_t v = 0; v < flags.size(); ++v) {
+            if (flags[v] != t3::none && choices[canon(v)].source == t3::none) flags[v] = t3::none;
+        }
+        out_.recovery_flags = std::move(flags);
+        for (const auto id : phis) {
+            if (choices[id].source != t3::none) canon_[id] = choices[id].source;
+        }
     }
 
     // Phis of one block that take congruent values on every edge of the unit

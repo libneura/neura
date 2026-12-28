@@ -1834,7 +1834,12 @@ private:
         // store of seven, or a load and a store of fifteen. Stubs that
         // differ only in their reason or pending steps share a table; the
         // stub pushes those two as one word (the reason in its low byte).
-        if (values.size() >= min_table_values) {
+        // A conditional reference needs its flag after all the stores.
+        // Keep that rare case out of the common table decoder.
+        const bool guarded = !l_.recovery_flags.empty() && std::ranges::any_of(values, [&](const Named& v) {
+            return l_.recovery_flags[v.value] != t3::none;
+        });
+        if (!guarded && values.size() >= min_table_values) {
             // The table as its words: the state and the value that takes C
             // (32 bits each), the two counts (16 each), a value and its
             // place per named value (16 each), then a value (32) and its
@@ -1910,7 +1915,7 @@ private:
             }
         }
         const auto tail = tail_for(step.state, reason);
-        cold_.push_back([this, label, tail, blocks, values, constants, pending] {
+        cold_.push_back([this, label, tail, blocks, values, constants, pending, guarded] {
             a_.bind(label);
             a_.mov(S64, scratch, Mem::at(context, off::values));
             const auto at = [&](std::uint32_t value) { return Mem::at(scratch, displacement(8ULL * value)); };
@@ -1937,6 +1942,17 @@ private:
                 } else {
                     a_.mov_constant(x64::rax, bits);
                     a_.mov(S64, at(value), x64::rax);
+                }
+            }
+            if (guarded) {
+                for (const auto& named : values) {
+                    const auto flag = l_.recovery_flags[named.value];
+                    if (flag == t3::none) continue;
+                    const auto keep = a_.label();
+                    a_.test(S64, at(flag), Imm32{1});
+                    a_.jcc(Cond::ne, keep);
+                    a_.mov(S64, at(named.value), Imm32{0});
+                    a_.bind(keep);
                 }
             }
             a_.jmp(tail);

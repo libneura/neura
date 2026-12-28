@@ -895,7 +895,14 @@ private:
                     fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
                 }
                 if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
-                for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");
+                for (std::uint32_t j = 0; j < in.count; ++j) {
+                    const auto entry = f_.extras[in.extra + j];
+                    if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) {
+                        literal_run(id, in);
+                    } else {
+                        pointer(entry, "an entry");
+                    }
+                }
                 const auto charge = run_charge(in.imm);
                 const auto steps = task_variant(f_.variant) ? packed::steps(charge) : charge;
                 const auto group = run_group(in.imm);
@@ -923,7 +930,7 @@ private:
                 }
                 if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
                     byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
-                    byte_batch(in.imm) != run_batch(made.imm)) {
+                    byte_batch(in.imm) != run_batch(made.imm) || f_.insts[in.operands[2]].op == Op::RunConst) {
                     fail("V2", at(id) + " does not read its run's text");
                 }
                 operand_bits(in.operands[3], "the byte before");
@@ -948,6 +955,34 @@ private:
     }
 
     // --- What may have been written into the frame, by op -------------------------
+
+    // A TextRun over a text constant itself: the image's bytes, all of them,
+    // one a turn.
+    void literal_run(std::uint32_t id, const Inst& in) {
+        const auto constant = f_.insts[f_.extras[in.extra + 1]].imm;
+        if (constant >= image_.constants.size()) {
+            fail("V2", at(id) + " appends a constant the image does not have");
+            return;
+        }
+        const auto& made = image_.constants[constant];
+        const auto kind = image_.types[made.type].kind;
+        const auto known = f_.literals.find(static_cast<std::uint32_t>(constant));
+        if ((kind != nvr::TypeKind::Text && kind != nvr::TypeKind::Bytes) || known == f_.literals.end() ||
+            !std::equal(known->second.begin(), known->second.end(), made.payload.begin(), made.payload.end(),
+                        [](char a, std::uint8_t b) { return static_cast<std::uint8_t>(a) == b; })) {
+            fail("V2", at(id) + " does not append the image's constant");
+            return;
+        }
+        const auto size = made.payload.size();
+        const auto end = in.operands[3];
+        if (size == 0 || size > literal_bytes || run_group(in.imm) != 1 || end == none || f_.insts[end].op != Op::Const ||
+            f_.insts[end].imm != size) {
+            fail("V2", at(id) + " does not append a short constant whole, one byte a turn");
+        }
+        if (task_variant(f_.variant) && size * packed::steps(run_charge(in.imm)) > packed::kernel_steps) {
+            fail("V2", at(id) + " has more steps than a run with tasks counts");
+        }
+    }
 
     // The physical frame's level of a frame state: the last of its chain.
     std::uint32_t physical_level(std::uint32_t s) const {
@@ -2788,7 +2823,12 @@ private:
                 continue;
             }
             if (in.op == Op::TextRun) {
-                for (std::uint32_t j = 0; j < in.count; ++j) check_entry(id, in, f_.extras[in.extra + j], j);
+                for (std::uint32_t j = 0; j < in.count; ++j) {
+                    const auto entry = f_.extras[in.extra + j];
+                    // A text constant itself is no entry (V2 has its rule).
+                    if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) continue;
+                    check_entry(id, in, entry, j);
+                }
                 continue;
             }
             switch (in.op) {

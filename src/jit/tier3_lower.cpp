@@ -271,8 +271,24 @@ private:
 
     // ---- uses -------------------------------------------------------------
 
+    // The image constant that a TextRun appends without its entry; none for
+    // any other op.
+    std::uint32_t literal_of(const t3::Inst& in) const {
+        if (in.op != Op::TextRun || in.count != 2) return t3::none;
+        const auto& text = f_.insts[f_.extras[in.extra + 1]];
+        return text.op == Op::RunConst ? static_cast<std::uint32_t>(text.imm) : t3::none;
+    }
+
     template <typename F>
     void for_each_value_use(const t3::Inst& in, F&& f) const {
+        if (literal_of(in) != t3::none) {
+            // The end and the text are in the code.
+            for (unsigned k = 0; k < 3; ++k) {
+                if (in.operands[k] != t3::none) f(in.operands[k]);
+            }
+            f(f_.extras[in.extra]);
+            return;
+        }
         for (const auto operand : in.operands) {
             if (operand != t3::none) f(operand);
         }
@@ -2124,6 +2140,16 @@ private:
             step.imm = in.imm;
             auto& inst = emit(std::move(step));
             use(inst, 2);
+            if (const auto literal = literal_of(in); literal != t3::none) {
+                // Uses: the index, the list, and K.
+                out_.steps[inst.opcode].literal = &f_.literals.at(literal);
+                inst.uses.push_back(reg(value(f_.extras[in.extra])));
+                if (in.operands[1] != t3::none) use(inst, 1);
+                def(inst);
+                inst.temps_gpr = 2;
+                inst.clobbers_xmm = allocatable_xmm;
+                return;
+            }
             use(inst, 3);
             for (std::uint32_t i = 0; i < 2; ++i) inst.uses.push_back(reg(value(f_.extras[in.extra + i])));
             if (in.operands[1] != t3::none) use(inst, 1);

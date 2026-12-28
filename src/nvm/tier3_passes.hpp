@@ -176,6 +176,9 @@ bool simplify(Function& f, Counts& counts);
 bool simplify_float_scales(Function& f, Counts& counts);
 // Trivial SSA aliases and phis that join identical constants.
 bool copy_phis(Function& f, Counts& counts);
+// Each TextRun to the end of a short text constant as a run of the constant
+// itself (Function::literals).
+bool spell_literals(const nvr::Image& image, Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.
 bool number_values(Function& f, Counts& counts, bool has_soft_cells = true);
 // An access whose bounds check the range pass removed names no length any

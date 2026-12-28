@@ -111,6 +111,9 @@ struct Step {
     Kind kind = Kind::Const;
     // The IR instruction it comes from.
     std::uint32_t inst = nvm::tier3::none;
+    // TextRun: the bytes of the text constant it appends (the function's
+    // literals), when the text is one; its uses are the index, the list and K.
+    const std::string* literal = nullptr;
     // The frame state a stub materializes or a write-back writes.
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).

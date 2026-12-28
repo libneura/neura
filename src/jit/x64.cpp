@@ -512,6 +512,14 @@ void Assembler::idiv(Size size, const Rm& value) { group_f7(size, 7, value); }
 void Assembler::neg(Size size, const Rm& value) { group_f7(size, 3, value); }
 void Assembler::not_(Size size, const Rm& value) { group_f7(size, 2, value); }
 
+void Assembler::bswap(Size size, Gpr value) {
+    require(size == S32 || size == S64, "bswap is 32 or 64 bits wide");
+    const unsigned rex = (size == S64 ? 8U : 0U) | (value.n >> 3);
+    if (rex != 0) byte(static_cast<std::uint8_t>(0x40 | rex));
+    byte(0x0F);
+    byte(static_cast<std::uint8_t>(0xC8 + (value.n & 7U)));
+}
+
 void Assembler::cdq() {
     byte(0x99);
 }

@@ -219,6 +219,63 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
     return true;
 }
 
+// The removal of the last element of a list, of `words` words. False, with
+// nothing changed, for any other index and where the helper has to do it.
+bool remove_last_inline(Context& context, std::uint64_t entry, std::uint64_t index, std::uint64_t words) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+    // As append_inline.
+    static_cast<void>(context);
+    static_cast<void>(entry);
+    static_cast<void>(index);
+    static_cast<void>(words);
+    return false;
+#endif
+    if (context.fast_allocation == 0) return false;
+    if ((load(entry + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return false;
+    const auto count = load(entry + Heap::count_offset(), 8);
+    if (count < words || index >= count || index * words != count - words) return false;
+    store(entry + Heap::count_offset(), 8, count - words);
+    store(entry + Heap::list_version_offset(), 8, load(entry + Heap::list_version_offset(), 8) + 1);
+    if (*context.peak_cells < *context.live_cells) *context.peak_cells = *context.live_cells;
+    *context.live_cells -= words;
+    return true;
+}
+
+bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words, bool* failed) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+    // As append_inline.
+    static_cast<void>(context);
+    static_cast<void>(entry);
+    static_cast<void>(words);
+    static_cast<void>(failed);
+    return false;
+#endif
+    if (context.fast_allocation == 0) return false;
+    const auto live = *context.live_cells;
+    const auto next = *context.next_collection;
+    const std::uint64_t n = words.size();
+    if (live > next || next - live < n) return false;
+    if ((load(entry + Heap::flags_offset(), 1) & Heap::region_entry_flag()) != 0) return false;
+    const auto count = load(entry + Heap::count_offset(), 8);
+    // A growth starts from the capacity alone, so growing before the words are
+    // written gives the capacities that growing between them does.
+    while (count + n > load(entry + Heap::list_capacity_offset(), 8)) {
+        if (context.heap_functions.grow_list == nullptr) return false;
+        context.heap_functions.grow_list(&context, reinterpret_cast<void*>(entry));
+        if (context.status != static_cast<std::uint32_t>(NativeStatus::Ok)) {
+            if (failed != nullptr) *failed = true;
+            return false;
+        }
+    }
+    const auto end = load(entry + Heap::data_offset(), 8) + 8 * count;
+    for (std::uint64_t k = 0; k < n; ++k) store(end + 8 * k, 8, words[k]);
+    store(entry + Heap::count_offset(), 8, count + n);
+    store(entry + Heap::list_version_offset(), 8, load(entry + Heap::list_version_offset(), 8) + 1);
+    *context.live_cells = live + n;
+    if (*context.peak_cells < live + n) *context.peak_cells = live + n;
+    return true;
+}
+
 // The turns of the copy loop `in` (Op::TextRun) from `index`, all at once: the
 // index after them, or `index` when it makes none. `used`: C + (K -
 // context.K) + P.
@@ -349,7 +406,9 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 }
                 bool failed = false;
                 const auto result = lift::evaluate(in.lifted, operand(0), operand(1), failed);
-                if (failed && (in.flags & Checked) != 0) return deoptimize(in, Reason::Checks);
+                if (failed && (in.flags & Checked) != 0) {
+                    return deoptimize(in, (in.flags & Kept) != 0 ? Reason::Kept : Reason::Checks);
+                }
                 values[id] = result;
                 break;
             }
@@ -364,7 +423,19 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 break;
             }
             case Op::CounterAdd: values[id] = operand(0) + in.imm; break;
-            case Op::Canon: values[id] = canonical_nan(operand(0), in.type.width); break;
+            case Op::Canon: {
+                values[id] = canonical_nan(operand(0), in.type.width);
+                if (in.aux == none) break;
+                // The Unsettled store again, with the reference's bits.
+                const auto& late = fn.insts[in.aux];
+                const auto bits = canonical_nan(values[late.operands[late.op == Op::StoreField ? 1 : 3]], in.type.width);
+                if (late.op == Op::StoreField) {
+                    store(field_address(values[late.operands[0]], late.imm, late.aux), 8, bits);
+                } else {
+                    store(values[late.operands[0]] + values[late.operands[1]] * late.imm, late.imm, bits);
+                }
+                break;
+            }
             case Op::Sqrt: values[id] = square_root(operand(0), (in.flags & Deferred) != 0); break;
             case Op::Budget: {
                 // C, the kernel steps charged since the room was computed, and P.
@@ -600,14 +671,28 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     context.fast_allocations += fast ? 1 : 0;
                 } else if (in.op == Op::FastOp) {
                     gather_arguments();
-                    if (context.heap_functions.fast_op != nullptr) {
+                    if (removes_last(in.imm)) {
+                        fast = remove_last_inline(context, operand(1), arguments[1], removed_words(in.imm));
+                        if (fast) {
+                            dirty_row(operand(1));
+                            if ((in.flags & RefWrite) != 0 && context.old_gen_dirty != nullptr &&
+                                (load(operand(1) + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
+                                Heap::log_old_write(context.old_gen_dirty, operand(1));
+                            }
+                        }
+                    } else if (context.heap_functions.fast_op != nullptr) {
                         result = context.heap_functions.fast_op(&context, in.imm, arguments.data(),
                                                                 static_cast<std::uint32_t>(arguments.size()));
                         fast = result != 0;
                     }
                 } else {
                     bool failed = false;
-                    fast = append_inline(context, operand(1), operand(2), &failed);
+                    if (in.operands[2] == none) {
+                        gather_arguments();
+                        fast = append_words_inline(context, operand(1), std::span<const std::uint64_t>(arguments).subspan(1), &failed);
+                    } else {
+                        fast = append_inline(context, operand(1), operand(2), &failed);
+                    }
                     if (failed) return {Outcome::Exception, 0};
                     if (fast) {
                         dirty_row(operand(1));

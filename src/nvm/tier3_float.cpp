@@ -20,6 +20,11 @@
 //   integer operation on the bits) and reads only the reference's bits: a
 //   deferred operand gets a Canon just before it.
 //
+// Two stores of deferred values that follow each other share one test: the
+// first writes its value as it is (Unsettled), and the Canon of the second
+// (Inst::aux) asks for a NaN in either and, finding one, writes the first
+// again. join_stores looks for them once the Canons are placed.
+//
 // Frame writes of deoptimization and write-backs canonicalize a deferred
 // value themselves (Function::frame_canon gives the format), in cold code; a
 // value of the other classes that a frame state names gets Canons on its
@@ -385,6 +390,76 @@ private:
 
 } // namespace
 
+// The first store of each pair with one test between them. Runs on the final
+// IR: no pass may move an op past an Unsettled store or its Canon.
+void join_stores(Function& f) {
+    if (!joins_stores(f.variant)) return;
+    const auto canon_of = [&](const Inst& in) {
+        if (in.op != Op::StoreField && in.op != Op::StoreElement) return none;
+        const auto v = in.operands[stored_position(in)];
+        return v != none && f.insts[v].op == Op::Canon ? v : none;
+    };
+    std::size_t stores = 0;
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) stores += canon_of(f.insts[id]) != none ? 1 : 0;
+    }
+    if (stores < 2) return;
+    const auto seen = seen_nans(f);
+    std::vector<std::uint32_t> uses(f.insts.size(), 0);
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            for_each_operand(f, f.insts[id], [&](std::uint32_t v) {
+                if (v < uses.size()) ++uses[v];
+            });
+        }
+    }
+    for (const auto& state : f.states) {
+        for (const auto& slot : state.slots) {
+            if (slot.kind == StateSlot::Kind::Value) ++uses[slot.value];
+        }
+    }
+    // Far enough for the next component of a vector.
+    constexpr std::size_t reach = 64;
+    std::vector<std::uint8_t> gone(f.insts.size(), 0);
+    // The Canon that can settle the store at `at` of `block`.
+    const auto settler = [&](std::uint32_t block, std::size_t at, unsigned width) {
+        for (std::size_t steps = 0; steps < reach; ++steps, ++at) {
+            if (at == f.blocks[block].insts.size()) {
+                const auto& succs = f.blocks[block].succs;
+                if (succs.size() != 1) return none;
+                const auto& next = f.blocks[succs[0]];
+                if (next.preds.size() != 1 || next.entry != none) return none;
+                block = succs[0];
+                at = 0;
+            }
+            const auto id = f.blocks[block].insts[at];
+            const auto& in = f.insts[id];
+            if (in.op == Op::Canon && in.aux == none && in.type.width == width && gone[id] == 0) return id;
+            const auto kind = between_stores(in);
+            if (kind == Between::Ends || (kind == Between::Reads && seen[id] != 0)) return none;
+        }
+        return none;
+    };
+    std::uint64_t joined = 0;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (std::size_t i = 0; i < f.blocks[b].insts.size(); ++i) {
+            const auto id = f.blocks[b].insts[i];
+            const auto canon = canon_of(f.insts[id]);
+            if (canon == none || uses[canon] != 1 || f.insts[canon].aux != none || !may_be_unsettled(f, f.insts[id])) continue;
+            const auto by = settler(b, i + 1, f.insts[canon].type.width);
+            if (by == none) continue;
+            f.insts[by].aux = id;
+            f.insts[id].flags |= Unsettled;
+            f.insts[id].operands[stored_position(f.insts[id])] = f.insts[canon].operands[0];
+            gone[canon] = 1;
+            ++joined;
+        }
+    }
+    if (joined == 0) return;
+    for (auto& block : f.blocks) std::erase_if(block.insts, [&](std::uint32_t id) { return gone[id] != 0; });
+    f.pass_counts["float.joined_test"] += joined;
+}
+
 bool exact(NanClass c) { return clean(c) || c == NanClass::Exact; }
 
 unsigned nan_format(NanClass c) {
@@ -424,6 +499,7 @@ BitsUse bits_use(const Function& f, const Inst& in, unsigned position) {
     };
     switch (in.op) {
     case Op::Phi: return BitsUse::Propagating;
+    // An Unsettled store writes any NaN: the Canon that names it follows.
     // A heap write's value (StoreField operands[1], StoreElement
     // operands[3], StoreGlobal operands[0], Widen and Append operands[2]),
     // and the helper arguments of AllocObject and Append (which hold the
@@ -431,6 +507,10 @@ BitsUse bits_use(const Function& f, const Inst& in, unsigned position) {
     // Select, whose result is taken as the reference's bits.
     case Op::StoreField:
     case Op::StoreElement:
+        if ((in.flags & Unsettled) != 0 && position == stored_position(in)) {
+            return insensitive(f.insts[in.operands[position]].type.width);
+        }
+        return BitsUse::Sensitive;
     case Op::StoreGlobal:
     case Op::Widen:
     case Op::AllocObject:
@@ -465,6 +545,80 @@ BitsUse bits_use(const Function& f, const Inst& in, unsigned position) {
     }
     default: return BitsUse::Sensitive;
     }
+}
+
+bool joins_stores(Variant variant) { return !concurrent_variant(variant); }
+
+bool may_be_unsettled(const Function& f, const Inst& in) {
+    if (in.op != Op::StoreField && in.op != Op::StoreElement) return false;
+    if ((in.flags & RefWrite) != 0 || in.state != none) return false;
+    const auto v = in.operands[stored_position(in)];
+    if (v == none || v >= f.insts.size()) return false;
+    const auto type = f.insts[v].type;
+    if (type != ValueType{Type::F32, 32} && type != ValueType{Type::F64, 64}) return false;
+    if (in.op == Op::StoreField) return in.aux != none;
+    if (in.imm == 8) return true;
+    const auto width = in.operands[2];
+    return in.imm == 4 && type.width == 32 && width != none && width < f.insts.size() && f.insts[width].op == Op::Const &&
+           f.insts[width].imm == 4;
+}
+
+Between between_stores(const Inst& in) {
+    if (in.state != none) return Between::Ends;
+    const auto pointer = in.type.type == Type::Ref || in.type.type == Type::Ptr;
+    const auto real = in.type.type == Type::F32 || in.type.type == Type::F64;
+    switch (in.op) {
+    case Op::Const:
+    case Op::Mask:
+    case Op::Gather:
+    case Op::CounterAdd:
+    case Op::Sqrt:
+    case Op::LoadLength:
+    case Op::LoadData:
+    case Op::LoadStorage:
+    case Op::LoadVersion:
+    case Op::LoadGlobal:
+    case Op::Jump: return Between::Keeps;
+    case Op::Lift: return (in.flags & Checked) != 0 ? Between::Ends : Between::Keeps;
+    case Op::Canon: return in.aux != none ? Between::Ends : Between::Keeps;
+    // What an Unsettled store wrote may be read before the Canon: only as a
+    // float whose bits no use sees. A reference is no float's word.
+    case Op::LoadField:
+    case Op::LoadElement: return real ? Between::Reads : pointer ? Between::Keeps : Between::Ends;
+    default: return Between::Ends;
+    }
+}
+
+std::vector<std::uint8_t> seen_nans(const Function& f) {
+    std::vector<std::uint8_t> seen(f.insts.size(), 0);
+    // A binary32 value is masked to its width on the way into arithmetic.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> masks;
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            for_each_operand_position(in, [&](unsigned position) {
+                const auto v = operand_value(f, in, position);
+                if (v >= f.insts.size()) return;
+                const auto width = f.insts[v].type.width;
+                if (in.op == Op::Mask && in.imm == 32 && f.insts[v].type == ValueType{Type::F32, 32}) {
+                    masks.emplace_back(v, id);
+                    return;
+                }
+                const auto use = bits_use(f, in, position);
+                if (!(use == BitsUse::Insensitive32 && width == 32) && !(use == BitsUse::Insensitive64 && width == 64)) seen[v] = 1;
+            });
+        }
+    }
+    for (const auto& state : f.states) {
+        for (const auto& slot : state.slots) {
+            if (slot.kind == StateSlot::Kind::Value) seen[slot.value] = 1;
+        }
+        for (const auto& flag : state.flags) {
+            if (flag.kind == StateFlag::Kind::Value) seen[flag.value] = 1;
+        }
+    }
+    for (const auto& [v, mask] : masks) seen[v] |= seen[mask];
+    return seen;
 }
 
 std::vector<std::vector<std::uint32_t>> clean_slots_needed(const Function& f, const std::vector<NanClass>& classes) {
@@ -548,6 +702,7 @@ void list_state_writes(Function& function) {
 
 void place_canons(const nvr::Image& image, Function& function, bool verify_after) {
     detail::Placement(function).run();
+    detail::join_stores(function);
     // The last change to the states: the recovery lists follow from them.
     list_state_writes(function);
     if (!verify_after) return;

@@ -1,0 +1,232 @@
+// Removals from lists (tests/backend/tier3_heap_tests.cpp): the last element,
+// which native code takes off itself, and every other one, which the runtime
+// does, for elements of one, two and three words with integers and references
+// among them. The first argument picks a case, the second its rounds; without
+// arguments every case that runs to its end runs once. The test compares
+// results, steps, peak cells and traps with tier 0, and the heaps word for
+// word.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3RemoveElements = module:program.Entry (
+    const Mask: int64 = 1048575;
+
+    let Node = class (
+        export last value: int64;
+        export let init = func(start: int64) {
+            value = start;
+        };
+    );
+
+    // Lists a class holds, so that they outlive collections and the functions
+    // that change them.
+    let Stacks = class (
+        export last bytes: List<uint8> = new;
+        export last ints: List<int32> = new;
+        export last nodes: List<Node> = new;
+        export last texts: List<string> = new;
+        export last pairs: List<(int64, int64)> = new;
+        export last named: List<(string, int64, Node)> = new;
+    );
+
+    // The last element of each list is read and taken off.
+    let pop_int = func(items: List<int32>) -> int32 {
+        last value = items[items.length - 1];
+        items.remove_at(items.length - 1);
+        return value;
+    };
+
+    let pop_node = func(items: List<Node>) -> Node {
+        last value = items[items.length - 1];
+        items.remove_at(items.length - 1);
+        return value;
+    };
+
+    // Each round pushes three elements and takes off two, or, every eighth
+    // round, all: lists grow, shrink, and grow again into the room they kept.
+    let stacks = func(rounds: int32) -> int64 {
+        let lists: Stacks = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i++) {
+            for (let k = 0; k < 3; k++) {
+                let v = (i * 3 + k) as int64;
+                lists.bytes.append((v & 255) as uint8);
+                lists.ints.append(i * 3 + k);
+                lists.nodes.append(new Node(v));
+                lists.texts.append((i & 63).to_string());
+                lists.pairs.append((v, v ^ 5));
+                lists.named.append(((k & 1).to_string(), v, new Node(v + 1)));
+            }
+            let left = lists.ints.length - 2;
+            if (i % 8 == 7) {
+                left = 0;
+            }
+            while (lists.ints.length > left) {
+                last node = pop_node(lists.nodes);
+                sum = (sum * 3 + pop_int(lists.ints) as int64) & Mask;
+                sum = (sum + lists.bytes[lists.bytes.length - 1] as int64) & Mask;
+                lists.bytes.remove_at(lists.bytes.length - 1);
+                last text = lists.texts[lists.texts.length - 1];
+                lists.texts.remove_at(lists.texts.length - 1);
+                const (first, second) = lists.pairs[lists.pairs.length - 1];
+                lists.pairs.remove_at(lists.pairs.length - 1);
+                const (name, number, inner) = lists.named[lists.named.length - 1];
+                lists.named.remove_at(lists.named.length - 1);
+                // Allocates while only this frame holds what was taken off.
+                last joined = text + name;
+                sum = (sum + node.value + first * 2 + second + number + inner.value + ((joined.hash_code() & 1023) as int64)) & Mask;
+            }
+        }
+        return sum * 16 + (lists.nodes.length as int64);
+    };
+
+    // The same place in the code removes the last, the first and a middle
+    // element. What is read at an index after it is what moved there.
+    let places = func(rounds: int32) -> int64 {
+        last items: List<int64> = new;
+        last pairs: List<(int64, int64)> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i++) {
+            while (items.length < 5) {
+                items.append((i * 7 + items.length) as int64);
+                pairs.append((i as int64, items.length as int64));
+            }
+            let at = match (i % 4) {
+                0 => 0,
+                1 => 2,
+                _ => items.length - 1
+            };
+            last before = items[0];
+            const (_, old) = pairs[0];
+            items.remove_at(at);
+            pairs.remove_at(at);
+            const (_, young) = pairs[0];
+            sum = (sum * 5 + before + items[0] * 2 + old * 3 + young * 7) & Mask;
+        }
+        return sum;
+    };
+
+    // Moves the references of one long list to another and back while other
+    // objects are made: a collection between the removal and the append finds
+    // the element in this frame alone.
+    let moved = func(rounds: int32) -> int64 {
+        let from: List<Node> = new;
+        let to: List<Node> = new;
+        for (let i = 0; i < 4000; i++) {
+            from.append(new Node(i as int64));
+        }
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i++) {
+            if (from.length == 0) {
+                let full = to;
+                to = from;
+                from = full;
+            }
+            last node = from[from.length - 1];
+            from.remove_at(from.length - 1);
+            last fresh = new Node(node.value + 1);
+            to.append(if (i % 16 == 0) fresh else node);
+            sum = (sum * 3 + fresh.value) & Mask;
+        }
+        for (let i = 0; i < from.length; i++) {
+            sum = (sum * 3 + from[i].value) & Mask;
+        }
+        for (let i = 0; i < to.length; i++) {
+            sum = (sum * 3 + to[i].value) & Mask;
+        }
+        return sum;
+    };
+
+    // The peak is reached in native code and passed by removals before
+    // anything else looks at it.
+    let peak = func(rounds: int32) -> int64 {
+        last items: List<int64> = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < rounds; i++) {
+            items.append(i as int64);
+        }
+        while (items.length > 0) {
+            sum = (sum * 3 + items[items.length - 1]) & Mask;
+            items.remove_at(items.length - 1);
+        }
+        return sum;
+    };
+
+    // A list that a loop goes over while it loses its last element.
+    let modified = func(rounds: int32) -> int64 {
+        last items: List<int64> = new;
+        for (let i = 0; i < rounds; i++) {
+            items.append(i as int64);
+        }
+        let sum: int64 = 0;
+        for (let v in items) {
+            sum += v;
+            if (v == (rounds - 3) as int64) {
+                items.remove_at(items.length - 1);
+            }
+        }
+        return sum;
+    };
+
+    // Removes at `length - back` until an index is out of range.
+    let beyond = func(rounds: int32, back: int32) -> int64 {
+        last items: List<int32> = new;
+        for (let i = 0; i < rounds; i++) {
+            items.append(i);
+        }
+        for (let i = 0; i <= rounds; i++) {
+            items.remove_at(items.length - back);
+        }
+        return items.length as int64;
+    };
+
+    let beyond_pairs = func(rounds: int32, back: int32) -> int64 {
+        last items: List<(int64, int64)> = new;
+        for (let i = 0; i < rounds; i++) {
+            items.append((i as int64, 1));
+        }
+        for (let i = 0; i <= rounds; i++) {
+            items.remove_at(items.length - back);
+        }
+        return items.length as int64;
+    };
+
+    let run = func(kind: string, rounds: int32) -> int64 {
+        if (kind == "stacks") {
+            return stacks(rounds);
+        } else if (kind == "places") {
+            return places(rounds);
+        } else if (kind == "moved") {
+            return moved(rounds);
+        } else if (kind == "peak") {
+            return peak(rounds);
+        } else if (kind == "modified") {
+            return modified(rounds);
+        } else if (kind == "empty") {
+            return beyond(rounds, 1);
+        } else if (kind == "length") {
+            return beyond(rounds, 0);
+        } else if (kind == "empty-pairs") {
+            return beyond_pairs(rounds, 1);
+        } else if (kind == "length-pairs") {
+            return beyond_pairs(rounds, 0);
+        }
+        return stacks(300) + places(300) + peak(300);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kind = "";
+        let rounds = 0;
+        if (args.length > 1) {
+            kind = args[0];
+            rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        }
+        last value = run(kind, rounds);
+        if (args.length > 0) {
+            console.print_line($"{kind} {value}");
+        }
+        return program.ExitCode.Ok;
+    };
+);

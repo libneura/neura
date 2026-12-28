@@ -115,7 +115,10 @@
         // Count failures at the original loop header, including across OSR,
         // direct native entry and Tier 2 program refreshes. Other runs using
         // the same cache have independent feedback and callee cells.
-        constexpr unsigned failure_limit = 3;
+        // One failure is enough for the guards of a loop's inputs: the size a
+        // program works on does not change back, and the call that failed goes
+        // on in the code of a loop entry.
+        const unsigned failure_limit = site.inputs ? 1 : 3;
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
         tier3_checked_loops_[function].sites.push_back(site);
@@ -566,8 +569,13 @@
             self.record_frame_replay(*fn, state_id);
             return;
         }
+        if (reason == tier3::Reason::Kept) {
+            std::fprintf(stderr, "neura: NEURA_TIER3_TEST_KEEP_CHECKS: a check that the range analysis removed fails in function %u block %u\n",
+                         leaf.function, leaf.block);
+            std::abort();
+        }
 #endif
-        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block});
+        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {
@@ -777,6 +785,8 @@
             return handle;
         };
         switch (kind) {
+        // Native code and the interpreter of the IR do it themselves or go to the helper.
+        case tier3::FastOpKind::RemoveLast: return 0;
         case tier3::FastOpKind::TextSlice: {
             if (count != 3) return 0;
             const auto ref = self.heap_.find(arguments[0]);
@@ -1632,7 +1642,9 @@
             context.inline_calls = 0;
             context.inline_returns = 0;
             context.sync_frames = &State::tier3_native_sync;
+            const bool record_exits = tier_->options().record_statistics || tier_exits_enabled();
             for (;;) {
+                const auto depth = frames_.size();
                 const auto& running = *selected.program;
                 context.native_depth = 1;
                 context.native_frames = 0;
@@ -1646,6 +1658,13 @@
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
+                if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
+                    frames_.size() > depth) {
+                    const auto ended = frames_.back();
+                    auto& exit = native_exits_[{ended.function, ended.block}];
+                    ++exit.times;
+                    exit.callers += frames_.size() - depth;
+                }
                 if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
                 ++native_counts_.continued;
             }
@@ -1676,7 +1695,8 @@
             case tier3::Reason::StateTraps: ++region_counts_.state_traps; ++native_counts_.state_traps; break;
             case tier3::Reason::Guards: ++region_counts_.checks; ++native_counts_.guards; break;
             case tier3::Reason::Exits: ++region_counts_.exits; ++native_counts_.exits; break;
-            case tier3::Reason::FrameReplay: break;
+            case tier3::Reason::FrameReplay:
+            case tier3::Reason::Kept: break;
             }
             break;
         case tier3::Outcome::Trapped:
@@ -1700,9 +1720,10 @@
 
     void flush_native_events() {
         if (!tier3_) return;
-        tier_->add_native_events(native_counts_, native_deopts_);
+        tier_->add_native_events(native_counts_, native_deopts_, native_exits_);
         native_counts_ = {};
         native_deopts_.clear();
+        native_exits_.clear();
     }
 
     std::vector<Execution::Tier3Frame> tier3_frames() const {

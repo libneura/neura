@@ -6,6 +6,7 @@
 #include "nvr/image.hpp"
 #include "tier2.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <compare>
 #include <cstddef>
@@ -182,13 +183,16 @@ enum class Op : std::uint8_t {
     // after the block's commit). operands[0] = C with the block's step.
     AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
     Append,           // the list entry operands[1] (checked) gets operands[2]; extras: the helper's arguments; imm:
-                      // the list's declared element width in bytes
+                      // the list's declared element width in bytes. Without operands[2] it gets the aggregate
+                      // element whose words are the arguments after the list, at most max_append_words
     // Floats (design 7). Canon: operands[0] with a NaN of the value's format
     // (F32 or F64) replaced by the format's canonical quiet NaN; no other
     // value changes. Sqrt: the square root of the binary64 operands[0]
     // rounded to nearest even, a NaN for a negative or NaN operand; with
     // Deferred, the NaN is the hardware's (the kernel neura.math.sqrt gives
-    // Canon of it). Both pure.
+    // Canon of it). Both pure, but for a Canon whose aux names an Unsettled
+    // store: when the value that store wrote is a NaN, it writes the
+    // canonical NaN over it. Nothing between the two can tell (rule V9).
     Canon,
     Sqrt,
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
@@ -296,7 +300,17 @@ enum class FastOpKind : std::uint8_t {
     AllocEmptyCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
+    // The removal of a list's last element: operands[1] is the checked list
+    // entry, the extras are the list and the index, the packed extra is the
+    // words of an element. Its value stands for nothing. Any other index, a
+    // list in a storage region, and what the variant must record go to the
+    // helper, which may move elements.
+    RemoveLast = 7,
 };
+constexpr bool removes_last(std::uint64_t spec) {
+    return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
+}
+constexpr std::uint64_t removed_words(std::uint64_t spec) { return spec >> 40; }
 
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,
@@ -320,6 +334,10 @@ enum Flag : std::uint16_t {
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
     RefWrite = 64,       // Heap write/append whose target field or element can hold a reference.
     Charged = 128,       // FrameEnter: its call is inlined, so the op stands for the push.
+    Unsettled = 256,     // StoreField, StoreElement: writes a deferred float as it is; a Canon further on names it.
+    // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
+    // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
+    Kept = 512,
 };
 
 struct Inst {
@@ -420,6 +438,9 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
+    // The preflight compares the loop's inputs (guard_value_ranges). It is
+    // backed off by itself: the loop keeps its other preflights.
+    bool input_preflight = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -440,6 +461,8 @@ inline bool state_writes(const FrameState& state, std::size_t index) {
 struct LoopSite {
     std::uint32_t function;
     std::uint32_t block;
+    // Which of the loop's preflights: FrameState::input_preflight.
+    bool inputs = false;
     auto operator<=>(const LoopSite&) const = default;
 };
 
@@ -545,6 +568,20 @@ constexpr bool inline_overwrites(Variant variant) {
     return standard_variant(variant) || concurrent_variant(variant) || task_variant(variant);
 }
 
+// The words of an aggregate element that Op::Append writes itself.
+inline constexpr std::size_t max_append_words = 8;
+
+// The most words of an element that Op::FastOp removes itself.
+inline constexpr std::size_t max_remove_words = 1024;
+
+// Whether an element of the list type `list` can hold a reference (RefWrite).
+inline bool appends_reference(const nvr::Image& image, std::uint32_t list) {
+    const auto reference = [&](std::uint32_t type) { return nvr::is_reference(image.types[type].kind); };
+    const auto* components = nvr::collection_components(image, list);
+    return components != nullptr ? std::any_of(components->begin(), components->end(), reference)
+                                 : reference(image.types[list].reference);
+}
+
 // A fresh object and the new last element of a list have no old edge to log.
 // This does not authorize inline stores into existing fields or elements.
 constexpr bool inline_insertions(Variant variant) {
@@ -560,6 +597,16 @@ constexpr bool fast_calls(Variant variant) {
 #ifdef NEURA_TEST_FRAME_HOOKS
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
+// NEURA_TIER3_TEST_KEEP_CHECKS: "1" keeps every check of arithmetic that the
+// range analysis removes, as a Lift marked Kept. "unproved" also removes, and
+// keeps, those of sums, differences and products it cannot prove: a run in
+// which one fails has to end, which shows that a wrong proof is seen.
+// Value numbering merges an operation without its check into its own copy
+// where both have one opcode, so such a build does not run the unchecked form
+// of every operation: it does not replace the plain runs. The bounds checks
+// of lists go without a copy.
+enum class KeepChecks : std::uint8_t { Off, Proved, Unproved };
+KeepChecks keep_checks();
 #endif
 
 struct Function {
@@ -889,8 +936,8 @@ enum class Status : std::uint8_t {
     Left = 4,
 };
 
-enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay };
-inline constexpr unsigned reason_count = 8;
+enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay, Kept };
+inline constexpr unsigned reason_count = 9;
 
 enum class Outcome : std::uint8_t {
     // The activation returned its value to a native caller.
@@ -1471,5 +1518,13 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
 // (Context::heap_functions); `failed` is set when that fails (the status of
 // the context says how).
 bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, bool* failed = nullptr);
+// The same for the words of one aggregate element, which a list holds at eight
+// bytes each.
+bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words,
+                         bool* failed = nullptr);
+// The removal of element `index`, of `words` words, when it is the last of its
+// list (FastOpKind::RemoveLast); false, having changed nothing, for any other
+// and where the helper has to do it.
+bool remove_last_inline(Context& context, std::uint64_t entry, std::uint64_t index, std::uint64_t words);
 
 } // namespace neura::nvm::tier3

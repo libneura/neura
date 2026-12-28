@@ -460,6 +460,7 @@ private:
             case Kind::Return: if (s.index != 0) return false; break;
             case Kind::Lift:
             case Kind::CompareBranch:
+            case Kind::GuardCompare:
                 if (lift_shape(f_.insts[s.inst].lifted, s).evaluate) return false;
                 break;
             case Kind::Const: case Kind::CounterAdd: case Kind::Mask: case Kind::Budget:
@@ -695,7 +696,7 @@ private:
         constexpr std::size_t most = 16;
         const auto& blocks = l_.function.blocks;
         const auto step_at = [&](std::uint32_t b, std::uint32_t j) -> const Step& { return l_.steps[blocks[b].insts[j].opcode]; };
-        const auto fits = [&](const Step& step) { return step.kind == Kind::Append && !step.checked && !step.ref_write; };
+        const auto fits = [&](const Step& step) { return step.kind == Kind::Append && step.words == 0 && !step.checked && !step.ref_write; };
         const auto pure = [](const Step& step) {
             switch (step.kind) {
             case Kind::Const:
@@ -873,7 +874,7 @@ private:
                         return {};
                     continue;
                 }
-                if (step.kind == Kind::Lift || step.kind == Kind::CompareBranch) {
+                if (step.kind == Kind::Lift || step.kind == Kind::CompareBranch || step.kind == Kind::GuardCompare) {
                     const auto& op = f_.insts[step.inst].lifted;
                     if (op.op >= Opcode::ValueHash) return {};
                     if (b == back && step.kind == Kind::Lift && op.op == Opcode::Add && op.width == 64 &&
@@ -1110,7 +1111,12 @@ private:
         const auto& step = l_.steps[inst.opcode];
         if (probe_) return failed_probe_;
         if (step.state == t3::none) throw EmitError("a check without a frame state");
-        const auto reason = reason_override ? static_cast<std::uint8_t>(*reason_override) : step.reason;
+        auto reason = reason_override ? static_cast<std::uint8_t>(*reason_override) : step.reason;
+#ifdef NEURA_TEST_FRAME_HOOKS
+        if (step.inst != t3::none && f_.insts[step.inst].op == t3::Op::Lift && (f_.insts[step.inst].flags & t3::Kept) != 0) {
+            reason = static_cast<std::uint8_t>(t3::Reason::Kept);
+        }
+#endif
         // Each value with its location and whether that is an XMM register.
         struct Named {
             mir::Location location;
@@ -1486,6 +1492,38 @@ private:
         });
     }
 
+    // A Canon that settles an Unsettled store as well: one test of both
+    // values, unordered when either is a NaN. The cold code asks which, and
+    // writes the store's cell again.
+    void settle(const Step& step, const mir::InstAllocation& ia) {
+        const auto value = xmm(ia.defs[0]);
+        const auto stored = xmm(ia.uses[1]);
+        const auto precision = step.width == 32 ? Prec::single : Prec::dbl;
+        const auto fix = a_.label();
+        const auto back = a_.label();
+        a_.ucomis(precision, value, stored);
+        a_.jcc(Cond::p, fix);
+        a_.bind(back);
+        cold_.push_back([this, fix, back, value, stored, precision, width = step.width, settles = step.settles, ia] {
+            const auto& late = f_.insts[settles];
+            const auto canonical = width == 32 ? canonical_nan32 : canonical_nan64;
+            const auto second = a_.label();
+            a_.bind(fix);
+            a_.ucomis(precision, stored, stored);
+            a_.jcc(Cond::np, second);
+            a_.mov_constant(scratch, canonical);
+            const bool field_store = late.op == t3::Op::StoreField;
+            const auto bytes = field_store ? 8U : static_cast<unsigned>(late.imm);
+            const auto base = gpr(ia.uses[2]);
+            a_.mov(width_size(bytes), field_store ? field(base, late.imm, late.aux) : Mem::at(base, gpr(ia.uses[3]), bytes, 0), scratch);
+            a_.bind(second);
+            a_.ucomis(precision, value, value);
+            a_.jcc(Cond::np, back);
+            a_.movs(Prec::dbl, value, constant(canonical));
+            a_.jmp(back);
+        });
+    }
+
     // ---- helper calls ---------------------------------------------------------
 
     void discard_object_limit() {
@@ -1766,7 +1804,10 @@ private:
             }
             return;
         }
-        case Kind::Canon: canonicalize(xmm(ia.defs[0]), step.width); return;
+        case Kind::Canon:
+            if (step.settles != t3::none) settle(step, ia);
+            else canonicalize(xmm(ia.defs[0]), step.width);
+            return;
         case Kind::Sqrt: {
             const auto d = xmm(ia.defs[0]);
             a_.arith(x64::Fp::sqrt, Prec::dbl, d, xmm_rm(ia.uses[0]));
@@ -1932,6 +1973,12 @@ private:
             a_.test(S8, gpr(ia.uses[0]), Imm32{1});
             a_.jcc(Cond::e, stub(inst, ia));
             return;
+        case Kind::GuardCompare: {
+            const auto& in = f_.insts[step.inst].lifted;
+            const auto holds = compare(in, step, lift_shape(in, step), ia);
+            a_.jcc(x64::invert(holds), stub(inst, ia));
+            return;
+        }
         case Kind::StateCall: {
             const auto count = static_cast<std::uint32_t>(inst.uses.size());
             store_arguments(inst, ia, 0, count);
@@ -3419,6 +3466,7 @@ private:
     }
 
     void fast_op(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        if (t3::removes_last(step.imm)) return remove_last(inst, ia, step);
         namespace o3 = nvm::tier3::offsets;
         const auto d = gpr(ia.defs[0]);
         const Gpr t{ia.temps_gpr.at(0)};
@@ -4134,6 +4182,7 @@ private:
     // below the collection threshold, the value fits the storage and the
     // list has room; then what append() and the count write.
     void append(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        if (step.words != 0) return append_words(inst, ia, step);
         namespace o3 = nvm::tier3::offsets;
         const auto e = gpr(ia.uses[0]);
         const auto v = gpr(ia.uses[1]);
@@ -4212,6 +4261,44 @@ private:
         if (step.ref_write) mark_old_dirty(e);
         count_cells(1, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
+        check_heap();
+        a_.bind(done);
+    }
+
+    // The removal of a list's last element (FastOpKind::RemoveLast): what
+    // Heap::remove or remove_words writes when no element follows, and the
+    // cells as the executor takes them off, the peak first. The element's
+    // bytes stay behind the count, as they do there.
+    void remove_last(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto e = gpr(ia.uses[0]);
+        const Gpr count{ia.temps_gpr.at(0)}, index{ia.temps_gpr.at(1)};
+        const auto words = t3::removed_words(step.imm);
+        const auto slow = a_.label();
+        const auto done = a_.label();
+        slow_path(inst, ia, step, 1, slow, done, nullptr, count);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, slow);
+        // A region list (NVR 1.7) counts stack cells.
+        a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, slow);
+        load(index, ia.uses[2]);
+        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+        if (words != 1) {
+            // Below the count first: then the product cannot wrap.
+            a_.alu(Alu::cmp, S64, index, count);
+            a_.jcc(Cond::ae, slow);
+            a_.imul(S64, index, index, imm32(words));
+        }
+        a_.alu(Alu::sub, S64, count, imm32(words));
+        a_.jcc(Cond::b, slow);
+        a_.alu(Alu::cmp, S64, count, index);
+        a_.jcc(Cond::ne, slow);
+        a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
+        a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
+        dirty_row(e);
+        if (step.ref_write) mark_old_dirty(e);
+        leave_cells(words);
         check_heap();
         a_.bind(done);
     }
@@ -4296,6 +4383,80 @@ private:
         in_copy_ = false;
         block_ = block_before;
         pending_ = pending_before;
+    }
+
+    // The append of an aggregate element (NVR 1.7): the same conditions for
+    // all its words, which the list holds at eight bytes each, so none widens
+    // it; then the words in order, as one change of the list's version.
+    void append_words(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto e = gpr(ia.uses[0]);
+        const Gpr live{ia.temps_gpr.at(0)}, data{ia.temps_gpr.at(1)}, count{ia.temps_gpr.at(2)};
+        const auto words = step.words;
+        const auto slow = a_.label();
+        const auto done = a_.label();
+        slow_path(inst, ia, step, 1, slow, done, nullptr, live);
+        a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
+        a_.jcc(Cond::e, slow);
+        cells_fit(words, live, slow);
+        a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
+        a_.jcc(Cond::ne, slow);
+        // The list grows as in append, until it has room for every word. A
+        // growth starts from the capacity alone, so the capacities are those
+        // of a list that grows between the words.
+        const auto retry = a_.label();
+        const auto grow = a_.label();
+        a_.bind(retry);
+        a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
+        a_.lea(S64, scratch, Mem::at(count, static_cast<std::int32_t>(words)));
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
+        a_.jcc(Cond::a, grow);
+        cold_.push_back([this, grow, retry, e, words, inst, ia] {
+            a_.bind(grow);
+            // The call destroys the XMM registers, and a word may be in one.
+            std::vector<Xmm> kept;
+            for (std::uint32_t k = 0; k < words; ++k) {
+                if (in_register(ia.uses[2 + k]) && inst.uses[2 + k].vreg.cls == mir::RegClass::Xmm) {
+                    kept.push_back(xmm(ia.uses[2 + k]));
+                }
+            }
+            const auto room = static_cast<std::int32_t>((8 * kept.size() + 15) / 16 * 16);
+            if (room != 0) a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
+            for (std::size_t k = 0; k < kept.size(); ++k) {
+                a_.movs(Prec::dbl, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)), kept[k]);
+            }
+            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            for (std::size_t k = 0; k < kept.size(); ++k) {
+                a_.movs(Prec::dbl, kept[k], Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)));
+            }
+            if (room != 0) a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, retry);
+            a_.jmp(exception_exit_);
+        });
+        a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), scratch);
+        a_.mov(S64, data, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
+        a_.lea(S64, data, Mem::at(data, count, 8, 0));
+        // The uses are the entry, the list's handle and the words.
+        for (std::uint32_t k = 0; k < words; ++k) {
+            const auto& location = ia.uses[2 + k];
+            const auto to = Mem::at(data, static_cast<std::int32_t>(8 * k));
+            if (in_register(location) && inst.uses[2 + k].vreg.cls == mir::RegClass::Xmm) {
+                a_.movs(Prec::dbl, to, xmm(location));
+            } else if (in_register(location)) {
+                a_.mov(S64, to, gpr(location));
+            } else {
+                a_.mov(S64, scratch, memory(location));
+                a_.mov(S64, to, scratch);
+            }
+        }
+        a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
+        dirty_row(e);
+        if (step.ref_write) mark_old_dirty(e);
+        count_cells(words, live);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
+        check_heap();
+        a_.bind(done);
     }
 
     // The turns of a copy loop at once (Op::TextRun): every condition first,
@@ -4767,6 +4928,9 @@ private:
             return;
         case Opcode::Divide:
         case Opcode::Remainder:
+            if (const auto reciprocal = o.has_b ? std::nullopt : short_reciprocal(in, step)) {
+                return short_division(in, o, *reciprocal);
+            }
             if (!o.has_b) return constant_division(in, step, o, fail);
             return division(in, step, fail);
         case Opcode::Equal:
@@ -5042,6 +5206,39 @@ private:
         a_.bind(done);
     }
 
+    // Division and remainder of at most 32 bits by a constant, through a
+    // product of 64 bits (ShortReciprocal). It cannot fail.
+    void short_division(const lift::Instruction& in, const Operands& o, const ShortReciprocal& by) {
+        const bool remainder = in.op == Opcode::Remainder;
+        const auto d = o.d;
+        const auto shift = Imm8{static_cast<std::uint8_t>(by.shift)};
+        if (in.is_signed) sign_extend_fitting(d, in.width);
+        a_.mov_constant(scratch, by.multiplier);
+        a_.imul(S64, scratch, d);
+        if (!in.is_signed) {
+            a_.shift(Shift::shr, S64, scratch, shift);
+        } else if (remainder) {
+            const auto negative = o.temps.at(0);
+            a_.mov(S64, negative, scratch);
+            a_.shift(Shift::shr, S64, negative, Imm8{63});
+            a_.shift(Shift::sar, S64, scratch, shift);
+            a_.alu(Alu::add, S64, scratch, negative);
+        } else {
+            a_.shift(Shift::sar, S64, scratch, shift);
+            a_.shift(Shift::sar, S64, d, Imm8{63});
+            a_.alu(Alu::sub, S64, scratch, d);
+        }
+        if (!remainder) {
+            a_.mov(S64, d, scratch);
+        } else {
+            // The low bits of the product and the difference are enough where
+            // the result is masked to the width; a divisor has at most 32.
+            a_.imul(S32, scratch, scratch, imm32(by.divisor));
+            a_.alu(Alu::sub, S32, d, scratch);
+        }
+        if (in.is_signed && (!remainder || in.width < 32)) mask(d, in.width);
+    }
+
     // Division and remainder by a constant (constant_divisor), as division()
     // computes them: by zero, a failure; unsigned by 2^k, a shift and a mask
     // of the whole value; signed, of x = sign_extend(a): by 1, x masked (and
@@ -5312,9 +5509,13 @@ private:
             const bool to_dbl = in.to_format == lift::FloatType::Binary64;
             const auto to = to_dbl ? Prec::dbl : Prec::single;
             const auto d = xmm(ia.defs.at(0));
+            a_.xorpd(d, d);
+            if (converts_in_place(in, step)) {
+                a_.cvtsi2s(to, d, in.is_signed && in.width == 32 ? S32 : S64, gpr(ia.uses.at(0)));
+                return;
+            }
             const auto t = Gpr{ia.temps_gpr.at(0)};
             a_.mov(S64, t, gpr(ia.uses.at(0)));
-            a_.xorpd(d, d);
             if (in.is_signed) {
                 sign_extend(t, in.width, step.a_width <= in.width);
                 a_.cvtsi2s(to, d, S64, t);
@@ -5495,7 +5696,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             if (std::getenv("NEURA_TIER3_ALLOC_TRACE")) {
                 static const char* const kind_names[] = {
                     "Const", "RunConst", "EntryLoad", "EntryFlag", "CounterAdd", "Lift", "Mask", "Gather", "Budget",
-                    "SwitchCheck", "Guard", "StateCall", "CheckReference", "WriteBack", "Helper", "Call", "Return",
+                    "SwitchCheck", "Guard", "GuardCompare", "StateCall", "CheckReference", "WriteBack", "Helper", "Call", "Return",
                     "Leave", "Deopt", "Branch", "CompareBranch", "Switch", "Dispatch", "Lookup", "CheckNotNil",
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",

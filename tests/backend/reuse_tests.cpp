@@ -4,6 +4,7 @@
 // outcome, whatever ran before. The programs are requests.nra and tasks.nra in
 // tests/backend/reuse; each letter of their input is one operation.
 #include "graph_test_support.hpp"
+#include "jit/tier3_native.hpp"
 
 #include "nvm/providers.hpp"
 #include "nvm/tier1.hpp"
@@ -260,6 +261,38 @@ NEURA_TEST(reuse, static_arrays_end_with_their_request) {
             }
         }
     }
+}
+
+// A kept state ends with none of its runs, so the cache gets what the run
+// before counted when the next one starts.
+NEURA_TEST(reuse, a_kept_state_hands_its_native_exits_to_the_cache) {
+    if (nvm::tier_ceiling() < 2 || !jit::native::supported() || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "reuse" / "deep.nra"});
+    nvm::TierOptions options;
+    options.region_after = 1;
+    options.programs = nvm::TierOptions::Programs::On;
+    options.tier3 = nvm::TierOptions::Tier3::Native;
+    options.native_after = 1;
+    nvm::TierCache cache(image, options);
+    CapturingConsole console;
+    nvm::HostRegistry registry;
+    registry.add(console);
+    const auto bindings = nvm::bind(image, registry);
+    nvm::RunLimits limits;
+    limits.tier = 2;
+    limits.tier_cache = &cache;
+    nvm::ReusableRunner runner;
+    const auto callers = [&] {
+        std::uint64_t most = 0;
+        for (const auto& [block, exit] : cache.statistics().native_exits) most = std::max(most, exit.callers);
+        return most;
+    };
+    for (int i = 0; i < 10; ++i) check(runner.run(image, bindings, limits).completed, "the run completes");
+    check(runner.held().handles != 0, "the state is kept");
+    const auto before = callers();
+    for (int i = 0; i < 10; ++i) runner.run(image, bindings, limits);
+    // Native code nests 256 calls, so each run ends it once with that many.
+    check_equal(callers() - before, std::uint64_t{10 * 256}, "the callers of ten runs");
 }
 
 // Each operation after each other one, with the static arrays made for the

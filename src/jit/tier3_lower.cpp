@@ -644,6 +644,7 @@ private:
             if (a.function != b.function || a.block != b.block || a.program != b.program ||
                 a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
                 a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
+                a.input_preflight != b.input_preflight ||
                 !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
                     return s.kind == t.kind && s.value == t.value;
                 }) ||
@@ -1011,6 +1012,15 @@ private:
                 }
                 if (const auto m = match_and_not(f_.insts[id]); m && block_of_[m->complement] == b) fused_[m->complement] = 1;
             }
+            // An integer compare that one Guard of its block reads.
+            for (const auto id : insts) {
+                const auto& guard = f_.insts[id];
+                const auto c = guard.operands[0];
+                if (guard.op != Op::Guard || c == t3::none || uses_[c] != 1 || block_of_[c] != b) continue;
+                const auto& compare = f_.insts[c];
+                if (compare.op != Op::Lift || (compare.flags & t3::Checked) != 0 || !is_compare(compare.lifted.op)) continue;
+                if (!lift_shape(compare.lifted, lift_step(c)).evaluate) fused_[c] = 1;
+            }
             const auto last = insts.back();
             const auto& branch = f_.insts[last];
             if (branch.op != Op::Branch) continue;
@@ -1075,7 +1085,7 @@ private:
                     }
                     continue;
                 }
-                if (in.op == Op::Branch && fused_[in.operands[0]]) {
+                if ((in.op == Op::Branch || in.op == Op::Guard) && fused_[in.operands[0]]) {
                     const auto c = in.operands[0];
                     const auto& cmp = f_.insts[c];
                     const auto step = lift_step(c);
@@ -1518,6 +1528,9 @@ private:
         case Op::Canon:
         case Op::Sqrt: {
             const auto operand = use_as(in.operands[0], mir::RegClass::Xmm);
+            const auto* late = in.op == Op::Canon && in.aux != t3::none ? &f_.insts[in.aux] : nullptr;
+            const auto stored = late != nullptr ? use_as(late->operands[late->op == Op::StoreField ? 1 : 3], mir::RegClass::Xmm)
+                                                : mir::VReg{};
             Step step;
             step.kind = in.op == Op::Canon ? Kind::Canon : Kind::Sqrt;
             step.inst = id;
@@ -1527,6 +1540,12 @@ private:
             auto& inst = emit(std::move(step));
             if (in.op == Op::Canon) {
                 inst.uses.push_back(reg(operand));
+                if (late != nullptr) {
+                    out_.steps[inst.opcode].settles = in.aux;
+                    inst.uses.push_back(reg(stored));
+                    inst.uses.push_back(reg(vreg(late->operands[0])));
+                    if (late->op == Op::StoreElement) inst.uses.push_back(reg(vreg(late->operands[1])));
+                }
                 inst.defs.push_back(same(vreg(id)));
             } else {
                 inst.uses.push_back(any(operand));
@@ -1645,6 +1664,17 @@ private:
         }
         case Op::SwitchCheck:
         case Op::Guard: {
+            if (const auto c = in.operands[0]; in.op == Op::Guard && fused_[c]) {
+                auto step = lift_step(c);
+                step.kind = Kind::GuardCompare;
+                step.reason = static_cast<std::uint8_t>(t3::Reason::Guards);
+                const auto shape = lift_shape(f_.insts[c].lifted, step);
+                const auto uses = lift_uses(f_.insts[c], shape);
+                auto& inst = emit(std::move(step));
+                attach_lift(inst, f_.insts[c], shape, uses, false);
+                add_state(inst, in.state);
+                return;
+            }
             const auto operand = use_as(in.operands[0], mir::RegClass::Gpr);
             Step step;
             step.kind = in.op == Op::SwitchCheck ? Kind::SwitchCheck : Kind::Guard;
@@ -2078,7 +2108,7 @@ private:
             step.index = in.aux;
             step.state = in.state;
             step.ref_write = (in.flags & t3::RefWrite) != 0;
-            if (in.op == Op::Append) {
+            if (in.op == Op::Append && in.operands[2] != t3::none) {
                 // The value may not fit the storage unless its type fits the
                 // declared width (imm bytes), which the storage never is below.
                 const auto& type = f_.insts[in.operands[2]].type;
@@ -2089,12 +2119,16 @@ private:
             auto& made = out_.steps[inst.opcode];
             if (in.op == Op::Append) {
                 use(inst, 1);
-                use(inst, 2);
+                if (in.operands[2] != t3::none) use(inst, 2);
+                else made.words = in.count - 1;
             }
+            // Its value stands for nothing, so it has no register.
+            const bool removal = in.op == Op::FastOp && t3::removes_last(in.imm);
+            if (removal) use(inst, 1);
             for (std::uint32_t i = 0; i < in.count; ++i) inst.uses.push_back(any(vreg(f_.extras[in.extra + i])));
             made.arguments = in.count;
             out_.argument_words = std::max(out_.argument_words, in.count);
-            const auto has_def = in.op == Op::AllocObject || in.op == Op::FastOp;
+            const auto has_def = in.op == Op::AllocObject || (in.op == Op::FastOp && !removal);
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
@@ -2110,6 +2144,7 @@ private:
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U
+                             : removal                  ? 2U
                              : slice || small_text      ? 6U
                              : empty_list               ? 4U
                                                         : 1U;
@@ -2620,6 +2655,27 @@ bool constant_divisor(const lift::Instruction& in, std::uint64_t value) {
     return y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0;
 }
 
+std::optional<ShortReciprocal> short_reciprocal(const lift::Instruction& in, const Step& step) {
+    // A signed operand with bits above the width keeps them (lift::sign_extend).
+    if (!step.b_constant || in.width > 32 || step.a_width > (in.is_signed ? in.width : 32U)) return std::nullopt;
+    const auto y = in.is_signed ? lift::sign_extend(step.b_value, in.width) : static_cast<std::int64_t>(step.b_value);
+    if (y < 3 || y > std::int64_t{0xFFFFFFFF}) return std::nullopt;
+    const auto d = static_cast<std::uint64_t>(y);
+    if ((d & (d - 1)) == 0) return std::nullopt;
+    const auto s = static_cast<unsigned>(std::bit_width(d)) - 1;
+    const auto power = std::uint64_t{1} << (32 + s);
+    const auto excess = d - power % d;
+    // |x| is at most 2^31, or below 2^32: the excess, which is below 2^(s+1),
+    // has to stay below 2^shift / 2^31, or be at most 2^shift / 2^32.
+    if (!in.is_signed && excess > (std::uint64_t{1} << s)) return std::nullopt;
+    return ShortReciprocal{d, (power + excess) / d, 32 + s};
+}
+
+bool converts_in_place(const lift::Instruction& in, const Step& step) {
+    if (in.is_signed) return in.width == 64 || (in.width == 32 && step.a_width <= 32);
+    return step.a_width < 64;
+}
+
 LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
     using U = LiftShape::Use;
     using D = LiftShape::Def;
@@ -2688,7 +2744,7 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         case Opcode::FloatFromInteger:
             if (!hardware_float(in.to_format) || w == 0 || w > 64) return evaluate();
             shape.def_xmm = true;
-            shape.temps = 1;
+            shape.temps = converts_in_place(in, step) ? 0 : 1;
             return shape;
         case Opcode::FloatToInteger:
             if (!hardware_float(in.format) || in.to_width == 0 || in.to_width > 64) return evaluate();
@@ -2765,6 +2821,12 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         if (c && constant_divisor(in, v)) {
             shape.b = U::Immediate;
             shape.def = D::SameAsA;
+            return shape;
+        }
+        if (short_reciprocal(in, step)) {
+            shape.b = U::Immediate;
+            shape.def = D::SameAsA;
+            if (in.is_signed && in.op == Opcode::Remainder) shape.temps = 1;
             return shape;
         }
         shape.a = U::Rax;

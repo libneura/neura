@@ -106,6 +106,16 @@ std::optional<std::uint64_t> frame_replay_seed() {
     }();
     return seed;
 }
+
+KeepChecks keep_checks() {
+    static const auto keep = [] {
+        const auto* text = std::getenv("NEURA_TIER3_TEST_KEEP_CHECKS");
+        if (text == nullptr) return KeepChecks::Off;
+        if (std::strcmp(text, "unproved") == 0) return KeepChecks::Unproved;
+        return std::strcmp(text, "1") == 0 ? KeepChecks::Proved : KeepChecks::Off;
+    }();
+    return keep;
+}
 #endif
 
 namespace {
@@ -265,6 +275,31 @@ bool scalar_append(const nvr::Image& image, const nvr::Exit& exit) {
     return exit.operation == nvr::StateOp::AppendElement && exit.arguments.size() == 2 &&
            image.types[exit.arguments[0].type].kind == nvr::TypeKind::List &&
            nvr::collection_components(image, exit.arguments[0].type) == nullptr;
+}
+
+// An append of an aggregate element (NVR 1.7) of few enough words that native
+// code writes them itself.
+bool aggregate_append(const nvr::Image& image, const nvr::Exit& exit) {
+    if (exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+        image.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+        return false;
+    }
+    const auto* components = nvr::collection_components(image, exit.arguments[0].type);
+    return components != nullptr && !components->empty() && components->size() <= max_append_words &&
+           exit.arguments.size() == 1 + components->size();
+}
+
+// The words of an element that `exit` removes from a list, where native code
+// may do it for the last one; else 0. A variant that records a reference
+// before it is overwritten also records one before it is removed.
+std::size_t removal_words(const nvr::Image& image, const nvr::Exit& exit, Variant variant) {
+    if (exit.operation != nvr::StateOp::RemoveElement || exit.arguments.size() != 2) return 0;
+    const auto list = exit.arguments[0].type;
+    if (image.types[list].kind != nvr::TypeKind::List) return 0;
+    if (appends_reference(image, list) && !inline_overwrites(variant)) return 0;
+    const auto* components = nvr::collection_components(image, list);
+    const auto words = components != nullptr ? components->size() : 1;
+    return words <= max_remove_words ? words : 0;
 }
 
 // Whether `exit` is the kernel exit that native code computes itself (design
@@ -1755,14 +1790,19 @@ private:
     // block's step, then the op, which writes the frame back only on its slow
     // path. An append checks its list first, as the reference's typed_entry
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
-    // there. False for any other helper.
+    // there. So does a removal of an element. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
         if (!inline_insertions(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
-        const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
+        const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
+        const bool appends = aggregate || (arguments.size() == 2 && scalar_append(image_, exit));
+        const auto removed = arguments.size() == 2 ? removal_words(image_, exit, variant_) : 0;
         std::uint64_t fast_spec = 0;
-        if (!allocates && !appends) {
+        if (removed != 0) {
+            fast_spec = static_cast<std::uint64_t>(FastOpKind::RemoveLast) |
+                        (std::uint64_t{exit.arguments[0].type} << 8) | (std::uint64_t{removed} << 40);
+        } else if (!allocates && !appends) {
             const auto pack = [](FastOpKind kind, std::uint32_t result_type, std::uint64_t extra = 0) {
                 return static_cast<std::uint64_t>(kind) | (std::uint64_t{result_type} << 8) | (extra << 40);
             };
@@ -1812,7 +1852,7 @@ private:
             if (fast_spec == 0) return false;
         }
         std::uint32_t entry = none;
-        if (appends) entry = typed_entry(arguments[0], exit.arguments[0].type, entry_state(op.block));
+        if (appends || removed != 0) entry = typed_entry(arguments[0], exit.arguments[0].type, entry_state(op.block));
         const auto charged = counter_add(read(c_var(), cur_), 1);
         def_[cur_][c_var()] = charged;
         Inst in;
@@ -1820,24 +1860,23 @@ private:
         in.operands[0] = charged;
         if (appends) {
             in.operands[1] = entry;
-            in.operands[2] = arguments[1];
+            if (!aggregate) in.operands[2] = arguments[1];
+        } else if (removed != 0) {
+            in.operands[1] = entry;
         }
         in.aux = op.index;
         in.imm = allocates ? image_.layouts[exit.immediate].fields.size()
+                           : aggregate ? 8
                            : appends ? declared_bytes(exit.arguments[0].type) : fast_spec;
         in.flags = Effect;
-        if (appends) {
-            const auto& col_type = image_.types[exit.arguments[0].type];
-            if (col_type.kind == nvr::TypeKind::List && nvr::is_reference(image_.types[col_type.reference].kind)) {
-                in.flags |= RefWrite;
-            }
-        }
+        if ((appends || removed != 0) && appends_reference(image_, exit.arguments[0].type)) in.flags |= RefWrite;
         in.state = commit_state(op.block, charged);
-        in.type = (allocates || fast_spec != 0) ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
+        const bool has_result = allocates || (fast_spec != 0 && removed == 0);
+        in.type = removed != 0 ? integer(64) : has_result ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
         set_extras(in, arguments);
         const auto id = emit(std::move(in));
         if (op.dst != none) {
-            write(op.dst, (allocates || fast_spec != 0) ? id : constant(0, slot_type_or(exit.result_slot, integer(64))),
+            write(op.dst, has_result ? id : constant(0, slot_type_or(exit.result_slot, integer(64))),
                   true);
         }
         terminate(Op::Jump);
@@ -3305,9 +3344,16 @@ void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failur
 }
 
 void TierCache::add_native_events(const NativeCounts& counts,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts) {
-    if (!options_.record_statistics) return;
+                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
+                                  const NativeExits& exits) {
+    if (!options_.record_statistics && exits.empty()) return;
     const std::lock_guard lock(mutex_);
+    for (const auto& [key, value] : exits) {
+        auto& exit = statistics_.native_exits[key];
+        exit.times += value.times;
+        exit.callers += value.callers;
+    }
+    if (!options_.record_statistics) return;
     auto& total = statistics_.native;
     total.entered += counts.entered;
     total.left += counts.left;

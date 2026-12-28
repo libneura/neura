@@ -562,6 +562,69 @@ NEURA_TEST(jit, tier_3_operations_whose_checks_the_passes_removed_match_evaluate
     check(tally.cases > 100000, "the sweep runs (" + std::to_string(tally.cases) + " cases)");
 }
 
+// A quotient by a constant through one product of 64 bits (ShortReciprocal):
+// a multiplier that is off shows first beside a divisor's largest multiples.
+NEURA_TEST(jit, tier_3_a_division_by_a_constant_matches_evaluate_beside_the_multiples_of_the_divisor) {
+    if (!native_runs()) return;
+    Tally tally;
+    std::size_t made_short = 0;
+    std::size_t made_long = 0;
+    std::uint64_t random = 7;
+    const auto next = [&random] {
+        random = random * 6364136223846793005ULL + 1442695040888963407ULL;
+        return random >> 32;
+    };
+    for (const unsigned w : {8U, 17U, 31U, 32U, 33U}) {
+        for (const bool is_signed : {false, true}) {
+            const auto most = is_signed ? lift::mask_of(w - 1) : lift::mask_of(w);
+            std::set<std::uint64_t> divisors{3, 5, 6, 7, 9, 10, 11, 25, 60, 100, 125, 251, 641, 1000, 10000, 65535, 65537, 1000000, 1000000007,
+                                             most, most - 1, most / 2, most / 2 + 2, most / 3};
+            for (unsigned i = 0; i < 40; ++i) divisors.insert(3 + next() % (std::uint64_t{1} << (2 + i % (w - 2))));
+            for (const auto d : divisors) {
+                if (d < 3 || d > most) continue;
+                std::vector<std::uint64_t> values{0, 1, d - 1, d, d + 1, most, most - 1, most / 2, most / 2 + 1};
+                for (const auto multiple : {most / d, most / d - 1, most / d / 2, next() % (most / d + 1)}) {
+                    for (const auto x : {multiple * d - 1, multiple * d, multiple * d + 1, multiple * d + d - 1}) {
+                        if (multiple <= most / d && x <= most) values.push_back(x);
+                    }
+                }
+                if (is_signed) {
+                    for (std::size_t i = 0, n = values.size(); i < n; ++i) values.push_back((~values[i] + 1) & lift::mask_of(w));
+                    values.push_back(most + 1);
+                }
+                for (const auto op : {Opcode::Divide, Opcode::Remainder}) {
+                    lift::Instruction in;
+                    in.op = op;
+                    in.width = static_cast<std::uint8_t>(w);
+                    in.is_signed = is_signed;
+                    for (const bool wide : {false, true}) {
+                        jit::native::Step step{};
+                        step.b_constant = true;
+                        step.b_value = d;
+                        step.a_width = static_cast<std::uint8_t>(wide ? 64 : w);
+                        (jit::native::short_reciprocal(in, step) ? made_short : made_long) += 1;
+                        const auto compiled = compile(lift_function(in, wide ? 64 : w, w, true, d, true));
+                        check(compiled.program != nullptr, "a division by a constant compiles: " + compiled.failure);
+                        for (const auto x : values) {
+                            const auto label = std::string(op == Opcode::Divide ? "divide " : "remainder ") + std::to_string(w) +
+                                               (is_signed ? "s" : "u") + (wide ? " wide" : "");
+                            compare_case(*compiled.program, in, x, d, true, tally, label, true);
+                            // Bits above the width count, signed or not.
+                            if (wide && w < 64) {
+                                compare_case(*compiled.program, in, x | next() << w, d, true, tally, label + " with upper bits", true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    check(tally.failures == 0, std::to_string(tally.failures) + " of " + std::to_string(tally.cases) +
+                                   " cases differ; the first: " + tally.first);
+    check(made_short > 100 && made_long > 100, "both forms are made (" + std::to_string(made_short) + " short, " +
+                                                   std::to_string(made_long) + " other)");
+}
+
 NEURA_TEST(jit, tier_3_float_operations_match_evaluate_bit_for_bit) {
     if (!native_runs()) return;
     Tally tally;
@@ -1219,6 +1282,126 @@ NEURA_TEST(jit, tier_3_a_text_and_a_run_of_appends_count_the_most_cells) {
                         label + ": made inline");
             check_equal(live, std::uint64_t{run ? 8U : 9U}, label + ": the live cells");
             check_equal(most, check_peak ? live : 0, label + ": the most live cells");
+        }
+    }
+}
+
+// The removal of a list's last element, in machine code and as the interpreter
+// of the IR does it, writes what the heap's own removal and the executor's
+// count write: the length, the version, the entry's flags and log, the cells
+// and their peak. Everything else is left to the helper, untouched.
+NEURA_TEST(jit, tier_3_a_removal_of_the_last_element_writes_what_the_heap_writes) {
+    using H = nvm::Heap;
+    if (!native_runs()) return;
+    enum class Way { Last, LastOfOne, Old, First, Length, Wrapping, Empty, Region, Off };
+    const auto exercise = [&](t3::Variant variant, bool reference, std::uint64_t words, Way way) {
+        const auto label = "way " + std::to_string(static_cast<int>(way)) + ", " + std::to_string(words) + " words, variant " +
+                           std::to_string(static_cast<int>(variant)) + (reference ? ", references" : "");
+        Builder b(2);
+        b.f.variant = variant;
+        const auto list = b.value(0, t3::Op::EntryLoad, 64, 0);
+        b.f.insts[list].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
+        const auto index = b.value(0, t3::Op::EntryLoad, 64, 1);
+        const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        nvr::Exit exit;
+        exit.operation = nvr::StateOp::RemoveElement;
+        b.f.exits.push_back(&exit);
+        t3::Inst removal;
+        removal.op = t3::Op::FastOp;
+        removal.type = {t3::Type::Int, 64};
+        removal.flags = reference ? t3::Effect | t3::RefWrite : t3::Effect;
+        removal.imm = static_cast<std::uint64_t>(t3::FastOpKind::RemoveLast) | (words << 40);
+        removal.aux = 0;
+        removal.state = b.state(counter, 0);
+        removal.operands[0] = counter;
+        removal.operands[1] = list;
+        removal.extra = static_cast<std::uint32_t>(b.f.extras.size());
+        removal.count = 2;
+        b.f.extras.insert(b.f.extras.end(), {index, index});
+        b.add(1, removal);
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = counter;
+        leave.imm = 9;
+        b.add(1, leave);
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, label + ": the removal compiles: " + compiled.failure);
+
+        const std::uint64_t elements = way == Way::Empty ? 0 : way == Way::LastOfOne ? 1 : 4;
+        const std::uint64_t at = way == Way::First ? 0
+                                 : way == Way::Length || way == Way::Empty ? elements
+                                 // Times two, this is the last element's place in 64 bits.
+                                 : way == Way::Wrapping ? (std::uint64_t{1} << 63) + elements - 1
+                                                        : elements - 1;
+        const bool fast = (way == Way::Last || way == Way::LastOfOne || way == Way::Old) && H::native_allocation();
+        // 0: the heap's own removal, 1: machine code, 2: the interpreter's.
+        std::vector<std::uint64_t> expected;
+        std::uint8_t expected_flags = 0;
+        for (const int who : {0, 1, 2}) {
+            H heap;
+            if (t3::concurrent_variant(variant)) heap.track_gc_writes();
+            const auto bag = heap.create_collection(nvm::EntryKind::List, 0, nvm::ElementWidth::W8, {});
+            for (std::uint64_t i = 0; i < elements * words; ++i) heap.append(heap.find(bag), i + 5);
+            heap.clear_gc_dirty(heap.find(bag));
+            const auto entry = entry_of(heap, bag);
+            auto* flags = reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(entry) + H::flags_offset());
+            if (way == Way::Region) *flags |= H::region_entry_flag();
+            if (way == Way::Old) *flags |= H::old_gen_flag_mask();
+            std::uint64_t live = 20, peak = 11, next = 100;
+            const auto state = [&] {
+                auto all = heap.snapshot();
+                all.insert(all.end(), {live, peak, heap.version(heap.find(bag)), heap.length(heap.find(bag))});
+                return all;
+            };
+            const auto before = state();
+            const auto before_flags = *flags;
+            t3::Context context;
+            context.old_gen_dirty = heap.old_gen_dirty_ptr();
+            context.fast_allocation = H::native_allocation() && way != Way::Off ? 1 : 0;
+            context.live_cells = &live;
+            context.peak_cells = &peak;
+            context.next_collection = &next;
+            if (who == 0) {
+                if (!fast) {
+                    expected = before;
+                    expected_flags = before_flags;
+                    continue;
+                }
+                heap.remove_words(heap.find(bag), static_cast<std::size_t>(at * words), static_cast<std::size_t>(words));
+                peak = std::max(peak, live);
+                live -= words;
+                expected = state();
+                expected_flags = *flags;
+                // An old list that loses a scalar need not be looked at.
+                if (way == Way::Old && !reference) expected_flags |= H::old_gen_flag_mask();
+                continue;
+            }
+            if (who == 1) {
+                const auto result = run_with_context(context, *compiled.program, {entry, at});
+                check(result.left_at == 9, label + ": the frame leaves");
+                check_equal(result.helper_slots.empty(), fast, label + ": the helper is not called");
+            } else {
+                check_equal(t3::remove_last_inline(context, entry, at, words), fast, label + ": the interpreter's way");
+                // Its caller marks the entry, as after an append.
+                check_equal(unsigned{*flags}, unsigned{before_flags}, label + ": the interpreter leaves the flags");
+                *flags = expected_flags;
+            }
+            check(state() == expected, label + (who == 1 ? ": machine code" : ": the interpreter") + " leaves another heap");
+            if (who == 1) check_equal(unsigned{*flags}, unsigned{expected_flags}, label + ": the entry's flags");
+        }
+    };
+    for (const auto variant : {t3::Variant::Standard, t3::Variant::SparseFrames, t3::Variant::Concurrent, t3::Variant::Journal}) {
+        for (const bool reference : {false, true}) {
+            if (reference && !t3::inline_overwrites(variant)) continue;
+            for (const std::uint64_t words : {1, 2, 3}) {
+                for (const auto way : {Way::Last, Way::LastOfOne, Way::Old, Way::First, Way::Length, Way::Wrapping, Way::Empty,
+                                       Way::Region, Way::Off}) {
+                    exercise(variant, reference, words, way);
+                }
+            }
         }
     }
 }

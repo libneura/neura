@@ -171,12 +171,20 @@ static int accepted(neura_text s, int64_t offset, uint64_t n, int rule) {
     return 1;
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NEURA_ALWAYS_INLINE __forceinline
+#define NEURA_OUT_OF_LINE __declspec(noinline)
+#else
+#define NEURA_ALWAYS_INLINE inline __attribute__((always_inline))
+#define NEURA_OUT_OF_LINE __attribute__((noinline))
+#endif
+
 /* The first occurrence in `hay` that the rule accepts, as an offset of s, or
  * -1. `hay` is s[base, base + hay.len) read forwards, or all of s read
  * backwards, where position j is the occurrence that ends at s.len - j. A
  * rejected match shifts the window as a mismatch in the left part does. */
-static int64_t scan(const two_way* w, const uint8_t* data, uint64_t len, int reversed, neura_text s, int64_t base,
-                    int rule) {
+static NEURA_ALWAYS_INLINE int64_t scan(const two_way* w, const uint8_t* data, uint64_t len, int reversed,
+                                        neura_text s, int64_t base, int rule) {
     /* The direction is an argument of its own, so that each has its code. */
     sequence hay = {data, len, reversed};
     sequence needle = {w->needle.data, w->needle.len, reversed};
@@ -299,12 +307,34 @@ static unsigned places(const uint8_t* place, const uint8_t* needle, uint64_t n) 
 }
 #endif
 
+/* The rest of a search, from `from` on, when `count` occurrences are found:
+ * by the two-way scan, apart from the loop that seldom needs it. */
+static NEURA_OUT_OF_LINE int64_t search_prepared(neura_text s, neura_text needle, uint64_t from, uint64_t stop,
+                                                 int64_t limit, int64_t* offsets, uint64_t capacity, int64_t count) {
+    const uint64_t n = needle.len;
+    const two_way w = prepare(forwards(needle.data, n));
+    while (from < stop) {
+        const int64_t found = scan(&w, s.data + from, stop - from + n - 1, 0, s, (int64_t)from, FIND_RULE);
+        if (found < 0) {
+            break;
+        }
+        if (offsets != 0 && (uint64_t)count < capacity) {
+            offsets[count] = found;
+        }
+        if (++count == limit) {
+            break;
+        }
+        from = (uint64_t)found + n;
+    }
+    return count;
+}
+
 /* The occurrences of the needle that start in [origin, stop), up to `limit`
  * of them, at least one, from left to right and none in another. When
  * `offsets` is not null, the first `capacity` offsets are stored there. The
  * needle has two bytes or more, and stop + needle.len - 1 is at most s.len. */
-static int64_t search(neura_text s, neura_text needle, uint64_t origin, uint64_t stop, int64_t limit, int64_t* offsets,
-                      uint64_t capacity) {
+static NEURA_ALWAYS_INLINE int64_t enumerate(neura_text s, neura_text needle, uint64_t origin, uint64_t stop,
+                                             int64_t limit, int64_t* offsets, uint64_t capacity) {
     const uint64_t n = needle.len;
     int64_t count = 0;
     uint64_t compared = 0;
@@ -320,8 +350,7 @@ static int64_t search(neura_text s, neura_text needle, uint64_t origin, uint64_t
             if (EXACT && n == 2) {
                 found = 1; /* The ends are the needle. */
             } else if (compared > FREE_COMPARISONS + COMPARISONS_PER_PLACE * (place - origin)) {
-                from = place;
-                goto prepared;
+                return search_prepared(s, needle, place, stop, limit, offsets, capacity, count);
             } else {
                 found = needle_at(s.data + place, needle.data, n, &compared);
             }
@@ -353,22 +382,17 @@ static int64_t search(neura_text s, neura_text needle, uint64_t origin, uint64_t
             next = block + 1;
         }
     }
-prepared:;
-    const two_way w = prepare(forwards(needle.data, n));
-    while (from < stop) {
-        const int64_t found = scan(&w, s.data + from, stop - from + n - 1, 0, s, (int64_t)from, FIND_RULE);
-        if (found < 0) {
-            break;
-        }
-        if (offsets != 0 && (uint64_t)count < capacity) {
-            offsets[count] = found;
-        }
-        if (++count == limit) {
-            break;
-        }
-        from = (uint64_t)found + n;
-    }
-    return count;
+}
+
+/* All of them, and only the first or -1: each its own code from the one loop. */
+static int64_t search(neura_text s, neura_text needle, uint64_t origin, uint64_t stop, int64_t limit, int64_t* offsets,
+                      uint64_t capacity) {
+    return enumerate(s, needle, origin, stop, limit, offsets, capacity);
+}
+
+static int64_t search_first(neura_text s, neura_text needle, uint64_t origin, uint64_t stop) {
+    int64_t found;
+    return enumerate(s, needle, origin, stop, 1, &found, 1) != 0 ? found : -1;
 }
 
 /* Strings.find for a needle of one byte: the first offset from `from` on
@@ -416,8 +440,7 @@ static int64_t find(neura_text s, neura_text needle, int64_t from) {
     if (needle.len == 1) {
         return find_byte(s, needle.data[0], from);
     }
-    int64_t found;
-    return search(s, needle, (uint64_t)from, s.len - needle.len + 1, 1, &found, 1) != 0 ? found : -1;
+    return search_first(s, needle, (uint64_t)from, s.len - needle.len + 1);
 }
 
 neura_status neura_k_text_index_of(neura_text s, neura_text needle, neura_i64 from, neura_i64 limit,
@@ -458,9 +481,7 @@ neura_status neura_k_text_index_of(neura_text s, neura_text needle, neura_i64 fr
         window.len = end;
         found = find_byte(window, needle.data[0], from);
     } else {
-        if (search(s, needle, start, end, 1, &found, 1) == 0) {
-            found = -1;
-        }
+        found = search_first(s, needle, start, end);
     }
     *result = (found >= 0 || whole) ? found : -2 - (int64_t)end;
     return NEURA_OK;

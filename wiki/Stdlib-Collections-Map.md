@@ -79,10 +79,10 @@ The following public declarations are taken from the module source; each links t
   Creates an empty map using `equals` and `hash_code` for its keys.
 - **Map** · [`export let with_capacity = func<K, V>(capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L562)
   Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
-- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L567)
-  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
-- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L575)
-  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
+- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L569)
+  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
+- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L579)
+  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

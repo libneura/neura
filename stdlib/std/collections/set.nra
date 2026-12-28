@@ -443,6 +443,8 @@ export let Set = module (
 
     /// @brief Creates an empty collection using the supplied hash and equality functions.
     /// @pre Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
+    /// Neither function changes the collection it is called for. An operation during which one does may
+    /// stop with a bounds failure.
     export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T> =>
         with_keys_and_capacity<T>(hash, same, 0);
 
@@ -451,6 +453,8 @@ export let Set = module (
     /// @param hash Returns a stable hash for a stored key.
     /// @param same Compares keys by a stable equivalence relation.
     /// @pre Equal keys have equal hashes.
+    /// Neither function changes the collection it is called for. An operation during which one does may
+    /// stop with a bounds failure.
     export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T> =>
         new Set<T>(Seal.Token, hash_core.with_capacity(capacity), hash, same);
 

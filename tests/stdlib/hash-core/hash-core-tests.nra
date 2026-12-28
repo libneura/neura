@@ -327,6 +327,72 @@ let HashCoreTests = module (
         }
     };
 
+    // A key comparison may read its own collection, and change others, during
+    // every operation that searches.
+    export let test_comparison_reads_or_changes_others = func() -> void {
+        last busy = cells.of<bool>(false);
+        last calls = cells.of<int>(0);
+        last maps: List<hash_map.Map<int, int>> = new;
+        last sets: List<hash_set.Set<int>> = new;
+        last other_map = hash_map.create<int, int>();
+        last other_set = hash_set.create<int>();
+        last hash = new func(key: int) -> uint32 => (key % 3) as uint32;
+        last same = new func(a: int, b: int) -> bool {
+            if (!busy.value) {
+                busy.value = true;
+                calls.value += 1;
+                // Reads of the collections that are being searched.
+                maps[0].contains_key(b);
+                maps[0].get_or(a, 0);
+                sets[0].contains(b);
+                test.assert(maps[0].to_string().byte_length + sets[0].to_string().byte_length >= 4);
+                // Growth, removal and new indexes in two others.
+                other_map.set(calls.value, a);
+                other_set.add(calls.value);
+                if (calls.value % 5 == 0) {
+                    other_map.delete(calls.value);
+                    other_set.trim();
+                }
+                if (calls.value % 31 == 0) {
+                    other_map.clear();
+                    other_set.clear();
+                }
+                busy.value = false;
+            }
+            return a == b;
+        };
+        maps.append(hash_map.with_keys<int, int>(hash, same));
+        sets.append(hash_set.with_keys<int>(hash, same));
+        last map = maps[0];
+        last set = sets[0];
+        for (let key in 0..30) {
+            map.set(key, key);
+            test.assert(set.add(key));
+        }
+        for (let key in 0..30) {
+            map.set(key, key * 2);
+            test.assert(!set.add(key));
+            test.assert_equal_int32(key * 2, map.get_or(key, -1));
+            test.assert_equal_int32(key * 2 + 1, map.merge(key, 1, func(a: int, b: int) -> int => a + b));
+            test.assert_equal_int32(key * 2 + 1, map.get_or_put(key, func() -> int => -1));
+        }
+        for (let key in 0..30) {
+            if (key % 2 == 0) {
+                test.assert(map.delete(key));
+                test.assert(set.remove(key));
+            }
+            test.assert(!map.contains_key(key + 30));
+            test.assert(!set.contains(key + 30));
+        }
+        test.assert(calls.value > 300);
+        test.assert_equal_int32(15, map.size());
+        test.assert_equal_int32(15, set.size());
+        map.validate();
+        set.validate();
+        other_map.validate();
+        other_set.validate();
+    };
+
     // clear empties the table at its initial size.
     export let test_clear = func() -> void {
         let map = hash_map.with_capacity<int, int>(20);

@@ -21963,8 +21963,8 @@ private:
         }
         const auto iterations = (count - 1) / group;
         // A request's clock is due by steps, those of a run included: the run
-        // stops at the next reading, makes it, and goes on while time is left.
-        // Otherwise the rest is the loop's, whose next block ends the request.
+        // stops where a reading is due inside it, makes it, and goes on while
+        // time is left. Otherwise the loop's next block ends the request.
         std::uint64_t made = 0;
         std::uint64_t appended = 0;
         while (made != iterations) {
@@ -21975,6 +21975,8 @@ private:
             }
             // The first turns come with the append of the current block.
             const auto elements = turns * group + (made == 0 ? 1 : 0);
+            // Room for the rest at once, as a run in one piece makes it.
+            if (made != 0) heap_.reserve_words(item, static_cast<std::size_t>((iterations - made) * group * words.size()));
             if (copy) {
                 const auto from = static_cast<std::size_t>(start + appended);
                 const auto first = made == 0 ? words.front() : heap_.byte_at(source, from);
@@ -21994,14 +21996,17 @@ private:
     }
 
     // The turns of `steps` steps each that an append run may make before a
-    // request's clock is read again. When not one fits, reads it for the step
-    // inside the next turn at which the loop would, so that the later readings
-    // are due where the loop's are.
+    // request's clock is read again: an interval of its own after the last
+    // reading. What it charged counts towards the next reading outside it.
     std::uint64_t append_run_turns(std::uint64_t steps) {
         if (!limits_.request_cancelled) return std::numeric_limits<std::uint64_t>::max();
-        const auto turns = [&] { return (request_check_at_ - std::min(steps_, request_check_at_)) / steps; };
+        const auto turns = [&] {
+            constexpr std::uint64_t longer = tier3::append_run_clock_interval - tier3::clock_interval;
+            const auto end = request_check_at_ + std::min(longer, UINT64_MAX - request_check_at_);
+            return (end - std::min(steps_, end)) / steps;
+        };
 #ifndef NEURA_WASM_RUNTIME
-        if (turns() == 0 && (!clock_read_early(std::max(steps_, request_check_at_)) || limits_.interrupted())) return 0;
+        if (turns() == 0 && !clock_read_early()) return 0;
 #endif
         return turns();
     }

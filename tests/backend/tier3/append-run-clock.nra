@@ -40,22 +40,22 @@ const copied = func(text: string) -> int64 {
 
 export let AppendRunClock = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
-        let numbers = lists.filled<int64>(3000, 5);
-        let words = lists.filled<string>(2500, "word");
-        let long = strings.repeat("abcdefghijklmnopqrstuvwxyz", 150);
+        let numbers = lists.filled<int64>(12000, 5);
+        let words = lists.filled<string>(8000, "word");
+        let long = strings.repeat("abcdefghijklmnopqrstuvwxyz", 400);
         let builder = builders.create();
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < 2; i++) {
             builder.append(long);
             builder.append(i.to_string());
         }
         let built = builder.to_string();
         let pieces = new List<string>();
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < 2; i++) {
             pieces.append(long);
         }
         let joined = strings.join(pieces, "-");
-        console.print_line(numbers.length.to_string() + " " + words[2499] + " " + checksum(built).to_string() + " " +
-                           joined.byte_length.to_string() + " " + checksum(joined).to_string() + " " + copied(long).to_string());
+        console.print_line(numbers.length.to_string() + " " + words[7999] + " " + checksum(built).to_string() + " " +
+            joined.byte_length.to_string() + " " + checksum(joined).to_string() + " " + copied(long).to_string());
         return program.ExitCode.Ok;
     };
 );

@@ -16,11 +16,14 @@
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_kernels.hpp"
 #include "nvm/tier3_passes.hpp"
+#include "nvm/trace.hpp"
+#include "nvm/trace_file.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cfenv>
+#include <compare>
 #include <functional>
 #include <limits>
 #include <map>
@@ -603,7 +606,7 @@ void check_clock_interval(const nvr::Image& image, nvm::TierCache* cache, std::u
                     label + ": how the run ends");
         std::uint64_t gap = 0;
         for (std::size_t i = 1; i < reads.size(); ++i) gap = std::max(gap, reads[i] - reads[i - 1]);
-        check(reads.size() > 10 && gap <= t3::clock_interval + most,
+        check(reads.size() > 2 && gap <= t3::clock_interval + most,
               label + ": the clock is read within an interval and an operation, not after " + std::to_string(gap));
         if (!error.empty()) {
             check(execution.steps() <= static_cast<std::uint64_t>(deadline) + t3::clock_interval + most,
@@ -639,64 +642,68 @@ NEURA_TEST(tier3, the_steps_of_a_helpers_kernel_count_towards_a_requests_clock) 
 }
 
 // An append run charges the steps of all its turns. It stops where a request's
-// clock is due, reads it and goes on, in every tier, and appends what the loop
-// does one element at a time.
+// clock is due inside it, reads it and goes on, in every tier, and appends what
+// the loop does one element at a time.
 NEURA_TEST(tier3, an_append_run_reads_a_requests_clock_on_its_way) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "append-run-clock.nra"});
-    // What the loops do one element at a time, which a block observer asks for.
-    const auto run = [&](nvm::TierCache* cache, std::uint32_t tier, std::uint64_t steps, bool request, bool element_wise) {
-        std::atomic<bool> cancelled{false};
-        const std::function<std::int64_t()> clock = [] { return std::int64_t{0}; };
+    struct Limits {
+        std::uint64_t steps = 20'000'000;
+        std::uint64_t cells = std::uint64_t{1} << 28;
+        auto operator<=>(const Limits&) const = default;
+    };
+    std::atomic<bool> calm{false};
+    const std::function<std::int64_t()> still = [] { return std::int64_t{0}; };
+    const auto limited = [&](nvm::TierCache* cache, std::uint32_t tier, const Limits& at, bool request, bool element_wise) {
         auto limits = kernel_limits(cache);
         limits.tier = tier;
-        limits.max_steps = steps;
+        limits.max_steps = at.steps;
+        limits.max_heap_cells = at.cells;
         if (request) {
-            limits.request_cancelled = &cancelled;
+            limits.request_cancelled = &calm;
             limits.request_deadline = std::numeric_limits<std::int64_t>::max();
-            limits.request_clock = &clock;
+            limits.request_clock = &still;
         }
+        // What the loops do one element at a time.
         if (element_wise) limits.block_observer = [](std::uint32_t, std::uint32_t) {};
-        return run_captured(image, limits);
+        return limits;
     };
-    constexpr std::uint64_t unlimited = 20'000'000;
-    const auto whole = run(nullptr, 0, unlimited, false, true);
+    const auto run = [&](nvm::TierCache* cache, std::uint32_t tier, const Limits& at, bool request, bool element_wise) {
+        return run_captured(image, limited(cache, tier, at, request, element_wise));
+    };
+    const auto record = [&](const nvm::RunLimits& limits) {
+        CapturingConsole console;
+        nvm::HostRegistry registry;
+        registry.add(console);
+        return nvm::record(image, nvm::bind(image, registry), {}, limits);
+    };
+    const auto whole = run(nullptr, 0, {}, false, true);
     check(whole.result.completed, "the program completes");
-    std::vector<std::uint64_t> stops{unlimited};
-    for (std::uint64_t at = 1; at < 12; ++at) stops.push_back(whole.result.steps * at / 12);
-    std::map<std::uint64_t, Captured> expected;
-    for (const auto steps : stops) expected.emplace(steps, run(nullptr, 0, steps, false, true));
-    const auto compare = [&](nvm::TierCache* cache, std::uint32_t tier, const std::string& name) {
-        // A run reads the clock before the turn, of at most ten steps, that the
-        // reading falls into.
-        check_clock_interval(image, cache, tier, 10, name);
-        for (const auto steps : stops) {
-            for (const bool request : {false, true}) {
-                const auto actual = run(cache, tier, steps, request, false);
-                const auto label = name + (request ? ", a request, " : ", ") + std::to_string(steps) + " steps";
-                check_same_run(actual.result, expected.at(steps).result, label);
-                check_equal(actual.output, expected.at(steps).output, label + ": output");
-            }
+    const auto traced = nvm::write_trace(record(limited(nullptr, 0, {}, false, true)));
+    std::map<Limits, Captured> expected;
+    expected.emplace(Limits{}, whole);
+    for (std::uint64_t at = 1; at < 8; ++at) {
+        for (const auto& limits : {Limits{.steps = whole.result.steps * at / 8}, Limits{.cells = whole.result.peak_heap_cells * at / 8}}) {
+            expected.emplace(limits, run(nullptr, 0, limits, false, true));
         }
-    };
-    compare(nullptr, 0, "tier 0");
-    // How a request ends whose time is up, or that is cancelled, when the clock
-    // is read for the `last` time, and at which step.
-    const auto ends = [&](nvm::TierCache* cache, std::uint32_t tier, std::int64_t last, bool cancel, bool element_wise,
-                          nvm::TierShadowHooks* shadow = nullptr) {
+    }
+    // How a request ends whose time is up, or that is cancelled, once step
+    // `at` is past and the clock is read.
+    const auto ends = [&](nvm::TierCache* cache, std::uint32_t tier, std::uint64_t at, bool cancel, nvm::TierShadowHooks* shadow = nullptr) {
         std::atomic<bool> cancelled{false};
-        std::int64_t reads = 0;
+        const nvm::Execution* running = nullptr;
         const std::function<std::int64_t()> clock = [&] {
-            if (++reads >= last && cancel) cancelled = true;
-            return cancel ? 0 : reads;
+            const auto steps = running ? running->steps() : 0;
+            if (steps >= at && cancel) cancelled = true;
+            return cancel ? std::int64_t{0} : static_cast<std::int64_t>(steps);
         };
         auto limits = kernel_limits(cache);
         limits.tier = tier;
         limits.request_cancelled = &cancelled;
-        limits.request_deadline = cancel ? 1 : last;
-        limits.tier_shadow = shadow;
+        limits.request_deadline = static_cast<std::int64_t>(at);
         limits.request_clock = &clock;
-        if (element_wise) limits.block_observer = [](std::uint32_t, std::uint32_t) {};
+        limits.tier_shadow = shadow;
         nvm::Execution execution(image, {}, limits);
+        running = &execution;
         std::string error;
         try {
             while (execution.advance().kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
@@ -705,35 +712,51 @@ NEURA_TEST(tier3, an_append_run_reads_a_requests_clock_on_its_way) {
         }
         return std::pair{error, execution.steps()};
     };
-    for (std::int64_t last = 1; last < static_cast<std::int64_t>(whole.result.steps / t3::clock_interval); last += 11) {
-        const auto label = "tier 0, reading " + std::to_string(last);
-        const auto late = ends(nullptr, 0, last, false, false);
-        check(late == ends(nullptr, 0, last, false, true) && late.first == "request deadline passed",
-              label + ": a request whose time is up ends where the loops end it, not at " + std::to_string(late.second));
-        const auto stopped = ends(nullptr, 0, last, true, false);
-        const auto expected_stop = ends(nullptr, 0, last, true, true);
-        check(stopped.first == "request cancelled" && expected_stop.first == stopped.first &&
-                  stopped.second <= expected_stop.second && expected_stop.second - stopped.second <= 10,
-              label + ": a cancelled request ends within the turn where the loops end it, not at " + std::to_string(stopped.second));
-    }
+    const auto compare = [&](nvm::TierCache* cache, std::uint32_t tier, const std::string& name) {
+        check_clock_interval(image, cache, tier, t3::append_run_clock_interval - t3::clock_interval, name);
+        for (const auto& [limits, loops] : expected) {
+            for (const bool request : {false, true}) {
+                const auto actual = run(cache, tier, limits, request, false);
+                const auto label = name + (request ? ", a request, " : ", ") + std::to_string(limits.steps) + " steps, " +
+                                   std::to_string(limits.cells) + " cells";
+                check_same_run(actual.result, loops.result, label);
+                check_equal(actual.output, loops.output, label + ": output");
+            }
+        }
+        const auto recorded = record(limited(cache, tier, {}, true, false));
+        check_equal(nvm::write_trace(recorded), traced, name + ": the trace of a request");
+        for (const auto& replayed : {nvm::replay(image, recorded, {}, limited(nullptr, 0, {}, false, true)),
+                                     nvm::replay(image, nvm::read_trace(traced), {}, limited(cache, tier, {}, true, false))}) {
+            check(replayed.matches, name + ": replay: " + replayed.difference);
+            check_equal(replayed.trace.steps, whole.result.steps, name + ": replayed steps");
+        }
+        for (std::uint64_t part = 1; part < 12; ++part) {
+            for (const bool cancel : {false, true}) {
+                const auto at = whole.result.steps * part / 12;
+                const auto [error, step] = ends(cache, tier, at, cancel);
+                // The first reading past `at` cancels, the next one sees it.
+                check(error == (cancel ? "request cancelled" : "request deadline passed") && step >= at &&
+                          step <= at + (cancel ? 2 : 1) * t3::append_run_clock_interval,
+                      name + ": a request that ends from step " + std::to_string(at) + ": " + error + " at " + std::to_string(step));
+                if (tier < 2) continue;
+                // The shadow has no request and stops its runs where these did.
+                std::vector<std::string> reports;
+                nvm::TierShadowHooks hooks;
+                hooks.report = [&](const std::string& text) { reports.push_back(text); };
+                hooks.notice = hooks.report;
+                const auto watched = ends(cache, tier, at, cancel, &hooks);
+                check(reports.empty() && hooks.syncs != 0 && watched.first == error,
+                      name + ": the shadow of a request that ends from step " + std::to_string(at) +
+                          (reports.empty() ? "" : ": " + reports.front()));
+            }
+        }
+    };
+    compare(nullptr, 0, "tier 0");
     for (const auto mode : {Tier3::Native, Tier3::Interp, Tier3::Off}) {
         nvm::TierCache cache(image, kernel_options(mode));
         for (int warm = 0; warm < 2; ++warm) run_captured(image, kernel_limits(&cache), std::nullopt, {});
         compare(&cache, 1, "tier 1" + mode_name(mode));
         compare(&cache, 2, "append runs" + mode_name(mode));
-        for (const bool cancel : {false, true}) {
-            const auto end = ends(&cache, 2, 40, cancel, false);
-            check(end.first == (cancel ? "request cancelled" : "request deadline passed") && end.second <= 41 * t3::clock_interval,
-                  "a request that ends at reading 40" + mode_name(mode) + ": " + end.first + " at " + std::to_string(end.second));
-            // The shadow has no request and stops its runs where these did.
-            std::vector<std::string> reports;
-            nvm::TierShadowHooks hooks;
-            hooks.report = [&](const std::string& text) { reports.push_back(text); };
-            hooks.notice = hooks.report;
-            const auto watched = ends(&cache, 2, 40, cancel, false, &hooks);
-            check(reports.empty() && hooks.syncs != 0 && watched.first == end.first,
-                  "the shadow of a request that ends at reading 40" + mode_name(mode) + (reports.empty() ? "" : ": " + reports.front()));
-        }
     }
 }
 

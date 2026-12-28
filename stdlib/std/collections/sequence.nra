@@ -196,20 +196,16 @@ export let Sequence = module (
             last started = cell.of<bool>(false);
             last buffer: List<T> = new;
             return queued<T>(buffer, new func(request: Pull) -> bool {
-                if (!started.value) {
-                    started.value = true;
-                    while (more(Pull.Next)) {
-                        last value = pull(Pull.Next);
-                        if (!test(value)) {
-                            buffer.append(value);
-                            return true;
-                        }
+                // The skipping ends with the first refused element, not
+                // with the first question: a callback that asks this
+                // sequence meanwhile goes on skipping.
+                while (more(Pull.Next)) {
+                    last value = pull(Pull.Next);
+                    if (started.value || !test(value)) {
+                        started.value = true;
+                        buffer.append(value);
+                        return true;
                     }
-                    return false;
-                }
-                if (more(Pull.Next)) {
-                    buffer.append(pull(Pull.Next));
-                    return true;
                 }
                 return false;
             });

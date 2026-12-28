@@ -269,6 +269,29 @@ bool RequestStack::resume() noexcept {
 
 void RequestStack::suspend() noexcept { Switch::out(*this, false); }
 
+// A chain of native calls leaves a return address at least every 2 KiB, so
+// the page below the kept part shows whether one came past it. (Code that
+// leaves a whole page untouched can hide from this: its memory then stays
+// until a later call is seen.) Reading a page that was never written takes no
+// memory of its own.
+//
+// The price: a request that went deep pays for giving the memory back and for
+// taking it again, page by page, when the next one goes as deep. Idle stacks
+// stay small for it.
+NEURA_NOT_SANITIZED void RequestStack::trim() noexcept {
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    if (size_ - guard_ < kept_bytes + page || kept_bytes % page != 0) return;
+    auto* const kept = static_cast<char*>(memory_) + size_ - kept_bytes;
+    const auto* const words = reinterpret_cast<const volatile std::uint64_t*>(kept - page);
+    std::uint64_t any = 0;
+    for (std::size_t i = 0; i < page / sizeof(std::uint64_t) && any == 0; i += 8) {
+        any = words[i] | words[i + 1] | words[i + 2] | words[i + 3] | words[i + 4] | words[i + 5] | words[i + 6] | words[i + 7];
+    }
+    if (any == 0) return;
+    auto* const low = static_cast<char*>(memory_) + guard_;
+    (void)::madvise(low, static_cast<std::size_t>(kept - low), MADV_DONTNEED);
+}
+
 } // namespace neura::server::http
 
 #else
@@ -285,6 +308,7 @@ RequestStack::~RequestStack() = default;
 void RequestStack::prepare(void (*)(void*) noexcept, void*) noexcept {}
 bool RequestStack::resume() noexcept { return true; }
 void RequestStack::suspend() noexcept {}
+void RequestStack::trim() noexcept {}
 
 } // namespace neura::server::http
 

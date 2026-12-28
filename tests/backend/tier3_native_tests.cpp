@@ -435,12 +435,15 @@ NEURA_TEST(tier3, guards_of_a_loops_inputs_stand_for_the_overflow_checks_of_its_
         const std::vector<std::string> arguments{c.mode, std::to_string(c.row), std::to_string(c.from), std::to_string(c.size),
                                                  std::to_string(c.rounds)};
         const auto label = std::string(c.mode) + " " + arguments[1] + " " + arguments[2] + " " + arguments[3];
+        const auto unprofiled = [](nvm::RunLimits& limits) { limits.profile = false; };
+        // The long part: once for both runs of machine code.
+        const auto expected = run_at(image, 0, nullptr, arguments, unprofiled);
+        check_equal(expected.result.completed, c.completes, label + ": whether the run ends");
         for (const bool inlining : {false, true}) {
             auto options = machine_options();
             options.native_inlining = inlining;
             nvm::TierCache cache(image, options);
-            compare(image, cache, label, arguments, [](nvm::RunLimits& limits) { limits.profile = false; });
-            check_equal(run_at(image, 0, nullptr, arguments, {}).result.completed, c.completes, label + ": whether the run ends");
+            check_same(run_at(image, 2, &cache, arguments, unprofiled), expected, label);
             if (!machine_code_runs() || !t3::passes_enabled()) continue;
             const auto stats = cache.statistics();
             check(stats.native.steps > 0, label + ": machine code ran");

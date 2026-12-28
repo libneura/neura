@@ -2058,6 +2058,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         remove_dead(f, counts);
     }
     if (join_ranges(f, counts)) run("range tests", [] {});
+    if (share_divisions(f, counts)) run("shared divisions", [] {});
     if (split_tests(f, counts)) run("split tests", [] {});
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);

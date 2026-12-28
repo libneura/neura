@@ -5844,6 +5844,126 @@ NEURA_TEST(tier3, every_comparison_with_zero_is_a_branch_on_a_comparison) {
     check(signs >= 5, "the signed types and the loop had tests of a sign's lane: " + std::to_string(signs));
 }
 
+// A quotient and a remainder of 8 bits, for every pair of operands: the graph
+// fails after the pass where it failed before it, and gives the same values.
+NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_operands) {
+    enum class Shape { Quotient, Remainder, Before, Beside, Later, Turned, Narrow, Mixed, Proof };
+    struct Case {
+        const char* what;
+        Shape shape;
+        bool is_signed;
+        std::optional<std::uint64_t> by;
+        bool shares;
+    };
+    for (const auto& c : {
+             Case{"unsigned", Shape::Quotient, false, std::nullopt, true},
+             Case{"signed", Shape::Quotient, true, std::nullopt, true},
+             Case{"unsigned by 10", Shape::Quotient, false, 10, true},
+             Case{"signed by -3", Shape::Quotient, true, 253, true},
+             Case{"signed by -1", Shape::Quotient, true, 255, true},
+             Case{"unsigned by 8", Shape::Quotient, false, 8, false},
+             Case{"signed by -128", Shape::Quotient, true, 128, false},
+             Case{"by 0", Shape::Quotient, false, 0, false},
+             Case{"the remainder first", Shape::Remainder, false, std::nullopt, true},
+             Case{"the signed remainder first", Shape::Remainder, true, std::nullopt, false},
+             Case{"the remainder first, by 10", Shape::Remainder, true, 10, true},
+             Case{"the remainder first, by -1", Shape::Remainder, true, 255, false},
+             Case{"the quotient in a block before", Shape::Before, true, std::nullopt, true},
+             Case{"the quotient on another way", Shape::Beside, false, std::nullopt, false},
+             Case{"the quotient in a block after", Shape::Later, false, std::nullopt, false},
+             Case{"b / a", Shape::Turned, false, std::nullopt, false},
+             Case{"a remainder of 7 bits", Shape::Narrow, false, std::nullopt, false},
+             Case{"a signed and an unsigned one", Shape::Mixed, false, std::nullopt, false},
+             Case{"a remainder that is a proof", Shape::Proof, false, std::nullopt, false},
+         }) {
+        const std::string what = c.what;
+        Ir ir(2, 8);
+        const auto head = ir.block(1), side = ir.block(2), end = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = entry.slot[0];
+        const auto y = c.by ? ir.konst(head, *c.by) : entry.slot[1];
+        const auto start = ir.state(1, entry.counter, {{0, x}, {1, entry.slot[1]}});
+        const auto other = ir.state(1, entry.counter, {{0, entry.slot[1]}, {1, x}});
+        std::uint32_t quotient = 0, remainder = 0;
+        const auto divide = [&](std::uint32_t b) {
+            const bool turned = c.shape == Shape::Turned;
+            quotient = ir.lift(b, Opcode::Divide, c.is_signed, turned ? y : x, turned ? x : y, true, start);
+        };
+        const auto rest = [&](std::uint32_t b) {
+            const unsigned width = c.shape == Shape::Narrow ? 7 : 8;
+            remainder = ir.lift(b, Opcode::Remainder, c.is_signed != (c.shape == Shape::Mixed), x, y, true, other, width);
+        };
+        const bool splits = c.shape == Shape::Beside || c.shape == Shape::Before || c.shape == Shape::Later;
+        if (c.shape == Shape::Remainder) rest(head);
+        if (c.shape == Shape::Later) rest(head);
+        if (c.shape != Shape::Beside && c.shape != Shape::Later) divide(head);
+        if (!splits && c.shape != Shape::Remainder) rest(head);
+        if (splits) {
+            ir.branch(head, ir.lift(head, Opcode::Less, false, x, entry.slot[1]), side, end);
+            if (c.shape != Shape::Before) divide(side);
+            else rest(side);
+        } else {
+            ir.jump(head, side);
+        }
+        if (c.shape == Shape::Proof) {
+            const auto known = ir.lift(side, Opcode::Divide, false, x, y);
+            ir.f.insts[known].guard = remainder;
+        }
+        ir.jump(side, end);
+        if (c.shape == Shape::Beside) rest(end);
+        const auto last = ir.state(3, entry.counter);
+        ir.deopt(end, entry.counter, last);
+        ir.finish();
+        if (c.shape != Shape::Proof && c.shape != Shape::Narrow) ir.expect_valid(what + " before");
+        const auto division = [&] {
+            std::size_t n = 0;
+            for (const auto id : ir.all_of(t3::Op::Lift)) {
+                const auto op = ir.f.insts[id].lifted.op;
+                if (op == Opcode::Divide || op == Opcode::Remainder) ++n;
+            }
+            return n;
+        };
+        // What the blocks compute one after the other: whether a check fails, and both results.
+        const auto outcome = [&](std::uint64_t a, std::uint64_t b) -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
+            std::map<std::uint32_t, std::uint64_t> value{{x, a}, {entry.slot[1], b}};
+            for (const auto block : {head, side, end}) {
+                for (const auto id : ir.f.blocks[block].insts) {
+                    const auto& in = ir.f.insts[id];
+                    if (in.op == t3::Op::Const) value[id] = in.imm;
+                    if (in.op != t3::Op::Lift) continue;
+                    bool failed = false;
+                    value[id] = lift::evaluate(in.lifted, value.at(in.operands[0]), value.at(in.operands[1]), failed);
+                    if (failed) {
+                        check(ir.checked(id), what + ": only an operation with a check fails");
+                        return std::nullopt;
+                    }
+                }
+            }
+            return std::pair{value.at(quotient), value.at(remainder)};
+        };
+        const auto divisions = division();
+        const auto all = [&] {
+            std::vector<std::optional<std::pair<std::uint64_t, std::uint64_t>>> found;
+            for (std::uint64_t a = 0; a < 256; ++a) {
+                for (std::uint64_t b = 0; b < 256; ++b) found.push_back(outcome(a, b));
+            }
+            return found;
+        };
+        const bool runs = c.shape != Shape::Proof && c.shape != Shape::Narrow;
+        const auto before = runs ? all() : decltype(all()){};
+        check_equal(d3::share_divisions(ir.f, ir.counts), c.shares, what + ": one division for both");
+        check_equal(ir.count_of("share.division"), std::uint64_t{c.shares ? 1U : 0U}, what + ": counted");
+        check_equal(division(), divisions - (c.shares ? 1 : 0), what + ": divisions left");
+        // The check that is left leaves with the frame of the one that came first.
+        const bool moved = c.shares && c.shape == Shape::Remainder;
+        check_equal(ir.f.insts[quotient].state, moved ? other : start, what + ": the frame of the first check");
+        if (!runs) continue;
+        ir.finish();
+        ir.expect_valid(what + " after");
+        check(all() == before, what + ": the same failures and values");
+    }
+}
+
 NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_every_step_limit) {
     if (!programs_run() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "branch-threading.nra"});

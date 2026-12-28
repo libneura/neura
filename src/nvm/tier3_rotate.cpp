@@ -1021,6 +1021,112 @@ bool join_ranges(Function& f, Counts& counts) {
     return any;
 }
 
+// A remainder `a % b` where `a / b` is at hand is `a - (a / b) * b`: one division for both. The processor's division
+// takes many times what the product and the difference take; by a constant it saves the second reciprocal.
+//
+// Where the quotient comes first, it has made every check the remainder needs: b is not 0, and a signed a / -1 that
+// overflows has failed. Where the remainder comes first, in the same block, the quotient moves in front of it and
+// makes the remainder's check in the remainder's place, with its frame state. Signed, that holds only for a constant
+// divisor other than -1: MIN % -1 is 0, where MIN / -1 fails.
+//
+// By a power of two both are shifts and masks and stay. Late: the ranges know a remainder's bounds, and not those of
+// the difference.
+bool share_divisions(Function& f, Counts& counts) {
+    using lift::Opcode;
+    const auto divides = [&](std::uint32_t id, Opcode op) {
+        const auto& in = f.insts[id];
+        if (in.op != Op::Lift || in.lifted.op != op || in.lifted.format != lift::FloatType::None) return false;
+        const unsigned w = in.lifted.width;
+        if (w == 0 || w > 64 || in.guard != none || in.type != ValueType{Type::Int, in.lifted.width}) return false;
+        for (const auto operand : {in.operands[0], in.operands[1]}) {
+            if (operand == none || f.insts[operand].type.type != Type::Int || f.insts[operand].type.width > w) return false;
+        }
+        const auto& by = f.insts[in.operands[1]];
+        const auto bits = by.imm & lift::mask_of(w);
+        return by.op != Op::Const || (bits & (bits - 1)) != 0;
+    };
+    std::vector<std::uint32_t> quotients, remainders;
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            if (divides(id, Opcode::Divide)) quotients.push_back(id);
+            else if (divides(id, Opcode::Remainder)) remainders.push_back(id);
+        }
+    }
+    if (quotients.empty() || remainders.empty()) return false;
+    std::vector<std::uint8_t> proof(f.insts.size(), 0);
+    for (const auto& in : f.insts) {
+        if (in.guard != none) proof[in.guard] = 1;
+    }
+    const Cfg cfg(f);
+    Places places(f);
+    std::uint64_t shared = 0;
+    for (const auto r : remainders) {
+        if (proof[r]) continue;
+        const auto b = places.block[r];
+        const auto same = [&](std::uint32_t q) {
+            const auto &x = f.insts[q], &y = f.insts[r];
+            return x.operands[0] == y.operands[0] && x.operands[1] == y.operands[1] && x.lifted.width == y.lifted.width &&
+                   x.lifted.is_signed == y.lifted.is_signed;
+        };
+        auto found = none;
+        for (const auto q : quotients) {
+            if (!same(q)) continue;
+            const auto at = places.block[q];
+            if (at == b ? places.position[q] < places.position[r] : cfg.dominates(at, b)) {
+                found = q;
+                break;
+            }
+        }
+        if (found == none) {
+            const auto& remainder = f.insts[r];
+            const auto& by = f.insts[remainder.operands[1]];
+            const auto mask = lift::mask_of(remainder.lifted.width);
+            if (remainder.lifted.is_signed && (by.op != Op::Const || (by.imm & mask) == mask)) continue;
+            const auto q = std::ranges::find_if(quotients, [&](auto id) { return same(id) && places.block[id] == b; });
+            if (q == quotients.end() || proof[*q]) continue;
+            found = *q;
+            auto& quotient = f.insts[found];
+            quotient.flags = remainder.flags;
+            quotient.state = remainder.state;
+            quotient.lifted.reason = remainder.lifted.reason;
+            quotient.lifted.trap_exit = remainder.lifted.trap_exit;
+            quotient.origin_block = remainder.origin_block;
+            quotient.origin_function = remainder.origin_function;
+            quotient.origin_seq = remainder.origin_seq;
+            auto& insts = f.blocks[b].insts;
+            std::erase(insts, found);
+            insts.insert(std::ranges::find(insts, r), found);
+        }
+        Inst product;
+        product.op = Op::Lift;
+        product.lifted.op = Opcode::Multiply;
+        product.lifted.width = f.insts[r].lifted.width;
+        // Read with the operands' sign, the product lies between 0 and a and cannot overflow.
+        product.lifted.is_signed = f.insts[r].lifted.is_signed;
+        product.type = f.insts[r].type;
+        product.operands[0] = found;
+        product.operands[1] = f.insts[r].operands[1];
+        product.origin_block = f.insts[r].origin_block;
+        product.origin_function = f.insts[r].origin_function;
+        const auto made = static_cast<std::uint32_t>(f.insts.size());
+        f.insts.push_back(std::move(product));
+        proof.push_back(0);
+        auto& insts = f.blocks[b].insts;
+        insts.insert(std::ranges::find(insts, r), made);
+        auto& difference = f.insts[r];
+        difference.lifted = {};
+        difference.lifted.op = Opcode::SubtractWrapping;
+        difference.lifted.width = f.insts[made].lifted.width;
+        difference.operands[1] = made;
+        difference.flags = static_cast<std::uint16_t>(difference.flags & ~Checked);
+        difference.state = none;
+        places = Places(f);
+        ++shared;
+    }
+    if (shared != 0) counts["share.division"] += shared;
+    return shared != 0;
+}
+
 // A branch on `x || y` or `x && y` whose operands are tests of their own, read by nothing else, becomes a branch on x
 // and, in a new block, one on y:
 //

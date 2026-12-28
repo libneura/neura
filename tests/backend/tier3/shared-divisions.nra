@@ -1,0 +1,100 @@
+// A quotient and a remainder of the same operands, for the tier 3 tests of
+// one division for both (tests/backend/tier3_native_tests.cpp). The first
+// argument names the operands' type and the order, the second the number of
+// rounds, the third the divisor of the last round and the fourth its
+// dividend.
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let SharedDivisions = module:program.Entry (
+    let signed = func(rounds: int32, last_by: int64, last_of: int64, first: bool) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last by = if (end) last_by else (i - 20) as int64 * 2 + 1;
+            last value = if (end) last_of else (i as int64 - 9) * 1000003;
+            if (first) {
+                last quotient = value / by;
+                last rest = value % by;
+                total = (total * 31 + quotient * 7 + rest) % 1000000007;
+            } else {
+                last rest = value % by;
+                last quotient = value / by;
+                total = (total * 31 + quotient * 7 + rest) % 1000000007;
+            }
+        }
+        return total;
+    };
+
+    let narrow = func(rounds: int32, last_by: int32, last_of: int32, first: bool) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last by = if (end) last_by else (i - 20) * 2 + 1;
+            last value = if (end) last_of else (i - 9) * 100003;
+            if (first) {
+                last quotient = value / by;
+                last rest = value % by;
+                total = (total * 31 + (quotient as int64) * 7 + (rest as int64)) % 1000000007;
+            } else {
+                last rest = value % by;
+                last quotient = value / by;
+                total = (total * 31 + (quotient as int64) * 7 + (rest as int64)) % 1000000007;
+            }
+        }
+        return total;
+    };
+
+    let unsigned = func(rounds: int32, last_by: uint64, last_of: uint64, first: bool) -> uint64 {
+        let total: uint64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last by = if (end) last_by else (i as uint64) * 2 + 1;
+            last value = if (end) last_of else (i as uint64) * 1000003 + 9223372036854775808;
+            if (first) {
+                last quotient = value / by;
+                last rest = value % by;
+                total = (total * 31 + quotient % 1009 + rest) % 1000000007;
+            } else {
+                last rest = value % by;
+                last quotient = value / by;
+                total = (total * 31 + quotient % 1009 + rest) % 1000000007;
+            }
+        }
+        return total;
+    };
+
+    // The digits of a number, least significant first: the remainder first,
+    // by a constant.
+    let digits = func(rounds: int32, start: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            let left = start - i as int64;
+            while (left != 0) {
+                total = (total * 31 + left % 10) % 1000000007;
+                left = left / 10;
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last by = result.value_or<int64>(int64s.parse(args[2]), 0);
+        last of = result.value_or<int64>(int64s.parse(args[3]), 0);
+        last kind = args[0];
+        if (kind == "digits") {
+            console.println("{}", digits(rounds, of));
+        } else if (kind == "unsigned" || kind == "unsigned-rest") {
+            console.println("{}", unsigned(rounds, by as uint64, of as uint64, kind == "unsigned"));
+        } else if (kind == "narrow" || kind == "narrow-rest") {
+            console.println("{}", narrow(rounds, by as int32, of as int32, kind == "narrow"));
+        } else {
+            console.println("{}", signed(rounds, by, of, kind == "signed"));
+        }
+        return program.ExitCode.Ok;
+    };
+);

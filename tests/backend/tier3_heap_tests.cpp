@@ -952,7 +952,13 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
             check(runs[name] > 0, std::string(name) + " appends in a run");
         }
         // Small runs have it only as code of its caller.
-        check(runs["many"] + runs["long"] >= 2, "nineteen appends are two runs");
+        // Not where a test keeps the checks that the range analysis removes:
+        // there the copies of the conversions' checks stand between these
+        // appends, and an instruction with a state of its own ends a run.
+        const auto* kept = std::getenv("NEURA_TIER3_TEST_KEEP_CHECKS");
+        if (kept == nullptr || std::string_view(kept) == "0") {
+            check(runs["many"] + runs["long"] >= 2, "nineteen appends are two runs");
+        }
         check(runs["names"] == 0, "references are appended one by one");
     });
 }

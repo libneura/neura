@@ -3060,30 +3060,40 @@ NEURA_TEST(tier3, an_inverted_search_keeps_in_front_what_an_op_or_a_phi_behind_i
     }
 }
 
-// A Gather that leaves the loop takes along the constants that its lanes read.
+// A Gather whose lanes are fixed leaves the loop and takes along the constants
+// that they read. One lane that changes from turn to turn keeps it inside, also
+// behind a lane that is fixed.
 NEURA_TEST(tier3, a_gather_takes_the_constants_of_its_lanes_out_of_the_loop) {
-    std::uint32_t number = 0, gather = 0;
-    auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {
-        auto& ir = loop.ir;
-        number = ir.konst(loop.body, 5);
-        t3::Inst lanes;
-        lanes.op = t3::Op::Gather;
-        lanes.type = {t3::Type::Int, 32};
-        lanes.imm = 2;
-        lanes.extra = static_cast<std::uint32_t>(ir.f.extras.size());
-        lanes.count = 4;
-        for (const auto v : {loop.n, 1U, number, 0U}) ir.f.extras.push_back(v);
-        gather = ir.add(loop.body, lanes);
-        loop.next = ir.lift(loop.body, Opcode::AddWrapping, false, loop.i, gather);
-    });
-    auto& ir = l->ir;
-    ir.expect_valid("before");
-    d3::hoist_invariants(ir.image, ir.f, ir.counts);
-    ir.expect_valid("after");
-    const auto p = preheader_of(ir, l->head);
-    check(p != t3::none, "a preheader was made");
-    check_equal(ir.block_of(gather), p, "the gather moves");
-    check_equal(ir.block_of(number), p, "the constant of its lane moves");
+    for (const bool fixed : {true, false}) {
+        const std::string what = fixed ? "fixed lanes" : "a lane that changes";
+        std::uint32_t number = 0, gather = 0, body = 0;
+        auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            body = loop.body;
+            number = ir.konst(loop.body, 5);
+            t3::Inst lanes;
+            lanes.op = t3::Op::Gather;
+            lanes.type = {t3::Type::Int, 32};
+            lanes.imm = 2;
+            lanes.extra = static_cast<std::uint32_t>(ir.f.extras.size());
+            lanes.count = 4;
+            for (const auto v : {fixed ? loop.n : number, 1U, fixed ? number : loop.i, 0U}) ir.f.extras.push_back(v);
+            gather = ir.add(loop.body, lanes);
+            loop.next = ir.lift(loop.body, Opcode::AddWrapping, false, loop.i, gather);
+        });
+        auto& ir = l->ir;
+        ir.expect_valid(what + ": before");
+        d3::hoist_invariants(ir.image, ir.f, ir.counts);
+        ir.expect_valid(what + ": after");
+        if (!fixed) {
+            check_equal(ir.block_of(gather), body, what + ": the gather stays");
+            continue;
+        }
+        const auto p = preheader_of(ir, l->head);
+        check(p != t3::none, what + ": a preheader was made");
+        check_equal(ir.block_of(gather), p, what + ": the gather moves");
+        check_equal(ir.block_of(number), p, what + ": the constant of its lane moves");
+    }
 }
 
 NEURA_TEST(tier3, a_division_whose_check_went_stays_where_its_proof_holds_and_does_not_move_to_the_preheader) {

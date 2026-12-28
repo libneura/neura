@@ -13,6 +13,14 @@ typedef uint64_t __attribute__((may_alias)) word;
 typedef uint64_t word;
 #endif
 
+#if defined(_MSC_VER)
+#define NEURA_OUT_OF_LINE __declspec(noinline)
+#elif defined(__GNUC__)
+#define NEURA_OUT_OF_LINE __attribute__((noinline))
+#else
+#define NEURA_OUT_OF_LINE
+#endif
+
 #define SIGN (UINT64_C(1) << 63)
 #define INFINITY_BITS UINT64_C(0x7FF0000000000000)
 
@@ -311,6 +319,50 @@ static inline unsigned find_runs(const word* items, uint64_t count, enum order o
     return runs;
 }
 
+/* From this length a falling run is turned round. */
+#define FALLING 8u
+
+/* As find_runs for the keys of a list, with a falling run turned round and
+ * counted as a sorted one. */
+NEURA_OUT_OF_LINE
+static unsigned find_turned_runs(word* keys, uint64_t count, uint64_t* starts) {
+    unsigned runs = 0;
+    for (uint64_t start = 0; start < count;) {
+        uint64_t end = start + 1;
+        while (end < count && keys[end - 1] > keys[end]) {
+            end++;
+        }
+        if (end - start >= FALLING) {
+            for (uint64_t low = start, high = end - 1; low < high; low++, high--) {
+                uint64_t key = keys[low];
+                keys[low] = keys[high];
+                keys[high] = key;
+            }
+        } else {
+            end = start + 1;
+        }
+        while (end < count && keys[end - 1] <= keys[end]) {
+            end++;
+        }
+        /* It may go on where the run before ends. */
+        if (runs == 0 || keys[start - 1] > keys[start]) {
+            if (runs == RUNS) {
+                return 0;
+            }
+            starts[runs++] = start;
+        }
+        start = end;
+    }
+    starts[runs] = count;
+    return runs;
+}
+
+/* Whether find_runs, which found too many, ended in a falling run: the last
+ * runs it found are of one key each. */
+static inline int found_falling(const uint64_t* starts) {
+    return starts[RUNS - 1] - starts[RUNS / 2] == RUNS - 1 - RUNS / 2;
+}
+
 /* Whether the runs, two or more, end only at single keys out of place: past
  * the last key of a run or the first of the next, the list goes on in order. */
 static int single_keys(const word* keys, const uint64_t* starts, unsigned runs) {
@@ -369,6 +421,9 @@ static inline neura_status sort_words(word* items, uint64_t count, word* scratch
     }
     for (uint64_t i = 0; i < count; i++) {
         items[i] = to_key(order, items[i]);
+    }
+    if (runs == 0 && found_falling(starts)) {
+        runs = find_turned_runs(items, count, starts);
     }
     if (runs != 0 && !single_keys(items, starts, runs)) {
         merge_runs(items, scratch, starts, runs);

@@ -7449,8 +7449,12 @@ private:
     }
 
     // Every object reachable from a value given to another task must have a
-    // marked layout (docs/runtime/NVR.md, "Scheduler operations").
+    // marked layout (docs/runtime/NVR.md, "Scheduler operations"). The search
+    // ends at a reference whose static type proves that for all behind it.
     void check_transferred(std::vector<std::pair<std::uint64_t, std::uint32_t>> references) {
+        const bool cached = limits_.tier_cache && &limits_.tier_cache->image() == &image_;
+        if (!cached && !own_proven_transfers_) own_proven_transfers_ = nvr::proven_transfers(image_);
+        const auto& proven = cached ? limits_.tier_cache->proven_transfers() : *own_proven_transfers_;
         // The first object needs no set.
         std::uint64_t only = 0;
         std::unordered_set<std::uint64_t> visited;
@@ -7464,7 +7468,8 @@ private:
             references.pop_back();
             if (handle == 0 && type(expected).kind == nvr::TypeKind::Object) continue;
             const auto value = typed_entry(handle, expected);
-            if (heap_.kind(value) != EntryKind::Object || !first_visit(handle)) continue;
+            if (heap_.kind(value) != EntryKind::Object || proven[type(expected).reference] ||
+                !first_visit(handle)) continue;
             const auto& layouts = *image_.transferable_layouts;
             // ConstPointer can retain a Cell without giving its mutable
             // handle to another task. Validate the retained value word by
@@ -22597,6 +22602,8 @@ private:
 
     const nvr::Image& image_;
     std::optional<nvr::TypeSystem> own_types_;
+    // nvr::proven_transfers, once needed in a run without a tier cache.
+    std::optional<std::vector<char>> own_proven_transfers_;
     const nvr::TypeSystem& types_;
     // Whether any type is an aggregate (NVR 1.7), so that an image without
     // one pays nothing for the checks on its collections.

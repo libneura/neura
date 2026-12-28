@@ -390,7 +390,8 @@ TierCache::TierCache(const TierCache& proofs, TierOptions options)
 }
 
 TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTable hints)
-    : image_(image), types_(image), options_(options), hints_(std::move(hints)) {
+    : image_(image), types_(image), proven_transfers_(nvr::proven_transfers(image)), options_(options),
+      hints_(std::move(hints)) {
     for (const auto& t : image_.types) {
         if (t.kind == nvr::TypeKind::Aggregate) {
             has_aggregates_ = true;

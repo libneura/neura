@@ -2,13 +2,10 @@
  * int64, uint64, and float64 arrays with the companion comparators
  * Int64.compare, UInt64.compare, and Float64.total_compare.
  *
- * The algorithm is the Neura one: binary insertion sort of blocks of 16,
- * then bottom-up merging that copies a pair of runs already in order and
- * otherwise takes from the right run only when it is strictly less. It is
- * stable, so the result is the only stable order of the comparator: for
- * float64, -Infinity, negative values, -0.0, 0.0, positive values,
- * Infinity, then every NaN in its original order with its bit pattern
- * kept.
+ * The result is the only stable order of the comparator, so it does not
+ * depend on the algorithm, which is the kernel's own: for float64, -Infinity,
+ * negative values, -0.0, 0.0, positive values, Infinity, then every NaN in
+ * its original order with its bit pattern kept.
  *
  * `scratch` must hold at least as many elements as `items`, otherwise the
  * result is NEURA_TRAP_SCRATCH_TOO_SMALL and `items` is unchanged; its

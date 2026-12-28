@@ -3023,6 +3023,18 @@ std::uint64_t TierCache::count_native(std::uint32_t program_id) {
     return native_arrivals_[program_id].fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
+void TierCache::credit_native(std::uint32_t program_id, std::uint64_t arrivals) {
+    if (program_id >= native_capacity_) return;
+    const std::uint64_t after = options_.native_after;
+    const std::uint64_t period = std::max<std::uint64_t>(1, after / 8);
+    auto& count = native_arrivals_[program_id];
+    const auto now = count.load(std::memory_order_relaxed);
+    // The count before the next one native_ready looks at: a sum past it
+    // would be looked at a period later.
+    const auto next = (now < after ? after : now + period - (now - after) % period) - 1;
+    if (next > now) count.fetch_add(std::min(arrivals, next - now), std::memory_order_relaxed);
+}
+
 bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrivals) {
     const std::uint64_t after = options_.native_after;
     const std::uint64_t period = std::max<std::uint64_t>(1, after / 8);

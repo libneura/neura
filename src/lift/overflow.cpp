@@ -206,6 +206,120 @@ public:
 
     const nvr::Node& node(std::uint32_t wire) const { return graph_->nodes[wire - graph_->input_lanes]; }
 
+#ifndef __EMSCRIPTEN__
+    // Native launches pay for case analysis on the execution thread.
+    // The browser proves in idle intervals and omits these extra bounds.
+    // Bound both the size of each merge and the number of folds per node.
+    static constexpr std::size_t local_terms = 16;
+    nvr::Node residual_, remainder_;
+
+    // Merge two lists in source order, canceling equal and opposite
+    // coefficients. This is an auxiliary bound, computed only after the
+    // products and partial sums in the image's own order have been checked.
+    static bool combine(nvr::Node& out, std::span<const nvr::Edge> left, std::span<const nvr::Edge> right,
+                        bool subtract) {
+        out.edges.clear();
+        std::size_t i = 0;
+        for (auto edge : right) {
+            while (i < left.size() && left[i].source < edge.source) out.edges.push_back(left[i++]);
+            if (subtract) {
+                if (edge.weight == std::numeric_limits<std::int64_t>::min()) return false;
+                edge.weight = -edge.weight;
+            }
+            if (i < left.size() && left[i].source == edge.source) {
+                if (!add_fits(edge.weight, left[i++].weight, edge.weight)) return false;
+            }
+            if (edge.weight != 0) out.edges.push_back(edge);
+        }
+        while (i < left.size()) out.edges.push_back(left[i++]);
+        return true;
+    }
+
+    // ReLU(x) + ReLU(y) = max(0, x, y, x + y). If each is a bit and
+    // their unclamped sums together cannot exceed 1, they are exclusive.
+    bool exclusive(std::uint32_t a, std::uint32_t b) {
+        if (!within_bits(proof_->wires[a]) || !within_bits(proof_->wires[b])) return false;
+        const auto& x = node(a);
+        const auto& y = node(b);
+        if (x.activation != nvr::Activation::Relu || y.activation != nvr::Activation::Relu ||
+            x.edges.size() > local_terms || y.edges.size() > local_terms ||
+            !add_fits(x.bias, y.bias, residual_.bias) || !combine(residual_, x.edges, y.edges, false)) return false;
+        const auto both = grouped_sum(residual_);
+        return both && both->hi <= 1;
+    }
+
+    // An input q shared with a later sum. The last term of that sum
+    // is k * ReLU(q), or the last two together are k * [q >= 1].
+    // The latter identity requires the same edges and a unit bias gap.
+    bool ends_in_step(const nvr::Node& at, const nvr::Edge& last, const nvr::Edge& prior) const {
+        if (prior.source < graph_->input_lanes || prior.weight != -last.weight) return false;
+        const auto& below = node(prior.source);
+        return below.activation == nvr::Activation::Relu && below.bias == at.bias - 1 && below.edges == at.edges;
+    }
+
+    // For integer q in [low, high] (including zero), m >= 2:
+    //   q - m * ReLU(q) lies in [min(low, (1-m)*high), 0].
+    //   q - m * [q >= 1] lies in [min(low, 1-m), max(0, high-m)].
+    // Subtract q's input terms from the rest of the sum (add for a
+    // positive coefficient) so the shared part is counted just once.
+    // Return to ordinary interval analysis on any uncertain arithmetic.
+    std::optional<Interval> shared_sum(const nvr::Node& top) {
+        if (top.edges.size() < 2 || top.edges.size() > local_terms ||
+            std::ranges::none_of(top.edges, [](const auto& e) { return e.weight < -1 || e.weight > 1; })) {
+            return std::nullopt;
+        }
+        auto& terms = residual_.edges;
+        terms = top.edges;
+        Interval sum{top.bias, top.bias};
+        const auto add = [&](std::int64_t weight, Interval range) {
+            const auto value = scale(weight, range);
+            return value && add_fits(sum.lo, value->lo, sum.lo) && add_fits(sum.hi, value->hi, sum.hi);
+        };
+        while (!terms.empty()) {
+            const auto last = terms.back();
+            terms.pop_back();
+            if (terms.empty() || last.source < graph_->input_lanes ||
+                node(last.source).activation != nvr::Activation::Relu ||
+                node(last.source).edges.size() > local_terms ||
+                last.weight == std::numeric_limits<std::int64_t>::min() ||
+                node(last.source).bias == std::numeric_limits<std::int64_t>::min()) {
+                if (!add(last.weight, proof_->wires[last.source])) return std::nullopt;
+                continue;
+            }
+            const auto& at = node(last.source);
+            const bool step = ends_in_step(at, last, terms.back());
+            if (step) terms.pop_back();
+            const bool positive = last.weight > 0;
+            const auto m = positive ? last.weight : -last.weight;
+            const auto extent = proof_->negative_extent[last.source - graph_->input_lanes];
+            // Each fold must leave fewer terms. If it cannot, the last
+            // term (or step pair) can still contribute its ordinary range.
+            if (m < 2 || extent == 255 || !combine(remainder_, terms, at.edges, !positive) ||
+                remainder_.edges.size() > terms.size()) {
+                if (!add(last.weight, step ? Interval{0, 1} : proof_->wires[last.source])) return std::nullopt;
+                continue;
+            }
+
+            // The clamped wire bounds q above and includes its positive
+            // values. In particular high - m cannot underflow.
+            const auto high = std::max<std::int64_t>(0, proof_->wires[last.source].hi);
+            Interval value{-static_cast<std::int64_t>(extent), 0};
+            if (step) {
+                value.lo = std::min(value.lo, 1 - m);
+                value.hi = std::max(value.hi, high - m);
+            } else {
+                std::int64_t end;
+                if (!multiply_fits(1 - m, high, end)) return std::nullopt;
+                value.lo = std::min(value.lo, end);
+            }
+            if (!add_fits(value.lo, -at.bias, value.lo) || !add_fits(value.hi, -at.bias, value.hi) ||
+                !add(positive ? -1 : 1, value)) return std::nullopt;
+            terms.swap(remainder_.edges);
+        }
+        return sum;
+    }
+#endif
+
     // The wires the advice names as bounding the gadget instances of
     // `wires`: the instance's input signals, where a signal of one wire is
     // that wire and a signal summing several is replaced by the inputs of the
@@ -247,6 +361,9 @@ public:
     // The range of the virtual sum `sum` of wires a and b from the cut the
     // advice names for both, or nothing without one.
     std::optional<Interval> pair_range(const nvr::Node& sum, std::uint32_t a, std::uint32_t b) {
+#ifndef __EMSCRIPTEN__
+        if (decisive_ && exclusive(a, b)) return Interval{0, 1};
+#endif
         const auto cut = advice_cut(a, b);
         if (!cut) return std::nullopt;
         return range(sum, advice_budget, decisive_ ? 1 : advice_rounds, cut);
@@ -1980,6 +2097,10 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
     if (use == AdviceUse::none) advice = nullptr;
     if (!advice || !refine) use = AdviceUse::none;
     proof.advice_use = use;
+#ifndef __EMSCRIPTEN__
+    const bool local = !refine || use == AdviceUse::decisive;
+    if (local && resume && resume->negative_extent.size() != resume->node) resume = nullptr;
+#endif
     const bool resuming = refine && resume && resume->exhausted && resume->advice_use == use &&
                           resume->node <= graph.nodes.size() &&
                           resume->wires.size() == std::size_t{graph.input_lanes} + resume->node &&
@@ -1990,6 +2111,12 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         return proof;
     }
     std::size_t first = 0;
+#ifndef __EMSCRIPTEN__
+    if (local) {
+        proof.negative_extent.reserve(graph.nodes.size());
+        if (resuming) proof.negative_extent = resume->negative_extent;
+    }
+#endif
     if (resuming) {
         proof.wires = resume->wires;
         proof.groups = resume->groups;
@@ -2099,6 +2226,15 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             lo = std::max(lo, grouped->lo);
             hi = std::min(hi, grouped->hi);
         }
+#ifndef __EMSCRIPTEN__
+        if (local && (lo < 0 || hi > 1)) {
+            if (const auto shared = analysis.shared_sum(node)) {
+                lo = std::max(lo, shared->lo);
+                hi = std::min(hi, shared->hi);
+            }
+        }
+        const auto before_activation = lo;
+#endif
         if (node.activation == nvr::Activation::Relu) {
             lo = std::max<std::int64_t>(lo, 0);
             hi = std::max<std::int64_t>(hi, 0);
@@ -2148,7 +2284,17 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             proof.exhausted = true;
             return proof;
         }
+#ifndef __EMSCRIPTEN__
+        if (local) {
+            // The wire already bounds the positive side. Remember only
+            // the negative side of the input, using 255 to decline a fold.
+            proof.negative_extent.push_back(static_cast<std::uint8_t>(-std::clamp<std::int64_t>(before_activation, -255, 0)));
+        }
+#endif
     }
+#ifndef __EMSCRIPTEN__
+    std::vector<std::uint8_t>{}.swap(proof.negative_extent);
+#endif
     proof.safe = true;
     return proof;
 }

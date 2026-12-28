@@ -1,0 +1,54 @@
+// The decimal texts of a float's bits beside those of small integers. Native
+// code holds a float in a vector register and makes the text of an integer
+// itself, so each text here shows from which register its number was read.
+// tests/backend/tier3_float_tests.cpp runs it at every tier.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const checked = func(sum: int64, text: string) -> int64 {
+    let next = sum;
+    for (let i = 0; i < text.byte_length; i++) {
+        next = (next * 31 + (text.byte_at(i) as int64)) % 1000000007;
+    }
+    return next;
+};
+
+const joined = func(rounds: int) -> int64 {
+    let x = 1.5;
+    let sum: int64 = 0;
+    for (let i = 0; i < rounds; i++) {
+        sum = checked(sum, i.to_string() + " " + x.to_bits().to_string());
+        x = x * 1.0000001 + 0.25;
+    }
+    return sum;
+};
+
+// Several floats are live where a text is made, and read after it.
+const crowded = func(rounds: int) -> int64 {
+    let x = 1.5;
+    let y = 2.5;
+    let z = -0.75;
+    let sum: int64 = 0;
+    for (let i = 0; i < rounds; i++) {
+        let k = (i * 31) % 1009;
+        let product = x * y;
+        let text = k.to_string() + product.to_bits().to_string() + (z - y).to_bits().to_string();
+        sum = checked(sum, text + (product + z).to_bits().to_string());
+        x = x * 1.0000001 + 0.25;
+        y = y + 0.5;
+        z = z * -1.0009765625;
+    }
+    return sum;
+};
+
+export let FloatText = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = 60;
+        if (args[0] == "joined") {
+            console.print_line(joined(rounds).to_string());
+        } else {
+            console.print_line(crowded(rounds).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

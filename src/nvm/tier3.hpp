@@ -1061,17 +1061,16 @@ struct NativeHelpers {
 
 // What native code needs to enter the native code of a callee without the
 // enter helper (Context::callee_cells, one per function of the image, kept by
-// the run): the callee's entry, its program and region, and the frames its
-// code needs below its own. Zero (`entry` null) until the helper has entered
-// the callee once, and again whenever the run's program of the function
-// changes. Only for fast_calls variants and callees without entry-0 clean
-// slots. The dispatcher drops cells for floating-point callees when it next
+// the run): the callee's entry, its program and region. Zero (`entry` null)
+// until the helper has entered the callee once, and again whenever the run's
+// program of the function changes. Only for fast_calls variants and callees
+// without entry-0 clean slots and with at most `spare_frames` inlined frames at
+// once. The dispatcher drops cells for floating-point callees when it next
 // enters a chain in a nondefault floating-point environment.
 struct CalleeCell {
     const std::uint8_t* entry = nullptr;
     const Program* program = nullptr;
     const tier2::Region* region = nullptr;
-    std::uint64_t frames = 0;
 };
 
 #ifdef _WIN32
@@ -1264,31 +1263,41 @@ struct Context {
     std::intptr_t flag_bias = 0;
     // The end of the slot arena.
     std::uint64_t* slot_end = nullptr;
-    // Native-frame calls in progress (whether or not their frames have been
-    // written since). They count toward the frame limit until they return.
-    std::uint64_t native_frames = 0;
-    // A native-frame call goes ahead while `native_frames` and the callee's
-    // inlined frames are below this, which is what the frame stack leaves of
-    // the frame limit (tier3::native_limit), and while the machine stack is
-    // above `stack_floor`. The executor sets it whenever it describes
-    // the frame, machine code when it pushes a frame or changes the depth.
-    // Frames written from links are in `native_frames` already, so a value
-    // from before they were written still keeps both limits.
-    std::uint64_t native_limit = 0;
     // Machine code nests no activation when its stack pointer is below this
     // (util/stack_bounds.hpp): the chain then ends with Leave at the callee.
     // An activation takes at most jit::native::max_frame_bytes more.
     // Program::enter sets it for the stack it runs on.
     std::uint64_t stack_floor = 0;
+    // The one bound a native call compares the stack pointer with: it is at
+    // least `stack_floor`, and high enough that the frame limit holds above
+    // it. An activation that calls is one frame and takes at least
+    // `activation_bytes` of the stack, so `n` more of them are below a point
+    // that has `n * activation_bytes` to go. Program::enter sets it. A call
+    // past it has the frames counted exactly and gives the callee's
+    // activation a bound of its own (`call_room`), until that returns.
+    std::uint64_t call_floor = 0;
+    // What the frame limit leaves the activation about to start, in bytes of
+    // the machine stack (call_room()).
+    std::uint64_t call_room = 0;
+    // The callee's entry, for a call that lowers the call floor around it.
+    const void* call_entry = nullptr;
+    // The stack pointer the trampoline called with: an activation that
+    // returns to below it returns to machine code.
+    std::uint64_t native_base = 0;
     // Calls made with native frames, for the statistics.
     std::uint64_t native_calls = 0;
     void (*sync_frames)(Context*) = nullptr;
+    // Sets `call_room` for a callee of the frame `native_frame`, without
+    // writing frames, and returns it: 0 when the call has to go the way that
+    // pushes the frame.
+    std::uint64_t (*count_frames)(Context*) = nullptr;
 
     // At most one temporary table for a native activation chain. It is
     // neither persisted with the code nor shared with another execution.
     static constexpr std::uint32_t trip_capacity = 1u << 22;
     std::uint16_t* trips = nullptr;
-    std::uint16_t* (*reserve_trips)(Context*) = nullptr;
+    // `outer`: the stack pointer once the asking activation has returned.
+    std::uint16_t* (*reserve_trips)(Context*, std::uint64_t outer) = nullptr;
 
     // Large text hashes use the runtime's vectorized implementation.
     // Keep its address out of the generated machine code.
@@ -1312,6 +1321,15 @@ struct NativeLink {
     std::uint32_t block;
     std::uint32_t reserved;
     const void* called_from;
+};
+
+// A native frame whose number on the frame stack is known: its last link
+// word points at `link`, a copy, for as long as the frame lasts, because
+// each call writes that word anew.
+struct CountedFrame {
+    NativeLink link;
+    const std::uint64_t* frame;
+    std::uint64_t number;
 };
 
 // Machine code calls with native frames unless NEURA_TIER3_NATIVE_FRAMES=0.
@@ -1384,7 +1402,6 @@ namespace cell_offsets {
 inline constexpr std::int32_t entry = static_cast<std::int32_t>(offsetof(CalleeCell, entry));
 inline constexpr std::int32_t program = static_cast<std::int32_t>(offsetof(CalleeCell, program));
 inline constexpr std::int32_t region = static_cast<std::int32_t>(offsetof(CalleeCell, region));
-inline constexpr std::int32_t frames = static_cast<std::int32_t>(offsetof(CalleeCell, frames));
 inline constexpr std::int32_t size = static_cast<std::int32_t>(sizeof(CalleeCell));
 } // namespace cell_offsets
 
@@ -1429,9 +1446,12 @@ inline constexpr std::int32_t check_peak =
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));
-inline constexpr std::int32_t native_frames = static_cast<std::int32_t>(offsetof(Context, native_frames));
-inline constexpr std::int32_t native_limit = static_cast<std::int32_t>(offsetof(Context, native_limit));
 inline constexpr std::int32_t stack_floor = static_cast<std::int32_t>(offsetof(Context, stack_floor));
+inline constexpr std::int32_t call_floor = static_cast<std::int32_t>(offsetof(Context, call_floor));
+inline constexpr std::int32_t call_room = static_cast<std::int32_t>(offsetof(Context, call_room));
+inline constexpr std::int32_t call_entry = static_cast<std::int32_t>(offsetof(Context, call_entry));
+inline constexpr std::int32_t count_frames = static_cast<std::int32_t>(offsetof(Context, count_frames));
+inline constexpr std::int32_t native_base = static_cast<std::int32_t>(offsetof(Context, native_base));
 inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
 inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
 inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Context, host_ready));
@@ -1441,9 +1461,20 @@ inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Co
 // deep as its stack allows (Context::stack_floor).
 inline constexpr std::uint32_t max_native_depth = 256;
 
-// Context::native_limit.
-inline std::uint64_t native_limit(std::uint64_t max_frames, std::uint64_t frames) {
-    return frames < max_frames ? max_frames - frames : 0;
+// The least a machine-code activation that makes calls takes of the stack,
+// its return address included (Context::call_floor).
+inline constexpr std::uint64_t activation_bytes = 32;
+// The inlined frames an activation may hold besides its own and still be
+// called without the enter helper.
+inline constexpr std::uint32_t spare_frames = 8;
+
+// Context::call_room for a frame stack of `frames` frames, of which the
+// innermost is the frame of the activation about to start.
+inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
+    const auto used = frames + spare_frames;
+    // (More than any stack holds, and no address goes below zero by it.)
+    constexpr std::uint64_t most = std::uint64_t{1} << 30;
+    return used < max_frames ? std::min(max_frames - used, most / activation_bytes) * activation_bytes : 0;
 }
 
 // The steps between two clock readings of a request: how much room a reading

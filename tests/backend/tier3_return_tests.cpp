@@ -1009,7 +1009,8 @@ namespace {
 
 std::vector<Arguments> deep_calls(const std::string& depth) {
     return {{"mutual", depth, "2"}, {"method", depth, "2"}, {"value", depth, "2"}, {"build", depth, "2"}, {"loop", depth, "2"},
-            {"wide", depth, "2"},   {"read", depth, "2"},   {"fall", depth, "2"},  {"grow", depth, "4"}};
+            {"wide", depth, "2"},   {"read", depth, "2"},   {"fall", depth, "2"},  {"grow", depth, "4"},
+            {"sway", depth, "2"},   {"real", depth, "2"}};
 }
 
 // A collection looks at every frame: with thousands of them, one comes after
@@ -1129,7 +1130,15 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
                      with_deep_frames([](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; }));
         pair.compare(label + " profiled", arguments, with_deep_frames([](nvm::RunLimits& limits) { limits.profile = true; }));
         // The frame limit, inside the chain, at its end and past it.
-        for (const std::uint32_t frames : {257U, 4500U, 8999U, 9000U, 9001U, 9002U, 9003U}) {
+        std::vector<std::uint32_t> limits{257, 4500, 8999, 9000, 9001, 9002, 9003};
+        if (arguments[0] == "sway") {
+            // The chains of small calls take 9,306 to 9,312 frames in the
+            // first round and 9,314 to 9,320 in the second, when nothing has
+            // to grow: the limit is met in each of them.
+            limits = {257, 4500, 9002, 9100};
+            for (std::uint32_t frames = 9305; frames <= 9320; ++frames) limits.push_back(frames);
+        }
+        for (const auto frames : limits) {
             pair.compare(label + " with " + std::to_string(frames) + " frames", arguments,
                          with_deep_frames([&](nvm::RunLimits& limits) { limits.max_frames = frames; }));
         }

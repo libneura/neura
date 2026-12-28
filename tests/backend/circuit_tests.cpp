@@ -523,6 +523,27 @@ NEURA_TEST(circuits, integer_conversions_between_every_format) {
     check(checked > 1'000'000, "conversion checks ran");
 }
 
+NEURA_TEST(circuits, cancelling_terms_preserves_wire_order_and_identity) {
+    Circuit circuit;
+    const auto a = circuit.input();
+    const auto b = circuit.input();
+    const auto c = circuit.input();
+    const auto d = circuit.input();
+    const auto wide = d + b + a + c + 5;
+    const auto single = wide - (c + b + d + 5);
+    check(single == a && single == Signal::wire(0), "a cancelled sum equals the original wire");
+    check((wide - wide).is_constant(0) && (0 * wide).is_constant(0), "zero weights leave no terms");
+    check(2 * wide - wide == wide, "shared wires have one combined weight");
+
+    Signal copy = wide;
+    copy = single;
+    circuit.output(copy);
+    copy = wide;
+    circuit.output(3 - (copy + b));
+    const nvr::Graph expected{4, {{nvr::Activation::Identity, -2, {{0, -1}, {1, -2}, {2, -1}, {3, -1}}}}, {0, 4}};
+    check(circuit.finish() == expected, "a plain wire needs no neuron and the sum has sorted edges");
+}
+
 NEURA_TEST(circuits, gadgets_fold_constant_operands) {
     // x + 1 needs no neuron for constant lanes, and comparing with a constant
     // needs one neuron per varying bit pair plus one for the conjunction.

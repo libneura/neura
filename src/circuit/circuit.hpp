@@ -2,8 +2,11 @@
 
 #include "nvr/image.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -21,22 +24,48 @@ inline constexpr WireId neuron_wire = 0x80000000U;
 // nonnegative integer, and they keep every intermediate sum far inside the
 // checked signed 64-bit range of graph profile 1.
 struct Signal {
-    // Sorted by wire, with nonzero weights.
-    std::vector<std::pair<WireId, std::int64_t>> terms;
+    using Term = std::pair<WireId, std::int64_t>;
     std::int64_t constant = 0;
 
-    static Signal of(std::int64_t value) { return Signal{{}, value}; }
-    static Signal wire(WireId id) { return Signal{{{id, 1}}, 0}; }
+    Signal();
+    ~Signal();
+    Signal(const Signal&);
+    Signal(Signal&&) noexcept;
+    Signal& operator=(const Signal&);
+    Signal& operator=(Signal&&) noexcept;
 
-    bool is_constant() const { return terms.empty(); }
-    bool is_constant(std::int64_t value) const { return terms.empty() && constant == value; }
+    static Signal of(std::int64_t value) {
+        Signal result;
+        result.constant = value;
+        return result;
+    }
+    static Signal wire(WireId id);
 
-    bool operator==(const Signal&) const = default;
+    // Sorted by wire, with nonzero weights.
+    std::span<const Term> terms() const {
+        if (used_ != 0) return {local_.data(), used_};
+        return more_;
+    }
+    bool is_constant() const { return terms().empty(); }
+    bool is_constant(std::int64_t value) const { return is_constant() && constant == value; }
+
+    bool operator==(const Signal& other) const;
+
+    friend Signal operator+(const Signal& left, const Signal& right);
+    friend Signal operator-(const Signal& left, const Signal& right);
+    friend Signal operator*(std::int64_t factor, const Signal& signal);
+
+private:
+    // Up to three input terms cover the small sums common in bit
+    // gadgets. A larger merge can cancel down to the same sum, so
+    // compare the terms independently of their storage.
+    std::array<Term, 3> local_{};
+    std::vector<Term> more_;
+    std::size_t used_ = 0;
+
+    static Signal combine(const Signal& a, std::int64_t fa, const Signal& b, std::int64_t fb);
 };
 
-Signal operator+(const Signal& left, const Signal& right);
-Signal operator-(const Signal& left, const Signal& right);
-Signal operator*(std::int64_t factor, const Signal& signal);
 Signal operator+(const Signal& left, std::int64_t right);
 Signal operator-(std::int64_t left, const Signal& right);
 

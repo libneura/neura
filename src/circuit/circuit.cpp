@@ -6,48 +6,77 @@
 
 namespace neura::backend {
 
-namespace {
+// Keep the vector operations out of line. Inlining them into every
+// gadget adds substantially to the browser runtime.
+Signal::Signal() = default;
+Signal::~Signal() = default;
+Signal::Signal(const Signal&) = default;
+Signal::Signal(Signal&&) noexcept = default;
+Signal& Signal::operator=(const Signal&) = default;
+Signal& Signal::operator=(Signal&&) noexcept = default;
 
-Signal combine(const Signal& a, std::int64_t fa, const Signal& b, std::int64_t fb) {
+Signal Signal::wire(WireId id) {
     Signal result;
-    result.constant = fa * a.constant + fb * b.constant;
-    result.terms.reserve(a.terms.size() + b.terms.size());
-    std::size_t i = 0;
-    std::size_t j = 0;
-    while (i < a.terms.size() || j < b.terms.size()) {
-        if (j == b.terms.size() || (i < a.terms.size() && a.terms[i].first < b.terms[j].first)) {
-            result.terms.emplace_back(a.terms[i].first, fa * a.terms[i].second);
-            ++i;
-        } else if (i == a.terms.size() || b.terms[j].first < a.terms[i].first) {
-            result.terms.emplace_back(b.terms[j].first, fb * b.terms[j].second);
-            ++j;
-        } else {
-            const auto weight = fa * a.terms[i].second + fb * b.terms[j].second;
-            if (weight != 0) {
-                result.terms.emplace_back(a.terms[i].first, weight);
-            }
-            ++i;
-            ++j;
-        }
-    }
-    std::erase_if(result.terms, [](const auto& term) { return term.second == 0; });
+    result.local_[0] = {id, 1};
+    result.used_ = 1;
     return result;
 }
+
+bool Signal::operator==(const Signal& other) const {
+    return constant == other.constant && std::ranges::equal(terms(), other.terms());
+}
+
+Signal Signal::combine(const Signal& a, std::int64_t fa, const Signal& b, std::int64_t fb) {
+    Signal result;
+    result.constant = fa * a.constant + fb * b.constant;
+    auto left = a.terms();
+    auto right = b.terms();
+    // Merging adds at most one term per input term. Equal wires can
+    // cancel, so equal signals need not have the same storage.
+    const auto bound = left.size() + right.size();
+    const bool local = bound <= result.local_.size();
+    if (!local) result.more_.reserve(bound);
+    const auto append = [&](WireId wire, std::int64_t weight) {
+        if (weight == 0) return;
+        if (local) result.local_[result.used_++] = {wire, weight};
+        else result.more_.emplace_back(wire, weight);
+    };
+    while (!left.empty() || !right.empty()) {
+        if (right.empty() || (!left.empty() && left.front().first < right.front().first)) {
+            append(left.front().first, fa * left.front().second);
+            left = left.subspan(1);
+        } else if (left.empty() || right.front().first < left.front().first) {
+            append(right.front().first, fb * right.front().second);
+            right = right.subspan(1);
+        } else {
+            append(left.front().first, fa * left.front().second + fb * right.front().second);
+            left = left.subspan(1);
+            right = right.subspan(1);
+        }
+    }
+    return result;
+}
+
+namespace {
 
 // A recorded input only needs the identities of its contributing wires.
 std::vector<WireId> input_wires(const Signal& signal) {
     std::vector<WireId> wires;
-    wires.reserve(signal.terms.size());
-    for (const auto& [wire, weight] : signal.terms) wires.push_back(wire);
+    wires.reserve(signal.terms().size());
+    for (const auto& [wire, weight] : signal.terms()) wires.push_back(wire);
     return wires;
 }
 
 } // namespace
 
-Signal operator+(const Signal& left, const Signal& right) { return combine(left, 1, right, 1); }
-Signal operator-(const Signal& left, const Signal& right) { return combine(left, 1, right, -1); }
-Signal operator*(std::int64_t factor, const Signal& signal) { return combine(signal, factor, Signal{}, 0); }
-Signal operator+(const Signal& left, std::int64_t right) { return left + Signal::of(right); }
+Signal operator+(const Signal& left, const Signal& right) { return Signal::combine(left, 1, right, 1); }
+Signal operator-(const Signal& left, const Signal& right) { return Signal::combine(left, 1, right, -1); }
+Signal operator*(std::int64_t factor, const Signal& signal) { return Signal::combine(signal, factor, Signal{}, 0); }
+Signal operator+(const Signal& left, std::int64_t right) {
+    Signal result = left;
+    result.constant += right;
+    return result;
+}
 Signal operator-(std::int64_t left, const Signal& right) { return Signal::of(left) - right; }
 
 Circuit::Gadget::Gadget(Circuit& circuit, std::initializer_list<const Signal*> inputs, bool opaque)
@@ -95,7 +124,7 @@ GadgetAdvice Circuit::map_advice(std::vector<GadgetAdvice::Inputs> instances) co
     }
     for (std::size_t i = neurons_.size(); i-- > 0;) {
         if (!needed[i]) continue;
-        for (const auto& [wire, weight] : neurons_[i].input.terms) {
+        for (const auto& [wire, weight] : neurons_[i].input.terms()) {
             if ((wire & neuron_wire) != 0) needed[wire & ~neuron_wire] = 1;
         }
     }
@@ -139,8 +168,9 @@ Signal Circuit::relu(const Signal& value) {
 }
 
 WireId Circuit::materialize(const Signal& value) {
-    if (value.constant == 0 && value.terms.size() == 1 && value.terms.front().second == 1) {
-        return value.terms.front().first;
+    const auto terms = value.terms();
+    if (value.constant == 0 && terms.size() == 1 && terms.front().second == 1) {
+        return terms.front().first;
     }
     neurons_.push_back({nvr::Activation::Identity, value});
     created();
@@ -149,7 +179,7 @@ WireId Circuit::materialize(const Signal& value) {
 
 Signal Circuit::compact(const Signal& value) {
     constexpr std::size_t limit = 4;
-    return value.terms.size() > limit ? Signal::wire(materialize(value)) : value;
+    return value.terms().size() > limit ? Signal::wire(materialize(value)) : value;
 }
 
 Signal Circuit::logical_and(const Signal& a, const Signal& b) {
@@ -294,7 +324,7 @@ nvr::Graph Circuit::finish() const {
         if (!needed[i]) {
             continue;
         }
-        for (const auto& [wire, weight] : neurons_[i].input.terms) {
+        for (const auto& [wire, weight] : neurons_[i].input.terms()) {
             if ((wire & neuron_wire) != 0) {
                 needed[wire & ~neuron_wire] = 1;
             }
@@ -321,9 +351,10 @@ nvr::Graph Circuit::finish() const {
         nvr::Node node;
         node.activation = neurons_[i].activation;
         node.bias = neurons_[i].input.constant;
-        node.edges.reserve(neurons_[i].input.terms.size());
+        const auto terms = neurons_[i].input.terms();
+        node.edges.reserve(terms.size());
         // Renumbering preserves order, so edges stay sorted by source.
-        for (const auto& [wire, weight] : neurons_[i].input.terms) {
+        for (const auto& [wire, weight] : terms) {
             node.edges.push_back({final_wire(wire), weight});
         }
         graph.nodes.push_back(std::move(node));

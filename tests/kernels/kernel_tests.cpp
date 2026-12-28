@@ -1588,6 +1588,26 @@ std::vector<std::vector<std::int64_t>> sort_shapes(std::size_t n, std::mt19937_6
         }
         shapes.push_back(std::move(keys));
     }
+    // Falling runs, with and without equal keys in them, among rising ones: one
+    // to ten in turn, of any lengths and of lengths about that from which one
+    // is turned round.
+    for (std::size_t runs = 1; runs <= 10; ++runs) {
+        for (const std::int64_t step : {1, 3}) {
+            std::vector<std::int64_t> keys(n);
+            std::size_t start = 0;
+            for (std::size_t run = 0; run < runs; ++run) {
+                const auto end = run + 1 == runs ? n : std::min(n, start + (runs % 2 == 0 ? 6 + random() % 5 : random() % (2 * n / runs + 1)));
+                const auto first = signed_word() % 1000;
+                const bool falls = run % 2 == runs % 3 % 2;
+                for (std::size_t i = start; i < end; ++i) {
+                    const auto far = static_cast<std::int64_t>(i - start) / step;
+                    keys[i] = falls ? first - far : first + far;
+                }
+                start = end;
+            }
+            shapes.push_back(std::move(keys));
+        }
+    }
     // Each key near its place: blocks turned round and shuffled, up to and past
     // the distance a key is moved back by; and one such list with a key far off.
     for (const std::size_t width : {2, 3, 8, 9, 10, 12}) {

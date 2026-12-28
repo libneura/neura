@@ -1810,6 +1810,77 @@ NEURA_TEST(tier3, an_equal_comparison_narrows_and_not_equal_trims_an_interval_ed
     check(ir.checked(inc_no), "x == 255 does not");
 }
 
+NEURA_TEST(tier3, a_compound_condition_only_bounds_both_operands_on_the_decisive_edge) {
+    for (const bool either : {false, true}) {
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = masked(ir, head, entry.slot[0], 255);
+        const auto below = ir.lift(head, Opcode::Less, false, x, ir.konst(head, 48));
+        const auto above = ir.lift(head, Opcode::Greater, false, x, ir.konst(head, 57));
+        const auto negate = [&](std::uint32_t value) {
+            return ir.lift(head, Opcode::Not, false, value, t3::none, false, t3::none, 1);
+        };
+        const auto left = either ? below : negate(below);
+        const auto right = either ? above : negate(above);
+        const auto test = ir.lift(head, either ? Opcode::Or : Opcode::And, false, left, right, false, t3::none, 1);
+        ir.branch(head, test, yes, no);
+        const auto operations = [&](std::uint32_t block, std::uint32_t image) {
+            const auto state = ir.state(image, entry.counter);
+            const auto sub = ir.lift(block, Opcode::Subtract, false, x, ir.konst(block, 48), true, state, 8);
+            const auto add = ir.lift(block, Opcode::Add, false, x, ir.konst(block, 198), true, state, 8);
+            ir.deopt(block, entry.counter, state);
+            return std::pair{sub, add};
+        };
+        const auto taken = operations(yes, 2);
+        const auto other = operations(no, 3);
+        ir.finish();
+        ir.expect_valid("before the compound test");
+        run_elimination(ir);
+        const auto [low, high] = either ? other : taken;
+        const auto [underflow, overflow] = either ? taken : other;
+        check(!ir.checked(low) && !ir.checked(high), "both bounds hold for 48 through 57");
+        check(ir.checked(underflow) && ir.checked(overflow), "the other arm admits both 0 and 255");
+    }
+}
+
+NEURA_TEST(tier3, a_loop_can_relax_a_fact_about_an_invariant_operand) {
+    Ir ir(2);
+    const auto pre = ir.block(0);
+    const auto head = ir.block(1);
+    const auto next = ir.block(2);
+    const auto exit = ir.block(3);
+    const auto entry = ir.entry(0, pre);
+    const auto x = masked(ir, pre, entry.slot[0], 3);
+    const auto one = ir.konst(pre, 1);
+    ir.jump(pre, head);
+    const auto steps = ir.phi(head, 64, 2);
+    const auto limit = ir.phi(head, 32, 2);
+    ir.budget(head, steps, ir.state(1, steps, {{1, limit}}));
+    const auto below = ir.lift(head, Opcode::Less, false, x, limit);
+    ir.branch(head, below, exit, next);
+    ir.set_phi(steps, 0, entry.counter);
+    ir.set_phi(steps, 1, ir.counter_add(next, steps, 1));
+    ir.set_phi(limit, 0, one);
+    ir.set_phi(limit, 1, ir.lift(next, Opcode::AddWrapping, false, limit, one));
+    ir.jump(next, head);
+
+    // The first two sweeps see x < 1 and x < 2. Only the bound
+    // changes, but x = 2 can reach this block on the third iteration.
+    const auto value = masked(ir, exit, x, 3);
+    const auto state = ir.state(3, steps, {{1, limit}});
+    const auto fits = ir.lift(exit, Opcode::Add, false, value, ir.konst(exit, 252), true, state, 8);
+    const auto overflows = ir.lift(exit, Opcode::Add, false, value, ir.konst(exit, 254), true, state, 8);
+    ir.deopt(exit, steps, state);
+    ir.finish();
+    ir.expect_valid("before range analysis");
+    run_elimination(ir);
+    check(!ir.checked(fits), "the mask always leaves room for 252");
+    check(ir.checked(overflows), "the widened bound allows 2 + 254");
+}
+
 // --- The interval arithmetic against lift::evaluate --------------------------------------------
 
 // The width of the result the builder gives a lifted instruction on operands

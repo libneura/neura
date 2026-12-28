@@ -487,6 +487,34 @@ NEURA_TEST(tier3, guards_of_a_loops_inputs_stand_for_the_overflow_checks_of_its_
     }
 }
 
+// A loop that starts below 0 fails the guard that says it does not, at each
+// call. Where the start is a constant there is no guard; where it is an
+// argument the third failure is the last one.
+NEURA_TEST(tier3, a_guard_of_a_loops_start_is_not_made_in_vain_and_stops_after_three_failures) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    struct Case {
+        const char* mode;
+        const char* from;
+        std::uint64_t guards, backoffs;
+    };
+    for (const auto& c : {Case{"known", "0", 0, 0}, Case{"given", "0", 0, 0}, Case{"given", "-4", 3, 1}}) {
+        const std::vector<std::string> arguments{c.mode, c.from};
+        const auto label = std::string(c.mode) + " " + c.from;
+        const auto expected = run_at(image, 0, nullptr, arguments, serial);
+        check(expected.result.completed, label + ": the run ends");
+        auto options = machine_options();
+        options.native_inlining = false;
+        nvm::TierCache cache(image, options);
+        check_same(run_at(image, 2, &cache, arguments, serial), expected, label);
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        const auto stats = cache.statistics();
+        check(stats.native.steps > 0, label + ": machine code ran");
+        check_equal(stats.native.guards, c.guards, label + ": guards that failed");
+        check_equal(stats.native.loop_preflight_backoffs, c.backoffs, label + ": back-offs");
+    }
+}
+
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };

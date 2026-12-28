@@ -2253,25 +2253,23 @@ std::vector<char> proven_transfers(const Image& image) {
             else if (!is_transferable(image, field)) fail_layout(layout);
         }
     }
-    std::vector<std::uint32_t> seen(count, absent), above;
+    // A layout that an earlier search withdrew has its ancestors withdrawn
+    // too, so each is visited once.
+    std::vector<std::uint32_t> above;
+    const auto climb = [&](std::uint32_t next) {
+        if (next == absent || !proven[next]) return;
+        proven[next] = 0;
+        above.push_back(next);
+    };
     while (!pending.empty()) {
         const auto layout = pending.back();
         pending.pop_back();
-        // Its ancestors, as TypeSystem::derives finds them, and itself.
-        above.push_back(layout);
-        seen[layout] = layout;
+        // It and its ancestors, as TypeSystem::derives finds them.
+        climb(layout);
         while (!above.empty()) {
             const auto type = above.back();
             above.pop_back();
-            if (proven[type]) {
-                proven[type] = 0;
-                for (const auto user : users[type]) fail_layout(user);
-            }
-            const auto climb = [&](std::uint32_t next) {
-                if (next == absent || seen[next] == layout) return;
-                seen[next] = layout;
-                above.push_back(next);
-            };
+            for (const auto user : users[type]) fail_layout(user);
             climb(image.layouts[type].parent);
             for (const auto base : image.layouts[type].interfaces) climb(base);
         }

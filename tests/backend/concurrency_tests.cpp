@@ -512,6 +512,12 @@ NEURA_TEST(concurrency, only_types_that_reach_no_unmarked_layout_are_proven) {
     check(proven({{object_type(0), object_type(1), object_type(2), object_type(3)},
                   {{absent, {}}, {0, {9}}, {absent, {}}, {2, {}}}, {0, 1, 2}, {0}, {}}) == flags({0, 0, 0, 0}),
           "a field of a subclass counts for its parent");
+    check(proven({{object_type(0), object_type(1), object_type(2), object_type(3)},
+                  {{absent, {9}}, {absent, {9}}, {absent, {}}, {2, {}}}, {0, 1, 2}, {0}, {}}) == flags({0, 0, 0, 0}),
+          "every class with a field of the type counts");
+    check(proven({{object_type(0), object_type(1), object_type(2), object_type(3)},
+                  {{absent, {}}, {0, {}}, {1, {}}, {1, {}}}, {0, 1}, {0}, {}}) == flags({0, 0, 0, 0}),
+          "two unmarked classes with the same ancestors");
 
     // Operations after which a reference may be stale, nil, or a Cell's.
     auto image = transfer_image({two, {{absent, {2}}, {absent, {7}}}, {0, 1}, {0}, {}});

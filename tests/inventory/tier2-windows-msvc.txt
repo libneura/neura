@@ -45,6 +45,7 @@ backend-install
 backend-jit
 backend-jit-off
 backend-layered
+backend-loop-programs
 backend-minor-gc
 backend-nir-1
 backend-nir-10

@@ -1,0 +1,260 @@
+// Loops that a worker of the parallel scheduler computes in a loop program
+// (docs/runtime/NVM.md, "Parallel execution"), or must not: values of several
+// widths, floats with every kind of NaN, traps in the middle of a loop, loops
+// that reach calls, objects and channels, and loops beside allocation,
+// cancellation and a failing task. The arguments choose one and its turns.
+// tests/backend/loop_program_tests.cpp runs them.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as results;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+
+let Box = class (
+    export let n: int = 0;
+    export let next: Box? = nil;
+);
+
+const values = func(seed: int, turns: int) -> int {
+    let x = seed;
+    let odd = 0;
+    for (let i: int = 0; i < turns; i++) {
+        x = (x * 31 + 7) % 1000003;
+        if ((x & 1) == 1) { odd = odd + (x >> 3); } else { odd = odd ^ i; }
+        odd = odd & 1048575;
+    }
+    return x + odd;
+};
+
+const widths = func(turns: int) -> int64 {
+    let wide: int64 = 1;
+    let small: uint8 = 3;
+    let signed: int16 = -5;
+    for (let i: int = 0; i < turns; i++) {
+        wide = (wide * 6364136223 + (i as int64)) % 1000000007;
+        small = ((small as int) * 5 % 251) as uint8;
+        signed = ((signed as int) * -3 % 30011) as int16;
+    }
+    return wide * 1000 + (small as int64) + (signed as int64);
+};
+
+const nested = func(turns: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < turns; i++) {
+        for (let j: int = 0; j < 7; j++) {
+            if ((i + j) % 5 == 0) { continue; }
+            total = (total * 3 + i * j) % 100003;
+        }
+        if (total == 77) { break; }
+    }
+    return total;
+};
+
+const floats = func(start: float64, turns: int) -> uint64 {
+    let x = start;
+    let y = 0.5;
+    for (let i: int = 0; i < turns; i++) {
+        y = y * 1.0000001 + 0.25;
+        if (y > 1000.0) { y = y - 1000.0; }
+        if (x > 3.0) { x = x / 3.0; } else { x = x * 1.5 + y; }
+    }
+    return x.to_bits() ^ y.to_bits();
+};
+
+// The value entering the loop is carried through it untouched, and negated.
+const carried = func(bits: uint64, turns: int) -> uint64 {
+    let x = float64.from_bits(bits);
+    let y = x;
+    for (let i: int = 0; i < turns; i++) {
+        let z = -x;
+        y = x;
+        x = z;
+    }
+    return x.to_bits() ^ (y.to_bits() >> 1);
+};
+
+const single = func(turns: int) -> uint32 {
+    let x: float32 = 0.0;
+    let zero: float32 = 0.0;
+    for (let i: int = 0; i < turns; i++) {
+        x = x + 0.1;
+        if (i == turns / 2) { x = zero / zero; }
+    }
+    return x.to_bits();
+};
+
+const divide = func(turns: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < turns * 2; i++) { total = (total + 1000000 / (turns - i)) & 65535; }
+    return total;
+};
+
+const overflow = func(turns: int) -> int {
+    let total = 2147483647 - turns * 3;
+    for (let i: int = 0; i < turns * 2; i++) { total = total + 3; }
+    return total;
+};
+
+const range = func(turns: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < turns * 2; i++) {
+        let small = (i * 255 / turns) as uint8;
+        total = (total + (small as int)) & 65535;
+    }
+    return total;
+};
+
+const fib = func(n: int) -> int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+};
+
+const calls = func(turns: int) -> int {
+    let x = 1;
+    for (let i: int = 0; i < turns; i++) {
+        x = (x * 31 + i) & 1048575;
+        if (i % 97 == 0) { x = x + fib(5); }
+    }
+    return x;
+};
+
+const fields = func(turns: int) -> int {
+    let box = new Box();
+    let x = 1;
+    for (let i: int = 0; i < turns; i++) {
+        x = (x * 31 + i) & 1048575;
+        if (i % 97 == 0) { box.n = box.n + x % 7; }
+    }
+    return x + box.n;
+};
+
+const allocate = func(turns: int) -> int {
+    let kept: Box? = nil;
+    let total = 0;
+    for (let i: int = 0; i < turns; i++) {
+        let box = new Box();
+        box.n = i & 1023;
+        if (i % 64 != 0) { box.next = kept; }
+        kept = box;
+        total = (total + box.n) & 1048575;
+    }
+    return total;
+};
+
+const send_all = func(out: channels.Sender<int>, turns: int) -> void {
+    let x = 1;
+    for (let i: int = 0; i < turns; i++) {
+        x = (x * 31 + i) & 1048575;
+        if (i % 97 == 0) { out.send(x); }
+    }
+    out.send(-1);
+};
+
+const value_of = func(r: channels.Received<int>) -> int => match (r) {
+    channels.Received.Value(value) => value,
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -1,
+};
+
+const receive_all = func(incoming: channels.Receiver<int>) -> int {
+    let total = 0;
+    for (;;) {
+        let next = value_of(incoming.receive());
+        if (next < 0) { return total; }
+        total = (total + next) & 1048575;
+    }
+};
+
+const until_cancelled = func(turns: int) -> int {
+    let x = 1;
+    for (;;) {
+        x = values(x, turns);
+        if (cancellation.requested()) { return 1; }
+    }
+};
+
+const four = func(turns: int) -> int {
+    let answer = 0;
+    scope {
+        let a = spawn values(1, turns);
+        let b = spawn values(2, turns);
+        let c = spawn nested(turns / 4);
+        let d = spawn values(4, turns);
+        answer = (a.join() + b.join() * 3 + c.join() * 5 + d.join() * 7) & 1048575;
+    }
+    return answer;
+};
+
+const beside = func(turns: int) -> int {
+    let answer = 0;
+    scope {
+        let a = spawn values(1, turns * 50);
+        let b = spawn values(2, turns * 50);
+        let c = spawn divide(turns);
+        answer = a.join() + b.join() + c.join();
+    }
+    return answer;
+};
+
+const heap = func(turns: int) -> int {
+    let answer = 0;
+    scope {
+        let a = spawn values(1, turns);
+        let b = spawn allocate(turns / 4);
+        let c = spawn values(3, turns);
+        let d = spawn allocate(turns / 5);
+        answer = (a.join() + b.join() * 3 + c.join() * 5 + d.join() * 7) & 1048575;
+    }
+    return answer;
+};
+
+const run_mode = func(mode: string, turns: int) -> string {
+    if (mode == "values") { return values(1, turns).to_string(); }
+    if (mode == "widths") { return widths(turns).to_string(); }
+    if (mode == "nested") { return nested(turns).to_string(); }
+    if (mode == "floats") { return floats(0.1, turns).to_string(); }
+    if (mode == "infinity") { return floats(1.0 / 0.0, turns).to_string(); }
+    if (mode == "dirty") { return floats(float64.from_bits(18444492273895866385), turns).to_string(); }
+    if (mode == "canonical") { return carried(9221120237041090560, turns).to_string(); }
+    if (mode == "payload") { return carried(9221120237041090577, turns).to_string(); }
+    if (mode == "signaling") { return carried(9218868437227405313, turns).to_string(); }
+    if (mode == "negative") { return carried(18444492273895866368, turns).to_string(); }
+    if (mode == "single") { return single(turns).to_string(); }
+    if (mode == "divide") { return divide(turns).to_string(); }
+    if (mode == "overflow") { return overflow(turns).to_string(); }
+    if (mode == "range") { return range(turns).to_string(); }
+    if (mode == "calls") { return calls(turns).to_string(); }
+    if (mode == "fields") { return fields(turns).to_string(); }
+    if (mode == "four") { return four(turns).to_string(); }
+    if (mode == "beside") { return beside(turns).to_string(); }
+    if (mode == "heap") { return heap(turns).to_string(); }
+    let answer = 0;
+    if (mode == "channel") {
+        let (out, incoming, closer) = channels.open<int>(2);
+        scope {
+            spawn send_all(out, turns);
+            answer = receive_all(incoming);
+        }
+    } else if (mode == "cancel") {
+        scope (group) {
+            let a = spawn until_cancelled(turns);
+            let b = spawn until_cancelled(turns * 3);
+            answer = values(1, turns * 5);
+            group.cancel();
+            answer = answer + a.join() + b.join();
+        }
+    }
+    return answer.to_string();
+};
+
+const parse = func(text: string) -> int => match (int32.parse(text)) {
+    results.Result.Ok(value) => value,
+    results.Result.Err(reason) => 0,
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(args[0] + " " + run_mode(args[0], parse(args[1])));
+        return program.ExitCode.Ok;
+    };
+);

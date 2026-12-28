@@ -716,6 +716,7 @@ private:
         // of the code that selects among its exits.
         std::map<std::uint32_t, std::uint32_t> label_block;
         for (std::uint32_t image_block = 0; image_block < region_.block_labels.size(); ++image_block) {
+            if (region_.block_labels[image_block] == none) continue;  // form_loop
             label_block.emplace(region_.block_labels[image_block], image_block);
         }
         for (std::uint32_t b = entry_count; b < f_->blocks.size(); ++b) {
@@ -3185,9 +3186,8 @@ static bool prune_frames(const nvr::Image& image, Function& ir, bool verify) {
     return verify;
 }
 
-static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
-                                                 std::uint32_t index, bool verify,
-                                                 std::span<const LoopSite> checked_loops, std::uint32_t end = none) {
+std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original, std::uint32_t index, bool verify,
+                                          std::span<const LoopSite> checked_loops, std::uint32_t end) {
     auto entry = std::make_unique<Program>();
     auto& ir = entry->ir;
     if (end != none) end_at_entry(original, end);

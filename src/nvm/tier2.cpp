@@ -6,6 +6,7 @@
 
 #ifndef NEURA_WASM_RUNTIME
 #include "tier3.hpp"
+#include "loop_program.hpp"
 #include "tier3_frame_liveness.hpp"
 #endif
 
@@ -700,7 +701,9 @@ private:
         }
         region_.code = std::move(kept);
         for (auto& entry : region_.entries) entry.label = moved[entry.label];
-        for (auto& label : region_.block_labels) label = moved[label];
+        for (auto& label : region_.block_labels) {
+            if (label != none) label = moved[label];
+        }
     }
 
     Region& region_;
@@ -715,9 +718,9 @@ class Compiler {
 public:
     Compiler(const nvr::Image& image, std::uint32_t function, const std::vector<std::uint32_t>& blocks,
              const std::vector<BlockForm>& forms, bool program = false, bool checkable = false,
-             bool channels_wait = false)
+             bool channels_wait = false, bool loop = false)
         : image_(image), function_(image.functions[function]), blocks_(blocks), forms_(forms), program_(program),
-          checkable_(checkable), channels_wait_(channels_wait) {
+          checkable_(checkable), channels_wait_(channels_wait), loop_(loop) {
         region_.function = function;
         const auto uses = [&](nvr::StateOp operation) {
             return std::ranges::any_of(function_.blocks, [&](const nvr::Block& block) {
@@ -745,8 +748,15 @@ public:
             // Enumerating reaching flag vectors on every deferred proof
             // refresh can dominate a browser slice. Tier 2 checks actual
             // initialization at execution, including after a deopt.
-            analyse_flags();
-            analyse_unset_reads();
+            // Over the whole function they take longer than all else a loop
+            // needs, and its entry check already finds its reads initialized:
+            // no read of a loop's entry is left out as one no run makes.
+            if (loop_) {
+                assume_reads();
+            } else {
+                analyse_flags();
+                analyse_unset_reads();
+            }
 #endif
         } else {
             analyse_assignments();
@@ -762,8 +772,9 @@ public:
             }
         }
         if (program_) {
-            region_.block_labels = labels_;
-            for (auto& entry : region_.entries) entry.label = labels_.at(entry.block);
+            region_.block_labels.assign(function_.blocks.size(), none);
+            for (std::uint32_t i = 0; i < blocks_.size(); ++i) region_.block_labels[blocks_[i]] = labels_[i];
+            for (auto& entry : region_.entries) entry.label = region_.block_labels[entry.block];
             region_.parameter_count = function_.parameter_count;
             for (const auto type : function_.frame_types) {
                 const auto width = static_cast<std::uint8_t>(std::min(nvr::lane_count(image_.types[type]), 64U));
@@ -1080,6 +1091,14 @@ private:
             }
         }
         return reads;
+    }
+
+    // The flags an entry check that holds has found (entry_reads_hold).
+    void assume_reads() {
+        for (auto& entry : region_.entries) {
+            entry.flags.assign(function_.frame_types.size(), Region::flag_unknown);
+            for (const auto slot : entry.reads) entry.flags[slot] = 1;
+        }
     }
 
     // The initialized flags of the slots at the start of each entry's block,
@@ -2182,6 +2201,8 @@ private:
     bool program_ = false;
     bool checkable_ = false;
     bool channels_wait_ = false;
+    // One loop of a function (form_loop).
+    bool loop_ = false;
     bool opens_hook_ = false;
     std::map<std::uint32_t, std::uint32_t> local_;
     Region region_;
@@ -2336,6 +2357,22 @@ Formation form_program(const nvr::Image& image, std::uint32_t function,
     }
     Compiler compiler(image, function, blocks, forms, true, checkable, channels_wait);
     result.region = compiler.compile();
+    return result;
+}
+
+Formation form_loop(const nvr::Image& image, std::uint32_t function, std::span<const std::uint32_t> loop,
+                    const std::function<BlockForm(std::uint32_t block)>& form) {
+    Formation result;
+    if (loop.empty() || image.functions.at(function).frame_types.size() > 65535) {
+        result.reason = "the function is too large for a program";
+        return result;
+    }
+    // Ascending, as Region::entries is.
+    std::vector<std::uint32_t> blocks(loop.begin(), loop.end());
+    std::ranges::sort(blocks);
+    std::vector<BlockForm> forms;
+    for (const auto b : blocks) forms.push_back(form(b));
+    result.region = Compiler(image, function, blocks, forms, true, true, false, true).compile();
     return result;
 }
 
@@ -2512,6 +2549,31 @@ std::uint64_t TierCache::region_threshold(std::uint32_t function, std::uint32_t 
     return std::max<std::uint64_t>(options_.region_after, regions_[first_entry_[function] + block].next_attempt);
 }
 
+// How region formation sees a block. Takes the lock for a lifted one.
+tier2::BlockForm TierCache::block_form(std::uint32_t function, std::uint32_t block) {
+    tier2::BlockForm result;
+    const auto& decoded = image_.functions[function].blocks[block];
+    const auto& graph = image_.graphs[decoded.graph];
+    if (graph.nodes.empty()) {
+        // As plan_tier decides for a block without neurons.
+        if (!graph.outputs.empty()) {
+            result.kind = tier2::BlockForm::Kind::Wired;
+        } else if (decoded.exits.size() == 1) {
+            result.kind = tier2::BlockForm::Kind::Empty;
+        }
+        return result;
+    }
+    const std::lock_guard lock(mutex_);
+    const auto& lifted = entry(function, block);
+    if (lifted.state != Entry::State::Settled) {
+        result.pending = true;
+    } else if (lifted.lowered) {
+        result.kind = tier2::BlockForm::Kind::Lifted;
+        result.lifted = lifted.lowered.get();
+    }
+    return result;
+}
+
 TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint32_t block, std::uint64_t arrivals) {
     const auto index = first_entry_[function] + block;
     if (const auto* fast = fast_regions_[index].load(std::memory_order_acquire); fast != nullptr) {
@@ -2540,30 +2602,7 @@ TierCache::RegionResolution TierCache::region(std::uint32_t function, std::uint3
     }
     // Formation reads the settled lowered blocks; it runs outside the lock,
     // taking it for each block it looks at.
-    const auto& blocks = image_.functions[function].blocks;
-    const auto form = [&](std::uint32_t b) {
-        tier2::BlockForm result;
-        const auto& decoded = blocks[b];
-        const auto& graph = image_.graphs[decoded.graph];
-        if (graph.nodes.empty()) {
-            // As plan_tier decides for a block without neurons.
-            if (!graph.outputs.empty()) {
-                result.kind = tier2::BlockForm::Kind::Wired;
-            } else if (decoded.exits.size() == 1) {
-                result.kind = tier2::BlockForm::Kind::Empty;
-            }
-            return result;
-        }
-        const std::lock_guard lock(mutex_);
-        const auto& lifted = entry(function, b);
-        if (lifted.state != Entry::State::Settled) {
-            result.pending = true;
-        } else if (lifted.lowered) {
-            result.kind = tier2::BlockForm::Kind::Lifted;
-            result.lifted = lifted.lowered.get();
-        }
-        return result;
-    };
+    const auto form = [&](std::uint32_t b) { return block_form(function, b); };
     auto formation = tier2::form_region(image_, function, block, form);
 
     const std::lock_guard lock(mutex_);
@@ -2747,28 +2786,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
     // is when each block is proved where it becomes due.
     await_proofs(function);
 #endif
-    const auto form = [&](std::uint32_t b) {
-        tier2::BlockForm result;
-        const auto& decoded = blocks[b];
-        const auto& graph = image_.graphs[decoded.graph];
-        if (graph.nodes.empty()) {
-            if (!graph.outputs.empty()) {
-                result.kind = tier2::BlockForm::Kind::Wired;
-            } else if (decoded.exits.size() == 1) {
-                result.kind = tier2::BlockForm::Kind::Empty;
-            }
-            return result;
-        }
-        const std::lock_guard lock(mutex_);
-        const auto& lifted = entry(function, b);
-        if (lifted.state != Entry::State::Settled) {
-            result.pending = true;
-        } else if (lifted.lowered) {
-            result.kind = tier2::BlockForm::Kind::Lifted;
-            result.lifted = lifted.lowered.get();
-        }
-        return result;
-    };
+    const auto form = [&](std::uint32_t b) { return block_form(function, b); };
     auto formation = tier2::form_program(image_, function, form, options_.checkable, channels_wait());
 
     std::unique_lock lock(mutex_);
@@ -2878,6 +2896,43 @@ const jit::Program* TierCache::native(const tier2::Region& region) {
         ++statistics_.jit_failures[compiled.failure];
     }
     return it->second.get();
+}
+
+TierCache::LoopRecord& TierCache::loop_record(const tier2::Region& region) {
+    const std::lock_guard lock(mutex_);
+    return loop_programs_[&region];
+}
+
+void TierCache::build_loop_program(const tier2::Region& region, LoopRecord& record) {
+    if (record.claimed.exchange(true, std::memory_order_acq_rel)) return;
+    // Built outside the lock: the other workers go on in the region's code.
+    std::string reason;
+    std::unique_ptr<tier3::LoopProgram> built;
+    try {
+        built = tier3::build_loop_program(
+            image_, region, [&](std::uint32_t b) { return block_form(region.function, b); }, tier3::verify_enabled(), reason);
+    } catch (const std::exception& error) {
+        // As for a native program: the loop keeps its region.
+        reason = error.what();
+    }
+    {
+        const std::lock_guard lock(mutex_);
+        if (built) {
+            ++statistics_.loop_programs;
+            statistics_.loop_program_bytes += built->bytes();
+        } else {
+            ++statistics_.loop_program_refusals[reason];
+        }
+    }
+    record.owned = std::move(built);
+    record.program.store(record.owned.get(), std::memory_order_release);
+    record.settled.store(true, std::memory_order_release);
+}
+
+void TierCache::note_loop_program_blocks(std::uint64_t blocks) {
+    if (!options_.record_statistics || blocks == 0) return;
+    const std::lock_guard lock(mutex_);
+    statistics_.loop_program_blocks += blocks;
 }
 
 void TierCache::note_jit(jit::Mode mode, const jit::Availability& availability) {

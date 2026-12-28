@@ -724,9 +724,13 @@ void lending_while_freeing() {
         for (const auto& client : clients) client.expect(ok("/a"), "in a burst");
         server.wait_until([](const auto& stats) { return stats.exchanges < count; }, "no buffer was freed");
         for (std::size_t i = 0; i < some; ++i) clients[i].send("GET /b HTTP/1.1\r\n");
-        server.wait_until([&](const auto& stats) { return stats.exchanges <= some + 16; }, "buffers stayed beside others");
-        std::this_thread::sleep_for(5ms);
-        check(server.stats().exchanges >= some, "more buffers were freed than were spare");
+        // The loop may still be reading these while it frees others, so the count has to stay there for a while. It
+        // never comes back to `some` where more were freed than were spare.
+        server.wait_until([&, since = ConnectionClock::now()](const auto& stats) mutable {
+            const auto now = ConnectionClock::now();
+            if (stats.exchanges < some || stats.exchanges > some + 16) since = now;
+            return now - since >= 5ms;
+        }, "buffers stayed beside others, or more were freed than were spare");
         for (std::size_t i = 0; i < some; ++i) clients[i].send("Host: test\r\n\r\n");
         for (std::size_t i = 0; i < some; ++i) clients[i].expect(ok("/b"), "beside the freeing");
         server.wait_until([](const auto& stats) { return stats.exchanges <= 16; }, "buffers stayed after a burst");

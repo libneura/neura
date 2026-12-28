@@ -84,7 +84,7 @@ std::string Execution::suspend_ui(std::size_t limit) {
     check_ui(!schedule.deciding && schedule.next_id == 1 && !schedule.current && schedule.budgets.empty() &&
              schedule.next_timer == 1 && schedule.next_guard == 1 && schedule.next_channel == 1 &&
              schedule.deadlines.empty() && schedule.requests.empty() && schedule.started.empty());
-    check_ui(s.frames_.regions.size() <= ui_controls && s.released_handles_.size() <= ui_controls &&
+    check_ui(s.frames_.regions.size() <= ui_controls && s.released_handles_.ranges().size() <= ui_controls &&
              s.current_task().scopes.size() <= ui_controls);
     s.collect({}, nullptr);
     const UiLayouts layouts(s.image_);
@@ -166,8 +166,8 @@ std::string Execution::suspend_ui(std::size_t limit) {
         out.put(region.depth);
         handles(region.handles);
     }
-    out.put(s.released_handles_.size());
-    for (auto [first, last] : s.released_handles_) {
+    out.put(s.released_handles_.ranges().size());
+    for (auto [first, last] : s.released_handles_.ranges()) {
         out.put(first);
         out.put(last);
     }
@@ -315,7 +315,7 @@ void Execution::resume_ui(std::string_view bytes) try {
         const auto first = in.take(last);
         const auto end = in.take(last);
         check_ui(first > previous && end >= first);
-        s.released_handles_.emplace(first, end);
+        s.released_handles_.restore(first, end);
         previous = end;
     }
     auto& schedule = *s.scheduler_;
@@ -352,7 +352,7 @@ void Execution::resume_ui(std::string_view bytes) try {
     }
     s.live_stack_cells_ = 0;
     heap.for_each([&](std::uint64_t h, Heap::Ref ref) {
-        check_ui(!s.region_released(h));
+        check_ui(!s.released_handles_.contains(h));
         const auto type = heap.type(ref);
         if (heap.kind(ref) == EntryKind::Object) {
             // Constants came from start(), not the continuation.

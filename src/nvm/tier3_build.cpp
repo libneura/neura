@@ -10,6 +10,7 @@
 
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_binding.hpp"
+#include "util/stack_bounds.hpp"
 
 #if defined(__linux__) && defined(__x86_64__)
 #include <sys/mman.h>
@@ -105,6 +106,16 @@ std::optional<std::uint64_t> frame_replay_seed() {
         return value;
     }();
     return seed;
+}
+
+KeepChecks keep_checks() {
+    static const auto keep = [] {
+        const auto* text = std::getenv("NEURA_TIER3_TEST_KEEP_CHECKS");
+        if (text == nullptr) return KeepChecks::Off;
+        if (std::strcmp(text, "unproved") == 0) return KeepChecks::Unproved;
+        return std::strcmp(text, "1") == 0 ? KeepChecks::Proved : KeepChecks::Off;
+    }();
+    return keep;
 }
 #endif
 
@@ -267,6 +278,18 @@ bool scalar_append(const nvr::Image& image, const nvr::Exit& exit) {
            nvr::collection_components(image, exit.arguments[0].type) == nullptr;
 }
 
+// An append of an aggregate element (NVR 1.7) of few enough words that native
+// code writes them itself.
+bool aggregate_append(const nvr::Image& image, const nvr::Exit& exit) {
+    if (exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+        image.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+        return false;
+    }
+    const auto* components = nvr::collection_components(image, exit.arguments[0].type);
+    return components != nullptr && !components->empty() && components->size() <= max_append_words &&
+           exit.arguments.size() == 1 + components->size();
+}
+
 // Whether `exit` is the kernel exit that native code computes itself (design
 // 7.3): the KERN entry neura.math.sqrt at ABI version 1, whose kernel takes
 // one binary64 argument, charges the constant formula 1 and returns a
@@ -398,12 +421,14 @@ private:
         f_->parameter_count = region_.parameter_count;
         f_->uses_float = region_.uses_float;
         f_->enters_region = region_.enters_region;
+        f_->returns_open = region_.returns_open;
         if (task_variant(variant_)) {
             // A return with a scope open is tier 1's to refuse. Only a frame
             // that entered a scope can hold one.
             for (const auto& block : fn.blocks) {
                 for (const auto& exit : block.exits) {
-                    f_->enters_region |= exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ScopeEnter;
+                    if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::ScopeEnter) continue;
+                    f_->enters_region = f_->returns_open = true;
                 }
             }
         }
@@ -1760,7 +1785,8 @@ private:
         if (!inline_insertions(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
-        const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
+        const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
+        const bool appends = aggregate || (arguments.size() == 2 && scalar_append(image_, exit));
         std::uint64_t fast_spec = 0;
         if (!allocates && !appends) {
             const auto pack = [](FastOpKind kind, std::uint32_t result_type, std::uint64_t extra = 0) {
@@ -1820,18 +1846,14 @@ private:
         in.operands[0] = charged;
         if (appends) {
             in.operands[1] = entry;
-            in.operands[2] = arguments[1];
+            if (!aggregate) in.operands[2] = arguments[1];
         }
         in.aux = op.index;
         in.imm = allocates ? image_.layouts[exit.immediate].fields.size()
+                           : aggregate ? 8
                            : appends ? declared_bytes(exit.arguments[0].type) : fast_spec;
         in.flags = Effect;
-        if (appends) {
-            const auto& col_type = image_.types[exit.arguments[0].type];
-            if (col_type.kind == nvr::TypeKind::List && nvr::is_reference(image_.types[col_type.reference].kind)) {
-                in.flags |= RefWrite;
-            }
-        }
+        if (appends && appends_reference(image_, exit.arguments[0].type)) in.flags |= RefWrite;
         in.state = commit_state(op.block, charged);
         in.type = (allocates || fast_spec != 0) ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
         set_extras(in, arguments);
@@ -2972,7 +2994,7 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
 #if defined(__clang__)
 [[clang::no_sanitize("function")]]
 #endif
-void Program::enter(Context& context, const std::uint8_t* address) const {
+void Program::enter(Context& context, const std::uint8_t* address, std::uint64_t stack_floor) const {
     using Trampoline = void (*)(Context*, const void*);
     const auto* base = machine->address();
     const auto trampoline_code = reinterpret_cast<Trampoline>(const_cast<std::uint8_t*>(base + trampoline));
@@ -2981,8 +3003,8 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     // Anonymous pages are zero on first touch. A narrow working set need
     // touch only its own pages. A failed reservation disables this fast path.
     constexpr auto bytes = Context::trip_capacity * sizeof(std::uint16_t);
-    context.reserve_trips = [](Context* c) -> std::uint16_t* {
-        if (c->trips || c->native_depth > 1 || c->native_frames) return nullptr;
+    context.reserve_trips = [](Context* c, std::uint64_t outer) -> std::uint16_t* {
+        if (c->trips || outer < c->native_base) return nullptr;
         void* data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
         if (data == MAP_FAILED) return nullptr;
         if (!data) {
@@ -2994,6 +3016,10 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     };
 #endif
     context.probe_failed = 0;
+    context.stack_floor = stack_floor;
+    // (This frame is above the trampoline's.)
+    const auto room = call_room(context.max_frames, context.frames ? context.frames->size : 0);
+    context.call_floor = std::max<std::uint64_t>(context.stack_floor, util::stack_bounds::here() - room);
     trampoline_code(&context, address);
 #if defined(__linux__) && defined(__x86_64__)
     if (context.trips) {
@@ -3054,6 +3080,18 @@ const tier3::Program* const native_failed = reinterpret_cast<const tier3::Progra
 std::uint64_t TierCache::count_native(std::uint32_t program_id) {
     if (program_id >= native_capacity_) return 0;
     return native_arrivals_[program_id].fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+void TierCache::credit_native(std::uint32_t program_id, std::uint64_t arrivals) {
+    if (program_id >= native_capacity_) return;
+    const std::uint64_t after = options_.native_after;
+    const std::uint64_t period = std::max<std::uint64_t>(1, after / 8);
+    auto& count = native_arrivals_[program_id];
+    const auto now = count.load(std::memory_order_relaxed);
+    // The count before the next one native_ready looks at: a sum past it
+    // would be looked at a period later.
+    const auto next = (now < after ? after : now + period - (now - after) % period) - 1;
+    if (next > now) count.fetch_add(std::min(arrivals, next - now), std::memory_order_relaxed);
 }
 
 bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrivals) {
@@ -3367,9 +3405,16 @@ void TierCache::note_native_entry(const tier3::EntryWork& work, bool osr) {
 }
 
 void TierCache::add_native_events(const NativeCounts& counts,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts) {
-    if (!options_.record_statistics) return;
+                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
+                                  const NativeExits& exits) {
+    if (!options_.record_statistics && exits.empty()) return;
     const std::lock_guard lock(mutex_);
+    for (const auto& [key, value] : exits) {
+        auto& exit = statistics_.native_exits[key];
+        exit.times += value.times;
+        exit.callers += value.callers;
+    }
+    if (!options_.record_statistics) return;
     auto& total = statistics_.native;
     total.entered += counts.entered;
     total.left += counts.left;
@@ -3390,6 +3435,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.fast_appends += counts.fast_appends;
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
+    total.fast_regions += counts.fast_regions;
     total.helper_entries += counts.helper_entries;
     total.helper_returns += counts.helper_returns;
     total.cell_entries += counts.cell_entries;

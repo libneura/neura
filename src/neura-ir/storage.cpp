@@ -13,6 +13,7 @@
 #include "value_record.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -364,6 +365,7 @@ private:
 
     void traverse_all(Phase phase) {
         std::vector<OwnerStep> path;
+        next_scope_ = 0;
         for (std::size_t i = 0; i < body_.instructions.size(); ++i) {
             path.push_back({Region::Function, i});
             traverse(body_.instructions[i], path, root_, phase);
@@ -376,17 +378,17 @@ private:
         const std::pair<Region, const std::vector<IrNode>*> regions[] = {
             {Region::Operands, &node.operands}, {Region::Body, &node.body}, {Region::Alternative, &node.alternative}};
         for (const auto& [region, children] : regions) {
-            StorageOwner inner;
-            const bool opens = opens_scope(node.op, region);
-            if (opens) {
-                inner.function = body_.owner;
-                inner.path = path;
-                inner.arm = region;
-                inner.iteration = node.op == IrOp::Loop;
+            // Every phase meets the same scopes in the same order, so the first one keeps them for the others.
+            const StorageOwner* inner = &scope;
+            if (!children->empty() && opens_scope(node.op, region)) {
+                if (phase == Phase::Declare)
+                    scopes_.push_back({body_.owner, scope.path.then(std::span(path).subspan(scope.path.size())), region,
+                                       node.op == IrOp::Loop});
+                inner = &scopes_[next_scope_++];
             }
             for (std::size_t i = 0; i < children->size(); ++i) {
                 path.push_back({region, i});
-                traverse((*children)[i], path, opens ? inner : scope, phase);
+                traverse((*children)[i], path, *inner, phase);
                 path.pop_back();
             }
         }
@@ -1221,6 +1223,8 @@ private:
     const TypeFacts& facts_;
     const IrBody& body_;
     StorageOwner root_;
+    std::deque<StorageOwner> scopes_;
+    std::size_t next_scope_ = 0;
     std::map<SymbolId, StorageOwner> declared_;
     std::map<SymbolId, OriginSet> table_;
     std::map<Origin, OriginSet> elements_;
@@ -1242,25 +1246,73 @@ bool analyzed(const IrProgram& program, const IrBody& body, StorageStage stage) 
 
 } // namespace
 
+// -- OwnerPath ------------------------------------------------------------------
+
+// The first `count` steps of a path, from the last of them to the first.
+class OwnerPath::Backwards {
+public:
+    Backwards(const OwnerPath& path, std::size_t count) : part_(path.last_.get()), left_(count) { settle(); }
+
+    // The steps that are left are the same shared ones, when as many are left in both.
+    bool meets(const Backwards& other) const { return part_ == other.part_; }
+    const OwnerStep& next() {
+        const auto& step = part_->steps[--left_ - (part_->size - part_->steps.size())];
+        settle();
+        return step;
+    }
+
+private:
+    void settle() {
+        while (part_ && left_ <= part_->size - part_->steps.size()) part_ = part_->before.get();
+    }
+
+    const Part* part_;
+    std::size_t left_; // steps to read, which end in part_
+};
+
+OwnerPath OwnerPath::then(std::span<const OwnerStep> steps) const {
+    OwnerPath result;
+    result.last_ = std::make_shared<const Part>(Part{last_, {steps.begin(), steps.end()}, size() + steps.size()});
+    return result;
+}
+
+std::optional<Region> OwnerPath::leads_into(const OwnerPath& longer) const {
+    if (longer.size() <= size()) return std::nullopt;
+    Backwards mine(*this, size());
+    Backwards other(longer, size() + 1);
+    const auto region = other.next().region;
+    while (!mine.meets(other))
+        if (mine.next() != other.next()) return std::nullopt;
+    return region;
+}
+
+bool OwnerPath::operator==(const OwnerPath& other) const {
+    return size() == other.size() && (*this <=> other) == 0;
+}
+
+std::strong_ordering OwnerPath::operator<=>(const OwnerPath& other) const {
+    const auto common = std::min(size(), other.size());
+    Backwards left(*this, common);
+    Backwards right(other, common);
+    // The first step that differs decides, and it is read last.
+    auto order = size() <=> other.size();
+    while (!left.meets(right))
+        if (const auto step = left.next() <=> right.next(); step != 0) order = step;
+    return order;
+}
+
 // -- StorageOwner ---------------------------------------------------------------
 
 bool StorageOwner::encloses(const StorageOwner& inner) const {
-    if (function != inner.function || inner.path.size() <= path.size()) return false;
-    for (std::size_t i = 0; i < path.size(); ++i) {
-        if (!(path[i] == inner.path[i])) return false;
-    }
     // The first step below this scope's own node must enter its arm.
-    return inner.path[path.size()].region == arm;
+    return function == inner.function && path.leads_into(inner.path) == arm;
 }
 
 bool StorageOwner::operator<(const StorageOwner& other) const {
     if (function != other.function) return function < other.function;
     if (arm != other.arm) return arm < other.arm;
     if (iteration != other.iteration) return iteration < other.iteration;
-    return std::lexicographical_compare(path.begin(), path.end(), other.path.begin(), other.path.end(),
-                                        [](const OwnerStep& a, const OwnerStep& b) {
-                                            return std::tie(a.region, a.index) < std::tie(b.region, b.index);
-                                        });
+    return path < other.path;
 }
 
 // -- Storage classes ------------------------------------------------------------

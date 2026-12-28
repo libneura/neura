@@ -295,9 +295,11 @@ nvr::Image op_image() {
 
 // An image whose function 0 block 0 returns `value` and, with a
 // `condition`, branches on it between two returns. Returns false when the
-// circuit library cannot assemble it.
+// circuit library cannot assemble it. A `schedule` makes the form a shared
+// one, which computes the scheduled operations first, in order.
 bool construct(nvr::Image& image, const std::vector<std::uint32_t>& inputs, const ExpressionPtr& value,
-               const ExpressionPtr& condition, LiftedForm& form) {
+               const ExpressionPtr& condition, LiftedForm& form,
+               const std::vector<ExpressionPtr>* schedule = nullptr) {
     nvr::Block original;
     for (std::uint32_t i = 0; i < inputs.size(); ++i) original.inputs.push_back({nvr::ValueKind::Slot, inputs[i], i});
     nvr::Exit exit;
@@ -306,6 +308,10 @@ bool construct(nvr::Image& image, const std::vector<std::uint32_t>& inputs, cons
     original.exits.push_back(exit);
     form = {};
     form.values[0] = value;
+    if (schedule) {
+        form.shared = true;
+        form.schedule = *schedule;
+    }
     if (condition) {
         // The other exit returns input 0, which has the value's type. (Two
         // exits reading one computed value would materialize it twice.)
@@ -316,14 +322,14 @@ bool construct(nvr::Image& image, const std::vector<std::uint32_t>& inputs, cons
         form.exit_when_true = 0;
     }
     nvr::Graph graph;
-    const auto first = lift::replay(image, original, {{0, value}}, condition, form.exit_when_true, graph, nullptr);
+    const auto first = lift::replay(image, original, {{0, value}}, condition, form.exit_when_true, graph, nullptr, schedule);
     if (!first) return false;
     // The selector comes before the value lanes, so the value moves; build
     // the block again with its final lane numbering.
     const auto lane = first->exits.front().arguments.front().index;
     form.values.clear();
     form.values[lane] = value;
-    const auto block = lift::replay(image, *first, {{lane, value}}, condition, form.exit_when_true, graph, nullptr);
+    const auto block = lift::replay(image, *first, {{lane, value}}, condition, form.exit_when_true, graph, nullptr, schedule);
     if (!block || !(*block == *first)) return false;
     image.graphs = {graph};
     nvr::Function function;
@@ -1248,6 +1254,93 @@ NEURA_TEST(execute, operations_match_the_reference) {
     for (const auto& label : unexpected) std::cout << "  not lifted: " << label << '\n';
     check(unproven.size() <= 20, "the 0/1 lane proof covers most float operations");
     check(unexpected.empty(), std::to_string(unexpected.size()) + " operations were not lifted");
+}
+
+NEURA_TEST(execute, scheduled_checks_match_the_reference) {
+    // The proofs cover the form and the graph, not the lowering: a lowering
+    // that skipped or reordered the schedule of a shared form would keep
+    // every value and take another exit, or none, when a check fails.
+    constexpr std::uint32_t arithmetic = 1;
+    constexpr std::uint32_t negative_index = 2;
+    struct Case {
+        std::string label;
+        std::vector<ExpressionPtr> schedule;
+        ExpressionPtr value;
+        ExpressionPtr condition;
+        // The reasons the block has, and the one of MIN and -1, which fail
+        // every check of these cases.
+        std::set<std::uint32_t> reasons;
+        std::uint32_t first;
+    };
+    std::size_t vectors = 0;
+    for (const auto t : {I8, I32}) {
+        const auto a = lift::input(t, 0);
+        const auto b = lift::input(t, 1);
+        const auto sum = lift::binary("+", t, a, b);
+        const auto quotient = lift::binary("/", t, a, b);
+        const auto product = lift::binary("*", t, sum, b);
+        const auto index = lift::unary("index", U64, a);
+        const auto plain = lift::binary("^", t, a, b);
+        const auto below = lift::binary("<", Bool, index, lift::immediate(U64, 10));
+        const std::vector<Case> cases{
+            {"a discarded sum", {sum}, plain, nullptr, {arithmetic}, arithmetic},
+            {"a discarded quotient", {quotient}, plain, nullptr, {arithmetic}, arithmetic},
+            {"a discarded index", {index}, plain, nullptr, {negative_index}, negative_index},
+            {"a discarded sum, then a discarded index", {sum, index}, plain, nullptr,
+             {arithmetic, negative_index}, arithmetic},
+            {"a discarded index, then a discarded sum", {index, sum}, plain, nullptr,
+             {arithmetic, negative_index}, negative_index},
+            {"the value's sum, then the condition's index", {sum, index}, sum, below,
+             {arithmetic, negative_index}, arithmetic},
+            {"the condition's index, then the value's sum", {index, sum}, sum, below,
+             {arithmetic, negative_index}, negative_index},
+            {"a sum used twice, after a discarded index", {index, sum, product},
+             lift::binary("^", t, sum, product), nullptr, {arithmetic, negative_index}, negative_index},
+        };
+        for (const auto& c : cases) {
+            const auto label = type_name(t) + ": " + c.label;
+            auto image = op_image();
+            LiftedForm form;
+            check(construct(image, {t, t}, c.value, c.condition, form, &c.schedule), label + ": the block assembles");
+            const auto result = lift::lift_and_prove(image, 0, 0, &form);
+            check(result.block != nullptr, label + ": not lifted: " + result.rejection);
+            const auto& block = image.functions[0].blocks[0];
+            const auto inputs = input_vectors(image, {t, t}, 2000, std::hash<std::string>{}(label));
+            const auto comparison = compare(image, block, *result.block, inputs);
+            check(comparison.mismatch.empty(), label + ": " + comparison.mismatch);
+            vectors += comparison.vectors;
+
+            const auto reason = [&](const std::vector<std::uint64_t>& values) {
+                std::vector<std::uint64_t> outputs(result.block->outputs.size());
+                const auto exit = lift::execute(*result.block, values, outputs);
+                check(exit.has_value(), label + ": the block runs lowered");
+                const auto& taken = block.exits.at(*exit);
+                return taken.kind == nvr::ExitKind::Trap ? taken.reason : 0U;
+            };
+            std::set<std::uint32_t> seen;
+            for (const auto& values : inputs) seen.insert(reason(values));
+            auto expected = c.reasons;
+            expected.insert(0);
+            check(seen == expected, label + ": the inputs reach the exits and every trap");
+            const auto width = nvr::lane_count(image.types[t]);
+            check_equal(reason({std::uint64_t{1} << (width - 1), mask(width)}), c.first,
+                        label + ": the first failing check decides");
+
+            // The same operations in another order, or without the schedule,
+            // are another block.
+            if (c.schedule.size() == 2) {
+                auto reversed = form;
+                std::swap(reversed.schedule[0], reversed.schedule[1]);
+                check(!lift::lift_and_prove(image, 0, 0, &reversed).block, label + ": the reversed schedule is rejected");
+            }
+            if (c.value == plain) {
+                auto dropped = form;
+                dropped.schedule.clear();
+                check(!lift::lift_and_prove(image, 0, 0, &dropped).block, label + ": a dropped schedule is rejected");
+            }
+        }
+    }
+    std::cout << "  " << vectors << " input vectors matched\n";
 }
 
 NEURA_TEST(execute, wrapping_subtraction_matches_the_reference) {

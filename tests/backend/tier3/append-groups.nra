@@ -104,6 +104,112 @@ let Tier3AppendGroups = module:program.Entry (
         out.append((value & 7) as uint8);
     };
 
+    // More values than registers live across a run, so that moves stand
+    // between its appends.
+    let pressed = func(out: List<int64>, a: int64, b: int64, c: int64, d: int64) -> int64 {
+        let e = a ^ (b << 1);
+        let f = b ^ (c << 2);
+        let g = c ^ (d << 3);
+        let h = d ^ (a << 4);
+        let i = e ^ (g >> 1);
+        let j = f ^ (h >> 1);
+        let k = g ^ (i >> 1);
+        let l = h ^ (j >> 1);
+        let m = i ^ (k << 1);
+        let n = j ^ (l << 1);
+        out.append(a ^ n);
+        out.append(b ^ m);
+        let o = (a & b) ^ (c | d);
+        out.append(c ^ l);
+        out.append(d ^ k);
+        out.append(e ^ j);
+        let p = (e & f) ^ (g | h);
+        out.append(f ^ i);
+        out.append(o ^ p);
+        out.append((g & o) ^ (h & p));
+        return a ^ (b >> 1) ^ (c >> 2) ^ (d >> 3) ^ e ^ f ^ g ^ h ^ i ^ j ^ k ^ l ^ m ^ n ^ o ^ p;
+    };
+
+    // An operation that can fail stands between two appends: what was
+    // appended before it stays.
+    let checked = func(out: List<int32>, value: int32, by: int32) {
+        out.append(value);
+        out.append(value + ~1);
+        out.append(value + by);
+        out.append(value / (by & 1023));
+        out.append(3);
+    };
+
+    // One of two ways to a run appends too, and one comes round to it.
+    let joined = func(out: List<int32>, value: int32, turns: int32) -> int32 {
+        let latest = value;
+        if ((value & 3) != 0) {
+            out.append(value);
+        } else {
+            latest = value ^ 85;
+        }
+        out.append(latest);
+        out.append(value ^ 7);
+        let i = 0;
+        while (i < turns) {
+            out.append(i ^ value);
+            out.append(latest);
+            i = i + 1;
+        }
+        return latest;
+    };
+
+    let joining = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let start = 0; start < 9; start = start + 1) {
+            let out: List<int32> = new;
+            words.append(out);
+            for (let i = 0; i < start; i = i + 1) {
+                out.append(1);
+            }
+            for (let i = 0; i < size; i = i + 1) {
+                total = total * 3 % 1000003 + (joined(out, i, i & 3) as int64);
+            }
+            total = total + (out.length as int64);
+        }
+        return total;
+    };
+
+    let pressing = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let start = 0; start < 9; start = start + 1) {
+            let out: List<int64> = new;
+            longs.append(out);
+            for (let i = 0; i < start; i = i + 1) {
+                out.append(1);
+            }
+            for (let i = 0; i < size; i = i + 1) {
+                total = total ^ pressed(out, i as int64, (i as int64) * 1000003, total & 65535, (start as int64) << 40);
+            }
+            for (let i = 0; i < out.length; i = i + 1) {
+                total = total ^ (out[i] >> 3);
+            }
+        }
+        return total;
+    };
+
+    // One division is by 1024 & 1023, with room for the whole run in the list.
+    let checking = func(size: int32) -> int64 {
+        let total: int64 = 0;
+        for (let start = 0; start < 9; start = start + 1) {
+            let out: List<int32> = new;
+            words.append(out);
+            for (let i = 0; i < start; i = i + 1) {
+                out.append(1);
+            }
+            for (let i = 0; i < size; i = i + 1) {
+                checked(out, i, if (start == 8 && i == size - 2) 1024 else 1 + (i & 7));
+            }
+            total = total + (out.length as int64);
+        }
+        return total;
+    };
+
     let sum8 = func(list: List<uint8>) -> int64 {
         let total: int64 = 0;
         for (let i = 0; i < list.length; i = i + 1) {
@@ -225,6 +331,15 @@ let Tier3AppendGroups = module:program.Entry (
         }
         if (kind == "objects") {
             return objects(size);
+        }
+        if (kind == "pressed") {
+            return pressing(size);
+        }
+        if (kind == "joined") {
+            return joining(size);
+        }
+        if (kind == "checked") {
+            return checking(size);
         }
         return trapping(size);
     };

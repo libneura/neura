@@ -42,8 +42,9 @@ void expect_unchanged(const Environment& environment, std::string_view file,
     }
 }
 
-// Optimization keeps every symbol. Only inlining adds symbols: locals named
-// "$inline.<callee>.<name>", owned by a function, after the original table.
+// Optimization keeps every symbol and adds its own after the original table:
+// inlining adds locals named "$inline.<callee>.<name>", owned by a function,
+// and format-fields adds functions named "$fields" and their parameters.
 bool keeps_symbols(const IrProgram& original, const IrProgram& optimized) {
     if (optimized.symbols.size() < original.symbols.size()) return false;
     IrProgram prefix = optimized;
@@ -51,6 +52,10 @@ bool keeps_symbols(const IrProgram& original, const IrProgram& optimized) {
     if (!same_symbols(original, prefix)) return false;
     for (auto id = original.symbols.size(); id < optimized.symbols.size(); ++id) {
         const auto& added = optimized.symbols[id];
+        if (added.kind == SymbolKind::Function && added.name == "$fields") continue;
+        if (added.kind == SymbolKind::Parameter && added.owner < optimized.symbols.size() &&
+            optimized.symbols[added.owner].name == "$fields")
+            continue;
         if (added.kind != SymbolKind::Local || !added.name.starts_with("$inline.") ||
             added.owner >= original.symbols.size() || original.symbols[added.owner].kind != SymbolKind::Function) {
             return false;
@@ -226,7 +231,8 @@ NEURA_TEST(structure, enabled_passes_run_in_pipeline_order) {
     for (const auto& pass : optimization_passes()) {
         names.emplace_back(pass.name);
     }
-    const std::vector<std::string> order{"fold-constants",
+    const std::vector<std::string> order{"format-fields",
+                                         "fold-constants",
                                          "simplify-short-circuit",
                                          "propagate-copies",
                                          "eliminate-common-subexpressions",

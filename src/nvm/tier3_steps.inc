@@ -20,10 +20,11 @@
 //   a later stage share).
 // - Blocks are counted by an SSA counter C that crosses native calls in the
 //   context; steps are added to the run's at the points reference code can
-//   read them: a helper, a call, a return, and every ending (tier3_flush).
-// - A Budget compares C + K + P with the room, which tier3_flush recomputes
-//   from the run's steps and the allowance: it holds what remains of the step
-//   limit and of the block allowance for this activation chain.
+//   read them: a helper, a call, a return, and every ending (tier3_count).
+// - A Budget compares C + K + P with the room, which tier3_room computes from
+//   the run's steps and the allowance after each of these where native code
+//   goes on: it holds what remains of the step limit and of the block
+//   allowance for this activation chain.
 //
 // A run with a scheduler uses the Tasks variant, where the run allows it
 // (tier3_tasks_allowed), and otherwise the program interpreter. Its C counts
@@ -114,7 +115,10 @@
         // Count failures at the original loop header, including across OSR,
         // direct native entry and Tier 2 program refreshes. Other runs using
         // the same cache have independent feedback and callee cells.
-        constexpr unsigned failure_limit = 3;
+        // One failure is enough for the guards of a loop's inputs: the size a
+        // program works on does not change back, and the call that failed goes
+        // on in the code of a loop entry.
+        const unsigned failure_limit = site.inputs ? 1 : 3;
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
         tier3_checked_loops_[function].sites.push_back(site);
@@ -134,9 +138,10 @@
     }
 
     // Adds the blocks and kernel steps since the last flush to the run's
-    // steps, and under --profile to the running frame's function (R4), and
-    // recomputes the room.
-    void tier3_flush(tier3::Context& context) {
+    // steps, and under --profile to the running frame's function (R4). The
+    // room is then out of date: only for a caller that works it out later
+    // (tier3_room), or after which no code of this activation runs.
+    void tier3_count(tier3::Context& context) {
         const auto total = context.C + context.K;
         if (total != context.flushed) {
             auto count = total - context.flushed;
@@ -169,6 +174,11 @@
             }
             context.flushed = total;
         }
+    }
+
+    // tier3_count, and the room for code that goes on.
+    void tier3_flush(tier3::Context& context) {
+        tier3_count(context);
         tier3_room(context);
     }
 
@@ -270,7 +280,8 @@
     static tier3::Status tier3_helper(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
                                       std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
-        self.tier3_flush(*context);
+        // Every way out with Ok works out the room, here or in tier3_host.
+        self.tier3_count(*context);
         if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
         if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
         if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
@@ -550,14 +561,21 @@
         if (leaf.kernel_steps != tier3::none) context->K = values[leaf.kernel_steps];
         context->next_block = leaf.block;
         context->reason = reason;
-        self.tier3_flush(*context);
+        // The activation ends, and the next entry works out its own room.
+        self.tier3_count(*context);
 #ifdef NEURA_TEST_FRAME_HOOKS
         if (reason == tier3::Reason::FrameReplay) {
+            self.tier3_room(*context); // This one goes on.
             self.record_frame_replay(*fn, state_id);
             return;
         }
+        if (reason == tier3::Reason::Kept) {
+            std::fprintf(stderr, "neura: NEURA_TIER3_TEST_KEEP_CHECKS: a check that the range analysis removed fails in function %u block %u\n",
+                         leaf.function, leaf.block);
+            std::abort();
+        }
 #endif
-        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block});
+        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {
@@ -960,6 +978,68 @@
         return 0;
     }
 
+    // Context::HeapFunctions::region_op: what state() does for the operation,
+    // for the running task's innermost region and frame.
+    static std::uint64_t tier3_native_region_op(tier3::Context* context, std::uint32_t index,
+                                                const std::uint64_t* arguments, std::uint32_t count,
+                                                const std::uint64_t* frame) noexcept {
+        if (context->fast_allocation == 0) return 0;
+        auto& self = tier3_self(context);
+#ifndef NEURA_WASM_RUNTIME
+        if (self.concurrent_object_probe_ || self.rolling_final_ || self.gc_journal_) return 0;
+#endif
+        const auto& exit = *context->program->ir.exits[index];
+        auto& regions = self.frames_.regions;
+        // The frames of the task: a native frame links to its caller's slots.
+        const auto depth = [&]() -> std::size_t {
+            auto size = self.frames_.size();
+            const auto limit = size + 8;
+            for (; frame != context->slots; ++size) {
+                if (size == limit) return 0;
+                frame = reinterpret_cast<const std::uint64_t*>(frame[-2]);
+            }
+            return size;
+        };
+        if (exit.operation == nvr::StateOp::EnterRegion) {
+            const auto at = depth();
+            if (at == 0 || self.spare_regions_ == 0 || regions.size() == regions.capacity() ||
+                self.region_serial_ == nvr::static_region_token - 1) {
+                return 0;
+            }
+            regions.push_back({++self.region_serial_, at, std::move(self.spare_region_handles_[--self.spare_regions_])});
+            ++self.native_counts_.fast_regions;
+            return self.region_serial_;
+        }
+        if (regions.empty() || regions.back().token != arguments[0]) return 0;
+        auto& region = regions.back();
+        auto& handles = region.handles;
+        if (exit.operation == nvr::StateOp::ReleaseRegion) {
+            if (region.depth != depth() || !self.released_handles_.has_room(handles.size())) return 0;
+            self.release_region_entries(handles);
+            self.keep_region_handles(std::move(handles));
+            regions.pop_back();
+            ++self.native_counts_.fast_regions;
+            return 1;
+        }
+        if (self.heap_.last_handle() >= self.limits_.max_handles || handles.size() == handles.capacity()) return 0;
+        const bool object = exit.operation == nvr::StateOp::RegionObject;
+        const auto fields = object ? self.image_.layouts[exit.immediate].fields.size() : std::size_t{count} - 1;
+        const auto cells = object ? Heap::object_cells(fields) : fields + 1;
+        if (cells > self.limits_.max_stack_cells || self.live_stack_cells_ > self.limits_.max_stack_cells - cells) return 0;
+        std::uint64_t handle = 0;
+        if (object) {
+            handle = self.heap_.try_fast_create_object(exit.immediate, fields);
+        } else if (self.type(exit.immediate).kind == nvr::TypeKind::Array) {
+            handle = self.heap_.try_fast_create_array(exit.immediate, self.collection_width(exit.immediate),
+                                                      {arguments + 1, fields});
+        }
+        if (handle == 0) return 0;
+        self.adopt(handles, handle);
+        self.record_stack_cells(cells);
+        ++self.native_counts_.fast_regions;
+        return handle;
+    }
+
     static void tier3_native_check_heap(tier3::Context* context) {
         tier3_check_heap(context);
         tier3_native_status(context, tier3::NativeStatus::Ok);
@@ -1006,7 +1086,8 @@
         context.heap_functions = {&State::tier3_native_set_element, &State::tier3_native_check_heap,
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
                                   &State::tier3_native_grow_run, &State::tier3_native_fast_op,
-                                  &State::tier3_native_renew_room, &State::tier3_native_check_peak};
+                                  &State::tier3_native_renew_room, &State::tier3_native_check_peak,
+                                  &State::tier3_native_region_op};
     }
 
     // The statistics of the inline allocations and appends of an activation.
@@ -1029,7 +1110,7 @@
     // does with it. The run is finished, so the activation ends as at a trap.
     tier3::Status tier3_finish(tier3::Context& context, std::uint64_t value, std::uint64_t blocks) {
         context.C = blocks + 1;
-        tier3_flush(context);
+        tier3_count(context);
         ++native_counts_.finished;
         set_finished(*return_from_frame({&value, 1}));
         return tier3::Status::Trapped;
@@ -1058,8 +1139,8 @@
         if (self.tier3_tasks_) self.remove_live_cells(self.frame_cells(header.function));
         // The storage regions the frame entered and did not release (NVR
         // 1.7), as commit_exit's Return releases them. Native code pops a
-        // frame in place only for a function without EnterRegion
-        // (tier3::Function::enters_region), so every such frame comes here.
+        // frame in place only for a function whose returns find none of them
+        // open (tier3::Function::returns_open), so every other comes here.
         if (!self.frames_.regions.empty()) self.release_regions_from(self.frames_, depth);
         self.frames_.pop_back();
         auto caller = self.frames_.back();
@@ -1097,39 +1178,97 @@
         context->flag_bias = reinterpret_cast<std::intptr_t>(record->initialized) -
                              static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(record->slots) >> 3);
         context->slot_end = record->slots + record->slot_capacity;
-        context->native_limit = tier3::native_limit(context->native_depth, context->max_frames, record->size);
+    }
+
+    // The frame that called the native frame `f`, which is not on the frame
+    // stack yet. Each frame is past its caller's in the arena.
+    static std::uint64_t* tier3_native_caller(const tier3::Context* context, const std::uint64_t* f) noexcept {
+        auto* caller = reinterpret_cast<std::uint64_t*>(f[-2]);
+        if (caller >= f || caller < context->slots) {
+            std::fprintf(stderr, "neura: internal error: tier 3: a broken native frame link\n");
+            std::abort();
+        }
+        return caller;
+    }
+
+    // tier3::Context::count_frames. The asking frame and those 1, 2, 4, 8
+    // and so on before it keep their numbers (tier3_counted_, by address): a
+    // chain that comes back to count again after it lost n frames passes
+    // about n of the old ones.
+    static std::uint64_t tier3_native_count(tier3::Context* context) noexcept {
+        if (util::stack_bounds::here() < context->stack_floor) return 0;
+        auto& counted = tier3_self(context).tier3_counted_;
+        std::array<std::uint64_t*, 64> kept;
+        std::size_t keeps = 0;
+        std::uint64_t passed = 0;
+        auto* f = context->native_frame;
+        std::uint64_t number = 0;
+        for (;; f = tier3_native_caller(context, f), ++passed) {
+            // What is past a frame of the chain has returned.
+            while (!counted.empty() && counted.back().frame > f) counted.pop_back();
+            if (f == context->slots) {
+                number = context->frames->size + passed;
+                break;
+            }
+            if (!counted.empty() && counted.back().frame == f) {
+                if (f[-1] == reinterpret_cast<std::uint64_t>(&counted.back().link)) {
+                    number = counted.back().number + passed;
+                    break;
+                }
+                counted.pop_back();
+            }
+            if ((passed & (passed - 1)) == 0) kept[keeps++] = f;
+        }
+        while (keeps-- > 0) {
+            auto* frame = kept[keeps];
+            const auto before = keeps == 0 ? 0 : std::uint64_t{1} << (keeps - 1);
+            counted.push_back({*reinterpret_cast<const tier3::NativeLink*>(frame[-1]), frame, number - before});
+            frame[-1] = reinterpret_cast<std::uint64_t>(&counted.back().link);
+        }
+        context->call_room = tier3::call_room(context->max_frames, number + 1);
+        return context->call_room;
     }
 
     // Writes the native frames past the innermost frame of the stack
-    // (tier3::Context::native_frame) to it, outermost first: each one's
-    // header from its link, and the block of the frame that called it as it
-    // was at the call. The innermost one's block is the one its code last
-    // wrote, through the context's block, which is the stack's innermost
-    // header's. A failure here is the machine's, not the program's.
+    // (tier3::Context::native_frame) to it, innermost first: each one's
+    // header from its link, with the block it had when it called the next one.
+    // The innermost one's block is the one its code last wrote, through the
+    // context's block, which is the stack's innermost header's. A failure here
+    // is the machine's, not the program's.
     static void tier3_native_sync(tier3::Context* context) noexcept {
-        auto* top = context->native_frame;
+        auto* const top = context->native_frame;
         if (top == context->slots) return;
-        auto& self = tier3_self(context);
-        auto& chain = self.tier3_native_chain_;
-        chain.clear();
-        for (auto* f = top; f != context->slots; f = reinterpret_cast<std::uint64_t*>(f[-2])) {
-            if (f == nullptr || chain.size() > tier3::max_native_depth) {
-                std::fprintf(stderr, "neura: internal error: tier 3: a broken native frame link\n");
-                std::abort();
-            }
-            chain.push_back(f);
-        }
-        auto& frames = self.frames_;
-        const auto innermost_block = *context->block;
+        const auto link_of = [](const std::uint64_t* f) -> const tier3::NativeLink& {
+            return *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
+        };
+        const auto require = [](bool holds, const char* broken) {
+            if (holds) return;
+            std::fprintf(stderr, "neura: internal error: tier 3: %s\n", broken);
+            std::abort();
+        };
+        std::size_t count = 0;
+        for (auto* f = top; f != context->slots; f = tier3_native_caller(context, f)) ++count;
+        auto& frames = tier3_self(context).frames_;
+        // Read before the headers can move.
+        auto block = *context->block;
+        frames.reserve_native(count);
         const auto* record = frames.record();
-        for (auto i = chain.size(); i-- > 0;) {
-            auto* f = chain[i];
-            const auto& link = *reinterpret_cast<const tier3::NativeLink*>(f[-1]);
-            frames.back().block = link.block;
-            frames.push_native(link.callee, static_cast<std::size_t>(f - record->slots), link.slots, link.return_slot,
-                               link.return_block, link.called_from);
+        // No frame may reach into the one inside it, the innermost one past
+        // the arena, or the outermost one start inside the stack's frames.
+        auto limit = record->slot_capacity;
+        const auto slot_size = static_cast<std::size_t>(top - record->slots) + link_of(top).slots;
+        auto ahead = count;
+        for (auto* f = top; f != context->slots; f = tier3_native_caller(context, f)) {
+            const auto& link = link_of(f);
+            const auto base = static_cast<std::size_t>(f - record->slots);
+            require(base + link.slots <= limit, "a native frame outside its place in the slot arena");
+            frames.set_native(ahead--, link, base, block);
+            block = link.block;
+            limit = base;
         }
-        frames.back().block = innermost_block;
+        require(limit >= record->slot_size, "a native frame inside the stack's frames");
+        frames.back().block = block;
+        frames.add_native(count, slot_size);
         tier3_native_frame(context);
     }
 
@@ -1196,8 +1335,8 @@
 
     // The callee's frame pushed (or the frame limit's trap), then its native
     // code, entered by the caller: the code a call enters is the IR
-    // interpreter's (tier3_callee_code), up to the native depth; past it, or
-    // without code, the activation leaves at the callee's block 0.
+    // interpreter's (tier3_callee_code), as deep as the machine stack allows;
+    // past that, or without code, the activation leaves at the callee's block 0.
     static std::uint64_t tier3_native_call(tier3::Context* context, std::uint32_t exit, std::uint32_t callee,
                                            const std::uint64_t* arguments, std::uint32_t count) {
         try {
@@ -1228,12 +1367,42 @@
         }
     }
 
+    // A call of `callee` ends the chain, because there is no code for it. A
+    // function that is called at the bottom of a deep recursion and inlined
+    // everywhere else would stay cold for long, and end one chain after
+    // another. Such a call counts as more arrivals than one, by what it costs:
+    //
+    // - Each activation the chain loses returns on its own, through the
+    //   runtime. Making a function's code takes about as long as `per_block`
+    //   of those returns for each of its blocks, and a little for itself.
+    // - The code is made once the calls have lost `share` times that, so that
+    //   it adds at most about 1 / share to the time of a run that never calls
+    //   the function again.
+    // - Two thresholds stand before native code, one for the program and one
+    //   for its machine code. The arrivals of both together are that loss.
+    //
+    // A chain that is short for the size of its callee adds nothing.
+    void tier3_chain_lost(std::uint32_t callee) {
+        constexpr std::uint64_t per_block = 2000, own_blocks = 8, share = 20;
+        const std::uint64_t lost = frames_.size() - std::min(frames_.size(), tier3_chain_base_);
+        const auto& options = tier_->options();
+        const auto thresholds = std::uint64_t{options.region_after} + options.native_after;
+        const auto arrivals = lost * thresholds / (per_block * share * (image_.functions[callee].blocks.size() + own_blocks));
+        if (arrivals == 0) return;
+        const auto* program = callee < function_programs_.size() ? function_programs_[callee] : nullptr;
+        if (program == nullptr) tier_->credit_region(callee, arrivals);
+        else if (tier_->native_code(*program, tier3_variant()) == nullptr) tier_->credit_native(program->program_id, arrivals);
+    }
+
     // The callee's native code, entered by the caller, once its frame is
-    // pushed: up to the native depth; past it, or without code, the
-    // activation leaves at the callee's block 0.
+    // pushed, unless the machine stack is below the chain's floor
+    // (tier3::Context::stack_floor) or there is no code: the activation then
+    // leaves at the callee's block 0. This frame is below the caller's, so
+    // its address is a bound on the caller's stack pointer.
     static std::uint64_t tier3_native_entry(tier3::Context* context, std::uint32_t callee) {
         const auto* code = tier3_callee_code(context, callee);
-        if (code == nullptr || !code->machine || context->native_depth + context->native_frames >= tier3::max_native_depth) {
+        if (code == nullptr) tier3_self(context).tier3_chain_lost(callee);
+        if (code == nullptr || !code->machine || util::stack_bounds::here() < context->stack_floor) {
             tier3_leave(context, 0);
             tier3_native_status(context, tier3::NativeStatus::Left);
             return 0;
@@ -1241,6 +1410,7 @@
         ++context->native_depth;
         context->program = code;
         context->region = code->ir.region;
+        context->call_room = tier3::call_room(context->max_frames, context->frames->size);
         auto& self = tier3_self(context);
         self.tier3_values(*context, *code);
         self.tier3_cache_callee(callee, *code);
@@ -1256,7 +1426,7 @@
     // the run's own fast-call variant (Profile and Checkable keep the helper),
     // no clean slots at entry 0 (whose NaNs the helper checks), and machine
     // code with its entry 0 made. What depends on the call (the argument
-    // widths, the native depth, the frame limit) is checked by the native code
+    // widths, the machine stack, the frame limit) is checked by the native code
     // that uses the cell. The dispatcher drops floating-point cells before a
     // nondefault chain, and use_program clears a cell when its program changes.
     void tier3_cache_callee(std::uint32_t callee, const tier3::Program& code) {
@@ -1265,10 +1435,10 @@
         if (program == nullptr || !code.machine) return;
         if (!code.ir.clean_slots.empty() && !code.ir.clean_slots.front().empty()) return;
         if (code.entry_code.at(0) == jit::native::lazy) return;
+        if (code.ir.max_inline_depth > tier3::spare_frames) return;
         auto& cell = tier3_cells_[callee];
         cell.program = &code;
         cell.region = code.ir.region;
-        cell.frames = code.ir.max_inline_depth;
         cell.entry = code.machine->address() + code.entry_code.at(0);
     }
 
@@ -1326,9 +1496,13 @@
         auto& self = tier3_self(context);
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
-        self.tier3_flush(*context);
+        self.tier3_count(*context);
         const bool tasks = self.tier3_tasks_;
-        if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) return 0;
+        if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) {
+            // An append run goes on in the loop's own code.
+            self.tier3_room(*context);
+            return 0;
+        }
         const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
         const auto blocks = self.tier3_blocks(*context);
         const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
@@ -1435,6 +1609,60 @@
         }
     }
 
+    // A frame the dispatcher enters a program with is one of the combinations
+    // the analysis of unset reads found to arrive there (Entry::arrivals): the
+    // flags of the slots in doubt, and the constants of the slots that decide
+    // exits. A frame that is none of them aborts the process, for
+    // NEURA_TIER3_VERIFY. A slot that counts as not written can be written (by
+    // a scheduler operation), and a dead slot can differ in a sparse frame. A
+    // slot of Entry::unset that is not set holds the word zero.
+    void tier3_check_arrivals(const tier2::Region& program, const tier2::Region::Entry& entry, const std::uint64_t* slots,
+                              const std::uint8_t* initialized) {
+        if (program.tracked.empty()) return;
+        const auto& written_later = tier3_scheduler_slots(program.function);
+        const auto same = [&](const std::vector<std::uint64_t>& arrival) {
+            for (std::size_t i = 0; i < program.tracked.size(); ++i) {
+                const auto [slot, flag] = program.tracked[i];
+                if (tier3_dead_slot(entry.block, slot)) continue;
+                const auto expected = arrival[i];
+                if (expected == tier2::Region::no_value) continue;
+                if (flag) {
+                    const bool set = initialized[slot] != 0;
+                    if (set != (expected != 0) && !(set && written_later.contains(slot))) return false;
+                } else if (initialized[slot] == 0 || slots[slot] != expected) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (const auto slot : entry.unset) {
+            if (initialized[slot] != 0 || slots[slot] == 0) continue;
+            std::fprintf(stderr, "neura: NEURA_TIER3_VERIFY: function %u is entered at block %u with a word in the unset slot %u\n",
+                         program.function, entry.block, slot);
+            std::abort();
+        }
+        if (std::ranges::any_of(entry.arrivals, same)) return;
+        std::fprintf(stderr,
+                     "neura: NEURA_TIER3_VERIFY: the frame at function %u block %u is none of the %zu the entry analysis found\n",
+                     program.function, entry.block, entry.arrivals.size());
+        std::abort();
+    }
+
+    // The slots the scheduler operations of `function` write, and those a host
+    // request does where both its continuations are one block.
+    const std::set<std::uint32_t>& tier3_scheduler_slots(std::uint32_t function) {
+        const auto [it, made] = tier3_scheduler_slots_.try_emplace(function);
+        if (!made) return it->second;
+        for (const auto& block : image_.functions[function].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler && exit.kind != nvr::ExitKind::Host) continue;
+                for (const auto& assignment : exit.assignments) it->second.insert(assignment.slot);
+                it->second.insert({exit.result_slot, exit.error_slot});
+            }
+        }
+        return it->second;
+    }
+
     // Whether the innermost frame passes the checks run_program makes before
     // it enters `published` at entries[entry_index]; `selected` is then the
     // code to run. The code of an entry is made now if it is made on first
@@ -1471,8 +1699,13 @@
         }
         // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.
-        if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
+        const bool verify = code.verify && tier3_native_ && code.machine;
+        if (verify) tier3_check_flag_facts(entered, entry, frame.initialized);
         refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
+        if (!refuse) tier2::clear_unset_slots(entry, frame.slots, frame.initialized);
+        // The same setting: the frame is one that the analysis behind
+        // Region::Entry::unset knows.
+        if (verify && !refuse) tier3_check_arrivals(entered, entry, frame.slots, frame.initialized);
         if (refuse || tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized)) return !refuse;
         for (const auto slot : code.ir.clean_slots[selected.index]) {
             const auto word = frame.slots[slot];
@@ -1513,6 +1746,17 @@
         return published;
     }
 
+    // Where tier3_go_on went on last in this chain of activations. The frames
+    // of a recursion return into one block of one function, one by one: its
+    // code, once found, stays the code of a program that is not formed again.
+    struct WentOn {
+        std::uint32_t function = 0;
+        std::uint32_t block = 0;
+        std::uint32_t index = 0;
+        const tier2::Region* program = nullptr;
+        const tier3::Program* published = nullptr;
+    };
+
     // After an activation left native code: whether the run goes on in
     // machine code at the innermost frame's block without a round of the
     // dispatcher (run_regions), which would enter the same code. `selected`
@@ -1521,7 +1765,7 @@
     // no open call budget, native code made for this block, and the
     // entry's checks. The step limit is the entry's own checkpoint's, as it
     // is there.
-    bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected) {
+    bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected, WentOn& last) {
         if (tier3_blocks(context) >= context.allowance || !tier3_shared_lookup() || finished_ || pending_ ||
             tier0_workspace_.block) {
             return false;
@@ -1533,9 +1777,15 @@
         // the dispatcher publishes the new one (tier3_publish).
         if (lift::float_environment_is_default() != context.float_default) return false;
         const auto frame = frames_.back();
-        std::uint32_t index = 0;
-        const auto* published = tier3_final_code(frame.function, frame.block, index);
-        return published && tier3_admit(*published, index, context.float_default, selected) && selected.program->machine;
+        if (last.published == nullptr || last.function != frame.function || last.block != frame.block ||
+            function_programs_[frame.function] != last.program) {
+            last.published = tier3_final_code(frame.function, frame.block, last.index);
+            if (last.published == nullptr) return false;
+            last.function = frame.function;
+            last.block = frame.block;
+            last.program = function_programs_[frame.function];
+        }
+        return tier3_admit(*last.published, last.index, context.float_default, selected) && selected.program->machine;
     }
 
     // Whether native code may be entered by tier3_final_code: function
@@ -1602,21 +1852,35 @@
             context.inline_calls = 0;
             context.inline_returns = 0;
             context.sync_frames = &State::tier3_native_sync;
+            context.count_frames = &State::tier3_native_count;
+            // This function's frame stays on its stack, whatever thread a
+            // request on that stack goes on on: one floor for all it enters.
+            const std::uint64_t stack_floor = util::stack_bounds::chain_floor();
+            WentOn last;
+            const bool record_exits = tier_->options().record_statistics || tier_exits_enabled();
             for (;;) {
+                const auto depth = frames_.size();
                 const auto& running = *selected.program;
                 context.native_depth = 1;
-                context.native_frames = 0;
+                tier3_chain_base_ = frames_.size();
                 context.status = 0;
                 context.program = &running;
                 context.region = running.ir.region;
                 tier3_values(context, running);
                 tier3_native_frame(&context);
                 const auto before = context.C;
-                running.enter(context, selected.address);
+                running.enter(context, selected.address, stack_floor);
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
-                if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
+                if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
+                    frames_.size() > depth) {
+                    const auto ended = frames_.back();
+                    auto& exit = native_exits_[{ended.function, ended.block}];
+                    ++exit.times;
+                    exit.callers += frames_.size() - depth;
+                }
+                if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected, last)) break;
                 ++native_counts_.continued;
             }
             region_counts_.calls += context.inline_calls;
@@ -1646,7 +1910,8 @@
             case tier3::Reason::StateTraps: ++region_counts_.state_traps; ++native_counts_.state_traps; break;
             case tier3::Reason::Guards: ++region_counts_.checks; ++native_counts_.guards; break;
             case tier3::Reason::Exits: ++region_counts_.exits; ++native_counts_.exits; break;
-            case tier3::Reason::FrameReplay: break;
+            case tier3::Reason::FrameReplay:
+            case tier3::Reason::Kept: break;
             }
             break;
         case tier3::Outcome::Trapped:
@@ -1670,9 +1935,10 @@
 
     void flush_native_events() {
         if (!tier3_) return;
-        tier_->add_native_events(native_counts_, native_deopts_);
+        tier_->add_native_events(native_counts_, native_deopts_, native_exits_);
         native_counts_ = {};
         native_deopts_.clear();
+        native_exits_.clear();
     }
 
     std::vector<Execution::Tier3Frame> tier3_frames() const {

@@ -25,6 +25,7 @@ const char* name(Count count) noexcept {
     case Count::EditCharactersWritten: return "edit-characters-written";
     case Count::LineCharactersMeasured: return "line-characters-measured";
     case Count::TypeKeyCharacters: return "type-key-characters";
+    case Count::PurityNodes: return "purity-nodes";
     case Count::SpecializedTypeNodes: return "specialized-type-nodes";
     case Count::AnalysesRun: return "analyses-run";
     case Count::DocumentsParsed: return "documents-parsed";

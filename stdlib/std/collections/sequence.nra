@@ -64,17 +64,32 @@ export let Sequence = module (
             begin();
             last more = has_next;
             last pull = next;
-            last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            // The accepted elements that have not been given out, in order.
+            // There are several only when `keep` asks this sequence for
+            // elements. next takes its element out, so none is held longer.
+            last accepted: List<T> = new;
+            let ready = new func(request: Pull) -> bool {
+                if (accepted.length > 0) {
+                    return true;
+                }
                 while (more(Pull.Next)) {
                     last value = pull(Pull.Next);
                     if (keep(value)) {
-                        buffer.append(value);
+                        accepted.append(value);
                         return true;
                     }
                 }
-                return false;
-            });
+                // `keep` may have asked this sequence, which queued one.
+                return accepted.length > 0;
+            };
+            return new Sequence<T>(ready, new func(request: Pull) -> T {
+                if (accepted.length == 0 && !ready(Pull.Next)) {
+                    trap_with_message("no such element");
+                }
+                last value = accepted[0];
+                accepted.remove_at(0);
+                return value;
+            }, Pull.Next);
         };
 
         /// @brief The elements of each list `f` returns, in order.
@@ -157,7 +172,7 @@ export let Sequence = module (
             last pull = next;
             last done = cell.of<bool>(false);
             last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            return queued<T>(buffer, new func(request: Pull) -> bool {
                 if (done.value) {
                     return false;
                 }
@@ -180,21 +195,17 @@ export let Sequence = module (
             last pull = next;
             last started = cell.of<bool>(false);
             last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
-                if (!started.value) {
-                    started.value = true;
-                    while (more(Pull.Next)) {
-                        last value = pull(Pull.Next);
-                        if (!test(value)) {
-                            buffer.append(value);
-                            return true;
-                        }
+            return queued<T>(buffer, new func(request: Pull) -> bool {
+                // The skipping ends with the first refused element, not
+                // with the first question: a callback that asks this
+                // sequence meanwhile goes on skipping.
+                while (more(Pull.Next)) {
+                    last value = pull(Pull.Next);
+                    if (started.value || !test(value)) {
+                        started.value = true;
+                        buffer.append(value);
+                        return true;
                     }
-                    return false;
-                }
-                if (more(Pull.Next)) {
-                    buffer.append(pull(Pull.Next));
-                    return true;
                 }
                 return false;
             });
@@ -293,11 +304,21 @@ export let Sequence = module (
                 if (window.length == n) {
                     return unless (more(Pull.Next)) false;
                     window.remove_at(0);
-                    window.append(pull(Pull.Next));
+                    last value = pull(Pull.Next);
+                    // A callback that asked this sequence for elements has
+                    // filled the window in the meantime.
+                    if (window.length == n) {
+                        window.remove_at(0);
+                    }
+                    window.append(value);
                 } else {
                     while (window.length < n) {
                         return unless (more(Pull.Next)) false;
-                        window.append(pull(Pull.Next));
+                        last value = pull(Pull.Next);
+                        if (window.length == n) {
+                            window.remove_at(0);
+                        }
+                        window.append(value);
                     }
                 }
                 last copy: List<T> = new;
@@ -367,7 +388,7 @@ export let Sequence = module (
             last pull = next;
             last seen = hash_set.create<T>();
             last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            return queued<T>(buffer, new func(request: Pull) -> bool {
                 while (more(Pull.Next)) {
                     last value = pull(Pull.Next);
                     if (seen.add(value)) {
@@ -629,6 +650,25 @@ export let Sequence = module (
         export override let to_string = func -> string => "SequenceIterator";
     );
 
+    /// @brief A sequence of the elements that `refill` appends to `waiting`, at
+    /// most one at a time unless a callback asks this sequence for elements.
+    /// next takes its element out, so none is held longer. `refill` returns
+    /// whether it appended one.
+    let queued = func<U>(waiting: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
+        return new Sequence<U>(new func(request: Pull) -> bool {
+            // A refill without an element of its own may have run a callback
+            // that asked this sequence, which queued one.
+            return waiting.length > 0 || refill(Pull.Next) || waiting.length > 0;
+        }, new func(request: Pull) -> U {
+            if (waiting.length == 0 && !refill(Pull.Next) && waiting.length == 0) {
+                trap_with_message("no such element");
+            }
+            last value = waiting[0];
+            waiting.remove_at(0);
+            return value;
+        }, Pull.Next);
+    };
+
     /// @brief A sequence whose elements come from `buffer`, which `refill` appends
     /// to when it is used up. `refill` returns false at the end and true only
     /// after appending at least one element.
@@ -642,10 +682,14 @@ export let Sequence = module (
                 buffer.remove_at(buffer.length - 1);
             }
             position.value = 0;
-            return refill(Pull.Next);
+            // As in `queued`: a callback may have put elements here.
+            return refill(Pull.Next) || position.value < buffer.length;
         };
         return new Sequence<U>(more, new func(request: Pull) -> U {
-            if (!more(Pull.Next)) {
+            // Tested in the same direction as in `more`: the image then holds
+            // one circuit for both tests.
+            if (position.value < buffer.length) {
+            } else if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = buffer[position.value];
@@ -664,10 +708,20 @@ export let Sequence = module (
             if (items.version != version) {
                 trap_with_message("collection modified during iteration");
             }
-            return position.value < items.length;
+            // A branch, as in next below: the image then holds one circuit for
+            // both tests.
+            if (position.value < items.length) {
+                return true;
+            }
+            return false;
         };
         return new Sequence<T>(more, new func(request: Pull) -> T {
-            if (!more(Pull.Next)) {
+            // The test of `more`, without a call for each element.
+            if (items.version != version) {
+                trap_with_message("collection modified during iteration");
+            }
+            if (position.value < items.length) {
+            } else {
                 trap_with_message("no such element");
             }
             last value = items[position.value];

@@ -19,7 +19,9 @@
 #include "block_plan.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
+#include "released_handles.hpp"
 #include "tier3.hpp"
+#include "util/stack_bounds.hpp"
 #include "ui_layouts.hpp"
 
 #ifndef NEURA_WASM_RUNTIME
@@ -2206,12 +2208,14 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+#ifndef NEURA_WASM_RUNTIME
         // Native code adds a frame's cells to the run's count alone.
         tier3_tasks_ = false;
         if (tier3_ && tier_->tier3_implicit() && image_.transferable_layouts && !item_) {
             tier3_ = false;
             programs_ = tier_->programs_without_tier3();
         }
+#endif
         // A member starts with the fleet's window.
         soft_window_floor_ = std::min(soft_window_floor_, fleet_soft_window);
         next_collection_ = std::min<std::uint64_t>(soft_window_floor_, limits_.max_heap_cells);
@@ -2882,20 +2886,23 @@ private:
             record_.slot_size = slots;
         }
 
-        // Writes the header of a native frame (tier3::Context::native_frame)
-        // whose slots and flags are already at `base` in the arenas, which
-        // hold them: the header array grows if it must, the arenas do not.
-        void push_native(std::uint32_t function, std::size_t base, std::size_t slot_count, std::uint32_t return_slot,
-                         std::uint32_t return_block, const void* called_from,
-                         std::size_t frame_limit = detail::addressable_bytes / sizeof(FrameHeader)) {
-            const auto frames = detail::add_elements(record_.size, 1, frame_limit);
-            const auto slots = base + slot_count;
-            if (base < record_.slot_size || slots > record_.slot_capacity)
-                throw std::logic_error("tier 3: a native frame outside the slot arena");
-            reserve(frames, record_.slot_size, frame_limit);
-            headers_[record_.size] = FrameHeader{function, 0, return_slot, return_block, base, false, called_from};
-            record_.size = frames;
-            record_.slot_size = slots;
+        // The headers of `count` native frames (tier3::Context::native_frame),
+        // whose slots and flags are already in the arenas: reserve_native
+        // makes room for them, set_native writes the one `ahead` places past
+        // the stack's innermost frame, and add_native makes them the stack's.
+        // Until then the stack is as it was. The header array grows if it
+        // must, the arenas do not.
+        void reserve_native(std::size_t count) {
+            constexpr auto frame_limit = detail::addressable_bytes / sizeof(FrameHeader);
+            reserve(detail::add_elements(record_.size, count, frame_limit), record_.slot_size, frame_limit);
+        }
+        void set_native(std::size_t ahead, const tier3::NativeLink& link, std::size_t base, std::uint32_t block) {
+            headers_[record_.size - 1 + ahead] =
+                FrameHeader{link.callee, block, link.return_slot, link.return_block, base, false, link.called_from};
+        }
+        void add_native(std::size_t count, std::size_t slot_size) {
+            record_.size += count;
+            record_.slot_size = slot_size;
         }
 
         void pop_back() {
@@ -2938,9 +2945,9 @@ private:
         // live beside the frames, not in a frame's header, which native code
         // indexes; they move with the stack when the task parks, and native
         // code never touches them: it pops a frame in place only for a
-        // function without EnterRegion (tier3::Function::enters_region), and
-        // every other return goes through the return helper, which releases
-        // them as commit_exit does.
+        // function whose returns find no region of their frame open
+        // (tier3::Function::returns_open), and every other return goes
+        // through the return helper, which releases them as commit_exit does.
         std::vector<StorageRegion> regions;
         // The task's open class hook events, oldest first
         // (docs/design/Hooks030.md, Recursion). Native code never touches
@@ -3886,32 +3893,6 @@ private:
 
     // --- Storage regions (NVR 1.7) ---------------------------------------
 
-    bool region_released(std::uint64_t handle) const {
-        if (released_handles_.empty()) return false;
-        auto at = released_handles_.upper_bound(handle);
-        if (at == released_handles_.begin()) return false;
-        --at;
-        return handle <= at->second;
-    }
-
-    void note_released(std::uint64_t handle) {
-        auto next = released_handles_.lower_bound(handle);
-        if (next != released_handles_.end() && next->first == handle + 1) {
-            const auto last = next->second;
-            next = released_handles_.erase(next);
-            next = released_handles_.emplace_hint(next, handle, last);
-        } else {
-            next = released_handles_.emplace_hint(next, handle, handle);
-        }
-        if (next != released_handles_.begin()) {
-            auto before = std::prev(next);
-            if (before->second + 1 == next->first) {
-                before->second = next->second;
-                released_handles_.erase(next);
-            }
-        }
-    }
-
     void ensure_stack_cells(std::uint64_t cells, std::string_view action) const {
         if (cells > limits_.max_stack_cells || live_stack_cells_ > limits_.max_stack_cells - cells) {
             fault(TrapKind::StackLimit, std::string(action) + std::to_string(cells) + " cells");
@@ -3936,6 +3917,20 @@ private:
         auto handles = std::move(frames.regions[index].handles);
         frames.regions.erase(frames.regions.begin() + static_cast<std::ptrdiff_t>(index));
         release_region_entries(handles);
+        keep_region_handles(std::move(handles));
+    }
+
+    void keep_region_handles(std::vector<std::uint64_t>&& handles) noexcept {
+        if (spare_regions_ == spare_region_handles_.size() || handles.capacity() > 64) return;
+        handles.clear();
+        spare_region_handles_[spare_regions_++] = std::move(handles);
+    }
+
+    std::uint64_t enter_region() {
+        std::vector<std::uint64_t> handles;
+        if (spare_regions_ != 0) handles = std::move(spare_region_handles_[--spare_regions_]);
+        frames_.regions.push_back({region_serial_ + 1, frames_.size(), std::move(handles)});
+        return ++region_serial_;
     }
 
     void release_region_entries(const std::vector<std::uint64_t>& handles) {
@@ -3954,7 +3949,7 @@ private:
 #endif
             remove_stack_cells(heap_.cells(item));
             heap_.free(handle);
-            note_released(handle);
+            released_handles_.add(handle);
         }
     }
 
@@ -6591,7 +6586,7 @@ private:
     Heap::Ref entry(std::uint64_t handle) {
         const auto found = heap_.find(handle);
         if (!found) {
-            if (region_released(handle)) fault(TrapKind::ReleasedStorage, "handle " + std::to_string(handle));
+            if (released_handles_.contains(handle)) fault(TrapKind::ReleasedStorage, "handle " + std::to_string(handle));
             fault(TrapKind::InvalidHandle, "handle " + std::to_string(handle));
         }
         return found;
@@ -6806,6 +6801,10 @@ private:
         region_counts_ = {};
         native_counts_ = {};
         native_deopts_.clear();
+        // A server's state ends with none of its runs: the cache gets their
+        // counts here (NEURA_TIER_EXITS).
+        if (tier_ && !native_exits_.empty()) tier_->add_native_events({}, {}, native_exits_);
+        native_exits_.clear();
         region_exception_ = nullptr;
         tier3_context_.C = 0;
         tier3_context_.K = 0;
@@ -7448,8 +7447,12 @@ private:
     }
 
     // Every object reachable from a value given to another task must have a
-    // marked layout (docs/runtime/NVR.md, "Scheduler operations").
+    // marked layout (docs/runtime/NVR.md, "Scheduler operations"). The search
+    // ends at a reference whose static type proves that for all behind it.
     void check_transferred(std::vector<std::pair<std::uint64_t, std::uint32_t>> references) {
+        const bool cached = limits_.tier_cache && &limits_.tier_cache->image() == &image_;
+        if (!cached && !own_proven_transfers_) own_proven_transfers_ = nvr::proven_transfers(image_);
+        const auto& proven = cached ? limits_.tier_cache->proven_transfers() : *own_proven_transfers_;
         // The first object needs no set.
         std::uint64_t only = 0;
         std::unordered_set<std::uint64_t> visited;
@@ -7463,7 +7466,8 @@ private:
             references.pop_back();
             if (handle == 0 && type(expected).kind == nvr::TypeKind::Object) continue;
             const auto value = typed_entry(handle, expected);
-            if (heap_.kind(value) != EntryKind::Object || !first_visit(handle)) continue;
+            if (heap_.kind(value) != EntryKind::Object || proven[type(expected).reference] ||
+                !first_visit(handle)) continue;
             const auto& layouts = *image_.transferable_layouts;
             // ConstPointer can retain a Cell without giving its mutable
             // handle to another task. Validate the retained value word by
@@ -22189,9 +22193,7 @@ private:
         case nvr::StateOp::EnterRegion: {
             if (region_serial_ == nvr::static_region_token - 1)
                 fault(TrapKind::InvalidRegion, "region token limit exceeded");
-            const auto token = ++region_serial_;
-            frames_.regions.push_back({token, frames_.size(), {}});
-            return token;
+            return enter_region();
         }
         case nvr::StateOp::ReleaseRegion: {
             const auto index = region_index(args[0]);
@@ -22199,6 +22201,7 @@ private:
                 fault(TrapKind::InvalidRegion, "region " + std::to_string(args[0]) +
                                                    " is released by the frame that entered it");
             }
+            released_handles_.make_room();
             // Regions entered after it, in the same frame, end with it.
             while (frames_.regions.size() > index) release_region(frames_, frames_.regions.size() - 1);
             return 0;
@@ -22409,9 +22412,9 @@ private:
             return heap_.version(typed_entry(args[0], types[0].type));
         case nvr::StateOp::ConstructText: {
             const auto source = typed_entry(args[0], types[0].type);
-            auto item = Heap::Builder::text(
-                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate);
-            item.append_elements(heap_, source);
+            auto item = Heap::Builder::text_of_elements(
+                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate,
+                heap_, source);
             if (item.kind() == EntryKind::Text && !nvr::valid_utf8(item.bytes())) {
                 fault(TrapKind::InvalidText);
             }
@@ -22470,7 +22473,7 @@ private:
                 auto text = Heap::Builder::text(EntryKind::Text, text_type);
                 valid = heap_.length(source) <= max_text_bytes;
                 if (valid) {
-                    text.append_elements(heap_, source);
+                    text = Heap::Builder::text_of_elements(EntryKind::Text, text_type, heap_, source);
                     valid = nvr::valid_utf8(text.bytes());
                     if (!valid) text.clear_bytes();
                 }
@@ -22596,6 +22599,8 @@ private:
 
     const nvr::Image& image_;
     std::optional<nvr::TypeSystem> own_types_;
+    // nvr::proven_transfers, once needed in a run without a tier cache.
+    std::optional<std::vector<char>> own_proven_transfers_;
     const nvr::TypeSystem& types_;
     // Whether any type is an aggregate (NVR 1.7), so that an image without
     // one pays nothing for the checks on its collections.
@@ -22711,7 +22716,10 @@ private:
     std::uint64_t soft_evictions_ = 0;
     std::uint64_t collections_ = 0;
     mutable std::optional<std::vector<std::string>> policy_names_;
-    std::map<std::uint64_t, std::uint64_t> released_handles_;
+    ReleasedHandles released_handles_;
+    // Emptied lists of regions, for the next ones: most own a few entries.
+    std::array<std::vector<std::uint64_t>, 4> spare_region_handles_;
+    std::size_t spare_regions_ = 0;
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
@@ -22914,8 +22922,10 @@ private:
     bool tier3_native_ = false;
     std::uint64_t tier3_run_ = 0;
     std::vector<std::uint64_t> tier3_values_;
-    // The native frames tier3_native_sync writes, innermost first.
-    std::vector<std::uint64_t*> tier3_native_chain_;
+    // The native frames whose number is known, by address (tier3_native_count).
+    std::deque<tier3::CountedFrame> tier3_counted_;
+    // The frames of the run when the outermost activation began.
+    std::size_t tier3_chain_base_ = 0;
     // The native callee cells (tier3::CalleeCell), by function, sized when a
     // native activation starts (tier3_publish).
     std::vector<tier3::CalleeCell> tier3_cells_;
@@ -22936,6 +22946,7 @@ private:
     tier3::Context tier3_context_;
     NativeCounts native_counts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts_;
+    NativeExits native_exits_;
     // Native code (src/jit): whether regions run it, the context it reads
     // and writes, and an exception a helper caught, rethrown when the code
     // returns.
@@ -22999,6 +23010,7 @@ private:
     bool tier3_full_frames_ = true;
     // By function, made when an entry first asks (tier3_dead_slot).
     std::map<std::uint32_t, tier3::detail::FrameLiveness> tier3_liveness_;
+    std::map<std::uint32_t, std::set<std::uint32_t>> tier3_scheduler_slots_;
 #ifdef NEURA_TEST_FRAME_HOOKS
     bool frame_replay_ = false;
     unsigned frame_replay_reports_ = 0;
@@ -24193,10 +24205,10 @@ ReusableRunner& ReusableRunner::operator=(ReusableRunner&&) noexcept = default;
 
 void ReusableRunner::reset() noexcept { cached_.reset(); }
 
-ReusableRunner::Held ReusableRunner::held() const noexcept {
+ReusableRunner::Held ReusableRunner::held() const {
     if (!cached_ || !cached_->execution) return {};
     const auto& state = *cached_->execution->state_;
-    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.size()};
+    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.ranges().size()};
 }
 
 std::string ReusableRunner::check_held() const {

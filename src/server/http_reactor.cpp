@@ -1305,7 +1305,10 @@ private:
         --loop.begun;
         if (auto stack = std::move(exchange.run.stack)) {
             // As many again as wait now, and a few.
-            if (loop.stacks.size() < loop.begun + kept_stacks) loop.stacks.push_back(std::move(stack));
+            if (loop.stacks.size() < loop.begun + kept_stacks) {
+                stack->trim();
+                loop.stacks.push_back(std::move(stack));
+            }
         }
         if (!connection.ended) {
             next_head(loop, connection, exchange.session.head_started());

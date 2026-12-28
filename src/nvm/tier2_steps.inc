@@ -617,6 +617,7 @@
                 ++region_counts_.refused;
                 return {0, true};
             }
+            tier2::clear_unset_slots(entry, frame.slots, frame.initialized);
         }
         ++region_counts_.entries;
         const bool float_default = lift::float_environment_is_default();

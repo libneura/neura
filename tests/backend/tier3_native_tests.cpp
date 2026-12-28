@@ -392,6 +392,102 @@ NEURA_TEST(tier3, machine_code_of_a_loop_entered_in_its_middle_deoptimizes_exact
     if (nvm::tier3_after() == 0) check(traps.statistics().native.guards > 0, "the guard failed before the trap");
 }
 
+// A loop's sums and products rest on values it does not change: guards in its
+// preheader say that those are small, and the overflow checks go. Each run has
+// the result, the trap and the steps of tier 0, whether the guards hold, fail
+// (and the loop gets its checks back), or a check trapped after all.
+NEURA_TEST(tier3, guards_of_a_loops_inputs_stand_for_the_overflow_checks_of_its_sums_and_products) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "value-ranges.nra"});
+    enum class Guards { Hold, Fail, None };
+    struct Case {
+        const char* mode;
+        std::int64_t row, from, size;
+        int rounds;
+        Guards guards;
+        bool completes;
+        const char* function;
+    };
+    for (const auto& c : {
+             Case{"triangle", 5, 0, 200, 30, Guards::Hold, true, "triangle"},
+             // The largest value the guards for products let through, and the next.
+             Case{"triangle", 16383, 16300, 16383, 30, Guards::Hold, true, "triangle"},
+             Case{"triangle", 16384, 16300, 16383, 30, Guards::Fail, true, "triangle"},
+             Case{"triangle", 16383, 16300, 16384, 30, Guards::Fail, true, "triangle"},
+             Case{"triangle", 16383, -3, 90, 30, Guards::Fail, true, "triangle"},
+             Case{"triangle", -5, 0, 90, 30, Guards::Fail, true, "triangle"},
+             Case{"triangle", 46000, 0, 900, 30, Guards::Fail, false, "triangle"},
+             Case{"triangle", 2147483000, 0, 900, 30, Guards::Fail, false, "triangle"},
+             Case{"wide", 5, 0, 200, 30, Guards::Hold, true, "triangle_wide"},
+             Case{"wide", 16000, 16000, 16200, 30, Guards::Hold, true, "triangle_wide"},
+             Case{"wide", 20000, 20000, 20200, 30, Guards::Fail, true, "triangle_wide"},
+             Case{"wide", 30000, 20000, 20200, 30, Guards::Fail, false, "triangle_wide"},
+             Case{"sums", 1000000, 0, 200, 30, Guards::Hold, true, "sums"},
+             Case{"sums", 1073741000, 0, 900, 30, Guards::Fail, false, "sums"},
+             Case{"even", 5, 0, 200, 30, Guards::None, true, "even"},
+             Case{"kept", 5, 0, 200, 30, Guards::None, true, "kept"},
+             Case{"loaded", 5, 0, 200, 30, Guards::None, true, "loaded"},
+             Case{"arms", 0, 0, 200, 30, Guards::Hold, true, "arms"},
+             Case{"arms", 0, 16300, 16383, 30, Guards::Hold, true, "arms"},
+             Case{"arms", 0, 16300, 16385, 30, Guards::Fail, true, "arms"},
+             Case{"arms", 0, -4, 90, 30, Guards::Fail, true, "arms"},
+             Case{"arms", 0, 46000, 46900, 30, Guards::Fail, false, "arms"},
+             Case{"arms-end", 0, 0, 200, 30, Guards::Hold, true, "arms_end"},
+             Case{"arms-end", 0, 0, 16383, 30, Guards::Hold, true, "arms_end"},
+             Case{"arms-end", 0, 0, 16385, 30, Guards::Fail, true, "arms_end"},
+             Case{"arms-end", 0, 0, 47000, 30, Guards::Fail, false, "arms_end"},
+             Case{"arms-constant", 0, 4, 200, 30, Guards::Hold, true, "arms_constant"},
+             Case{"arms-constant", 0, -4, 200, 30, Guards::Fail, true, "arms_constant"},
+         }) {
+        const std::vector<std::string> arguments{c.mode, std::to_string(c.row), std::to_string(c.from), std::to_string(c.size),
+                                                 std::to_string(c.rounds)};
+        const auto label = std::string(c.mode) + " " + arguments[1] + " " + arguments[2] + " " + arguments[3];
+        const auto unprofiled = [](nvm::RunLimits& limits) { limits.profile = false; };
+        // The long part: once for both runs of machine code.
+        const auto expected = run_at(image, 0, nullptr, arguments, unprofiled);
+        check_equal(expected.result.completed, c.completes, label + ": whether the run ends");
+        for (const bool inlining : {false, true}) {
+            auto options = machine_options();
+            options.native_inlining = inlining;
+            nvm::TierCache cache(image, options);
+            check_same(run_at(image, 2, &cache, arguments, unprofiled), expected, label);
+            if (!machine_code_runs() || !t3::passes_enabled()) continue;
+            const auto stats = cache.statistics();
+            check(stats.native.steps > 0, label + ": machine code ran");
+            if (c.guards != Guards::Fail) {
+                check_equal(stats.native.guards, std::uint64_t{0}, label + ": no guard failed");
+                if (inlining) continue;
+                const auto names = nvr::decode_names(image);
+                check(names.has_value(), "the image names its functions");
+                if (!names) continue;
+                const auto named = std::ranges::find_if(names->functions, [&](const auto& name) {
+                    return name.ends_with(std::string(".") + c.function);
+                });
+                check(named != names->functions.end(), label + ": the image has the function");
+                if (named == names->functions.end()) continue;
+                const auto program =
+                    cache.program(static_cast<std::uint32_t>(named - names->functions.begin()), std::uint64_t{1} << 40);
+                bool guarded = false;
+                bool compiled = false;
+                for (const auto variant : {t3::Variant::SparseFrames, t3::Variant::Standard}) {
+                    const auto* code = program.region ? cache.native_code(*program.region, variant) : nullptr;
+                    if (code == nullptr) continue;
+                    compiled = true;
+                    guarded = guarded || code->ir.pass_counts.contains("guard.value_range") ||
+                              (code->function_entry && code->function_entry->ir.pass_counts.contains("guard.value_range"));
+                }
+                check(compiled, label + ": the loop's function has machine code");
+                check_equal(guarded, c.guards == Guards::Hold, label + ": whether the loop has guards for its inputs");
+                continue;
+            }
+            check(stats.native.guards > 0, label + ": a guard failed");
+            if (!c.completes || inlining) continue;
+            check(stats.native.loop_preflight_backoffs > 0, label + ": the loop got its checks back");
+            // One failure, and the code after it has none of these guards.
+            check_equal(stats.native.guards, stats.native.loop_preflight_backoffs, label + ": guards that failed");
+        }
+    }
+}
+
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
@@ -1979,6 +2075,37 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
 }
 
 #if defined(__linux__)
+// Runs `body` in a child process: its wait status, and what it wrote to
+// standard error.
+std::pair<int, std::string> run_in_child(const std::function<int()>& body) {
+    std::array<int, 2> ends{};
+    check(::pipe(ends.data()) == 0, "pipe");
+    const auto pid = ::fork();
+    if (pid == 0) {
+        ::dup2(ends[1], STDERR_FILENO);
+        ::close(ends[0]);
+        ::close(ends[1]);
+        int status = 1;
+        try {
+            status = body();
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+        }
+        ::_exit(status);
+    }
+    ::close(ends[1]);
+    check(pid > 0, "fork");
+    std::string output;
+    std::array<char, 4096> buffer{};
+    for (ssize_t count; (count = ::read(ends[0], buffer.data(), buffer.size())) > 0;) {
+        output.append(buffer.data(), static_cast<std::size_t>(count));
+    }
+    ::close(ends[0]);
+    int status = 0;
+    check(::waitpid(pid, &status, 0) == pid, "the child ended");
+    return {status, output};
+}
+
 // NEURA_TIER3_VERIFY aborts the process when a frame the dispatcher enters
 // native code with has other initialized flags than the image analysis proved
 // (tier3_check_flag_facts). Nothing else notices when that check is gone, so
@@ -2026,31 +2153,7 @@ NEURA_TEST(tier3_flag_facts, a_frame_whose_flags_differ_from_the_proven_ones_abo
     };
     for (const auto kind : {Falsify::Nothing, Falsify::Known, Falsify::Equal}) {
         const auto label = "case " + std::to_string(static_cast<int>(kind));
-        std::array<int, 2> ends{};
-        check(::pipe(ends.data()) == 0, "pipe");
-        const auto pid = ::fork();
-        if (pid == 0) {
-            ::dup2(ends[1], STDERR_FILENO);
-            ::close(ends[0]);
-            ::close(ends[1]);
-            int status = 1;
-            try {
-                status = run(kind);
-            } catch (const std::exception& error) {
-                std::fprintf(stderr, "%s\n", error.what());
-            }
-            ::_exit(status);
-        }
-        ::close(ends[1]);
-        check(pid > 0, "fork");
-        std::string output;
-        std::array<char, 4096> buffer{};
-        for (ssize_t count; (count = ::read(ends[0], buffer.data(), buffer.size())) > 0;) {
-            output.append(buffer.data(), static_cast<std::size_t>(count));
-        }
-        ::close(ends[0]);
-        int status = 0;
-        check(::waitpid(pid, &status, 0) == pid, label + ": the child ended");
+        const auto [status, output] = run_in_child([&] { return run(kind); });
         check(output.starts_with("falsified\n"), label + ": the run with the proven facts completes: " + output);
         if (kind == Falsify::Nothing) {
             check(WIFEXITED(status) && WEXITSTATUS(status) == 0, label + ": the proven facts hold: " + output);
@@ -2060,6 +2163,58 @@ NEURA_TEST(tier3_flag_facts, a_frame_whose_flags_differ_from_the_proven_ones_abo
         check(output.find("NEURA_TIER3_VERIFY: the frame at function") != std::string::npos &&
                   output.find("against the fact") != std::string::npos,
               label + ": the abort names the flag: " + output);
+    }
+}
+
+// The same setting aborts the process when a frame is none of the
+// combinations the analysis of unset reads found to arrive at the entry
+// (tier3_check_arrivals). Each child runs a program with matches as they are,
+// takes something from what the analysis found, and runs it again.
+NEURA_TEST(tier3_flag_facts, a_frame_the_analysis_of_unset_reads_did_not_find_aborts_the_run) {
+    check(t3::verify_enabled() && !sparse_frames_run(), "the suite runs with NEURA_TIER3_VERIFY=1 and full frames");
+    if (!machine_code_runs()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "match-bindings.nra"});
+    enum class Falsify : std::uint8_t { Nothing, Flag, Value, Arrival };
+    const auto run = [&](Falsify kind) {
+        nvm::TierCache cache(image, machine_options());
+        const auto once = [&] {
+            return run_at(image, 2, &cache, {}, [](nvm::RunLimits& limits) { limits.profile = false; }).result.completed;
+        };
+        if (!once() || !once() || cache.statistics().native.entered == 0) return 2;
+        std::size_t falsified = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = cache.final_program(function);
+            if (program == nullptr || program->tracked.empty()) continue;
+            for (const auto& entry : program->entries) {
+                auto& arrivals = const_cast<std::vector<std::vector<std::uint64_t>>&>(entry.arrivals);
+                if (kind == Falsify::Arrival) arrivals.clear();
+                for (auto& arrival : arrivals) {
+                    for (std::size_t i = 0; i < program->tracked.size(); ++i) {
+                        const bool flag = program->tracked[i].flag;
+                        if (kind == Falsify::Flag && flag) arrival[i] ^= 1U;
+                        // The value of an arm is a small number: 77 is none.
+                        if (kind == Falsify::Value && !flag && arrival[i] != nvm::tier2::Region::no_value) arrival[i] = 77;
+                    }
+                }
+                ++falsified;
+            }
+        }
+        if (falsified == 0) return 3;
+        std::fputs("falsified\n", stderr);
+        return once() ? 0 : 4;
+    };
+    for (const auto kind : {Falsify::Nothing, Falsify::Flag, Falsify::Value, Falsify::Arrival}) {
+        const auto label = "case " + std::to_string(static_cast<int>(kind));
+        const auto [status, output] = run_in_child([&] { return run(kind); });
+        check(output.starts_with("falsified\n"), label + ": the run with what the analysis found completes: " + output);
+        if (kind == Falsify::Nothing) {
+            check(WIFEXITED(status) && WEXITSTATUS(status) == 0, label + ": the frames are those it found: " + output);
+            continue;
+        }
+        check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, label + ": the run aborts: " + output);
+        check(output.find("NEURA_TIER3_VERIFY: the frame at function") != std::string::npos &&
+                  output.find("the entry analysis found") != std::string::npos,
+              label + ": the abort names the entry: " + output);
     }
 }
 #endif

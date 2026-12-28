@@ -7,6 +7,7 @@
 #include "nvm/addressable.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/mark_probe.hpp"
+#include "nvm/released_handles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,8 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -348,6 +351,47 @@ NEURA_TEST(heap, a_heap_may_outlive_the_caches_of_its_thread) {
     }
 }
 #endif
+
+// The end of a heap cannot report a failure, so it asks for no memory: not to
+// keep the handle tables of more heaps than the pool holds, either. A heap
+// that grows past its first page without memory says so.
+NEURA_TEST(heap, a_heap_ends_without_asking_for_memory) {
+    std::vector<std::unique_ptr<Heap>> heaps;
+    for (int i = 0; i < 70; ++i) {
+        auto& heap = *heaps.emplace_back(std::make_unique<Heap>());
+        while (heap.last_handle() < 1'000) heap.create_object(0, 2);
+    }
+    {
+        AllocationFault count;
+        for (auto& heap : heaps) heap.reset();
+        check_equal(count.allocations(), std::size_t{0}, "allocations at the end of 70 heaps");
+    }
+    std::size_t failures = 0;
+    for (std::size_t nth = 1;; ++nth) {
+        AllocationFault fault(nth);
+        try {
+            Heap heap;
+            while (heap.last_handle() < 1'000) heap.create_object(0, 2);
+        } catch (const std::bad_alloc&) {
+            ++failures;
+        }
+        if (!fault.fired()) break;
+    }
+    check(failures > 0, "each failed allocation of a growing heap is reported");
+    // Nor does freeing an entry report one: the pages it empties are only
+    // kept for later.
+    Heap emptied;
+    while (emptied.last_handle() < 4'000) emptied.create_object(0, 2);
+    {
+        AllocationFault fault(1);
+        for (std::uint64_t handle = 1; handle <= 4'000; ++handle) emptied.free(handle);
+#ifndef NEURA_HEAP_ADDRESS_SANITIZER // Which keeps no pages.
+        check(fault.fired(), "a list of emptied pages asks for memory");
+#endif
+    }
+    check_equal(emptied.check(), std::string{}, "the heap after it");
+    check(emptied.create_object(0, 2) == 4'001, "which goes on");
+}
 
 NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     // A free that empties a page releases it, and the page list drops its
@@ -730,6 +774,92 @@ NEURA_TEST(heap, builders_create_what_they_hold) {
     cleared.clear_bytes();
     check(cleared.bytes().empty() && cleared.cells() == 1, "clear_bytes");
     check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), "an emptied text");
+}
+
+// A builder writes a large text into the block of its entry and a short one
+// beside the heap: around the change, both hold the same bytes and count the
+// same, and creating the large one copies nothing.
+NEURA_TEST(heap, a_built_text_of_every_size_is_its_elements) {
+    for (const std::size_t length : {std::size_t{0}, std::size_t{1}, std::size_t{2000}, std::size_t{2023},
+                                     std::size_t{2024}, std::size_t{2025}, std::size_t{2047}, std::size_t{2048},
+                                     std::size_t{2049}, std::size_t{70000}, std::size_t{5000000}}) {
+        const auto label = std::to_string(length) + " bytes: ";
+        std::string expected(length, 0);
+        for (std::size_t i = 0; i < length; ++i) expected[i] = static_cast<char>(i * 131 + (i >> 8));
+        for (const auto width : {ElementWidth::W1, ElementWidth::W8}) {
+            Heap heap;
+            std::vector<std::uint64_t> values(expected.size());
+            for (std::size_t i = 0; i < length; ++i) values[i] = static_cast<unsigned char>(expected[i]);
+            if (width == ElementWidth::W8 && length != 0) values[0] |= 0x100; // An element wider than a byte.
+            const auto source = heap.create_collection(EntryKind::List, 8, ElementWidth::W1, values);
+            auto text = Heap::Builder::text_of_elements(EntryKind::Bytes, 5, heap, heap.find(source));
+            check(text.bytes() == expected, label + "what the builder holds");
+            check_equal(text.size(), length, label + "its size");
+            check_equal(text.cells(), std::uint64_t{1} + length, label + "its cells");
+            // The source need not live until the text is made.
+            const auto old = live(heap, source);
+            while (heap.length(old) != 0) heap.remove(old, heap.length(old) - 1);
+            const auto* made = text.bytes().data();
+            const auto before = heap.text_counters();
+            const auto t = live(heap, heap.create(std::move(text)));
+            check(heap.kind(t) == EntryKind::Bytes && heap.type(t) == 5 && heap.text(t) == expected, label + "the entry");
+            check_equal(heap.cells(t), std::uint64_t{1} + length, label + "the entry's cells");
+            check_equal(heap.text_counters().allocations - before.allocations, std::uint64_t{1}, label + "texts made");
+            check_equal(heap.text_counters().bytes_copied - before.bytes_copied, std::uint64_t{length}, label + "bytes");
+            if (width == ElementWidth::W1 && length > 4096) check(heap.text(t).data() == made, label + "made in place");
+
+            auto cleared = Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, t);
+            cleared.clear_bytes();
+            check(cleared.bytes().empty() && cleared.cells() == 1, label + "cleared");
+            check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), label + "an emptied text");
+            // One that never becomes an entry frees its block.
+            (void)Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, t);
+        }
+    }
+}
+
+// A large text built in the block of its entry, with every allocation from
+// the block to the handle refused once: no half-made entry is in the heap,
+// nothing is counted for it, and the next one is made as before.
+NEURA_TEST(heap, a_refused_allocation_leaves_no_half_made_text) {
+    constexpr std::size_t length = 5000;
+    constexpr std::size_t texts = 1500; // The handles take new pages on the way.
+    bool after_first = false;
+    // Round 0 refuses nothing and makes what the thread keeps for its heaps.
+    for (std::size_t nth = 0; nth < 10000; ++nth) {
+        Heap heap;
+        const auto source = heap.create_filled(EntryKind::List, 8, ElementWidth::W1, length, 'x');
+        const auto from = heap.find(source);
+        const auto before = heap.text_counters();
+        std::size_t made = 0;
+        std::size_t refused = 0;
+        AllocationFault fault(nth);
+        for (std::size_t i = 0; i < texts; ++i) {
+            try {
+                heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 5, heap, from));
+                ++made;
+            } catch (const std::bad_alloc&) {
+                ++refused;
+                if (made != 0) after_first = true;
+            }
+        }
+        const bool fired = fault.fired();
+        fault.disarm();
+        const auto label = "allocation " + std::to_string(nth) + ": ";
+        check_equal(refused, static_cast<std::size_t>(fired ? 1 : 0), label + "one refusal");
+        std::size_t found = 0;
+        heap.for_each([&](std::uint64_t, Heap::Ref item) {
+            ++found;
+            check(heap.length(item) == length && heap.cells(item) == 1 + length, label + "a whole entry");
+        });
+        check_equal(found, made + 1, label + "the heap has the texts it made and their source");
+        check_equal(heap.text_counters().allocations - before.allocations, std::uint64_t{made}, label + "texts counted");
+        check_equal(heap.text_counters().bytes_copied - before.bytes_copied, std::uint64_t{made * length},
+                    label + "bytes counted");
+        check(heap.check().empty(), label + "consistent: " + heap.check());
+        if (nth != 0 && !fired) break;
+    }
+    check(after_first, "an allocation after the first text was refused");
 }
 
 NEURA_TEST(heap, same_compares_everything_but_marks) {
@@ -1530,6 +1660,101 @@ bool is_old(Heap& heap, std::uint64_t handle) {
     std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
     const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
     return (*flags & Heap::old_gen_flag_mask()) != 0;
+}
+
+// The ranges of released handles are the ones an ordered set of the same
+// handles has, whatever the order they come in: at the end, close to it, far
+// from it, and each of them again after a read.
+NEURA_TEST(heap, released_handles_are_the_ranges_of_their_set) {
+    const auto ranges_of = [](const std::set<std::uint64_t>& handles) {
+        std::vector<nvm::ReleasedHandles::Range> ranges;
+        for (const auto handle : handles) {
+            if (!ranges.empty() && ranges.back().second + 1 == handle) ranges.back().second = handle;
+            else ranges.emplace_back(handle, handle);
+        }
+        return ranges;
+    };
+    std::mt19937 random(7);
+    for (int round = 0; round < 60; ++round) {
+        nvm::ReleasedHandles released;
+        nvm::ReleasedHandles other;
+        std::set<std::uint64_t> reference;
+        // The handles of open regions, innermost last, as a run makes them.
+        std::vector<std::vector<std::uint64_t>> open(1);
+        std::uint64_t last = 0;
+        const auto spread = 1 + round % 5;
+        const auto read_every = round % 3 == 0 ? 1 : round % 3 == 1 ? 97 : 100000;
+        for (int step = 0; step < 4000; ++step) {
+            const auto choice = random() % 10;
+            if (choice < 2 && open.size() < static_cast<std::size_t>(2 + round % 12)) {
+                open.emplace_back();
+            } else if (choice < 7) {
+                last += 1 + (random() % 4 == 0 ? random() % static_cast<unsigned>(spread) : 0);
+                open[random() % 3 == 0 ? random() % open.size() : open.size() - 1].push_back(last);
+            } else if (open.size() > 1 || step % 1000 == 999) {
+                for (const auto handle : open.back()) {
+                    released.add(handle);
+                    reference.insert(handle);
+                }
+                open.pop_back();
+                if (open.empty()) open.emplace_back();
+            }
+            if (step % read_every == 0) check(released.ranges() == ranges_of(reference), "the ranges");
+        }
+        check(released.ranges() == ranges_of(reference), "the ranges at the end");
+        for (std::uint64_t handle = 0; handle <= last + 1; ++handle)
+            check(released.contains(handle) == reference.contains(handle), "handle " + std::to_string(handle));
+        for (const auto& [first, end] : released.ranges()) other.restore(first, end);
+        check(other == released, "ranges put back are the same");
+        released.clear();
+        check(released.ranges().empty() && !released.contains(1), "nothing is left");
+    }
+    // A handle added again changes nothing: at the end, at each place of the
+    // newest range and of one near it, in one far from the end, and among
+    // those that wait for their place.
+    for (const bool read_between : {false, true}) {
+        nvm::ReleasedHandles released;
+        std::set<std::uint64_t> reference;
+        const auto add = [&](std::uint64_t handle) {
+            released.add(handle);
+            reference.insert(handle);
+            if (read_between) check(released.ranges() == ranges_of(reference), "after " + std::to_string(handle));
+        };
+        for (std::uint64_t handle = 20; handle <= 30; ++handle) add(handle);
+        for (const std::uint64_t handle : {30, 20, 25, 29, 31, 31}) add(handle);
+        for (std::uint64_t handle = 50; handle <= 400; handle += 10) add(handle);
+        for (const std::uint64_t handle : {400, 390, 370, 25, 20, 31, 60, 32, 32, 19, 25, 61, 60, 59, 401, 400}) add(handle);
+        check(released.ranges() == ranges_of(reference), "ranges with handles added again");
+        check(released.contains(28) && !released.contains(33), "the first range");
+    }
+    std::mt19937 again(11);
+    for (int round = 0; round < 300; ++round) {
+        nvm::ReleasedHandles released;
+        std::set<std::uint64_t> reference;
+        const auto limit = 20 + again() % 2000;
+        for (int step = 0; step < 400; ++step) {
+            const auto handle = 1 + again() % limit;
+            released.add(handle);
+            reference.insert(handle);
+            if (step % (1 + round % 90) == 0) check(released.ranges() == ranges_of(reference), "ranges of any handles");
+        }
+        check(released.ranges() == ranges_of(reference), "ranges of any handles at the end");
+    }
+    {
+        // Those that wait are gone too, though nothing read the ranges.
+        nvm::ReleasedHandles released;
+        for (std::uint64_t handle = 10; handle <= 400; handle += 10) released.add(handle);
+        released.add(15);
+        released.clear();
+        check(!released.contains(15) && released.ranges().empty(), "nothing waits after clear()");
+    }
+    // One long region with entries between those of a great many short ones.
+    nvm::ReleasedHandles released;
+    for (std::uint64_t handle = 2; handle < 400000; handle += 4) released.add(handle);
+    for (std::uint64_t handle = 1; handle < 400000; handle += 4) released.add(handle);
+    check(released.ranges().size() == 100000 && released.ranges().front() == std::pair<std::uint64_t, std::uint64_t>{1, 2} &&
+              released.ranges().back() == std::pair<std::uint64_t, std::uint64_t>{399997, 399998},
+          "each joins its neighbour");
 }
 
 } // namespace

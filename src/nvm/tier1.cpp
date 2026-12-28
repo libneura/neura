@@ -83,6 +83,22 @@ bool tier_shadow_enabled() { return false; }
 bool tier_shadow_heap_always() { return false; }
 #endif
 
+std::string describe_native_exits(const NativeExits& exits, std::size_t most) {
+    std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, NativeExit>> sorted;
+    for (const auto& exit : exits) {
+        if (exit.second.callers != 0) sorted.push_back(exit);
+    }
+    // The map's order, by function and block, decides between equals.
+    std::ranges::stable_sort(sorted, std::greater<>(), [](const auto& exit) { return exit.second.callers; });
+    std::string out;
+    for (std::size_t i = 0; i < sorted.size() && i < most; ++i) {
+        const auto& [block, exit] = sorted[i];
+        out += "tier: native code ended " + std::to_string(exit.times) + " times with " + std::to_string(exit.callers) +
+               " callers at function " + std::to_string(block.first) + " block " + std::to_string(block.second) + "\n";
+    }
+    return out;
+}
+
 std::string describe(const TierStatistics& s) {
     const auto& steps = s.steps;
     const auto total = steps.lifted + steps.wired + steps.empty + steps.declined + steps.reference + steps.region +
@@ -163,7 +179,7 @@ std::string describe(const TierStatistics& s) {
                std::to_string(n.osr_entries) + "\n";
         out += "tier: native heap: allocations fast " + std::to_string(n.fast_allocations) + ", slow " +
                std::to_string(n.slow_allocations) + "; appends fast " + std::to_string(n.fast_appends) + ", slow " +
-               std::to_string(n.slow_appends) + "; checks removed:";
+               std::to_string(n.slow_appends) + "; region operations " + std::to_string(n.fast_regions) + "; checks removed:";
         if (s.native_heap_checks.empty()) out += " none";
         const char* separator = " ";
         for (const auto& [kind, count] : s.native_heap_checks) {
@@ -198,6 +214,7 @@ std::string describe(const TierStatistics& s) {
             out += "tier: native deoptimized " + std::to_string(ends[i].first) + " times at function " +
                    std::to_string(ends[i].second.first) + " block " + std::to_string(ends[i].second.second) + "\n";
         }
+        out += describe_native_exits(s.native_exits, 5);
     }
     if (!s.jit_mode.empty()) {
         if (!s.jit_off.empty() && s.jit_compiled == 0 && s.jit_failures.empty()) {
@@ -330,6 +347,15 @@ bool tier_eager() {
     return enabled;
 }
 
+bool tier_exits_enabled() {
+    static const bool enabled = [] {
+        require_bound_environment("NEURA_TIER_EXITS");
+        const char* text = std::getenv("NEURA_TIER_EXITS");
+        return text && std::strcmp(text, "1") == 0;
+    }();
+    return enabled;
+}
+
 bool tier_programs_enabled() {
     static const bool enabled = [] {
         require_bound_environment("NEURA_TIER_PROGRAMS");
@@ -390,7 +416,8 @@ TierCache::TierCache(const TierCache& proofs, TierOptions options)
 }
 
 TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTable hints)
-    : image_(image), types_(image), options_(options), hints_(std::move(hints)) {
+    : image_(image), types_(image), proven_transfers_(nvr::proven_transfers(image)), options_(options),
+      hints_(std::move(hints)) {
     for (const auto& t : image_.types) {
         if (t.kind == nvr::TypeKind::Aggregate) {
             has_aggregates_ = true;
@@ -490,6 +517,9 @@ TierCache::~TierCache() {
     }
     proof_queued_.notify_all();
     for (auto& helper : helpers_) helper.join();
+#ifndef NEURA_WASM_RUNTIME
+    if (tier_exits_enabled()) std::fputs(describe_native_exits(statistics_.native_exits, 20).c_str(), stderr);
+#endif
 }
 
 void TierCache::await_proofs(std::uint32_t function) {

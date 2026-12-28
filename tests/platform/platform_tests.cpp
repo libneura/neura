@@ -47,6 +47,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -760,6 +761,62 @@ PLATFORM_TEST(file, replace_open_file) {
     check(platform::replace_file(from, path, error), "replace_file: " + platform::error_message(error));
     check_equal(read_file(path), std::string("moved"), "replaced");
     check(!fs::exists(from), "source gone");
+}
+
+PLATFORM_TEST(file, output_destination) {
+#ifdef _WIN32
+    not_run("a Windows directory holds no device or FIFO");
+#else
+    using platform::OutputMode;
+    Scratch scratch;
+    std::error_code error;
+    const auto at = [&](const char* name) { return scratch.path() / name; };
+    const auto expect = [&](const fs::path& path, OutputMode mode, const std::string& kind) {
+        const auto found = platform::output_destination(path);
+        check(found.mode == mode, "mode of " + path.string());
+        check_equal(std::string(found.kind), kind, "kind of " + path.string());
+    };
+    write_file(at("file"), "kept");
+    fs::create_directory(at("directory"));
+    check(::mkfifo(at("fifo").c_str(), 0600) == 0, "make a FIFO");
+    fs::create_symlink("fifo", at("link"));
+    expect(at("missing"), OutputMode::replace, "");
+    expect(at("file"), OutputMode::replace, "");
+    expect(at("link"), OutputMode::replace, "");
+    expect(at("fifo"), OutputMode::in_place, "a FIFO");
+    expect("/dev/null", OutputMode::in_place, "a character device");
+    expect(at("directory"), OutputMode::refuse, "a directory");
+
+    // A FIFO is written where it is, and neither it nor a directory is
+    // replaced; a link to it is.
+    check(!platform::write_file_atomically(at("fifo"), "x", error) && error == std::errc::not_supported,
+          "a FIFO is not replaced: " + platform::error_message(error));
+    check(!platform::write_file_atomically(at("directory"), "x", error) && error == std::errc::is_a_directory,
+          "a directory is not replaced: " + platform::error_message(error));
+    platform::UniqueFile reader(::open(at("fifo").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+    check(reader.valid(), "open the reader");
+    {
+        const auto file = platform::open_output_in_place(at("fifo"), error);
+        check_ok(error, "open a FIFO in place");
+        check(platform::write_all(file.get(), "xyz", 3, error), "write");
+    }
+    char buffer[8] = {};
+    const auto got = platform::read_some(reader.get(), buffer, sizeof buffer, error);
+    check_equal(std::string(buffer, got > 0 ? static_cast<std::size_t>(got) : 0), std::string("xyz"), "through the FIFO");
+    expect(at("fifo"), OutputMode::in_place, "a FIFO");
+
+    // What is neither when it is opened is refused, and not changed.
+    check(!platform::open_output_in_place(at("link"), error) &&
+              error == std::errc::too_many_symbolic_link_levels, "a link is not followed");
+    check(!platform::open_output_in_place(at("file"), error) && error == std::errc::not_supported,
+          "a regular file is not written in place");
+    check(!platform::open_output_in_place(at("missing"), error) && error == std::errc::no_such_file_or_directory,
+          "nothing is created");
+    check_equal(read_file(at("file")), std::string("kept"), "the regular file");
+    check(platform::write_file_atomically(at("link"), "new", error), "replace a link");
+    check(!fs::is_symlink(at("link")) && read_file(at("link")) == "new", "the link is replaced");
+    expect(at("fifo"), OutputMode::in_place, "a FIFO");
+#endif
 }
 
 PLATFORM_TEST(file, open_no_follow) {

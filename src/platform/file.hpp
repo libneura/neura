@@ -158,7 +158,10 @@ bool write_new_file(const std::filesystem::path& path, std::string_view bytes, s
 // Writes `bytes` to a new file beside `path` with a unique name (O_EXCL,
 // CREATE_NEW), flushes it to the device (fsync, FlushFileBuffers) and
 // replaces `path` with replace_file(). On failure the temporary is removed
-// and `path` is unchanged. POSIX files get mode 0666 & ~umask.
+// and `path` is unchanged. POSIX files get mode 0666 & ~umask. A device, a
+// FIFO, a socket or a directory at `path` is not replaced: `error` is
+// std::errc::is_a_directory or std::errc::not_supported. A caller whose output
+// may go into a device or a FIFO asks output_destination() first.
 bool write_file_atomically(const std::filesystem::path& path, std::string_view bytes, std::error_code& error);
 
 // Removes `path` and, for a directory, everything under it. A symbolic link,
@@ -168,6 +171,32 @@ bool write_file_atomically(const std::filesystem::path& path, std::string_view b
 // number of times. A missing `path` is success. Returns the number of
 // entries removed, or -1 with `error` set.
 std::intmax_t remove_tree(const std::filesystem::path& path, std::error_code& error);
+
+// ---------------------------------------------------------------------------
+// Output destinations.
+
+// How an output is written to a path, by what stands there.
+enum class OutputMode {
+    replace,  // nothing, a regular file or a link: a new file is renamed over the name
+    in_place, // a character device or a FIFO, which a rename would destroy: the bytes go into it
+    refuse,   // a directory, a block device, a socket, or anything else
+};
+
+struct OutputDestination {
+    OutputMode mode = OutputMode::replace;
+    const char* kind = ""; // "a FIFO", "a directory", ...; empty with OutputMode::replace
+};
+
+// What stands at `path`, without following a link at it. A path that cannot be
+// examined is OutputMode::replace, whose write reports the reason. Windows has
+// no such entries in a directory: always OutputMode::replace.
+OutputDestination output_destination(const std::filesystem::path& path);
+
+// Opens the character device or FIFO at `path` for writing in place. Nothing
+// is created or truncated, a link is refused as by open_no_follow(), and an
+// entry that is neither by the time it is open sets `error` to
+// std::errc::not_supported. Opening a FIFO waits for its reader.
+UniqueFile open_output_in_place(const std::filesystem::path& path, std::error_code& error);
 
 // ---------------------------------------------------------------------------
 // Private directories.

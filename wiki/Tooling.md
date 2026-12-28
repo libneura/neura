@@ -130,6 +130,21 @@ Capability options apply in command-line order, and a later option for a group o
 
 [Neuron conversion and execution](Backend) lists the supported operations and the build diagnostics for unsupported ones. The status of each example is in [Feature status](Status).
 
+### Output files
+
+A command writes the file that `-o` names (`build`, `emit-ir`, `docs`, `inspect`, `disassemble`, `assemble`, `decompile`), and the file of `run --record` and `test --coverage`, only once the whole output exists, and by what stands at the path. On POSIX hosts:
+
+| At the path | What the command does |
+| --- | --- |
+| Nothing, or a regular file | Writes a uniquely named temporary file in the same directory, flushes it, and renames it to the path, so a failed write leaves no partial output and an earlier file as it was. |
+| A symbolic link | Replaces the link itself in the same way. The link is never followed, so the file it names is not changed. This includes `/dev/stdout`, which is a link on Linux. |
+| A character device or a FIFO | Writes the bytes into it. It stays what it is, with its mode, and no temporary file is made. `-o /dev/null` therefore checks that a program builds and discards the image. |
+| A directory, a block device, or a socket | Fails with status 1 and `cannot write <path>: it is a directory`, `a block device`, or `a socket`, and changes nothing. |
+
+A FIFO is opened when the output is complete, and the command then waits until a reader opens it. A device or a FIFO has no directory for further files, so `build` refuses one, before writing anything, for a program whose [stylesheets and assets](Stylesheets) go beside its image. `run --trace-events` writes its file in place as the run goes, a device or a FIFO included, and refuses a symbolic link.
+
+A command that replaces a file with an edited text or a directory never writes into a device or a FIFO, and never replaces one. `check --fix` and `check --swap-equality` refuse a source that is not a regular file or a link to one, with `not a regular input file: <path>`, and `fmt --write` refuses one with the message of the table, each before reading it. A [project build](#build-and-run-a-project) refuses a device, a FIFO, or a socket at the path of its bundle directory (`E1029`).
+
 ### Run through the runtime service
 
 `neura run` runs an image in a new process of its own, and nothing changes that default: no environment variable or configuration file makes it use a service. `--runtime=auto` or `--runtime=required` on the command runs the image through `neurad`, the optional per-user [runtime service](Service), which keeps a worker process ready and the image bytes cached, and starts on demand. The output, status, traps, `--stats`, `--profile` and `--tier-stats` counts are those of a direct run.

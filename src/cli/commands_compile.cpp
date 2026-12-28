@@ -470,6 +470,16 @@ int build_to_file(const Options& options, benchmark::BuildTiming* timing) {
     // converter fault cannot produce an executable the runtime rejects.
     neura::nvr::load(bytes);
     if (timing) timing->validated = std::chrono::steady_clock::now();
+    // The stylesheets and assets go beside the image, and nothing is beside a
+    // device or a FIFO.
+    if (!files.empty()) {
+        if (const auto destination = platform::output_destination(*options.output);
+            destination.mode == platform::OutputMode::in_place) {
+            throw std::runtime_error("cannot write " + platform::native_utf8_path(*options.output) + ": it is " +
+                                     destination.kind +
+                                     ", and the program's stylesheets and assets are written beside its image");
+        }
+    }
     write_file(options.output.value(), bytes);
     if (timing) timing->written = std::chrono::steady_clock::now();
     if (!files.empty()) write_bundle_files(options.output.value(), files, links);
@@ -782,6 +792,9 @@ void write_every_file_or_none(const std::string& command, const std::vector<std:
             return std::runtime_error(command + " did not write " + name + ": " + reason + "; no file was changed");
         };
         if (error) throw failure(error.message());
+        // A rename over a device or a FIFO would destroy it.
+        if (const auto existing = platform::output_destination(target); existing.mode != platform::OutputMode::replace)
+            throw failure(std::string("it is ") + existing.kind);
         const auto permissions = fs::status(target, error).permissions();
         if (error) throw failure(error.message());
         // A read-only target would be replaced by the rename; it is refused.
@@ -1076,6 +1089,10 @@ int swap_equality(const Options& options) {
     std::set<fs::path> inputs;
     for (const auto& file : options.files) {
         inputs.insert(fs::weakly_canonical(file));
+        // As the loader refuses it; reading a FIFO here would wait for a writer.
+        std::error_code error;
+        if (const auto status = fs::status(file, error); fs::exists(status) && !fs::is_regular_file(status))
+            throw std::runtime_error("not a regular input file: " + platform::utf8_path(file));
         std::ifstream in(file, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (const auto marker = neura::equality_marker_of(text); marker.kind == Marker::Kind::Malformed)

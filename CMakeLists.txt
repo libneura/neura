@@ -2020,6 +2020,19 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/compiler-stack-reserve.py" "$<TARGET_FILE:neura>")
         set_tests_properties(tools-compiler-stack-reserve PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
     endif()
+    # What stands at an output path: a regular file or a link is replaced, a
+    # device or a FIFO is written in place, and anything else is refused.
+    # Windows directories hold none of those.
+    if(NOT WIN32)
+        set(output_destinations_native "")
+        if(TARGET neura_launcher)
+            set(output_destinations_native --native)
+        endif()
+        add_test(NAME tools-output-destinations COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/output-destinations.py" "$<TARGET_FILE:neura>"
+            "${CMAKE_CURRENT_SOURCE_DIR}" ${output_destinations_native})
+        set_tests_properties(tools-output-destinations PROPERTIES TIMEOUT 600)
+    endif()
     # The migration checker's listing comparison, on a throwaway repository
     # with this tree's standard library (scripts/check-migration-images.py).
     add_test(NAME migration-listings COMMAND "${Python3_EXECUTABLE}"

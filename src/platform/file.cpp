@@ -474,6 +474,15 @@ bool write_file_atomically(const fs::path& path, std::string_view bytes, std::er
     return true;
 }
 
+OutputDestination output_destination(const fs::path&) {
+    return {};
+}
+
+UniqueFile open_output_in_place(const fs::path&, std::error_code& error) {
+    error = std::make_error_code(std::errc::not_supported);
+    return {};
+}
+
 std::intmax_t remove_tree(const fs::path& path, std::error_code& error) {
     error.clear();
     const auto name = detail::api_path(path);
@@ -822,8 +831,48 @@ bool write_new_file(const fs::path& path, std::string_view bytes, std::error_cod
     return false;
 }
 
+OutputDestination output_destination(const fs::path& path) {
+    struct stat info {};
+    if (::lstat(path.c_str(), &info) != 0) return {};
+    if (S_ISREG(info.st_mode) || S_ISLNK(info.st_mode)) return {};
+    if (S_ISCHR(info.st_mode)) return {OutputMode::in_place, "a character device"};
+    if (S_ISFIFO(info.st_mode)) return {OutputMode::in_place, "a FIFO"};
+    if (S_ISDIR(info.st_mode)) return {OutputMode::refuse, "a directory"};
+    if (S_ISBLK(info.st_mode)) return {OutputMode::refuse, "a block device"};
+    if (S_ISSOCK(info.st_mode)) return {OutputMode::refuse, "a socket"};
+    return {OutputMode::refuse, "not a regular file"};
+}
+
+UniqueFile open_output_in_place(const fs::path& path, std::error_code& error) {
+    error.clear();
+    for (;;) {
+        // O_NOCTTY: a terminal named as an output does not become the
+        // controlling terminal.
+        UniqueFile file(::open(path.c_str(), O_WRONLY | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC));
+        if (!file) {
+            if (errno == EINTR) continue;
+            error = errno_error();
+            return {};
+        }
+        struct stat info {};
+        if (::fstat(file.get(), &info) != 0) {
+            error = errno_error();
+            return {};
+        }
+        if (S_ISCHR(info.st_mode) || S_ISFIFO(info.st_mode)) return file;
+        error = std::make_error_code(std::errc::not_supported);
+        return {};
+    }
+}
+
 bool write_file_atomically(const fs::path& path, std::string_view bytes, std::error_code& error) {
     error.clear();
+    if (const auto destination = output_destination(path); destination.mode != OutputMode::replace) {
+        std::error_code ignored;
+        error = std::make_error_code(fs::is_directory(path, ignored) ? std::errc::is_a_directory
+                                                                     : std::errc::not_supported);
+        return false;
+    }
     const fs::path temporary = path.parent_path() / ("." + path.filename().native() + "." + unique_name("") + ".tmp");
     if (!write_new_file(temporary, bytes, error)) return false;
     if (replace_file(temporary, path, error)) return true;

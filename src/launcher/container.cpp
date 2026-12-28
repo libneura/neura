@@ -1,6 +1,7 @@
 #include "container.hpp"
 
 #include "nvr/format.hpp"
+#include "platform/file.hpp"
 
 #include <algorithm>
 #include <array>
@@ -439,6 +440,8 @@ std::vector<std::uint8_t> encode_policy(const Policy& policy, std::uint32_t imag
     return bytes;
 }
 
+// Writes a new file and renames it over the destination, or writes into the
+// character device or FIFO that stands there, which a rename would destroy.
 class AtomicOutput {
 public:
     explicit AtomicOutput(const std::filesystem::path& destination) : destination_(destination) {
@@ -455,6 +458,17 @@ public:
         }
         fail("create temporary output");
 #else
+        const auto existing = platform::output_destination(destination);
+        if (existing.mode == platform::OutputMode::refuse) {
+            throw std::runtime_error("cannot write " + destination.string() + ": it is " + existing.kind);
+        }
+        if (existing.mode == platform::OutputMode::in_place) {
+            std::error_code error;
+            file_ = platform::open_output_in_place(destination, error).release();
+            if (file_ < 0) throw std::system_error(error, "open output " + destination.string());
+            in_place_ = true;
+            return;
+        }
         temporary_ = (destination.parent_path() / ".neura-native-XXXXXX").native();
         file_ = ::mkstemp(temporary_.data());
         if (file_ < 0) fail("create temporary output");
@@ -500,6 +514,9 @@ public:
         if (!closed) fail("close output");
         if (!MoveFileExW(temporary_.c_str(), destination_.c_str(), MOVEFILE_REPLACE_EXISTING)) fail("replace output");
 #else
+        // The mode of a device is not this command's to set, and it has
+        // nothing to flush or rename.
+        if (in_place_) return;
         if (::fchmod(file_, 0755) != 0) fail("set output mode");
         while (::fsync(file_) != 0) {
             if (errno != EINTR) fail("flush output");
@@ -528,6 +545,7 @@ private:
     HANDLE file_ = INVALID_HANDLE_VALUE;
 #else
     int file_ = -1;
+    bool in_place_ = false;
 #endif
 };
 

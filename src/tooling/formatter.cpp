@@ -5,6 +5,7 @@
 #include "lexer/modifier_words.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
+#include "platform/file.hpp"
 #include "util/line_endings.hpp"
 
 #include <algorithm>
@@ -25,7 +26,6 @@
 
 #ifdef _WIN32
 #include "platform/error.hpp"
-#include "platform/file.hpp"
 #include "platform/windows.hpp"
 #else
 #include <fcntl.h>
@@ -1617,7 +1617,13 @@ int run_formatter(const std::vector<std::string>& arguments) {
         std::string original{std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};
         sources.push_back({stdin_path, std::move(original), {}});
     } else {
-        for (const auto& file : files) sources.push_back({file, read(file), {}});
+        for (const auto& file : files) {
+            // The formatted text replaces its file by a rename, which would destroy a device or a FIFO.
+            if (const auto existing = platform::output_destination(file);
+                inplace && existing.mode != platform::OutputMode::replace)
+                throw std::runtime_error("cannot write " + file.string() + ": it is " + existing.kind);
+            sources.push_back({file, read(file), {}});
+        }
     }
     // Validate the whole batch before changing the first file. Formatting
     // normalizes CR LF (W08).

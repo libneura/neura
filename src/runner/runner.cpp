@@ -6,6 +6,8 @@
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/names.hpp"
+#include "platform/error.hpp"
+#include "platform/file.hpp"
 #include "platform/host_memory.hpp"
 
 #include <algorithm>
@@ -17,6 +19,8 @@
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
+#include <system_error>
 
 #ifndef _WIN32
 #include <atomic>
@@ -27,12 +31,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #else
-#include "platform/error.hpp"
-#include "platform/file.hpp"
 #include "platform/text.hpp"
-
-#include <string_view>
-#include <system_error>
 #endif
 
 namespace neura::runner {
@@ -316,8 +315,22 @@ private:
 // Writes through a uniquely named temporary file in the destination
 // directory, flushes it, and renames it into place, so a failed write never
 // leaves a partial output and an existing symbolic link at the destination is
-// replaced rather than followed.
+// replaced rather than followed. A rename over a device or a FIFO would
+// destroy it, so a character device or a FIFO is written in place, and any
+// other entry is refused (docs/lang/Tooling.md, Output files).
 void write_file(const fs::path& path, const std::vector<std::uint8_t>& bytes) {
+    const auto destination = platform::output_destination(path);
+    if (destination.mode == platform::OutputMode::refuse) {
+        throw std::runtime_error("cannot write " + path.string() + ": it is " + destination.kind);
+    }
+    if (destination.mode == platform::OutputMode::in_place) {
+        std::error_code error;
+        const auto file = platform::open_output_in_place(path, error);
+        if (!file || !platform::write_all(file.get(), bytes.data(), bytes.size(), error)) {
+            throw std::runtime_error("cannot write " + path.string() + ": " + platform::error_message(error));
+        }
+        return;
+    }
     TemporaryFile temporary;
     temporary.create(path);
     temporary.write_all(path, bytes);

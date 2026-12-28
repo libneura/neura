@@ -5,6 +5,7 @@
 #include "cli/tool.hpp"
 #include "neura/version.hpp"
 #include "platform/environment.hpp"
+#include "platform/file.hpp"
 #include "platform/text.hpp"
 #include "project/files.hpp"
 #include "project/toml.hpp"
@@ -34,7 +35,6 @@
 #endif
 #ifdef _WIN32
 #include "platform/error.hpp"
-#include "platform/file.hpp"
 #include "platform/process.hpp"
 #include "platform/self.hpp"
 
@@ -1230,6 +1230,12 @@ BuildResult build_target(Project& project, const BuildOptions& options) {
             .with_code("E1029");
     }
     const auto out = options.out ? fs::absolute(*options.out) : project.resolved.root / "dist" / options.target;
+    // The bundle directory replaces what stands at its path, but never a device, a FIFO or a socket.
+    std::error_code error;
+    if (const auto existing = platform::output_destination(out);
+        existing.mode != platform::OutputMode::replace && !fs::is_directory(out, error)) {
+        fail_E1029(found->second.span, "cannot write the bundle to " + display_path(out) + ": it is " + existing.kind);
+    }
     switch (found->second.kind.value) {
     case TargetKind::Web: return build_web(project, found->first, found->second, options, out);
     case TargetKind::Server: return build_server(project, found->first, found->second, options, out);

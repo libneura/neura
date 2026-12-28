@@ -211,6 +211,10 @@ std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w
 // Preheaders and loop-invariant code motion.
 bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
                       std::span<const LoopSite> checked_loops = {});
+// Guards in an innermost loop's preheader that the values from outside it that
+// its sums and products rest on are small enough for none of them to overflow,
+// where that removes more checks from a turn than it adds guards to an entry.
+bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> checked_loops);
 // Bounds checks covered by stable heap metadata and a preheader guard.
 bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 // Storage-width guards in loop preheaders for invariant narrow collections.
@@ -237,7 +241,7 @@ std::uint32_t make_preheader(Function& f, const Loop& loop);
 // A copy of the header's entry state, in the preheader: the header's phis
 // replaced by what the preheader gives them.
 std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t preheader);
-bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops);
+bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs = false);
 // The value the preheader gives the header's phi `phi`.
 std::uint32_t entry_operand(const Function& f, const Loop& loop, std::uint32_t phi);
 

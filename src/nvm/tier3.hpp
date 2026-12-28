@@ -473,6 +473,9 @@ struct FrameState {
     // The preflight compares the loop's inputs (guard_value_ranges). It is
     // backed off by itself: the loop keeps its other preflights.
     bool input_preflight = false;
+    // A guard of the value a loop's variable starts with. It is no heap
+    // preflight, and is backed off by itself as well.
+    bool start_guard = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -495,6 +498,8 @@ struct LoopSite {
     std::uint32_t block;
     // Which of the loop's preflights: FrameState::input_preflight.
     bool inputs = false;
+    // Or its guards of start values: FrameState::start_guard.
+    bool starts = false;
     auto operator<=>(const LoopSite&) const = default;
 };
 

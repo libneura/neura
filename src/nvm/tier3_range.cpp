@@ -1590,6 +1590,7 @@ Made make_guards(Function& f, const Loop& loop, const std::vector<Candidate>& li
     const auto preheader = make_preheader(f, loop);
     preheader_out = preheader;
     const auto state = preheader_state(f, loop, preheader);
+    f.states[state].start_guard = true;
     Made made;
     for (const auto& c : list) {
         const auto init = entry_operand(f, loop, c.phi);
@@ -1828,7 +1829,7 @@ std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w
     return "";
 }
 
-bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
+bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
     bool any = false;
     {
         Cfg cfg(f);
@@ -1847,6 +1848,7 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         std::vector<std::pair<std::uint32_t, std::vector<Candidate>>> chosen;
         for (const auto& loop : loops) {
             if (head_state(f, loop) == none || !has_checked_op(f, loop)) continue;
+            if (loop_preflight_disabled(f, loop, checked_loops, false, true)) continue;
             auto list = candidates_of(f, cfg, places, analysis, loop);
             if (!list.empty()) chosen.emplace_back(loop.header, std::move(list));
         }

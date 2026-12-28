@@ -2676,6 +2676,28 @@ NEURA_TEST(tier3, an_index_over_a_variable_that_starts_at_an_entry_value_gets_a_
     check_equal(ir.count_of("guard.init_nonnegative"), std::uint64_t{1}, "counted");
 }
 
+NEURA_TEST(tier3, a_loop_whose_start_guards_are_backed_off_keeps_its_checks) {
+    for (const bool starts : {false, true}) {
+        auto l = counted_loop(LoopOptions{}, [](Loop& loop) {
+            loop.index = loop.ir.lift(loop.body, Opcode::Index, true, loop.i, t3::none, true, loop.body_state);
+            increment(loop, 32);
+        });
+        auto& ir = l->ir;
+        const auto& header = ir.f.blocks[l->head];
+        // Another kind of preflight of the same loop says nothing about its start.
+        const std::array<t3::LoopSite, 1> sites{
+            t3::LoopSite{header.origin_function, header.origin_block, !starts, starts}};
+        d3::eliminate_checks(ir.image, ir.f, ir.counts, sites);
+        check_equal(guards_in(ir).size(), starts ? std::size_t{0} : std::size_t{1}, "whether the start is guarded");
+        check_equal(ir.checked(l->index), starts, "whether the index is checked");
+        check(ir.violations().empty(), "the rules hold");
+        for (const auto id : guards_in(ir)) {
+            const auto& state = ir.f.states[ir.f.insts[id].state];
+            check(state.start_guard && !state.loop_preflight, "the guard's state says what it guards");
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_variable_that_starts_at_zero_and_is_never_entered_in_the_middle_needs_no_guard) {
     LoopOptions options;
     options.start_at_zero = true;

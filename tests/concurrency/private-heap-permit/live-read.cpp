@@ -29,6 +29,15 @@ void* operator new(std::size_t size) {
     if (auto* value = std::malloc(size ? size : 1)) return value;
     throw std::bad_alloc{};
 }
+// std::stable_sort takes its buffer with this form. The one of a sanitizer
+// passes the fences by, and operator delete below cannot free its memory.
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    try {
+        return ::operator new(size);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
 [[gnu::noinline]] void operator delete(void* value) noexcept { std::free(value); }
 void operator delete(void* value, std::size_t) noexcept { ::operator delete(value); }
 void* operator new[](std::size_t size) { return ::operator new(size); }

@@ -50,9 +50,6 @@ struct Features {
 };
 const Features& features();
 
-// The entry offset of an entry whose code another generate_entry makes.
-inline constexpr std::uint32_t lazy = 0xFFFFFFFFU;
-
 struct Code {
     std::vector<std::uint8_t> bytes;
     // The offset of each IR entry's code (Function::entries order), or

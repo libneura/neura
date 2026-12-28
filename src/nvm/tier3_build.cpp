@@ -2903,7 +2903,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     } catch (const std::logic_error& error) {
         return refuse(std::string("internal error: ") + error.what());
     }
-    if (made) work.pass_counts = generic->ir.pass_counts;
+    if (made) work.pass_counts = &generic->ir.pass_counts;
     if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit));
     auto generated = jit::native::generate_entry(generic->ir, index, verify);
     std::unique_ptr<jit::Program> code;
@@ -2924,16 +2924,13 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     return {generic, address, index};
 }
 
-bool Program::wants_entry(std::uint32_t index, std::uint64_t run) const {
-    const auto& code = for_entry(index);
-    if (!code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy) return true;
-    auto& slot = code.lazy_entries[index];
-    if (slot.address.load(std::memory_order_relaxed)) return true;
+bool Program::count_arrival(std::uint32_t index, std::uint64_t run) const {
+    auto& slot = lazy_entries[index];
     std::uint64_t paid = 1;
     if (slot.last_run.load(std::memory_order_relaxed) != run && slot.last_run.exchange(run, std::memory_order_relaxed) != 0) {
-        paid = std::max<std::uint64_t>(code.entry_arrivals / 4, 1);
+        paid = std::max<std::uint64_t>(entry_arrivals / 4, 1);
     }
-    return slot.arrivals.fetch_add(paid, std::memory_order_relaxed) >= code.entry_arrivals;
+    return slot.arrivals.fetch_add(paid, std::memory_order_relaxed) >= entry_arrivals;
 }
 
 const Program* Program::keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const {
@@ -3353,7 +3350,7 @@ void TierCache::note_passes(const std::map<std::string, std::uint64_t>& pass_cou
 void TierCache::note_native_entry(const tier3::EntryWork& work, bool osr) {
     const std::lock_guard lock(mutex_);
     statistics_.native_bytes += work.bytes;
-    note_passes(work.pass_counts);
+    if (work.pass_counts != nullptr) note_passes(*work.pass_counts);
     ++native_lazy_entries_;
     if (osr) ++statistics_.native_osr_programs;
     if (!work.failure.empty()) ++statistics_.native_rejections["an entry: " + work.failure];

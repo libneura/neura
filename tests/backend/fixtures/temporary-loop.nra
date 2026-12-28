@@ -1,0 +1,16 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let TemporaryLoop = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last values: int32[] = [5, 6, 7, 8];
+        let sum: int32 = 0;
+        for (let i = 0; i < values.length; i = i + 1) {
+            sum = sum * 2 + values[i] + values[0];
+        }
+        if (sum == 161) {
+            console.print_line("sum");
+        }
+        return program.ExitCode.Ok;
+    };
+);

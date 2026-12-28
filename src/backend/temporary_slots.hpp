@@ -11,12 +11,84 @@
 
 namespace neura::backend::detail {
 
+// The host can see the whole frame, even temporaries with no more reads.
+// Give dead scalar temporaries a definite value on the way out of a loop
+// so the machine need not carry their last values around every iteration.
+// This is an ordinary parallel assignment, visible to every execution tier.
+template <class Flow, class Set, class Zero>
+void clear_loop_temporaries(nvr::Function& fn, const std::vector<Flow>& flow, const std::vector<Set>& members,
+                            Zero zero) {
+    // Peel from both ends. A remaining outgoing edge means a cycle
+    // is reachable, a remaining incoming edge means one reaches us.
+    // Their intersection can include paths between cycles, which is
+    // harmless: only liveness below decides whether we may reset a word.
+    std::vector<std::size_t> incoming(flow.size()), outgoing(flow.size());
+    std::vector<bool> visible(flow.size());
+    std::deque<std::uint32_t> work;
+    for (std::uint32_t b = 0; b < flow.size(); ++b) {
+        incoming[b] = flow[b].predecessors.size();
+        for (const auto& edge : flow[b].edges) outgoing[b] += edge.target != nvr::absent;
+        for (const auto& exit : fn.blocks[b].exits) {
+            if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Call) visible[b] = true;
+        }
+        if (outgoing[b] == 0) work.push_back(b);
+    }
+    while (!work.empty()) {
+        const auto b = work.front();
+        work.pop_front();
+        for (const auto p : flow[b].predecessors) {
+            if (visible[b]) visible[p] = true;
+            if (--outgoing[p] == 0) work.push_back(p);
+        }
+    }
+    for (std::uint32_t b = 0; b < flow.size(); ++b) {
+        if (incoming[b] == 0) work.push_back(b);
+    }
+    while (!work.empty()) {
+        const auto b = work.front();
+        work.pop_front();
+        for (const auto& edge : flow[b].edges) {
+            if (edge.target != nvr::absent && --incoming[edge.target] == 0) work.push_back(edge.target);
+        }
+    }
+    Set modified;
+    for (std::size_t b = 0; b < flow.size(); ++b) {
+        if (!incoming[b] || !outgoing[b]) continue;
+        for (const auto& edge : flow[b].edges) {
+            if (edge.target != nvr::absent && outgoing[edge.target]) modified |= edge.writes;
+        }
+    }
+    if (modified.none()) return;
+
+    // Only on branches into an acyclic tail that can show the frame.
+    // Bound the extra image space even for a loop with many breaks.
+    unsigned left = 32;
+    for (std::size_t b = 0; b < flow.size(); ++b) {
+        if (!incoming[b] || !outgoing[b]) continue;
+        for (auto& exit : fn.blocks[b].exits) {
+            if (exit.kind != nvr::ExitKind::Continue || outgoing[exit.resume] || !visible[exit.resume]) continue;
+            Set assigned;
+            for (const auto& assignment : exit.assignments) assigned.set(assignment.slot);
+            for (std::uint32_t word = 0; word < fn.frame_types.size(); ++word) {
+                // 'assigned' uses new numbers. The other sets use the
+                // original numbers of every temporary sharing this word.
+                if (assigned.test(word) || (members[word] & modified).none() ||
+                    (members[word] & flow[exit.resume].live).any()) continue;
+                const auto type = fn.frame_types[word];
+                exit.assignments.push_back({word, {nvr::ValueKind::Constant, type, zero(type)}});
+                if (--left == 0) return;
+            }
+        }
+    }
+}
+
 // A temporary slot holds a value across one or more graph edges. After
 // conversion, share a word between temporaries of the same scalar type
 // whose lifetimes do not overlap. References remain roots even after
 // their last read. Parameters and named variables keep their own slots.
 // The caller excludes debug builds and functions with record placements.
-inline void share_temporary_slots(const nvr::Image& image, nvr::Function& fn, std::vector<std::string>& names) {
+template <class Zero>
+void share_temporary_slots(const nvr::Image& image, nvr::Function& fn, std::vector<std::string>& names, Zero zero) {
     // Bound both the live sets and the cost of coloring a large function.
     constexpr std::size_t max_slots = 256;
     using Set = std::bitset<max_slots>;
@@ -173,7 +245,10 @@ inline void share_temporary_slots(const nvr::Image& image, nvr::Function& fn, st
         }
     }
     names = std::move(labels);
-    if (types.size() == count) return;
+    if (types.size() == count) {
+        clear_loop_temporaries(fn, flow, members, zero);
+        return;
+    }
     fn.frame_types = std::move(types);
     const auto remap = [&](nvr::Value& v) {
         if (v.kind == nvr::ValueKind::Slot) v.index = index[v.index];
@@ -190,6 +265,7 @@ inline void share_temporary_slots(const nvr::Image& image, nvr::Function& fn, st
             if (exit.error_slot != nvr::absent) exit.error_slot = index[exit.error_slot];
         }
     }
+    clear_loop_temporaries(fn, flow, members, zero);
 }
 
 } // namespace neura::backend::detail

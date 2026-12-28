@@ -40,7 +40,8 @@ struct ConversionOptions {
     bool debug_statements = false;
     // Re-prove non-nil receiver uses on this exact executable IR.
     bool elide_nil_checks = false;
-    // Share frame words between anonymous scalars with disjoint lifetimes.
+    // Share frame words between anonymous scalars with disjoint lifetimes
+    // and clear dead temporary words on branches out of loops.
     // Statement debugging always keeps the original layout.
     bool reuse_temporary_slots = false;
     // In a closed Std.Web program, let the browser omit click positions

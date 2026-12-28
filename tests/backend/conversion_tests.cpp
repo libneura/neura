@@ -590,6 +590,54 @@ NEURA_TEST(conversion, scalar_temporaries_share_words_across_loops_and_calls) {
     }
 }
 
+NEURA_TEST(conversion, loop_exit_clears_dead_scalars_before_a_host_call) {
+    auto program = lower_files({fixture(environment, "temporary-loop")});
+    optimize(program);
+    const auto build = [&](bool reuse) {
+        backend::ConversionOptions options;
+        options.reuse_temporary_slots = reuse;
+        return nvr::load(nvr::encode(backend::convert(program, options).image));
+    };
+    const auto before = build(false);
+    const auto after = build(true);
+    const auto a = run_captured(before);
+    const auto b = run_captured(after);
+    check(a.result.completed && b.result.completed, "both loops complete");
+    check_equal(a.output, std::string("sum\n"), "the sum stays live on exit");
+    check_equal(b.output, a.output, "same output");
+    check_equal(b.result.steps, a.result.steps, "same steps");
+    check_equal(b.result.host_requests, a.result.host_requests, "same requests");
+
+    const auto names = nvr::decode_names(after).value();
+    const auto main = std::ranges::find(names.functions, "TemporaryLoop.main");
+    check(main != names.functions.end(), "found the loop function");
+    const auto index = main - names.functions.begin();
+    const auto& fn = after.functions.at(index);
+    const auto& original = before.functions.at(index);
+    const auto& slots = names.slots.at(index);
+    std::size_t resets = 0;
+    for (std::size_t i = 0; i < fn.blocks.size(); ++i) {
+        const auto& block = fn.blocks[i];
+        for (std::size_t j = 0; j < block.exits.size(); ++j) {
+            const auto& exit = block.exits[j];
+            const auto first = original.blocks.at(i).exits.at(j).assignments.size();
+            for (std::size_t k = first; k < exit.assignments.size(); ++k) {
+                const auto& assignment = exit.assignments[k];
+                const auto slot = assignment.slot;
+                check(exit.kind == nvr::ExitKind::Continue && slot >= fn.parameter_count, "clears a local on a branch");
+                check(slot >= slots.size() || slots[slot].empty(), "clears an anonymous temporary");
+                const auto& value = assignment.value;
+                check(value.kind == nvr::ValueKind::Constant && !nvr::is_reference(after.types.at(value.type).kind),
+                      "clears a scalar");
+                const auto& bytes = after.constants.at(value.index).payload;
+                check(std::ranges::all_of(bytes, [](auto byte) { return byte == 0; }), "writes zero");
+                ++resets;
+            }
+        }
+    }
+    check(resets != 0, "a branch clears a loop temporary");
+}
+
 NEURA_TEST(conversion, unsupported_operations_are_diagnosed) {
     for (const auto& entry : fs::directory_iterator(backend_dir(environment) / "unsupported")) {
         std::ifstream input(entry.path());

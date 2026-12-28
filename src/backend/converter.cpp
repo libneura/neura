@@ -1845,8 +1845,10 @@ Conversion Converter::run() {
         std::set<std::uint32_t> records;
         for (const auto& placement : record_placements_)
             if (placement.place == nvr::RecordPlace::Slot) records.insert(placement.owner);
-        for (auto& [index, names] : slot_names_)
-            if (!records.contains(index)) detail::share_temporary_slots(image_, image_.functions.at(index), names);
+        const auto zero = [this](std::uint32_t type) { return constant(type, immediate_payload(image_.types[type], 0)); };
+        for (auto& [index, names] : slot_names_) {
+            if (!records.contains(index)) detail::share_temporary_slots(image_, image_.functions.at(index), names, zero);
+        }
     }
     if (options_.lift_hints) lift_hint_section();
     if (concurrent_) {

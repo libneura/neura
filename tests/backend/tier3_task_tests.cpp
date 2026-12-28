@@ -328,6 +328,27 @@ NEURA_TEST(tier3_tasks, the_leaf_path_of_a_branching_recursion_runs_in_a_task) {
     }
 }
 
+// tests/backend/tier3/region-tasks.nra: tasks that wait on a channel, or stop at a poll, with
+// storage regions open. Each task's regions are its own when it goes on.
+NEURA_TEST(tier3_tasks, tasks_keep_their_storage_regions_while_they_wait) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "region-tasks.nra"});
+    Subject subject{image, {"60"}, "region-tasks"};
+    check(subject.compare("as it is").captured.result.completed, "the tasks run");
+    for (const std::uint64_t quantum : {1ULL, 7ULL, 1'024ULL, ~0ULL}) {
+        subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+    }
+    for (std::uint64_t cells = 1; cells <= 33; ++cells) {
+        subject.compare("with " + std::to_string(cells) + " stack cells",
+                        [&](nvm::RunLimits& limits) { limits.max_stack_cells = cells; });
+    }
+    for (std::uint64_t steps = 4'000; steps < 4'120; ++steps) {
+        subject.compare("with " + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+    }
+    const auto statistics = subject.machine.statistics();
+    if (nvm::tier_ceiling() < 2 || !jit::native::supported() || !nvm::Heap::native_allocation()) return;
+    check(statistics.native.fast_regions > 1000, "the region operations stay in native code");
+}
+
 // Machine code raises the live cells without their peak, and whatever lowers
 // them takes the peak first (tier3::Context::peak_cells). In each of these
 // programs the most cells are live at the return of the frame at the bottom,

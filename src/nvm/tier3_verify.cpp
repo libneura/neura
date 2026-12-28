@@ -10,6 +10,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <tuple>
@@ -2720,7 +2721,8 @@ private:
     // A storage region operation runs as a Helper of the program's own frame, through the
     // reference state that keeps the task's regions: never as a state call or a fast path, and
     // never inside an inlined callee, whose frame a region would outlive. A program that enters
-    // one is marked, so that its Return goes through the return helper, which releases it.
+    // one is marked, and also marked as returning with one open unless its blocks show that no
+    // return does: native code pops the frame of an unmarked one in place, which releases nothing.
 
     void regions() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
@@ -2740,6 +2742,89 @@ private:
                 fail("V11", at(id) + " enters a storage region in a program not marked as entering one");
             }
         }
+        if (!f_.returns_open && f_.function < image_.functions.size()) {
+            const auto problem = open_at_return(image_.functions[f_.function]);
+            if (!problem.empty()) fail("V11", "a program marked as returning with nothing open " + problem);
+        }
+    }
+
+    // Why a return of `function` might find a region, a class hook event or a task scope of its
+    // frame open; empty when none can. It follows every path from the first block with the slots
+    // that hold the open regions' tokens, each path to a block with the slots it had there, and
+    // gives up on what it cannot follow. tier2::returns_in_region decides the mark; this shares
+    // nothing with it.
+    std::string open_at_return(const nvr::Function& function) const {
+        struct Path {
+            std::uint32_t block;
+            std::vector<std::uint32_t> tokens;
+            auto operator<=>(const Path&) const = default;
+        };
+        if (function.blocks.empty()) return {}; // Nothing in it returns; a valid image has none.
+        std::set<Path> seen;
+        std::vector<Path> paths{{0, {}}};
+        while (!paths.empty()) {
+            auto path = std::move(paths.back());
+            paths.pop_back();
+            if (path.block >= function.blocks.size()) return "names a block it does not have";
+            if (!seen.insert(path).second) continue;
+            const auto here = "at image block " + std::to_string(path.block);
+            if (seen.size() > 4 * function.blocks.size() + 16) return "has too many states of its regions " + here;
+            for (const auto& exit : function.blocks[path.block].exits) {
+                auto tokens = path.tokens;
+                std::set<std::uint32_t> written;
+                for (const auto& assignment : exit.assignments) written.insert(assignment.slot);
+                std::vector<std::uint32_t> next{exit.resume};
+                switch (exit.kind) {
+                case nvr::ExitKind::Trap:
+                case nvr::ExitKind::MessageTrap: continue;
+                case nvr::ExitKind::Return:
+                    if (!tokens.empty()) return "returns with a region open " + here;
+                    continue;
+                case nvr::ExitKind::Continue: break;
+                case nvr::ExitKind::Call: {
+                    if (exit.target >= image_.functions.size()) return "calls no function " + here;
+                    const auto words = 1 + image_.functions[exit.target].more_results.size();
+                    for (std::uint32_t word = 0; exit.result_slot != nvr::absent && word < words; ++word) {
+                        written.insert(exit.result_slot + word);
+                    }
+                    break;
+                }
+                case nvr::ExitKind::Host:
+                    written.insert({exit.result_slot, exit.error_slot});
+                    next.push_back(exit.error_resume);
+                    break;
+                case nvr::ExitKind::Scheduler:
+                    if (exit.scheduler == nvr::SchedulerOp::ScopeEnter && task_variant(f_.variant)) {
+                        return "enters a task scope " + here;
+                    }
+                    written.insert(exit.result_slot);
+                    break;
+                case nvr::ExitKind::State:
+                    if (exit.operation == nvr::StateOp::HookEnter) return "opens a class hook event " + here;
+                    if (exit.operation == nvr::StateOp::ReleaseRegion) {
+                        // With none of the frame's open there is only the trap.
+                        if (tokens.empty()) continue;
+                        if (exit.arguments.empty() || exit.arguments[0].kind != nvr::ValueKind::Slot) {
+                            return "releases an unknown region " + here;
+                        }
+                        while (!tokens.empty() && tokens.back() != exit.arguments[0].index) tokens.pop_back();
+                        if (tokens.empty()) return "releases an unknown region " + here;
+                        tokens.pop_back();
+                    }
+                    written.insert(exit.result_slot);
+                    break;
+                }
+                for (const auto token : tokens) {
+                    if (written.contains(token)) return "writes the slot of an open region's token " + here;
+                }
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::EnterRegion) {
+                    if (exit.result_slot == nvr::absent) return "drops a region's token " + here;
+                    tokens.push_back(exit.result_slot);
+                }
+                for (const auto block : next) paths.push_back({block, tokens});
+            }
+        }
+        return {};
     }
 
     // --- V12: heap reads and writes go through a checked entry ---------------------------------

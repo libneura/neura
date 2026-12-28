@@ -944,6 +944,25 @@ public:
         return h;
     }
 
+    // create_object and create_collection of an array when the handle's page
+    // and a block for the entry are at hand, so that they cannot fail; 0, and
+    // nothing changed, when not.
+    std::uint64_t try_fast_create_object(std::uint32_t layout, std::size_t fields) noexcept {
+        if (!next_page_exists() || fields > allocator_largest() / 8 || !blocks_.can_allocate_fast(object_bytes(fields)))
+            return 0;
+        return create_object(layout, fields);
+    }
+    std::uint64_t try_fast_create_array(std::uint32_t type, ElementWidth width,
+                                        std::span<const std::uint64_t> elements) noexcept {
+        // Of the widest storage: a value may need it.
+        if (!next_page_exists() || elements.size() > allocator_largest() / 8 ||
+            !blocks_.can_allocate_fast(inline_bytes(elements.size(), ElementWidth::W8)) ||
+            !blocks_.can_allocate_fast(inline_bytes(elements.size(), width))) {
+            return 0;
+        }
+        return create_collection(EntryKind::Array, type, width, elements);
+    }
+
     // Test-only counts of the text and bytes entries the heap has created
     // and the payload bytes copied into them. Tests read them through
     // RunResult to prove that a string chain allocates once; no output
@@ -2709,6 +2728,13 @@ private:
             return found >= wanted;
         }
 
+        // Whether allocate(`bytes`) has a free block of the class at hand.
+        bool can_allocate_fast(std::size_t bytes) const noexcept {
+            if (!native_pool || bytes == 0 || bytes > largest) return false;
+            const auto c = class_of(bytes);
+            return native.next[c] != native.end[c] || native.free[c] != nullptr;
+        }
+
         void* try_allocate_fast(std::size_t bytes) noexcept {
             if (!native_pool || bytes == 0 || bytes > largest) return nullptr;
             return try_allocate_in(class_of(bytes));
@@ -3279,6 +3305,11 @@ private:
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
+    bool next_page_exists() const noexcept {
+        const auto page = (blocks_.native.last + 1) >> page_bits;
+        return page < pages_.size() && pages_[page] != nullptr;
+    }
+
     void reserve_handle() {
         const auto page = (blocks_.native.last + 1) >> page_bits;
         if (page != 0) ensure_flat();

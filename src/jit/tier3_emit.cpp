@@ -1674,7 +1674,8 @@ private:
         // native frames written before the push). The fast-op helper reads
         // no frame and leaves the context's frame fields, collects nothing,
         // and fails only by returning 0: native frames stay as they are.
-        const bool frameless = native_frames_ && offset == off::fast_op;
+        // So does the one for storage regions, which only reads the links.
+        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op);
         if (offset != off::enter && !frameless) sync_frames();
         if (offset != off::check_reference && offset != off::set_element && offset != off::check_heap &&
             offset != off::grow_list && offset != off::fast_op) {
@@ -2024,12 +2025,34 @@ private:
             a_.mov(S64, Mem::at(context, off::C), counter);
             store_kernel_steps(ia, count);
             store_arguments(inst, ia, 0, count);
-            a_.mov(S64, x64::rdi, context);
-            a_.mov(S32, x64::rsi, imm32(step.index));
-            a_.mov(S64, x64::rdx, x64::rsp);
-            a_.mov(S32, x64::rcx, imm32(count));
-            call_helper(off::helper);
-            check_status(Label{}, false);
+            const auto call = [this, index = step.index, count](std::int32_t helper) {
+                a_.mov(S64, x64::rdi, context);
+                a_.mov(S32, x64::rsi, imm32(index));
+                a_.mov(S64, x64::rdx, x64::rsp);
+                a_.mov(S32, x64::rcx, imm32(count));
+                call_helper(helper);
+            };
+            const auto& exit = *f_.exits[step.index];
+            if (exit.kind != nvr::ExitKind::State || !t3::is_fast_region_operation(exit.operation)) {
+                call(off::helper);
+                check_status(Label{}, false);
+                return;
+            }
+            // First without the frames; the helper when that declines.
+            const auto slow = a_.label(), done = a_.label();
+            a_.mov(S64, x64::r8, frame);
+            call(off::region_op);
+            a_.test(S64, x64::rax, x64::rax);
+            a_.jcc(Cond::e, slow);
+            if (exit.operation == nvr::StateOp::ReleaseRegion) a_.alu(Alu::xor_, S32, x64::rax, x64::rax);
+            check_heap();
+            a_.bind(done);
+            cold_.push_back([this, slow, done, call] {
+                a_.bind(slow);
+                call(off::helper);
+                check_status(Label{}, false);
+                a_.jmp(done);
+            });
             return;
         }
         case Kind::Call: return call(inst, ia, step);
@@ -2059,10 +2082,10 @@ private:
                 }
             }
             store_kernel_steps(ia, first_word + step.index);
-            // A function that enters a storage region (NVR 1.7) returns
-            // through the helper, which releases the regions its frame left
-            // open.
-            if (t3::fast_calls(f_.variant) && !f_.enters_region) inline_pop();
+            // A function that may return with a storage region open (NVR 1.7)
+            // does so through the helper, which releases the regions its
+            // frame left open.
+            if (t3::fast_calls(f_.variant) && !f_.returns_open) inline_pop();
             a_.mov(S64, x64::rdx, counter);
             a_.mov(S64, x64::rdi, context);
             a_.mov(S32, x64::rcx, imm32(step.index));

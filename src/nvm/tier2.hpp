@@ -217,9 +217,11 @@ struct Region {
     std::vector<Checkpoint> checkpoints;
     bool uses_float = false;
     // Whether the function has an EnterRegion exit (NVR 1.7), lifted or not:
-    // a frame of it may own storage regions, which its return releases, so
-    // tier 3 never pops such a frame in place (tier3::Function::enters_region).
+    // a frame of it may own storage regions, which its return releases.
     bool enters_region = false;
+    // Whether a Return of the function may find a storage region or a class
+    // hook event of its frame open (returns_in_region).
+    bool returns_open = false;
     // Overflow checks removed by the region's range analysis (each proven
     // never to fail; the image keeps them).
     std::uint32_t eliminated_checks = 0;
@@ -332,5 +334,11 @@ Formation form_program(const nvr::Image& image, std::uint32_t function,
 
 // A readable listing of a region program, for tests and debugging.
 std::string describe(const Region& region);
+
+// Whether some path through the blocks of `function` reaches a Return with a
+// storage region open that the frame entered (NVR 1.7). A ReleaseRegion ends
+// the region whose EnterRegion last wrote the slot it reads, and those entered
+// after it; where that is not certain, the answer is that a Return may.
+bool returns_in_region(const nvr::Image& image, const nvr::Function& function);
 
 } // namespace neura::nvm::tier2

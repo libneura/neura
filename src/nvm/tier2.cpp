@@ -727,6 +727,7 @@ public:
         };
         opens_hook_ = uses(nvr::StateOp::HookEnter);
         region_.enters_region = opens_hook_ || uses(nvr::StateOp::EnterRegion);
+        region_.returns_open = opens_hook_ || (region_.enters_region && returns_in_region(image_, function_));
         region_.entry = blocks.front();
         region_.blocks = blocks;
         region_.program = program;
@@ -2026,6 +2027,58 @@ std::string describe(const Region& region) {
         out << "\n";
     }
     return out.str();
+}
+
+bool returns_in_region(const nvr::Image& image, const nvr::Function& function) {
+    // The slots that hold the tokens of the frame's open regions, the
+    // outermost first, at the start of each block that is reached.
+    using Open = std::vector<std::uint32_t>;
+    constexpr std::size_t most = 16;
+    std::vector<std::optional<Open>> at(function.blocks.size());
+    std::vector<std::uint32_t> work;
+    bool uncertain = function.blocks.empty();
+    const auto reach = [&](std::uint32_t block, const Open& open) {
+        if (block >= at.size() || open.size() > most) uncertain = true;
+        else if (!at[block]) at[block] = open, work.push_back(block);
+        else if (*at[block] != open) uncertain = true;
+    };
+    if (!uncertain) reach(0, {});
+    while (!uncertain && !work.empty()) {
+        const auto block = work.back();
+        work.pop_back();
+        for (const auto& exit : function.blocks[block].exits) {
+            if (exit.kind == nvr::ExitKind::Trap || exit.kind == nvr::ExitKind::MessageTrap) continue;
+            auto open = *at[block];
+            if (exit.kind == nvr::ExitKind::Return) {
+                if (!open.empty()) return true;
+                continue;
+            }
+            const bool state = exit.kind == nvr::ExitKind::State;
+            if (state && exit.operation == nvr::StateOp::ReleaseRegion) {
+                // The arguments are read before anything is written.
+                const auto& token = exit.arguments.at(0);
+                const auto held = token.kind == nvr::ValueKind::Slot ? std::ranges::find(open, token.index) : open.end();
+                if (held == open.end()) return true;
+                open.erase(held, open.end());
+            }
+            const auto lost = [&](std::uint32_t slot, std::uint32_t count) {
+                return slot != none &&
+                       std::ranges::any_of(open, [&](std::uint32_t held) { return held >= slot && held - slot < count; });
+            };
+            for (const auto& assignment : exit.assignments) uncertain |= lost(assignment.slot, 1);
+            uncertain |= lost(exit.result_slot, result_slot_count(image, exit));
+            if (state && exit.operation == nvr::StateOp::EnterRegion) {
+                if (exit.result_slot == none) return true;
+                open.push_back(exit.result_slot);
+            }
+            reach(exit.resume, open);
+            if (exit.kind == nvr::ExitKind::Host) {
+                uncertain |= lost(exit.error_slot, 1);
+                reach(exit.error_resume, open);
+            }
+        }
+    }
+    return uncertain;
 }
 
 } // namespace neura::nvm::tier2

@@ -243,6 +243,9 @@ struct NativeCounts {
     std::uint64_t fast_appends = 0;
     std::uint64_t slow_allocations = 0;
     std::uint64_t slow_appends = 0;
+    // Storage region operations made without the frames
+    // (tier3::Context::HeapFunctions::region_op).
+    std::uint64_t fast_regions = 0;
     // Calls native code made into native callees: entered by the enter
     // helper, and from the callee's cell (tier3::CalleeCell).
     std::uint64_t helper_entries = 0;

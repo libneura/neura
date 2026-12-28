@@ -172,6 +172,8 @@ inline std::uint32_t chunk_shift(std::uint64_t turn) {
 
 // Constant folding, trivial phis, and unreachable blocks, to a fixed point.
 bool simplify(Function& f, Counts& counts);
+// A float times two as a sum, a float over a power of two as a product.
+bool simplify_float_scales(Function& f, Counts& counts);
 // Trivial SSA aliases and phis that join identical constants.
 bool copy_phis(Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.

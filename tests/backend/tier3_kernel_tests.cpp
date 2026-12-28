@@ -338,9 +338,14 @@ KernelImage every_kernel() {
                 if (const auto other = others.find(same); other != others.end()) {
                     called = {other->second, one.callee, other->second, one.callee};
                 }
-                // Radix 2, 10 and 36.
-                const auto radix = c / pools.at(info.params[0]).second;
-                if (radix >= 2 && radix <= 4) others[same] = one.callee;
+                // Radix 2, 10 and 36. An offset comes between when it is of a
+                // text refused after its first digit: a success after it must
+                // not keep that offset.
+                const auto texts = pools.at(info.params[0]);
+                const auto radix = c / texts.second;
+                const std::vector<std::uint8_t> refused{'1', '2', 0xc3, 0xa9};
+                const auto& text = image.constants[texts.first + c % texts.second].payload;
+                if (radix >= 2 && radix <= 4 && (field != 1 || text == refused)) others[same] = one.callee;
             }
             for (const auto target : called) {
                 nvr::Exit next;

@@ -671,6 +671,134 @@ bool sink_entry_values(Function& f, const Loop& loop, std::uint32_t preheader, s
 
 } // namespace
 
+// A continuation in the middle of a loop can have a short straight path
+// back to the test. The entry then makes that path part of the cycle, so
+// the test no longer dominates the body. Copy just the path the entry
+// takes to its first Budget. The original path still ends at the test.
+// When an enclosing loop also arrives there, join it with the new entry
+// in the preheader so the inner loop gets its own set of phis.
+bool split_loop_resume(Function& f) {
+    if (f.entries.size() != 1) return false;
+    const auto root = f.entries.front().ir_block;
+    if (!f.blocks[root].preds.empty() || f.blocks[root].succs.size() != 1) return false;
+    const auto first = f.blocks[root].succs.front();
+    if (f.blocks[first].preds.size() < 2) return false;
+
+    // Keep this bounded even on long chains of trivial blocks. Copy only
+    // checks, reads and arithmetic, with all their recovery information.
+    std::vector<std::uint32_t> path, incoming;
+    auto head = first;
+    auto prev = root;
+    unsigned cost = 0;
+    for (;;) {
+        const auto& block = f.blocks[head];
+        const auto pos = std::ranges::find(block.preds, prev);
+        incoming.push_back(static_cast<std::uint32_t>(pos - block.preds.begin()));
+        const auto start = std::ranges::find_if(block.insts, [&](auto id) { return f.insts[id].op != Op::Phi; });
+        if (start == block.insts.end()) return false;
+        if (f.insts[*start].op == Op::Budget) break;
+        if (block.succs.size() != 1 || path.size() >= 12 || block.entry != none) return false;
+        for (auto it = start; it != block.insts.end(); ++it) {
+            const auto& in = f.insts[*it];
+            if (in.count || in.guard != none || ++cost > 64) return false;
+            switch (in.op) {
+            case Op::Const: case Op::CounterAdd: case Op::Jump: case Op::Lift: case Op::Mask:
+            case Op::CheckNotNil: case Op::CheckKind: case Op::Lookup: case Op::CheckInit:
+            case Op::LoadField: case Op::LoadLength: case Op::LoadVersion: break;
+            default: return false;
+            }
+        }
+        path.push_back(head);
+        prev = head;
+        head = block.succs.front();
+    }
+    Loop loop;
+    loop.header = head;
+    if (path.empty() || f.blocks[head].preds.size() < 2 || head_state(f, loop) == none) return false;
+
+    // The only uses outside the copied path that can be repaired here
+    // are the phi inputs on its last edge. In particular, check the
+    // otherwise implicit uses by frame states and guards.
+    std::vector<bool> inside(f.insts.size());
+    for (const auto b : path) {
+        for (const auto id : f.blocks[b].insts) inside[id] = true;
+    }
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            if (inside[id]) continue;
+            const auto& in = f.insts[id];
+            if (in.op == Op::Phi && b == head) {
+                for (std::uint32_t k = 0; k < in.count; ++k) {
+                    if (k != incoming.back() && inside[f.extras[in.extra + k]]) return false;
+                }
+                continue;
+            }
+            bool escapes = in.guard != none && inside[in.guard];
+            const auto check = [&](auto v) { if (v != none && inside[v]) escapes = true; };
+            for_each_operand(f, in, check);
+            for_each_state_value(f, in.state, check);
+            if (escapes) return false;
+        }
+    }
+
+    std::vector<std::uint32_t> copied(f.insts.size(), none);
+    std::vector<std::uint32_t> states(f.states.size(), none);
+    const auto map = [&](std::uint32_t v) { return v == none || !inside[v] ? v : copied[v]; };
+    const auto clone_state = [&](auto&& self, std::uint32_t old) -> std::uint32_t {
+        if (old == none) return none;
+        if (states[old] != none) return states[old];
+        auto state = f.states[old];
+        state.caller = self(self, state.caller);
+        visit_state_ids(state, [&](auto& v) { v = map(v); });
+        states[old] = static_cast<std::uint32_t>(f.states.size());
+        f.states.push_back(std::move(state));
+        return states[old];
+    };
+    prev = root;
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        const auto& block = f.blocks[path[i]];
+        Block copy;
+        copy.image_start = block.image_start;
+        copy.origin_function = block.origin_function;
+        copy.origin_block = block.origin_block;
+        copy.preds.push_back(prev);
+        copy.succs.push_back(head);
+        for (const auto id : block.insts) {
+            auto in = f.insts[id];
+            if (in.op == Op::Phi) {
+                copied[id] = map(f.extras[in.extra + incoming[i]]);
+                continue;
+            }
+            for (auto& v : in.operands) v = map(v);
+            in.state = clone_state(clone_state, in.state);
+            copied[id] = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(in);
+            copy.insts.push_back(copied[id]);
+        }
+        const auto b = static_cast<std::uint32_t>(f.blocks.size());
+        f.blocks[prev].succs.front() = b;
+        prev = b;
+        f.blocks.push_back(std::move(copy));
+    }
+    remove_edge_target(f, root, first);
+    auto& header = f.blocks[head];
+    header.preds.push_back(prev);
+    for (const auto id : header.insts) {
+        auto& phi = f.insts[id];
+        if (phi.op != Op::Phi) break;
+        const auto extra = static_cast<std::uint32_t>(f.extras.size());
+        for (std::uint32_t k = 0; k < phi.count; ++k) f.extras.push_back(f.extras[phi.extra + k]);
+        f.extras.push_back(map(f.extras[phi.extra + incoming.back()]));
+        ++phi.count;
+        phi.extra = extra;
+    }
+    // Only the original last edge returns directly to the header.
+    loop.in_body.assign(f.blocks.size(), 0);
+    loop.in_body[path.back()] = 1;
+    make_preheader(f, loop);
+    return true;
+}
+
 bool invert_loops(Function& f, Counts& counts) {
     auto loops = find_loops(f, Cfg(f));
     if (loops.empty()) return false;

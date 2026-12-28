@@ -441,6 +441,97 @@ NEURA_TEST(tier3, a_value_wider_than_a_narrow_collection_widens_it_and_the_widen
     in_each_mode([&] { a_value_wider_than_a_narrow_collection_widens_it_and_the_widened_storage_is_read_inline(environment); });
 }
 
+// An object is fresh, and a store into it needs no write barrier, only until
+// the next safepoint (tier3_passes.cpp, elide_fresh_ref_writes): there a
+// collection can make it old. The compiler follows each new object with its
+// constructor's call, whose return ends the block chain the pass follows, so
+// this image is written by hand: an object, joins whose collections make the
+// object old, a store of a young text, a new use of the slot that held the
+// text, and joins whose minor collections must keep the text.
+//
+// The image shows nothing unless minor collections run, which depends on the
+// collector's thresholds, and a run does not report them to a test. With
+// NEURA_GC_VERIFY_MINOR=1 each run prints their number; check that it is not
+// zero after a change of the thresholds.
+nvr::Image old_object_image() {
+    using Kind = nvr::TypeKind;
+    using nvr::ValueKind;
+    constexpr std::uint32_t joins = 12;
+    nvr::Image image;
+    // 0 void, 1 int32, 2 text, 3 text[], 4 the object
+    image.types = {{Kind::Void}, {Kind::Signed, 32}, {Kind::Text}, {Kind::Array, 0, 2}, {Kind::Object, 0, 0}};
+    image.layouts = {nvr::Layout{nvr::absent, {2}}};
+    image.constants = {nvr::Constant{2, std::vector<std::uint8_t>(64, 'a')}, nvr::Constant{2, std::vector<std::uint8_t>(64, 'b')}};
+    image.graphs = {nvr::Graph{}};
+    const auto add = [](nvr::Function& function, nvr::Exit exit) {
+        nvr::Block block;
+        exit.resume = exit.kind == nvr::ExitKind::Return ? exit.resume : static_cast<std::uint32_t>(function.blocks.size()) + 1;
+        block.exits.push_back(std::move(exit));
+        function.blocks.push_back(std::move(block));
+    };
+    const auto state = [](nvr::StateOp operation, std::vector<nvr::Value> arguments, std::uint32_t result) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::State;
+        exit.operation = operation;
+        exit.arguments = std::move(arguments);
+        exit.result_slot = result;
+        return exit;
+    };
+    const nvr::Value a{ValueKind::Constant, 2, 0}, b{ValueKind::Constant, 2, 1};
+    const nvr::Value object{ValueKind::Slot, 4, 0}, text{ValueKind::Slot, 2, 1};
+    nvr::Function work;
+    work.parameter_count = 0;
+    work.result_type = 1;
+    work.frame_types = {4, 2, 1};
+    work.frame_types.resize(3 + 2 * joins, 2);
+    add(work, state(nvr::StateOp::AllocateObject, {}, 0));
+    for (std::uint32_t k = 0; k < joins; ++k) add(work, state(nvr::StateOp::ConcatText, {a, b}, 3 + k));
+    add(work, state(nvr::StateOp::ConcatText, {b, a}, 1));
+    add(work, state(nvr::StateOp::WriteField, {object, text}, nvr::absent));
+    add(work, state(nvr::StateOp::ConcatText, {a, b}, 1));
+    for (std::uint32_t k = 0; k < joins; ++k) add(work, state(nvr::StateOp::ConcatText, {a, b}, 3 + joins + k));
+    add(work, state(nvr::StateOp::ReadField, {object}, 1));
+    add(work, state(nvr::StateOp::ReadLength, {text}, 2));
+    nvr::Exit done;
+    done.kind = nvr::ExitKind::Return;
+    done.arguments = {{ValueKind::Slot, 1, 2}};
+    add(work, done);
+    nvr::Function main;
+    main.parameter_count = 1;
+    main.result_type = 1;
+    main.frame_types = {3, 1};
+    // Nine calls, as in widening_image.
+    for (std::uint32_t k = 0; k < 9; ++k) {
+        nvr::Exit call;
+        call.kind = nvr::ExitKind::Call;
+        call.target = 1;
+        call.result_slot = 1;
+        add(main, call);
+    }
+    nvr::Exit leave;
+    leave.kind = nvr::ExitKind::Return;
+    leave.arguments = {{ValueKind::Slot, 1, 1}};
+    add(main, leave);
+    image.functions = {std::move(main), std::move(work)};
+    image.entry = 0;
+    return image;
+}
+
+NEURA_TEST(tier3, a_text_stored_into_an_object_that_a_collection_made_old_survives_minor_collections) {
+    in_each_mode([&] {
+        const auto image = old_object_image();
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, "old object", {});
+        check_equal(reference.result.status, 128, "the stored text reads back at tier 0");
+        std::size_t stores = 0;
+        for (const auto* ir : native_functions(image, cache)) {
+            if (ir->function == 1) stores += count_ops(*ir, t3::Op::StoreField);
+        }
+        check_equal(stores, std::size_t{1}, "function 1 stores the text in its native program");
+        check(cache.statistics().native.entered > 0, "native code ran");
+    });
+}
+
 // A loop that removes from a list it indexes (docs/design/MemorySafety031.md,
 // gap 31): every case matches tier 0 (the live-length sieve runs to the
 // end, the stale-length cases trap at the same read or write), and where

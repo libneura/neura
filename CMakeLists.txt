@@ -4814,6 +4814,7 @@ if(BUILD_TESTING AND NEURA_SDK)
             --include "$<TARGET_PROPERTY:neura_lift,INCLUDE_DIRECTORIES>"
             --source-dir "${CMAKE_CURRENT_SOURCE_DIR}" ${neura_wasm_nvm_sources}
             $<TARGET_PROPERTY:neura_nvr,SOURCES> $<TARGET_PROPERTY:neura_lift,SOURCES>
+            $<TARGET_PROPERTY:neura_circuit,SOURCES>
             COMMAND_EXPAND_LISTS)
         set_tests_properties(wasm-runtime-compiles PROPERTIES TIMEOUT 600 PROCESSORS 2)
     endif()

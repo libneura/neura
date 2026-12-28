@@ -2960,6 +2960,18 @@ export let Ui = module (
                 if (items.revision != nil) {
                     continue;
                 }
+                if (let children = items.children; children != nil) {
+                    last slots = children.slots;
+                    for (let i = 0; i < slots.length; i++) {
+                        last child = slots[i];
+                        if (let direct = child.slotted; direct != nil) {
+                            mark_child(direct, found);
+                        } else {
+                            children_of(child, found);
+                        }
+                    }
+                    continue;
+                }
                 last ordered = build.items_in_order(items);
                 last count = ordered.length;
                 for (let i = 0; i < count; i++) {

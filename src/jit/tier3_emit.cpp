@@ -6115,8 +6115,9 @@ namespace {
 
 // Code::cost of one unit. Its blocks are in reverse postorder and its loops
 // are reducible, so an edge to an earlier or the same block closes a loop.
-std::uint64_t estimated_cost(const mir::Function& function, const mir::Allocation& allocation) {
+std::uint64_t estimated_cost(const t3::Function& ir, const Lowered& lowered, const mir::Allocation& allocation) {
     constexpr std::uint32_t deepest = 8;
+    const auto& function = lowered.function;
     const auto& blocks = function.blocks;
     std::vector<std::uint32_t> depth(blocks.size(), 0);
     std::vector<std::uint32_t> work;
@@ -6141,6 +6142,15 @@ std::uint64_t estimated_cost(const mir::Function& function, const mir::Allocatio
     for (std::size_t b = 0; b < blocks.size(); ++b) {
         const auto& allocated = allocation.blocks[b];
         std::uint64_t once = blocks[b].insts.size();
+        // The instruction above pays for the fallback jump. Each tested
+        // case adds a comparison and a conditional branch, even when
+        // several tags share an exit. An OSR entry can remove a whole
+        // dispatch at the cost of a few extra register moves.
+        for (const auto& inst : blocks[b].insts) {
+            const auto& step = lowered.steps[inst.opcode];
+            if (step.kind == Kind::Dispatch) once += 2 * ir.dispatch_tables[step.imm].exits.size();
+            if (step.kind == Kind::Switch && step.imm > 1) once += 2 * (step.imm - 1);
+        }
         for (const auto& inst : allocated.insts) once += inst.before.size() + inst.after.size();
         for (const auto& edge : allocated.edges) once += edge.size();
         cost += once << (3 * std::min(depth[b], deepest));
@@ -6196,7 +6206,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                 std::fprintf(stderr, "\n%s", text.c_str());
             }
             if (verify) verify_allocation(function.function, lowered.function, allocation);
-            cost += estimated_cost(lowered.function, allocation);
+            cost += estimated_cost(function, lowered, allocation);
             Emitter emitter(function, lowered, allocation, assembler);
             const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0, verify);
             for (std::size_t k = 0; k < unit.size(); ++k) {

@@ -2870,6 +2870,38 @@ NEURA_TEST(jit, tier_3_keeps_every_other_edge_of_nested_loops_in_its_place) {
     }
 }
 
+NEURA_TEST(jit, tier_3_dispatch_cost_counts_each_tag_even_when_they_share_an_exit) {
+    if (!native_runs()) return;
+    Builder b(1);
+    b.f.blocks.resize(4);
+    b.f.blocks[1].succs = {2, 3};
+    const auto tag = b.value(0, t3::Op::EntryLoad, 64);
+    const auto counter = b.value(0, t3::Op::EntryCounter, 64);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    t3::Inst dispatch;
+    dispatch.op = t3::Op::Dispatch;
+    dispatch.operands[0] = tag;
+    b.add(1, dispatch);
+    for (auto block : {2U, 3U}) {
+        b.f.blocks[block].preds = {1};
+        t3::Inst leave;
+        leave.op = t3::Op::Leave;
+        leave.operands[0] = counter;
+        leave.imm = block;
+        b.add(block, leave);
+    }
+    auto& table = b.f.dispatch_tables.emplace_back();
+    table.exits.emplace_back(7, 1);
+    const auto one = jit::native::generate(b.f, true);
+    table.exits.emplace_back(9, 1);
+    table.exits.emplace_back(15, 1);
+    const auto three = jit::native::generate(b.f, true);
+    check(one.failure.empty() && three.failure.empty(), "both dispatches compile");
+    check_equal(three.code.cost, one.code.cost + 4, "two extra comparisons and two branches");
+}
+
 NEURA_TEST(jit, tier_3_code_is_the_same_for_the_same_ir) {
     if (!native_runs()) return;
     lift::Instruction in;

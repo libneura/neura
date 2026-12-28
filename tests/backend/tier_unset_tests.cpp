@@ -76,6 +76,7 @@ constant 4 type 2 bytes 00000000
     if (blocks.find("exit host") != std::string::npos) {
         text += R"(import 0 "neura.test.answer" version 1 parameters [ ] success 3 error 3
 import 1 "neura.test.silent" version 1 parameters [ ] success 5 error 3
+import 2 "neura.test.choice" version 1 parameters [ ] success 1 error 1
 )";
     }
     text += R"(
@@ -127,11 +128,11 @@ std::string calls(int block, const std::string& argument, int result, int resume
            " ] result " + std::to_string(result) + " resume " + std::to_string(resume) + " assign [ ]\n";
 }
 
-// A request whose answer goes to `answer` (import 0) or has no word (import 1),
-// and whose failure goes to `failure`.
+// A request whose answer goes to `answer` (an int64 of import 0, a Boolean of
+// import 2) or has no word (import 1), and whose failure goes to `failure`.
 std::string asks(int block, int import, int answer, int resume, int failure, int failed) {
     return "  block " + std::to_string(block) + " graph 0 selector 0 inputs [ ]\n    exit host import " + std::to_string(import) +
-           " arguments [ ] result " + (import == 0 ? std::to_string(answer) : "-") + " resume " + std::to_string(resume) + " error " +
+           " arguments [ ] result " + (import != 1 ? std::to_string(answer) : "-") + " resume " + std::to_string(resume) + " error " +
            std::to_string(failure) + " error-resume " + std::to_string(failed) + " assign [ ]\n";
 }
 
@@ -384,6 +385,10 @@ NEURA_TEST(tier_unset, a_slot_some_run_reads_unset_stays_a_read_of_the_entry) {
         {"a loop comes back with the arm of its last turn",
          goes(0, 1, "2 = constant:1:0 3 = constant:1:0") + branches(1, "slot:1:2", 2, 4) +
              branches(2, "slot:1:0", 3, 5) + goes(3, 1, "2 = constant:1:1") + returns(4, "slot:3:5") + returns(5, "constant:3:3")},
+        // An exit reads its sources before it writes any slot.
+        {"an exit copies a slot it also writes",
+         goes(0, 1, "2 = constant:1:1 3 = constant:1:0") + goes(1, 2, "2 = constant:1:0 3 = slot:1:2") +
+             branches(2, "slot:1:3", 4, 3) + branches(3, "slot:1:2", 5, 5) + returns(4, "constant:3:3") + returns(5, "slot:3:5")},
     };
     for (const auto& [label, blocks] : programs) {
         const auto image = assemble(blocks);
@@ -395,6 +400,17 @@ NEURA_TEST(tier_unset, a_slot_some_run_reads_unset_stays_a_read_of_the_entry) {
         std::size_t traps = 0;
         run_everywhere(blocks, label, 1000, &traps);
         check(traps > 0, label + ": some choice traps at the slot");
+    }
+}
+
+// The answer of a request takes the place of the constant the slot held.
+NEURA_TEST(tier_unset, an_answer_in_a_deciding_slot_is_not_known) {
+    for (const int failed : {2, 3}) {  // the block of the answer too, or another
+        const auto blocks = goes(0, 1, "2 = constant:1:0") + asks(1, 2, 2, 2, 3, failed) + branches(2, "slot:1:2", 3, 4) +
+                            returns(3, "constant:3:3") + returns(4, "slot:3:5");
+        const auto program = program_of(assemble(blocks), 1);
+        check(has(program->entries.front().reads, 5) && program->entries.front().unset.empty(),
+              "with the failure at block " + std::to_string(failed) + ", the entry reads the slot behind the answer");
     }
 }
 

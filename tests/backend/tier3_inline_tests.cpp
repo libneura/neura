@@ -21,6 +21,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <thread>
 
 namespace neura::testing {
 namespace {
@@ -407,6 +408,43 @@ NEURA_TEST(tier3, a_call_that_was_left_out_once_too_often_is_not_left_out_again)
     if (!compiled) return;
     check(!leaves_out(), "the new code keeps the call");
     check(exits() - before >= 32 && exits() - before < 48, "one round of exits is enough: " + std::to_string(exits() - before));
+}
+
+// Threads whose runs share a cache meet the left-out call at the same time:
+// one of them makes the new code, the others go on in the old code or in
+// calls until it is there.
+NEURA_TEST(tier3, runs_on_several_threads_share_the_code_that_keeps_a_rare_call) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "cold-call.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto rare = run_captured(image, limits_at(0), std::nullopt, {});
+    const auto hot = run_captured(image, limits_at(0), std::nullopt, {"hot"});
+    for (int round = 0; round < 6; ++round) {
+        auto options = inline_options(1024);
+        options.region_after = 512;
+        nvm::TierCache cache(image, options);
+        for (int i = 0; i < 2; ++i) compare_with_tier_0(image, cache, "alone", {});
+        std::vector<std::vector<Captured>> results(4);
+        {
+            std::vector<std::jthread> threads;
+            for (auto& own : results) {
+                threads.emplace_back([&] {
+                    for (int i = 0; i < 4; ++i) {
+                        own.push_back(run_captured(image, limits_at(2, &cache), std::nullopt, {"hot"}));
+                        own.push_back(run_captured(image, limits_at(2, &cache), std::nullopt, {}));
+                    }
+                });
+            }
+        }
+        for (const auto& own : results) {
+            check_equal(own.size(), std::size_t{8}, "every run ended");
+            for (std::size_t i = 0; i < own.size(); ++i) check_same(own[i], i % 2 == 0 ? hot : rare, "beside other threads");
+        }
+        if (!thresholds_kept() || !cache.machine_code()) continue;
+        const auto* ir = native_ir(cache, caller);
+        check(ir && std::ranges::none_of(ir->states, [](const auto& state) { return state.outlined_call; }),
+              "the code of all runs keeps the call");
+    }
 }
 
 NEURA_TEST(tier3, a_rare_call_of_a_small_function_is_inlined_rather_than_left_out) {

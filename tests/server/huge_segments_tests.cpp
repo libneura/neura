@@ -27,20 +27,23 @@ void check(bool condition, const std::string& message) {
     }
 }
 
-struct Library {
+// This program or a library that it has loaded.
+struct Object {
     std::string path;
     std::uintptr_t base = 0;
     std::vector<ElfW(Phdr)> segments;
 };
 
-int find_library(dl_phdr_info* info, std::size_t, void* data) {
-    auto& library = *static_cast<Library*>(data);
-    if (info->dlpi_name == nullptr || library.path != info->dlpi_name) return 0;
-    library.base = info->dlpi_addr;
+int add_object(dl_phdr_info* info, std::size_t, void* data) {
+    Object object;
+    object.path = info->dlpi_name == nullptr || *info->dlpi_name == '\0' ? "/proc/self/exe" : info->dlpi_name;
+    if (object.path.find('/') == std::string::npos) return 0; // the kernel's vdso, which has no file
+    object.base = info->dlpi_addr;
     for (int i = 0; i < info->dlpi_phnum; ++i) {
-        if (info->dlpi_phdr[i].p_type == PT_LOAD) library.segments.push_back(info->dlpi_phdr[i]);
+        if (info->dlpi_phdr[i].p_type == PT_LOAD) object.segments.push_back(info->dlpi_phdr[i]);
     }
-    return 1;
+    static_cast<std::vector<Object>*>(data)->push_back(object);
+    return 0;
 }
 
 struct Mapping {
@@ -76,23 +79,78 @@ void test_huge_pages_offered() {
           "a size switched on is on");
 }
 
+// What the fixed segments of an object, code or constants, came to.
+struct Moves {
+    int code = 0;          // segments of code
+    int moved_code = 0;    // of these, segments that hold a whole huge page
+    int constants = 0;     // segments of constants
+    int moved = 0;         // fixed segments that hold a whole huge page
+    int kept = 0;          // fixed segments that hold none
+};
+
+// A fixed segment has left its file exactly where a whole huge page lies in
+// it, as its address and size say; everything else of the object is where the
+// loader mapped it, with the protection and the contents it had.
+Moves check_moves(const Object& object, const std::vector<Mapping>& after) {
+    Moves moves;
+    std::ifstream file(object.path, std::ios::binary);
+    const std::string content{std::istreambuf_iterator<char>(file), {}};
+    for (const auto& segment : object.segments) {
+        const auto start = object.base + segment.p_vaddr, end = start + segment.p_memsz;
+        const bool fixed = (segment.p_flags & PF_W) == 0, code = (segment.p_flags & PF_X) != 0;
+        // The dynamic loader's tables, at the start of the file, stay there.
+        const bool tables = fixed && segment.p_offset == 0 && !code;
+        const auto name = object.path + ": the segment at " + std::to_string(segment.p_vaddr);
+        const auto low = (start + huge - 1) & ~(huge - 1), high = end & ~(huge - 1);
+        const bool whole = fixed && !tables && low < high;
+        if (fixed && !tables) {
+            ++(code ? moves.code : moves.constants);
+            ++(whole ? moves.moved : moves.kept);
+            if (code && whole) ++moves.moved_code;
+        }
+        std::uintptr_t outside = 0; // bytes of the segment that have left the file
+        for (const auto& mapping : after) {
+            if (mapping.end <= start || mapping.start >= end) continue;
+            if (fixed) {
+                check(mapping.permissions == (code ? "r-xp" : "r--p"), name + " keeps its protection");
+                if (mapping.file) continue;
+                check(whole && mapping.start >= low && mapping.end <= high, name + " keeps its file outside whole pages");
+                outside += mapping.end - mapping.start;
+            } else if (mapping.start < start + segment.p_filesz) {
+                check(mapping.file, name + ", writable, keeps its file");
+            }
+        }
+        check(outside == (whole ? high - low : 0), name + (whole ? " has left its file in every whole page" : " stays in its file"));
+        if (fixed) {
+            check(content.size() >= segment.p_offset + segment.p_filesz &&
+                      std::memcmp(reinterpret_cast<const void*>(start), content.data() + segment.p_offset, segment.p_filesz) == 0,
+                  name + " holds what its file holds");
+        }
+    }
+    return moves;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
     test_huge_pages_offered();
-    Library library;
-    library.path = argv[1];
     void* loaded = ::dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (loaded == nullptr) {
         std::fprintf(stderr, "%s\n", ::dlerror());
         return 1;
     }
-    ::dl_iterate_phdr(find_library, &library);
-    check(!library.segments.empty(), "the library's segments are found");
+    std::vector<Object> objects;
+    ::dl_iterate_phdr(add_object, &objects);
+    const auto library = std::ranges::find(objects, argv[1], &Object::path);
+    if (library == objects.end() || library->segments.empty()) {
+        std::fputs("FAIL: the library's segments are found\n", stderr);
+        return 1;
+    }
+    const bool laid_out = std::strcmp(argv[2], "1") == 0;
 
-    if (std::strcmp(argv[2], "1") == 0) {
-        for (const auto& segment : library.segments) {
+    if (laid_out) {
+        for (const auto& segment : library->segments) {
             // More would cost the library's address its random bits.
             check(segment.p_align <= 4096, "a segment asks for no more than a page's alignment");
             if ((segment.p_flags & PF_W) != 0) continue;
@@ -112,35 +170,18 @@ int main(int argc, char** argv) {
         return failures == 0 ? 77 : 1;
     }
 
-    std::ifstream file(argv[1], std::ios::binary);
-    const std::string content{std::istreambuf_iterator<char>(file), {}};
-    int whole = 0;
-    for (const auto& segment : library.segments) {
-        const auto start = library.base + segment.p_vaddr, end = start + segment.p_memsz;
-        const bool fixed = (segment.p_flags & PF_W) == 0;
-        // The dynamic loader's tables, at the start of the file, stay there.
-        const bool tables = fixed && segment.p_offset == 0 && (segment.p_flags & PF_X) == 0;
-        const auto name = "the segment at " + std::to_string(segment.p_vaddr);
-        const auto low = (start + huge - 1) & ~(huge - 1), high = tables ? low : end & ~(huge - 1);
-        if (fixed && low < high) ++whole;
-        for (const auto& mapping : after) {
-            if (mapping.end <= start || mapping.start >= end) continue;
-            const bool inside = low < high && mapping.start < high && mapping.end > low;
-            if (fixed) {
-                check(mapping.permissions == ((segment.p_flags & PF_X) != 0 ? "r-xp" : "r--p"), name + " keeps its protection");
-                check(mapping.file == !inside, name + (inside ? " has left its file" : tables ? " keeps its file" : " keeps its file outside whole pages"));
-            } else if (mapping.start < library.base + segment.p_vaddr + segment.p_filesz) {
-                check(mapping.file, name + ", writable, keeps its file");
-            }
-        }
-        if (fixed) {
-            check(std::memcmp(reinterpret_cast<const void*>(start), content.data() + segment.p_offset, segment.p_filesz) == 0,
-                  name + " holds what its file holds");
-        }
+    int kept = 0;
+    for (const auto& object : objects) {
+        const auto moves = check_moves(object, after);
+        kept += moves.kept;
+        if (&object != &*library) continue;
+        // Its code is many huge pages long. Whether its constants hold one
+        // depends on what is built in, on the linker and on the address.
+        check(moves.code == 1 && moves.moved_code == 1, "the library's code has whole huge pages to move");
+        if (laid_out) check(moves.constants == 1, "the library's constants are a segment of their own");
+        std::printf("the library: %d fixed segment(s) moved, %d without a whole huge page\n", moves.moved, moves.kept);
     }
-    // Some file systems let a library start between two huge pages. The
-    // constants can then be too short to hold a whole one.
-    check(whole == 2 || (whole == 1 && library.base % huge != 0), "code and constants have whole huge pages to move");
+    check(kept > 0, "a segment without a whole huge page is among those loaded");
     if (failures == 0) std::puts("huge segments: ok");
     return failures == 0 ? 0 : 1;
 }

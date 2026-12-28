@@ -675,10 +675,11 @@ public:
                                                : static_cast<std::uint8_t>(text(source)[index]);
     }
 
-    // Makes a list's buffer large enough for `words` more words.
-    void reserve_words(Ref ref, std::size_t words) {
+    // Makes the room that append_repeated(ref, words, count) makes.
+    void reserve_run(Ref ref, std::span<const std::uint64_t> words, std::size_t count) {
         auto& item = list(ref);
-        const auto end = static_cast<std::size_t>(item.array.head.count) + words;
+        if (words.size() == 1 && !fits(words.front(), item.array.head.storage)) widen(ref);
+        const auto end = static_cast<std::size_t>(item.array.head.count) + count * words.size();
         if (end > item.capacity) grow(item, end);
     }
 

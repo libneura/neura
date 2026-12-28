@@ -355,6 +355,59 @@ NEURA_TEST(tier3_tasks, a_buffered_send_stops_at_the_heap_limit_of_tier_0) {
     if (jit::native::supported()) check(subject.machine.statistics().native.steps > 0, "the sends run in machine code");
 }
 
+// A receive of a scalar is tried in place and deoptimizes when it cannot be
+// done there. For a channel of references that would be every time, so its
+// receive runs as a helper.
+NEURA_TEST(tier3_tasks, a_channel_of_references_stays_in_native_code) {
+    if (nvm::tier_ceiling() < 2) return;
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"tickets", "buffered"}) {
+        Subject subject{image, {mode}, mode};
+        const auto unobserved = [](nvm::RunLimits& limits) { limits.observer = nullptr; };
+        for (int run = 0; run < 3; ++run) subject.compare("run " + std::to_string(run), unobserved);
+        subject.compare_heap("whole", unobserved);
+        const auto interpreted = subject.interpreter.statistics().native;
+        check(interpreted.steps > 0 && interpreted.state_traps == 0, mode + ": no operation is refused on the IR interpreter");
+        if (!jit::native::supported()) continue;
+        const auto compiled = subject.machine.statistics().native;
+        check(compiled.steps > 0 && compiled.state_traps == 0, mode + ": no operation is refused in machine code");
+    }
+}
+
+// The program interpreter does the same operations itself in a run without
+// tier 3.
+NEURA_TEST(tier3_tasks, the_program_interpreter_runs_plain_task_operations) {
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"buffered", "tickets", "filled", "channels", "rendezvous", "refill", "cancel",
+                                   "cancel-send", "cancel-receive", "close-send", "close-receive"}) {
+        nvm::TierCache cache{image, native_options(Tier3::Off)};
+        for (const auto quantum : {1ULL, 2ULL, 3ULL, 7ULL, 32ULL, 1'024ULL}) {
+            const auto run = [&](nvm::TierCache* tiers, std::uint64_t steps) {
+                return run_tasks(image, tiers, {mode}, [&](nvm::RunLimits& limits) {
+                    limits.observer = nullptr;
+                    limits.task_quantum = quantum;
+                    limits.max_steps = steps;
+                }).captured;
+            };
+            const auto whole = run(nullptr, 20'000'000).result.steps;
+            for (const auto steps : sample(1, whole + 1, 60)) {
+                const auto name = mode + " with quantum " + std::to_string(quantum) + " and " + std::to_string(steps) + " steps";
+                const auto expected = run(nullptr, steps), actual = run(&cache, steps);
+                check_same_run(actual.result, expected.result, name);
+                check_equal(describe_trap(actual.result, image), describe_trap(expected.result, image), name + ": the ending");
+                check_equal(actual.result.peak_heap_cells, expected.result.peak_heap_cells, name + ": peak cells");
+                check_equal(actual.result.peak_queued_messages, expected.result.peak_queued_messages, name + ": peak messages");
+                check_equal(actual.output, expected.output, name + ": output");
+            }
+        }
+        if (nvm::tier_ceiling() < 2) continue;
+        const auto statistics = cache.statistics();
+        check(statistics.region_counts.program_steps > 0, mode + ": blocks ran in function programs");
+        check(statistics.native.steps == 0, mode + ": no block ran in tier 3");
+        if (mode == "buffered") check(statistics.region_counts.state_traps == 0, "no operation is refused");
+    }
+}
+
 NEURA_TEST(tier3_tasks, waking_a_channel_peer_keeps_fifo_order_and_the_remaining_quantum) {
     const auto image = native_tasks(environment);
     for (const std::string mode : {"rendezvous", "refill", "cancel-send",

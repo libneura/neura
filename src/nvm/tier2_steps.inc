@@ -782,15 +782,26 @@
                 break;
             }
             case tier2::Code::State: {
-                // Task operations are inline only in tier 3.
-                if (program->exits[op.index]->kind == nvr::ExitKind::Scheduler) {
-                    return end(op.block, true, region_counts_.exits);
-                }
+                const auto& exit = *program->exits[op.index];
                 auto& arguments = region_arguments_;
                 arguments.clear();
                 for (unsigned i = 0; i < op.width; ++i) arguments.push_back(reg(program->operands[op.other + i]));
                 try {
-                    const auto result = state(*program->exits[op.index], arguments);
+                    std::uint64_t result = 0;
+                    if (exit.kind != nvr::ExitKind::Scheduler) {
+                        result = state(exit, arguments);
+                    } else {
+                        // Without a poll or a task switch, or not at all
+                        // (tier3_task_operation).
+#ifndef NEURA_WASM_RUNTIME
+                        if (exit.scheduler == nvr::SchedulerOp::Take) {
+                            arguments.push_back(image_.functions[program->function].frame_types[exit.result_slot]);
+                        }
+                        const auto count = static_cast<std::uint32_t>(arguments.size());
+                        if (tier3_task_operation(exit, arguments.data(), count, &result) != tier3::Status::Ok)
+#endif
+                            return end(op.block, true, region_counts_.state_traps);
+                    }
                     if (op.dst != nvr::absent) reg(op.dst) = result;
                 } catch (const Fault&) {
                     return end(op.block, true, region_counts_.state_traps);

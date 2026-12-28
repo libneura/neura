@@ -259,7 +259,7 @@
     tier3::Status tier3_task_operation(const nvr::Exit& exit, const std::uint64_t* arguments,
                                        std::uint32_t count, std::uint64_t* result) {
         using Status = tier3::Status;
-        if (!tier3_tasks_ || !scheduler_ || !frames_.hooks.empty()) return Status::Fault;
+        if (!scheduler_ || !frames_.hooks.empty()) return Status::Fault;
         auto& task = current_task();
         switch (exit.scheduler) {
         case nvr::SchedulerOp::TaskCancelled:

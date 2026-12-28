@@ -113,6 +113,29 @@ const receive_all = func(incoming: channels.Receiver<int>, count: int) -> int {
     return total;
 };
 
+.Immutable
+let Ticket = class (
+    export last value: int;
+    export const init = func(number: int) { value = number; };
+);
+
+const send_tickets = func(out: channels.Sender<Ticket>, count: int) -> void {
+    for (let i: int = 0; i < count; i++) {
+        out.send(new Ticket(twice(i)));
+    }
+};
+
+const receive_tickets = func(incoming: channels.Receiver<Ticket>, count: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < count; i++) {
+        match (incoming.receive()) {
+            channels.Received.Value(ticket) => { total = total + mix(ticket.value); },
+            _ => { total = total - 1; },
+        }
+    }
+    return total;
+};
+
 const run_mode = func(mode: string) -> int {
     let answer = 0;
     if (mode == "loops") {
@@ -165,6 +188,13 @@ const run_mode = func(mode: string) -> int {
         for (let i: int = 0; i < 12; i++) {
             send_all(out, 2);
             answer = answer + receive_all(incoming, 2);
+        }
+        closer.close();
+    } else if (mode == "tickets") {
+        let (out, incoming, closer) = channels.open<Ticket>(8);
+        for (let i: int = 0; i < 12; i++) {
+            send_tickets(out, 8);
+            answer = answer + receive_tickets(incoming, 8);
         }
         closer.close();
     } else if (mode == "filled") {

@@ -5247,10 +5247,18 @@ private:
             return;
         }
         case Opcode::AddWrapping:
-        case Opcode::SubtractWrapping:
-            alu_b(in.op == Opcode::AddWrapping ? Alu::add : Alu::sub, w <= 32 ? S32 : S64, d, o, step);
+        case Opcode::SubtractWrapping: {
+            const auto op = in.op == Opcode::AddWrapping ? Alu::add : Alu::sub;
+            // The destination starts with a. A narrow write leaves the
+            // zero bits above it alone and discards any carry or borrow.
+            if (fits && (w == 8 || w == 16)) {
+                alu_b(op, w == 8 ? S8 : S16, d, o, step);
+                return;
+            }
+            alu_b(op, w <= 32 ? S32 : S64, d, o, step);
             if (w != 32) mask(d, w);
             return;
+        }
         case Opcode::Negate:
             if (!signed_op) {
                 a_.test(S64, o.a, o.a);

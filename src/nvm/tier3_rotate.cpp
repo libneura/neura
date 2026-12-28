@@ -984,6 +984,7 @@ bool join_ranges(Function& f, Counts& counts) {
 
             // On the in-range edge of an unsigned test x >= lo, so
             // the difference we just made is also the checked x - lo.
+            // Range analysis may already have made it wrapping.
             // Follow jumps through edge blocks, stopping at any join,
             // entry or branch. The other edge may still have to trap.
             const auto& block = f.blocks[b];
@@ -996,11 +997,12 @@ bool join_ranges(Function& f, Counts& counts) {
                 if (next.preds.size() != 1 || next.entry != none) break;
                 for (const auto reader : next.insts) {
                     const auto& sub = f.insts[reader];
-                    if (sub.op != Op::Lift || sub.lifted.op != Opcode::Subtract || sub.lifted.is_signed ||
-                        sub.lifted.format != lift::FloatType::None || sub.lifted.width != w || sub.type != constant.type ||
-                        sub.operands[0] != first->value || !is_const(sub.operands[1]) ||
-                        f.insts[sub.operands[1]].imm != *low || sub.flags != Checked) continue;
-                    offsets.emplace_back(reader, offset);
+                    if (sub.op != Op::Lift || sub.lifted.is_signed || sub.lifted.format != lift::FloatType::None ||
+                        sub.lifted.width != w || sub.type != constant.type || sub.operands[0] != first->value ||
+                        !is_const(sub.operands[1]) || f.insts[sub.operands[1]].imm != *low) continue;
+                    const bool checked = sub.lifted.op == Opcode::Subtract && sub.flags == Checked;
+                    const bool wrapping = sub.lifted.op == Opcode::SubtractWrapping && sub.flags == 0 && sub.state == none;
+                    if (checked || wrapping) offsets.emplace_back(reader, offset);
                 }
                 if (next.succs.size() != 1) break;
                 inside = next.succs.front();

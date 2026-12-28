@@ -145,7 +145,12 @@ export let HashCore = module (
         /// the dead entries before it leave the dense lists. Returns the new
         /// `used` so the owner can shorten its lists.
         export let release = func(entry: int) -> int {
-            index[slot_of(entry)] = Tombstone;
+            // Most entries are in their home slot, which needs no walk.
+            let slot = (hashes[entry] & (mask as uint32)) as int;
+            if (index[slot] != entry) {
+                slot = slot_of(entry);
+            }
+            index[slot] = Tombstone;
             tombstones += 1;
             live[entry] = false;
             count -= 1;

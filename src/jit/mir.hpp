@@ -107,11 +107,12 @@ struct Phi {
 };
 
 // Blocks are given in their final layout order (reverse postorder, loops
-// contiguous, cold blocks last). The entry blocks are the blocks without
+// contiguous, a loop's cold blocks last). The entry blocks are the blocks without
 // predecessors, and they come first. The allocator rejects a function with a
 // critical edge (from a block with several successors to a block with several
 // predecessors), an irreducible loop or a block no entry reaches. It finds the
-// loops itself, so it reads neither `loop_depth` nor `cold`.
+// loops itself, so it does not read `loop_depth`. `cold` only says where spill
+// code costs little.
 struct Block {
     std::vector<Phi> phis;
     std::vector<Inst> insts;

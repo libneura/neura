@@ -317,7 +317,8 @@ bool needs_state(const Inst& in) {
 
 // An op that changes state outside the SSA values.
 bool effect(const Inst& in) {
-    if (heap_write(in.op) || in.op == Op::TextRun) return true;
+    // A TextRun without a list only reads.
+    if (heap_write(in.op) || (in.op == Op::TextRun && in.count != 1)) return true;
     switch (in.op) {
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
@@ -351,10 +352,6 @@ bool commits(const Inst& in) {
 bool safepoint(const Inst& in) {
     return in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || fast_path(in.op);
 }
-
-// An op that may move the elements of a collection and is no safepoint. A
-// TextRun without a list only counts.
-bool moves_elements(const Inst& in) { return in.op == Op::Widen || (in.op == Op::TextRun && in.count != 1); }
 
 const char* name_of(Op op) {
     static const char* names[] = {"const",     "runconst", "entryload", "entryflag", "entrycounter", "phi",
@@ -2210,6 +2207,7 @@ private:
         if (cycle) fail("V8", "a cycle of the control-flow graph has no Budget");
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!reachable(b)) continue;
+            std::uint64_t room = 0;
             for (const auto id : f_.blocks[b].insts) {
                 const auto& in = f_.insts[id];
                 const auto short_of = [&](std::uint64_t p) {
@@ -2217,6 +2215,14 @@ private:
                 };
                 if (((tasks && in.op == Op::TextKernel) || in.op == Op::TextRun) && short_of(in.aux)) {
                     fail("V8", at(id) + " covers less than the longest run to the next Budget");
+                }
+                if (in.op == Op::Budget) room = in.imm;
+                if (in.op == Op::TextRun && in.count == 1) {
+                    // It makes a turn wherever its bounds are right.
+                    const auto needed = in.aux + turn_room(run_charge(in.imm), tasks);
+                    if (tasks ? packed::larger(room, needed) != room : room < needed) {
+                        fail("V8", at(id) + " may have no room for a turn");
+                    }
                 }
                 if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && short_of(in.imm)) {
                     fail("V8", at(id) + " covers " + std::to_string(in.imm) + " blocks, the longest run to the next Budget is " +

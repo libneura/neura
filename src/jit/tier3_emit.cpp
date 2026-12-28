@@ -4750,66 +4750,39 @@ private:
         });
     }
 
-    // What the turns of a sum_run compute, a few in place and many by the
-    // executor's text_sum, which takes several bytes at a time.
+    // What the turns of a sum_run compute, by the executor's text_sum. It
+    // takes no register of its own, which the values that live across it
+    // would have to leave for memory on every path.
     void text_sum(const mir::InstAllocation& ia, const Step& step) {
         const auto run = gpr(ia.uses[0]);
         const auto i = gpr(ia.uses[1]);
         const auto text = gpr(ia.uses[2]);
         const auto before = gpr(ia.uses[3]);
         const auto d = gpr(ia.defs[0]);
-        const Gpr h{ia.temps_gpr.at(0)}, p{ia.temps_gpr.at(1)}, last{ia.temps_gpr.at(2)};
-        const auto part = t3::sum_part(step.imm);
-        const auto many = a_.label();
-        const auto loop = a_.label();
+        const auto made = a_.label();
         const auto done = a_.label();
-        a_.mov(S64, h, before);
-        a_.mov(S32, last, run);
-        a_.alu(Alu::sub, S32, last, i);
-        a_.jcc(Cond::e, done);
-        a_.mov(S32, p, i);
-        a_.alu(Alu::add, S64, p, Mem::at(text, static_cast<std::int32_t>(H::data_offset())));
-        a_.alu(Alu::cmp, S32, last, Imm32{part == t3::SumPart::Sum ? 16 : 0});
-        a_.jcc(Cond::a, many);
-        cold_.push_back([this, many, done, h, p, last, spec = step.imm] {
-            a_.bind(many);
-            preserving_registers([&](std::uint32_t) {
-                // Through the stack: any of them may be another's register.
-                a_.push(p);
-                a_.push(last);
-                a_.push(h);
-                a_.pop(x64::rdx);
-                a_.pop(x64::rsi);
-                a_.pop(x64::rdi);
-                a_.mov_constant(x64::rcx, spec);
-                a_.call(Mem::at(context, offsetof(t3::Context, sum_text)));
-            });
-            a_.mov(S64, h, scratch);
-            a_.jmp(done);
+        a_.alu(Alu::cmp, S32, run, i);
+        a_.jcc(Cond::ne, made);
+        if (d != before) a_.mov(S64, d, before);
+        a_.jmp(done);
+        a_.bind(made);
+        preserving_registers([&](std::uint32_t) {
+            // Through the stack: any of them may be another's register.
+            a_.mov(S32, scratch, i);
+            a_.alu(Alu::add, S64, scratch, Mem::at(text, static_cast<std::int32_t>(H::data_offset())));
+            a_.push(scratch);
+            a_.mov(S32, scratch, run);
+            a_.alu(Alu::sub, S32, scratch, i);
+            a_.push(scratch);
+            a_.push(before);
+            a_.pop(x64::rdx);
+            a_.pop(x64::rsi);
+            a_.pop(x64::rdi);
+            a_.mov_constant(x64::rcx, step.imm);
+            a_.call(Mem::at(context, offsetof(t3::Context, sum_text)));
         });
-        if (part == t3::SumPart::Sum) {
-            // The mask can wait to the end: it takes the sum modulo a power of
-            // two.
-            a_.alu(Alu::add, S64, last, p);
-            a_.bind(loop);
-            a_.imul(S64, h, h, imm32(t3::sum_factor(step.imm)));
-            a_.movzx(S32, scratch, S8, Mem::at(p));
-            a_.alu(Alu::add, S64, h, scratch);
-            a_.alu(Alu::add, S64, p, Imm32{1});
-            a_.alu(Alu::cmp, S64, p, last);
-            a_.jcc(Cond::ne, loop);
-            const auto mask = t3::sum_mask(step.imm);
-            if (mask == 0xFFFFFFFFU) {
-                a_.mov(S32, h, h);
-            } else if (mask <= 0x7FFFFFFFU) {
-                a_.alu(Alu::and_, S32, h, imm32(mask));
-            } else {
-                a_.mov_constant(scratch, mask);
-                a_.alu(Alu::and_, S64, h, scratch);
-            }
-        }
+        a_.mov(S64, d, scratch);
         a_.bind(done);
-        a_.mov(S64, d, h);
     }
 
     // ---- lifted operations ------------------------------------------------------

@@ -904,16 +904,17 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
 NEURA_TEST(tier3, sums_of_a_texts_bytes_are_those_of_the_reference) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "text-sums.nra"});
     const std::vector<std::vector<std::string>> cases{
-        {"lengths", "60"},  {"others", "40"},   {"outside", "3"},  {"overflow", "3"}, {"wide-overflow", "3"}, {"narrowed", "1"},
+        {"lengths", "60"},  {"others", "40"},   {"outside", "3"},  {"outside", "12"},  {"overflow", "3"},  {"overflow", "12"}, {"wide-overflow", "3"}, {"narrowed", "1"},
         {"edges", "0"},     {"edges", "1"},     {"edges", "2"},     {"edges", "3"},
-        {"narrowed", "2"},  {"narrowed", "3"},  {"narrowed", "4"},  {"narrowed", "5"},  {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},        {"long", "50"}};
+        {"narrowed", "2"},  {"narrowed", "3"},  {"narrowed", "4"},  {"narrowed", "5"},  {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},        {"long", "50"},
+        {"border", "60"},   {"far", "0"},       {"far", "1"},       {"far", "2"}};
     in_each_mode([&] {
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : cases) {
             const auto reference = same_as_tier_0(image, cache, mode + ": " + arguments[0] + " " + arguments[1], arguments);
             const bool traps = arguments[0] != "lengths" && arguments[0] != "others" && arguments[0] != "outside" &&
-                               arguments[0] != "long";
+                               arguments[0] != "long" && arguments[0] != "border";
             check_equal(reference.result.completed, !traps, mode + ": " + arguments[0] + ": completed");
         }
         for (const auto& [reason, count] : cache.statistics().jit_failures) {
@@ -922,6 +923,45 @@ NEURA_TEST(tier3, sums_of_a_texts_bytes_are_those_of_the_reference) {
         if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
         for (const auto* ir : native_functions(image, cache)) {
             for (const auto& violation : t3::verify(image, *ir)) check(false, mode + ": " + violation);
+        }
+        // The run stands beside the loop, whose own turns pass neither it nor
+        // the test before it.
+        for (const auto* ir : native_functions(image, cache)) {
+            for (std::uint32_t b = 0; b < ir->blocks.size(); ++b) {
+                const auto& block = ir->blocks[b];
+                if (std::none_of(block.insts.begin(), block.insts.end(),
+                                 [&](std::uint32_t id) { return ir->insts[id].op == t3::Op::TextSum; })) {
+                    continue;
+                }
+                check(block.cold, mode + ": a sum is not in the loop's way");
+                // Up from the run to the block that branches to it, past the
+                // preheader its own loop may have and not along its back
+                // edge. The other branch goes down to the loop.
+                auto way = b;
+                auto bounds = b;
+                for (const auto pred : block.preds) {
+                    way = b;
+                    bounds = pred;
+                    while (bounds != b && ir->blocks[bounds].succs.size() == 1) {
+                        way = bounds;
+                        bounds = ir->blocks[bounds].preds.at(0);
+                    }
+                    if (bounds != b) break;
+                }
+                const auto& ways = ir->blocks[bounds].succs;
+                const auto test = ir->blocks[bounds].preds.at(0);
+                const auto other = ways.at(0) == way ? ways.at(1) : ways.at(0);
+                // 1: on the path to the block looked at, 2: left for good.
+                std::map<std::uint32_t, int> seen{{test, 2}};
+                const std::function<bool(std::uint32_t)> turns = [&](std::uint32_t at) {
+                    if (const auto [entry, first] = seen.emplace(at, 1); !first) return entry->second == 1;
+                    const auto& next = ir->blocks[at].succs;
+                    if (std::any_of(next.begin(), next.end(), turns)) return true;
+                    seen[at] = 2;
+                    return false;
+                };
+                check(turns(other), mode + ": a turn does not pass the test for a sum");
+            }
         }
         const auto found = copying_functions(image, cache);
         for (const auto* name : {"checksum", "parts", "widest", "unsigned", "narrow", "large_factor"}) {
@@ -942,7 +982,8 @@ NEURA_TEST(tier3, sums_of_a_texts_bytes_stop_where_the_reference_does_at_every_l
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"lengths", "1"}, {"outside", "-15"}, {"overflow", "0"}, {"narrowed", "5"}, {"beyond", "3"}, {"before", "2"}}) {
+                 {"lengths", "1"}, {"outside", "-15"}, {"overflow", "0"}, {"narrowed", "5"}, {"beyond", "3"}, {"before", "2"},
+                 {"border", "26"}, {"far", "0"}}) {
             for (int warm = 0; warm < 3; ++warm) same_as_tier_0(image, cache, arguments[0], arguments);
             const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
             for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; ++limit) {
@@ -1607,7 +1648,14 @@ NEURA_TEST(tier3, the_verifier_rejects_a_sum_that_is_not_one) {
         rejects("V2", "a mask of all bits", spec(1, 64, t3::SumPart::Sum));
         rejects("V2", "a product past 64 bits", spec(0x7FFFFFFF, 34, t3::SumPart::Sum));
         rejects("V2", "another part", spec(31, 30, static_cast<t3::SumPart>(4)));
-        rejects("V8", "a run that keeps no room for the checks after it", [&](t3::Function& f) { f.insts[run].aux = 0; });
+        rejects("V8", "a run that may have no room for a turn", [&](t3::Function& f) {
+            for (auto& block : f.blocks) {
+                if (std::find(block.insts.begin(), block.insts.end(), run) == block.insts.end()) continue;
+                for (const auto id : block.insts) {
+                    if (f.insts[id].op == t3::Op::Budget) --f.insts[id].imm;
+                }
+            }
+        });
         rejects("V12", "a text without its check", [&](t3::Function& f) {
             const auto text = f.extras[f.insts[run].extra];
             for (auto& in : f.insts) {

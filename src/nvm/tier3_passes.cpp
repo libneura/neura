@@ -134,10 +134,11 @@ bool is_effect(const Inst& in) {
     case Op::Widen:
     case Op::AllocObject:
     case Op::Append:
-    case Op::TextRun:
     case Op::FrameEnter:
     case Op::FrameLeave:
     case Op::FastOp: return true;
+    // Without a list it only reads.
+    case Op::TextRun: return in.count != 1;
     case Op::StateCall: return (in.flags & CheckReference) == 0;
     case Op::WriteBack:
     case Op::Helper:
@@ -374,6 +375,19 @@ void drop_call_cells(Function& f) {
     }
 }
 
+void leave_room_for_turns(Function& f) {
+    for (auto& block : f.blocks) {
+        std::uint32_t before = none;
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (in.op == Op::Budget) before = id;
+            else if (in.op == Op::TextRun && in.count == 1 && before != none) {
+                f.insts[before].imm += turn_room(run_charge(in.imm), task_variant(f.variant));
+            }
+        }
+    }
+}
+
 void compute_budgets(Function& f) {
     const bool tasks = task_variant(f.variant);
     const auto n = f.blocks.size();
@@ -429,6 +443,7 @@ void compute_budgets(Function& f) {
             }
         }
     }
+    leave_room_for_turns(f);
     // A LoopBound (tier3_chunk.cpp): the P of its block's Budget, and the
     // power of two that the run of one turn of its loop fits in.
     for (std::uint32_t b = 0; b < n; ++b) {

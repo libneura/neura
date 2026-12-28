@@ -340,7 +340,7 @@ let Tier3TextSums = module:program.Entry (
             last text = cut(0, length);
             total = (total * 13 + too_wide(1, text) % 1000003 + holes_in_mask(1, text)) & Mask30;
             total = (total * 13 + remainders(1, text) + mixed(1, text)) & Mask30;
-            total = (total * 13 + two_sums(1, text) + other_length(1, text, text)) & Mask30;
+            total = (total * 13 + two_sums(1, text) + other_length(1, cut(0, length + 7), text)) & Mask30;
             total = (total * 13 + by_twos(1, text) + one_ahead(1, text) + all_but_one(1, text) + largest(1, text) + effects(text)) & Mask30;
             total = (total * 13 + counted(1, text, 0) + index_narrowed(1, text)) & Mask30;
             total = (total * 13 + other_mask(1, text)) & Mask30;
@@ -437,7 +437,36 @@ let Tier3TextSums = module:program.Entry (
         for (let round = 0; round < 6; round++) {
             total += parts(1, Letters, 0, 20) & Mask30;
         }
-        return total + parts(1, Letters, 0 - length, 20);
+        return total + parts(1, Letters, 0 - length, 30);
+    };
+
+    // Texts with a few bytes less and more than the run is made for.
+    let border = func(longest: int32) -> int64 {
+        let total: int64 = 0;
+        for (let length = 21; length <= longest; length++) {
+            last text = cut(0, length);
+            total = (total * 7 + checksum(1, text)) & Mask30;
+            total = (total * 7 + (parts(1, text, 1, text.byte_length) & Mask30)) & Mask30;
+        }
+        return total;
+    };
+
+    // The distance to the end does not fit its type, or the start is far
+    // outside: no turn, or a trap in the first.
+    let far = func(which: int32) -> int64 {
+        let total: int64 = 0;
+        for (let round = 0; round < 6; round++) {
+            total += parts(1, Letters, 0, 40) & Mask30;
+            total += parts(1, Letters, 2147483000, -2147483000) & Mask30;
+            total += parts(1, Letters, 40, 0) & Mask30;
+        }
+        if (which == 0) {
+            return total + parts(1, Letters, -2147483000, 2147483000);
+        }
+        if (which == 1) {
+            return total + parts(1, Letters, -2147483000, 40);
+        }
+        return total + parts(1, Letters, 2147483000, 2147483640);
     };
 
     let long = func(length: int32) -> int64 {
@@ -471,6 +500,10 @@ let Tier3TextSums = module:program.Entry (
             total = beyond(length);
         } else if (mode == "before") {
             total = before(length);
+        } else if (mode == "border") {
+            total = border(length);
+        } else if (mode == "far") {
+            total = far(length);
         } else {
             total = long(length);
         }

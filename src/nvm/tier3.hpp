@@ -260,7 +260,9 @@ enum class Op : std::uint8_t {
     // Without a list (one extra, the text), the loop sums the bytes up
     // (docs/runtime/NVM.md, "Sums of a text's bytes"): the run changes
     // nothing but the count, and may make fewer turns than there are, as
-    // the room allows. TextSum has what they compute.
+    // the room allows. It stands in a loop of its own beside the program's,
+    // behind a Budget that has room for a turn. TextSum has what they
+    // compute.
     TextRun,
     // C after the TextRun operands[1] of index operands[2]: operands[0] plus
     // the charge of its turns. imm as the TextRun's.
@@ -564,6 +566,12 @@ constexpr std::uint64_t run(std::uint64_t first, std::uint64_t rest) {
 }
 static_assert(chain_steps + kernel_steps + 2 * run_steps < guard);
 } // namespace packed
+
+// What the Budget before a TextRun without a list asks for beside its P: a turn, which polls
+// at most once.
+constexpr std::uint64_t turn_room(std::uint64_t charge, bool tasks) {
+    return (std::uint64_t{1} << turn_shift(tasks ? packed::steps(charge) : charge)) + (tasks ? packed::poll : 0);
+}
 
 constexpr bool concurrent_variant(Variant variant) {
     return variant == Variant::Concurrent || variant == Variant::ConcurrentSparse;

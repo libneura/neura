@@ -776,12 +776,13 @@ private:
         }
         case Op::Lift: return lifted(in, node);
         case Op::TextRun: {
-            // The index, or one after it up to the end.
+            // The index, or one after it up to the end, both as signed: the
+            // run makes no turn from a negative index or to a negative end.
             const auto index = operand(in.operands[2], node);
             const auto end = operand(in.operands[3], node);
             if (index.bottom || end.bottom) return index.bottom ? index : end;
             if (declared_width(f_, in.operands[2]) != w || declared_width(f_, in.operands[3]) != w) return top(w);
-            return meet(join(index, end), top(w), w);
+            return meet(join(index, end), from_s(w, index.s.lo, std::max(index.s.hi, end.s.hi)), w);
         }
         default: return top(w);
         }

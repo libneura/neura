@@ -1633,6 +1633,55 @@ bool elide_fresh_ref_writes(Function& f, Counts& counts) {
 
 // --- Dead code -------------------------------------------------------------------------------------------
 
+// 2 * x is x + x, and x / 2^k is x * 2^-k while 2^-k is a normal number: each
+// pair is one real value, rounded once, and a NaN or an infinity in x comes out
+// the same. An addition is done sooner than a product, a product than a
+// quotient.
+bool simplify_float_scales(Function& f, Counts& counts) {
+    bool any = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (std::size_t at = 0; at < f.blocks[b].insts.size(); ++at) {
+            const auto id = f.blocks[b].insts[at];
+            auto& in = f.insts[id];
+            if (in.op != Op::Lift || (in.flags & Checked) != 0) continue;
+            const bool product = in.lifted.op == lift::Opcode::FloatMultiply;
+            if (!product && in.lifted.op != lift::Opcode::FloatDivide) continue;
+            const bool wide = in.lifted.format == lift::FloatType::Binary64;
+            if (!wide && in.lifted.format != lift::FloatType::Binary32) continue;
+            const unsigned fraction = wide ? 52 : 23;
+            const std::uint64_t bias = wide ? 1023 : 127;
+            // The biased exponent of a constant that is a power of two, 0 for others.
+            const auto power = [&](std::uint32_t v) -> std::uint64_t {
+                if (!is_const(f, v)) return 0;
+                const auto bits = f.insts[v].imm & lift::mask_of(wide ? 64 : 32);
+                const auto exponent = bits >> fraction;
+                return (bits & lift::mask_of(fraction)) == 0 && exponent <= 2 * bias ? exponent : 0;
+            };
+            if (product) {
+                const unsigned side = power(in.operands[1]) == bias + 1 ? 0 : power(in.operands[0]) == bias + 1 ? 1 : 2;
+                if (side == 2) continue;
+                in.lifted.op = lift::Opcode::FloatAdd;
+                in.operands[1 - side] = in.operands[side];
+                ++counts["strength.float_double"];
+                any = true;
+                continue;
+            }
+            const auto exponent = power(in.operands[1]);
+            if (exponent == 0 || exponent == 2 * bias) continue;
+            Inst inverse = f.insts[in.operands[1]];
+            inverse.imm = (2 * bias - exponent) << fraction;
+            in.lifted.op = lift::Opcode::FloatMultiply;
+            in.operands[1] = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(inverse));
+            f.blocks[b].insts.insert(f.blocks[b].insts.begin() + static_cast<std::ptrdiff_t>(at), f.insts[id].operands[1]);
+            ++at;
+            ++counts["strength.float_quotient"];
+            any = true;
+        }
+    }
+    return any;
+}
+
 void forget_lengths(Function& f) {
     for (auto& in : f.insts) {
         if ((in.flags & BoundsProven) != 0) in.guard = none;
@@ -1735,7 +1784,10 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         check(name);
     };
     const bool has_soft_cells = image_uses_soft_cells(image);
-    run("fold and propagate", [&] { simplify(f, counts); });
+    run("fold and propagate", [&] {
+        simplify(f, counts);
+        simplify_float_scales(f, counts);
+    });
     run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
     // Fewer blocks for the passes after this.
     if (merge_blocks(f, counts)) run("block merging", [] {});

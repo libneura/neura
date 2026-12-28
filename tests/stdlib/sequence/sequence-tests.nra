@@ -305,8 +305,80 @@ let SequenceTests = module (
         let third: List<Iterator<(int, int)>> = new;
         test.assert_equal_string("[3:102]", taken_between_with(asking(third).flat_map<int>(func(v) => if (v == 2) new List<int>() else new([v])), third));
         let skipping = func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.skip_while(func(v) => v < 4);
-        test.assert_equal_string("[4, end]", run(skipping, false, true, 9));
-        test.assert_equal_string("[inner 4, end]", run(skipping, true, true, 9));
+        // The question at 3 finds 4, which ends the skipping. Then 3 arrives,
+        // after its end, and is given out: elements count in their order of
+        // arrival, as for windowed.
+        test.assert_equal_string("[4, 3, end]", run(skipping, false, true, 9));
+        test.assert_equal_string("[inner 4, 3, end]", run(skipping, true, true, 9));
+    };
+
+    // skip_while with a callback in front of it that asks its iterator, at each
+    // element with a bit in `asking`: what is given out is skip_while of the
+    // elements in the order in which they arrive. So none is lost or given
+    // twice, and while the skipping goes on the predicate sees each.
+    export let test_skip_while_asked_from_in_front = func() -> void {
+        let run = func(size: int, asking: int, kept: int) -> void {
+            let holder: List<Iterator<int>> = new;
+            let arrived: List<int> = new;
+            let result: List<int> = new;
+            let items = sequence.range(0, size).peek(new func(v: int) {
+                if (((asking >> v) & 1) == 1) {
+                    holder[0].has_next();
+                }
+                arrived.append(v);
+            }).skip_while(new func(v: int) -> bool => ((kept >> v) & 1) == 0).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next());
+            }
+            let expected: List<int> = new;
+            for (let v in arrived) {
+                if (expected.length > 0 || ((kept >> v) & 1) == 1) {
+                    expected.append(v);
+                }
+            }
+            test.assert_equal_string(expected.to_string(), result.to_string());
+        };
+        for (let asking = 0; asking < 32; asking++) {
+            for (let kept = 0; kept < 32; kept++) {
+                run(5, asking, kept);
+            }
+        }
+    };
+
+    // The same questions from the predicate itself. An element it is deciding
+    // on comes after those that its question found, so only which elements are
+    // given out is compared: those that the predicate refused, and those that
+    // it was not asked about because it had refused one before.
+    export let test_skip_while_asked_from_its_predicate = func() -> void {
+        let run = func(size: int, asking: int, kept: int) -> void {
+            let holder: List<Iterator<int>> = new;
+            let result: List<int> = new;
+            let tested = cell.of<int>(0);
+            let items = sequence.range(0, size).skip_while(new func(v: int) -> bool {
+                tested.value = tested.value | (1 << v);
+                if (((asking >> v) & 1) == 1) {
+                    holder[0].has_next();
+                }
+                return ((kept >> v) & 1) == 0;
+            }).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next());
+            }
+            let given = 0;
+            for (let v in result) {
+                given += 1 << v;
+            }
+            let all = (1 << size) - 1;
+            let refused = tested.value & kept;
+            test.assert_equal(if (refused == 0) 0 else refused | (all & ~tested.value), given);
+        };
+        for (let asking = 0; asking < 32; asking++) {
+            for (let kept = 0; kept < 32; kept++) {
+                run(5, asking, kept);
+            }
+        }
     };
 
     // A callback in front of windowed asks its iterator for elements while a

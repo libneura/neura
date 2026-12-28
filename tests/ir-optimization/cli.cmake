@@ -309,6 +309,21 @@ compare_builds("${programs}/traps.nra" a "a,b" "a,b,c" "a,b,c,d,e,f" "a,b,c,d,e,
 compare_builds("${programs}/formatting.nra" - order absent dropped later many widths place trap first invalid
                missing precise character)
 compare_builds("${programs}/formatting-tasks.nra" -)
+compare_builds("${programs}/formatting-output.nra" plain fields results alone invalid trap)
+# Output that cannot be written traps in both builds, at the same place.
+if(EXISTS /dev/full)
+    set(stem "${TEST_DIR}/run-programs-formatting-output")
+    foreach(build IN ITEMS "" "-unoptimized")
+        execute_process(COMMAND "${NEURA}" run "${stem}${build}.nvr" -- alone
+            RESULT_VARIABLE full_status OUTPUT_FILE /dev/full ERROR_VARIABLE full_stderr)
+        # A function's number belongs to its image.
+        string(REGEX REPLACE "^.*(trap: .*) in function [0-9]+ block [0-9]+( at [^\n]*).*$" "\\1\\2" full_trap "${full_stderr}")
+        set(full_result${build} "${full_status} ${full_trap}")
+    endforeach()
+    if(NOT "${full_result}" STREQUAL "${full_result-unoptimized}" OR NOT "${full_result}" MATCHES "console write failed at std/")
+        message(FATAL_ERROR "The builds differ when output cannot be written:\n${full_result}\n${full_result-unoptimized}")
+    endif()
+endif()
 compare_builds("${programs}/formatting-cells.nra" - a)
 compare_builds("${programs}/formatting-shared.nra" - a)
 file(MAKE_DIRECTORY "${TEST_DIR}/patterns")

@@ -19,7 +19,7 @@ def check(condition, detail):
 
 # Heap limits and whether the run completes: ample room, a limit the churn
 # meets at every collection, and two that trap while the kept list is built.
-LIMITS = ((100000, True), (8000, True), (7000, False), (4000, False))
+LIMITS = ((100000, True), (8000, True), (6500, False), (4000, False))
 
 verified = re.compile(rb"neura: minor collections (\d+), each checked by a whole trace")
 

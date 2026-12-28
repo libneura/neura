@@ -166,15 +166,41 @@ public:
             const bool in_module = program.symbols[owner].kind == SymbolKind::Module;
             if (path == "std/io/internal/formatting.nra" && in_module) {
                 functions_.emplace(symbol.name, id);
+            } else if (path == "std/io/console.nra" && in_module && symbol.name != "vformat" && symbol.name != "format") {
+                console_.emplace(symbol.name, id);
             } else if ((path == "std/io/console.nra" && (symbol.name == "vformat" || symbol.name == "format")) ||
                        (path == "std/core/string.nra" &&
                         (symbol.name == "formatted" || symbol.name == "vformatted"))) {
-                if (symbol.parameters.size() == 2 && symbol.type == string_type) formatters_.insert(id);
+                if (symbol.parameters.size() == 2 && symbol.type == string_type) formatters_.emplace(id, Output{});
+            }
+        }
+        // Each of these formats its arguments, gives the text to a writer
+        // and, unless its name starts with try_, checks what that returns.
+        const auto check = console("check_written");
+        for (const auto& [formatted, writer] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+                 {"print", "try_write"}, {"println", "try_print_line"},
+                 {"eprint", "try_write_error"}, {"eprintln", "try_error_line"}}) {
+            const auto write = console(writer);
+            if (write == no_symbol || check == no_symbol || program.symbols[write].parameters.size() != 1 ||
+                program.symbols[check].parameters.size() != 1)
+                continue;
+            for (const auto id : {console(formatted), console("try_" + std::string(formatted))}) {
+                if (id == no_symbol || program.symbols[id].parameters.size() != 2) continue;
+                const bool checked = program.symbols[id].type.kind == TypeKind::Void;
+                if (checked || program.symbols[id].type == program.symbols[write].type)
+                    formatters_.emplace(id, Output{write, checked ? check : no_symbol});
             }
         }
     }
 
     bool formatter(SymbolId id) const { return formatters_.contains(id); }
+    // Where a formatter's text goes: the function that writes it, and the one
+    // that checks what that returns. Neither when the text is the result.
+    struct Output {
+        SymbolId writer = no_symbol;
+        SymbolId check = no_symbol;
+    };
+    const Output& output(SymbolId id) const { return formatters_.at(id); }
     bool any() const { return !formatters_.empty(); }
     SymbolId function(std::string_view name) const {
         const auto found = functions_.find(name);
@@ -195,7 +221,13 @@ public:
 private:
     const IrProgram& program_;
     std::map<std::string, SymbolId, std::less<>> functions_;
-    std::set<SymbolId> formatters_;
+    std::map<std::string, SymbolId, std::less<>> console_;
+    std::map<SymbolId, Output> formatters_;
+
+    SymbolId console(std::string_view name) const {
+        const auto found = console_.find(name);
+        return found == console_.end() ? no_symbol : found->second;
+    }
 
     std::string_view file(SymbolId id) const {
         std::size_t depth = 0;
@@ -267,6 +299,7 @@ private:
     SymbolId file_of(SymbolId id) const;
 
     IrNode call(std::string_view name, std::vector<IrNode> arguments, const Span& span) const;
+    IrNode call(SymbolId function, std::vector<IrNode> arguments, const Span& span) const;
     IrNode field(const Specification& options, std::string_view kind, IrNode value, const Fills& fills) const;
 };
 
@@ -280,7 +313,7 @@ bool FieldFormatter::candidate(const IrNode& node) const {
     // Without arguments the text would be a literal, and a global whose
     // initializer is a literal is set earlier, when the image loads.
     return node.operands.size() <= 3 && pattern.op == IrOp::String && values.op == IrOp::Collection &&
-           !values.operands.empty() &&
+           (!values.operands.empty() || library_.output(node.symbol).writer != no_symbol) &&
            std::ranges::all_of(values.operands, [&](const IrNode& value) { return !library_.argument(value).empty(); });
 }
 
@@ -375,11 +408,14 @@ void FieldFormatter::survey(const std::vector<IrNode>& nodes, std::map<std::stri
 }
 
 IrNode FieldFormatter::call(std::string_view name, std::vector<IrNode> arguments, const Span& span) const {
-    const auto function = library_.function(name);
+    return call(library_.function(name), std::move(arguments), span);
+}
+
+IrNode FieldFormatter::call(SymbolId function, std::vector<IrNode> arguments, const Span& span) const {
     const auto module = program_.symbols[function].owner;
     auto receiver = make(IrOp::Reference, program_.symbols[module].type, span);
     receiver.symbol = module;
-    auto result = make(IrOp::VirtualCall, string_type, span);
+    auto result = make(IrOp::VirtualCall, program_.symbols[function].type, span);
     result.symbol = function;
     result.operands.push_back(std::move(receiver));
     for (auto& argument : arguments) result.operands.push_back(std::move(argument));
@@ -542,8 +578,16 @@ void FieldFormatter::rewrite(std::vector<IrNode>& nodes) {
         if (!candidate(node)) continue;
         const auto found = plans_.find(node.operands[node.operands.size() - 2].text);
         if (found == plans_.end() || !found->second) continue;
-        auto text = replacement(node, *found->second);
-        node = std::move(text);
+        const auto output = library_.output(node.symbol);
+        const auto span = node.span;
+        auto result = replacement(node, *found->second);
+        for (const auto function : {output.writer, output.check}) {
+            if (function == no_symbol) continue;
+            std::vector<IrNode> argument;
+            argument.push_back(std::move(result));
+            result = call(function, std::move(argument), span);
+        }
+        node = std::move(result);
         ++count_;
     }
 }
@@ -563,7 +607,10 @@ std::size_t FieldFormatter::run() {
     // A pattern that something else still uses would stay in the image
     // beside the texts that replace it.
     for (auto& [pattern, plan] : plans_) {
-        if (uses[pattern] != 0) plan.reset();
+        // A pattern without fields is its own text.
+        const bool itself = plan && (pattern.empty() || (plan->pieces.size() == 1 && !plan->pieces[0].argument &&
+                                                         plan->pieces[0].text == pattern));
+        if (uses[pattern] != 0 && !itself) plan.reset();
     }
     for (auto& body : program_.bodies) {
         owner_ = body.owner;

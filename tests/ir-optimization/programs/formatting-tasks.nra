@@ -8,6 +8,7 @@ export let App = module:program.Entry (
     let row = func(name: string, count: int) {
         for (let i = 0; i < count; i++) {
             console.print_line($"{name:<6}|{i:>4}|{i * 4096:0>8x}");
+            console.println("{} {:>3}", name, i);
         }
     };
 

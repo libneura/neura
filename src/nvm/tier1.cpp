@@ -163,7 +163,7 @@ std::string describe(const TierStatistics& s) {
                std::to_string(n.osr_entries) + "\n";
         out += "tier: native heap: allocations fast " + std::to_string(n.fast_allocations) + ", slow " +
                std::to_string(n.slow_allocations) + "; appends fast " + std::to_string(n.fast_appends) + ", slow " +
-               std::to_string(n.slow_appends) + "; checks removed:";
+               std::to_string(n.slow_appends) + "; region operations " + std::to_string(n.fast_regions) + "; checks removed:";
         if (s.native_heap_checks.empty()) out += " none";
         const char* separator = " ";
         for (const auto& [kind, count] : s.native_heap_checks) {

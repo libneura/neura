@@ -1064,6 +1064,90 @@ NEURA_TEST(tier3, appends_to_a_regions_list_count_stack_cells) {
     });
 }
 
+// An array made in the outer of two open regions by its token stays when the inner one is released,
+// and releasing the outer one ends an inner one that is still open. The compiler makes neither; an
+// image may.
+NEURA_TEST(tier3, native_region_operations_find_the_region_of_their_token) {
+    using Kind = nvr::TypeKind;
+    using nvr::StateOp;
+    using nvr::ValueKind;
+    nvr::Image image;
+    image.types = {{Kind::Void}, {Kind::Unsigned, 64}, {Kind::Array, 0, 1}, {Kind::Text}, {Kind::Array, 0, 3}, {Kind::Signed, 32}};
+    image.graphs = {nvr::Graph{}};
+    image.constants = {{1, {0, 0, 0, 0, 0, 0, 0, 0}}, {1, {7, 0, 0, 0, 0, 0, 0, 0}}, {5, {0, 0, 0, 0}}};
+    const auto block = [](nvr::Exit exit) {
+        nvr::Block made;
+        made.exits.push_back(std::move(exit));
+        return made;
+    };
+    const auto give = [&](std::vector<nvr::Value> values) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Return;
+        exit.arguments = std::move(values);
+        return block(std::move(exit));
+    };
+    const nvr::Value outer{ValueKind::Slot, 1, 0}, inner{ValueKind::Slot, 1, 1}, kept{ValueKind::Slot, 2, 2};
+    const nvr::Value first{ValueKind::Constant, 1, 0}, seven{ValueKind::Constant, 1, 1};
+    nvr::Function owner;
+    owner.result_type = 1;
+    owner.frame_types = {1, 1, 2, 2, 1};
+    const auto then = [&](StateOp operation, std::uint32_t result, std::vector<nvr::Value> arguments, std::uint32_t immediate) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::State;
+        exit.operation = operation;
+        exit.resume = static_cast<std::uint32_t>(owner.blocks.size()) + 1;
+        exit.result_slot = result;
+        exit.arguments = std::move(arguments);
+        exit.immediate = immediate;
+        owner.blocks.push_back(block(std::move(exit)));
+    };
+    then(StateOp::EnterRegion, 0, {}, 0);
+    then(StateOp::EnterRegion, 1, {}, 0);
+    then(StateOp::RegionCollection, 2, {outer, seven, first}, 2);
+    then(StateOp::RegionCollection, 3, {inner, first}, 2);
+    then(StateOp::ReleaseRegion, nvr::absent, {inner}, 0);
+    then(StateOp::ReadElement, 4, {kept, first}, 0);
+    then(StateOp::EnterRegion, 1, {}, 0);
+    then(StateOp::RegionCollection, 3, {inner, seven}, 2);
+    then(StateOp::ReleaseRegion, nvr::absent, {outer}, 0);
+    owner.blocks.push_back(give({{ValueKind::Slot, 1, 4}}));
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 5;
+    entry.frame_types = {4};
+    entry.blocks = {give({{ValueKind::Constant, 5, 2}})};
+    nvr::Function driver;
+    driver.result_type = 0;
+    driver.frame_types = {1};
+    for (std::uint32_t k = 0; k < 40; ++k) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Call;
+        exit.target = 0;
+        exit.result_slot = 0;
+        exit.resume = k + 1;
+        driver.blocks.push_back(block(std::move(exit)));
+    }
+    driver.blocks.push_back(give({}));
+    image.functions = {std::move(owner), std::move(entry), std::move(driver)};
+    image.entry = 1;
+    image = nvr::load(nvr::encode(image));
+    check(!nvm::tier2::returns_in_region(image, image.functions[0]), "the outer region's release ends both");
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto run = [&](nvm::RunLimits limits) {
+            nvm::Execution execution(image, std::uint32_t{2}, std::span<const std::uint64_t>{}, limits);
+            const auto event = execution.advance();
+            check(event.kind == nvm::Event::Kind::Completed, "the run completes");
+            return std::tuple{execution.peak_heap_cells(), execution.peak_stack_cells(), execution.heap_snapshot()};
+        };
+        const auto reference = run(heap_limits(0));
+        check_equal(std::get<1>(reference), std::uint64_t{5}, "the peak has an array in each region");
+        for (int k = 0; k < 4; ++k) check(run(heap_limits(2, &cache)) == reference, "run " + std::to_string(k) + " is tier 0's");
+        if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native || !nvm::Heap::native_allocation()) return;
+        check(cache.statistics().native.fast_regions > 40, "region operations ran in machine code");
+    });
+}
+
 // tests/backend/tier3/copy-in-task.nra: a task that no poll stops has
 // room for more turns than the step field of its counter holds. A copy of
 // that many must not carry into the polls.

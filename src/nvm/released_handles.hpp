@@ -51,6 +51,19 @@ public:
         }
     }
 
+    // Whether `count` handles can be added without memory for them.
+    bool has_room(std::size_t count) const noexcept {
+        return ranges_.capacity() - ranges_.size() >= count && late_.capacity() - late_.size() >= count &&
+               late_.size() + count < 64;
+    }
+
+    // Makes room for the next handles, as add() needs it.
+    void make_room() {
+        if (late_.size() >= 32) settle();
+        if (late_.capacity() < 64) late_.reserve(64);
+        if (ranges_.capacity() - ranges_.size() < 64) ranges_.reserve(std::max<std::size_t>(256, ranges_.capacity() * 2));
+    }
+
     bool contains(std::uint64_t handle) const {
         const auto& all = ranges();
         const auto at = std::ranges::upper_bound(all, handle, {}, &Range::first);

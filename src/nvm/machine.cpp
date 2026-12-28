@@ -2943,9 +2943,9 @@ private:
         // live beside the frames, not in a frame's header, which native code
         // indexes; they move with the stack when the task parks, and native
         // code never touches them: it pops a frame in place only for a
-        // function without EnterRegion (tier3::Function::enters_region), and
-        // every other return goes through the return helper, which releases
-        // them as commit_exit does.
+        // function whose returns find no region of their frame open
+        // (tier3::Function::returns_open), and every other return goes
+        // through the return helper, which releases them as commit_exit does.
         std::vector<StorageRegion> regions;
         // The task's open class hook events, oldest first
         // (docs/design/Hooks030.md, Recursion). Native code never touches
@@ -3915,10 +3915,13 @@ private:
         auto handles = std::move(frames.regions[index].handles);
         frames.regions.erase(frames.regions.begin() + static_cast<std::ptrdiff_t>(index));
         release_region_entries(handles);
-        if (spare_regions_ < spare_region_handles_.size() && handles.capacity() <= 64) {
-            handles.clear();
-            spare_region_handles_[spare_regions_++] = std::move(handles);
-        }
+        keep_region_handles(std::move(handles));
+    }
+
+    void keep_region_handles(std::vector<std::uint64_t>&& handles) noexcept {
+        if (spare_regions_ == spare_region_handles_.size() || handles.capacity() > 64) return;
+        handles.clear();
+        spare_region_handles_[spare_regions_++] = std::move(handles);
     }
 
     std::uint64_t enter_region() {
@@ -22186,6 +22189,7 @@ private:
                 fault(TrapKind::InvalidRegion, "region " + std::to_string(args[0]) +
                                                    " is released by the frame that entered it");
             }
+            released_handles_.make_room();
             // Regions entered after it, in the same frame, end with it.
             while (frames_.regions.size() > index) release_region(frames_, frames_.regions.size() - 1);
             return 0;

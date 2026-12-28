@@ -116,7 +116,8 @@ std::uint64_t number(std::string_view text, int base, std::uint32_t error = unkn
 }
 // HTTP field bytes are Latin-1 at this boundary, while HostValue text is
 // UTF-8. Never publish arbitrary peer bytes as an unchecked text completion.
-std::string header_text(std::string_view bytes) {
+std::string header_text(std::string bytes) {
+    if (std::ranges::all_of(bytes, [](unsigned char c) { return c < 128; })) return bytes;
     std::string text;
     for (const unsigned char c : bytes) {
         if (c < 128)
@@ -471,8 +472,9 @@ Request parse_request(const HostRequest& host) {
     const auto& fields = args.at(2).elements;
     if (fields.size() % 2 || fields.size() > 200) reject(host_error::invalid_input);
     std::size_t total = 0;
+    result.headers.reserve(fields.size() / 2);
     for (std::size_t i = 0; i < fields.size(); i += 2) {
-        const auto name = lower(fields[i].bytes);
+        auto name = lower(fields[i].bytes);
         const auto& value = fields[i + 1].bytes;
         if (!token(name) || !field_value(value) || trim(value).size() != value.size() || name == "host" ||
             name == "content-length" || name == "transfer-encoding" || name == "connection" || name == "expect" ||
@@ -481,7 +483,7 @@ Request parse_request(const HostRequest& host) {
             reject(host_error::invalid_input);
         total += name.size() + value.size() + 4;
         if (total > head_limit) reject(too_large);
-        result.headers.emplace_back(name, header_bytes(value));
+        result.headers.emplace_back(std::move(name), header_bytes(value));
     }
     result.url = parse_url(args.at(1).bytes);
     return result;
@@ -708,10 +710,14 @@ void validate_response_fields(const Headers& headers, std::optional<std::uint64_
     if (expects_body && length && *length > body_limit) reject(too_large);
 }
 std::string http1_head(const Url& url, const Request& request) {
-    std::string head =
-        request.method + " " + url.target + " HTTP/1.1\r\nHost: " + url.authority + "\r\nConnection: close\r\n";
-    for (const auto& [name, value] : request.headers) head += name + ": " + value + "\r\n";
-    head += "Content-Length: " + std::to_string(request.body.size()) + "\r\n\r\n";
+    std::string head;
+    const auto add = [&head](const auto&... parts) { (head.append(std::string_view(parts)), ...); };
+    std::size_t size = 128 + request.method.size() + url.target.size() + url.authority.size();
+    for (const auto& [name, value] : request.headers) size += name.size() + value.size() + 4;
+    head.reserve(size);
+    add(request.method, " ", url.target, " HTTP/1.1\r\nHost: ", url.authority, "\r\nConnection: close\r\n");
+    for (const auto& [name, value] : request.headers) add(name, ": ", value, "\r\n");
+    add("Content-Length: ", std::to_string(request.body.size()), "\r\n\r\n");
     if (head.size() > head_limit) reject(too_large);
     return head;
 }
@@ -773,6 +779,7 @@ class Http1Reader {
         response_.status = static_cast<std::uint32_t>(number(text.substr(9, 3), 10));
         if (response_.status < 100 || response_.status > 599 || response_.status == 101) reject(unknown);
         response_.headers.clear();
+        response_.headers.reserve(8);
         part_ = Part::Field;
     }
 
@@ -1148,12 +1155,19 @@ struct Hops {
             return std::nullopt;
         }
         HostValue headers;
+        headers.elements.reserve(2 * response.headers.size());
         for (auto& [name, value] : response.headers) {
             headers.elements.push_back(bytes_value(std::move(name)));
-            headers.elements.push_back(bytes_value(header_text(value)));
+            headers.elements.push_back(bytes_value(header_text(std::move(value))));
         }
-        return HostCompletion::ok(
-            tuple_value({scalar(response.status), std::move(headers), bytes_value(std::move(response.body))}));
+        // Not a braced list, which would copy the fields and the body. Version
+        // 2 adds the origin.
+        std::vector<HostValue> reply;
+        reply.reserve(4);
+        reply.push_back(scalar(response.status));
+        reply.push_back(std::move(headers));
+        reply.push_back(bytes_value(std::move(response.body)));
+        return HostCompletion::ok(tuple_value(std::move(reply)));
     }
 };
 
@@ -1182,6 +1196,8 @@ HostCompletion exchange(Hops hops, Clock::time_point deadline, client_socket::Ca
 #ifndef _WIN32
 class DirectExchange {
     Hops hops_;
+    // The addresses of the next request's host, for its one connection.
+    client_socket::NumericHost numeric_;
     const Clock::time_point deadline_;
     client_socket::Cancellation& cancellation_;
     const std::shared_ptr<const Origins> origins_;
@@ -1196,18 +1212,23 @@ class DirectExchange {
     void connect() {
         head_.clear();
         written_ = 0;
+        // Nothing else would notice the address or the port of another
+        // request: the filter does not see the port, and may be empty.
+        auto numeric = std::move(numeric_);
+        if (!numeric.is_of(hops_.url.host, hops_.url.port)) reject(host_error::other);
         auto filter = origin_filter(hops_.url, hops_.origin, *origins_);
         filtered_ = static_cast<bool>(filter);
         permitted_address_ = false;
         if (filter)
-            connecting_.emplace([this, filter = std::move(filter)](int family, const unsigned char* bytes) {
-                const bool allowed = filter(family, bytes);
-                permitted_address_ |= allowed;
-                return allowed;
-            });
+            connecting_.emplace(
+                [this, filter = std::move(filter)](int family, const unsigned char* bytes) {
+                    const bool allowed = filter(family, bytes);
+                    permitted_address_ |= allowed;
+                    return allowed;
+                },
+                std::move(numeric));
         else
-            connecting_.emplace();
-        connecting_->numeric(hops_.url.host, hops_.url.port);
+            connecting_.emplace(client_socket::AddressFilter(), std::move(numeric));
     }
 
 #ifdef __linux__
@@ -1319,14 +1340,16 @@ class DirectExchange {
     }
 
   public:
-    static bool serves(const Url& url) {
-        return !url.secure && !padded_ipv4(url.host) &&
-               client_socket::Candidates().numeric(url.host, url.port);
+    // The addresses to serve `url` with; empty when this class does not.
+    static client_socket::NumericHost serves(const Url& url) {
+        return url.secure ? client_socket::NumericHost() : client_socket::NumericHost(url.host, url.port);
     }
 
-    DirectExchange(Hops hops, Clock::time_point deadline, client_socket::Cancellation& cancellation,
-                   std::shared_ptr<const Origins> origins)
-        : hops_(std::move(hops)), deadline_(deadline), cancellation_(cancellation), origins_(std::move(origins)) {}
+    // `numeric` is what serves() gave for the first request of `hops`.
+    DirectExchange(Hops hops, client_socket::NumericHost numeric, Clock::time_point deadline,
+                   client_socket::Cancellation& cancellation, std::shared_ptr<const Origins> origins)
+        : hops_(std::move(hops)), numeric_(std::move(numeric)), deadline_(deadline), cancellation_(cancellation),
+          origins_(std::move(origins)) {}
     DirectExchange(const DirectExchange&) = delete;
     ~DirectExchange() { close(); }
 
@@ -1367,7 +1390,8 @@ class DirectExchange {
             platform::close_socket(std::exchange(socket_, invalid_native_socket));
             if (auto answer = hops_.follow(reader_->take())) return answer;
             hops_.begin();
-            elsewhere_ = !serves(hops_.url);
+            numeric_ = serves(hops_.url);
+            elsewhere_ = !numeric_;
             if (elsewhere_) return std::nullopt;
         }
     }
@@ -1674,9 +1698,9 @@ class FetchOperation {
         }
         if (!available) reject(busy);
 #ifndef _WIN32
-        if (DirectExchange::serves(hops.url)) {
-            state_->direct = std::make_unique<DirectExchange>(std::move(hops), state_->deadline, state_->cancellation,
-                                                              state_->origins);
+        if (auto numeric = DirectExchange::serves(hops.url)) {
+            state_->direct = std::make_unique<DirectExchange>(std::move(hops), std::move(numeric), state_->deadline,
+                                                              state_->cancellation, state_->origins);
             available->state = state_;
             return;
         }

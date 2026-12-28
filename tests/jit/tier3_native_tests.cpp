@@ -2768,6 +2768,78 @@ NEURA_TEST(jit, tier_3_recovers_loop_references_only_with_matching_flags) {
     }
 }
 
+// The back edge either keeps the reference from the head or replaces
+// it with the field. A second slot that observes the join unconditionally
+// needs the actual word all the way around this cycle.
+NEURA_TEST(jit, tier_3_recovers_a_cycle_of_references_only_if_every_use_allows_it) {
+    if (!native_runs()) return;
+    for (const bool observe : {false, true}) {
+        LoopBuilder b(4);
+        b.f.blocks.resize(4);
+        b.f.blocks[1].preds = {0, 3};
+        b.f.blocks[1].succs = {2, 3};
+        b.f.blocks[2].preds = {1};
+        b.f.blocks[2].succs = {3};
+        b.f.blocks[3].preds = {1, 2};
+        b.f.blocks[3].succs = {1};
+        const auto object = b.value(0, t3::Op::EntryLoad, 64, 0);
+        b.f.slot_types[1].width = 1;
+        const auto choose = b.value(0, t3::Op::EntryLoad, 1, 1);
+        const auto c = b.value(0, t3::Op::EntryCounter, 64);
+        const auto zero = b.value(0, t3::Op::Const, 1, 0);
+        const auto one = b.value(0, t3::Op::Const, 1, 1);
+        const auto empty = b.value(0, t3::Op::Const, 64, 0);
+        const auto field = b.value(0, t3::Op::LoadField, 64, 0, object);
+        b.f.insts[field].aux = 1;
+        b.jump(0);
+        const auto count = b.phi(1, {c, t3::none});
+        const auto ref = b.phi(1, {empty, t3::none});
+        const auto flag = b.phi(1, {zero, t3::none});
+        const auto other = observe ? b.phi(1, {field, t3::none}) : t3::none;
+        t3::Inst budget;
+        budget.op = t3::Op::Budget;
+        budget.operands[0] = count;
+        budget.imm = 1;
+        budget.flags = t3::Checked;
+        budget.state = b.state(count, 1);
+        auto& state = b.f.states[budget.state];
+        state.slots[2] = {t3::StateSlot::Kind::Value, ref};
+        state.flags[2] = {t3::StateFlag::Kind::Value, flag};
+        if (observe) state.slots[3] = {t3::StateSlot::Kind::Value, other};
+        b.add(1, budget);
+        b.branch(1, choose);
+        b.jump(2);
+        const auto joined = b.phi(3, {ref, field});
+        const auto assigned = b.phi(3, {flag, one});
+        b.set_input(count, 1, b.value(3, t3::Op::CounterAdd, 64, 1, count));
+        b.set_input(ref, 1, joined);
+        b.set_input(flag, 1, assigned);
+        b.f.insts[flag].type.width = b.f.insts[assigned].type.width = 1;
+        for (const auto id : {empty, field, ref, joined}) b.f.insts[id].type = {t3::Type::Ref, 64};
+        if (observe) {
+            b.f.insts[other].type = {t3::Type::Ref, 64};
+            b.set_input(other, 1, joined);
+        }
+        b.jump(3);
+        const auto lowered = jit::native::lower(b.f, {0});
+        check(lowered.recovery_flags.empty() == observe, "a materialized join keeps its inputs");
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "the forwarding loop compiles: " + compiled.failure);
+        constexpr auto word = nvm::Heap::first_field_offset(1) / 8;
+        std::array<std::uint64_t, word + 1> fields{};
+        fields[word] = 42;
+        for (const auto replace : {0U, 1U}) {
+            for (const auto room : {0U, 1U, 5U}) {
+                const auto fake = run(*compiled.program, {reinterpret_cast<std::uintptr_t>(fields.data()), replace, 0, 0}, room);
+                const bool set = room && replace;
+                check(fake.deopt_state == 0 && fake.deopt_counter == room, "the loop spends its exact allowance");
+                check(fake.values[ref] == (set ? 42U : 0U) && fake.values[flag] == set, "the slot agrees with its flag");
+                if (observe) check(fake.values[other] == (!room || set ? 42U : 0U), "the unguarded slot holds the actual word");
+            }
+        }
+    }
+}
+
 // for (i = 0, a = 0;; ++i, a += 3) with a way out in each of its three
 // blocks: at i == slot 0 with i, at a == slot 1 with a, and at the end, where
 // i == 9, with 77. The edges out of the first two blocks carry a move, and

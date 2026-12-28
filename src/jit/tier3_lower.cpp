@@ -843,7 +843,8 @@ private:
         for (const auto b : order_) {
             for (const auto id : f_.blocks[b].insts) {
                 const auto& in = f_.insts[id];
-                for_each_value_use(in, reject);
+                // Phi inputs are needed only if their result survives.
+                if (in.op != Op::Phi) for_each_value_use(in, reject);
                 if (in.state == t3::none) continue;
                 if (in.op != Op::Budget) {
                     for_each_state_value(in.state, reject);
@@ -911,12 +912,38 @@ private:
                     return def == b || !cfg->dominates(def, b);
                 })) continue;
             choice.source = source;
+            // A phi that only forwards the choice may have no state of
+            // its own. The same proof covered its inputs and dominance.
+            for (const auto& pair : pairs) {
+                auto& part = choices[pair.first];
+                if (!part.reject && part.flag == t3::none) part.source = source;
+            }
             any = true;
         }
         if (!any) return;
-        for (std::uint32_t v = 0; v < flags.size(); ++v) {
-            if (flags[v] != t3::none && choices[canon(v)].source == t3::none) flags[v] = t3::none;
+        // A phi that remains in the program needs the original word on
+        // each edge. Keep all its inputs, transitively, including cycles.
+        std::vector<std::uint32_t> keep;
+        for (const auto id : phis) {
+            if (canon(id) == id && choices[id].source == t3::none) keep.push_back(id);
         }
+        while (!keep.empty()) {
+            const auto id = keep.back();
+            keep.pop_back();
+            for (const auto i : unit_preds_[block_of_[id]]) {
+                const auto v = canon(f_.extras[f_.insts[id].extra + i]);
+                if (choices[v].source == t3::none) continue;
+                choices[v].source = t3::none;
+                keep.push_back(v);
+            }
+        }
+        any = false;
+        for (std::uint32_t v = 0; v < flags.size(); ++v) {
+            if (flags[v] == t3::none) continue;
+            if (choices[canon(v)].source == t3::none) flags[v] = t3::none;
+            else any = true;
+        }
+        if (!any) return;
         out_.recovery_flags = std::move(flags);
         for (const auto id : phis) {
             if (choices[id].source != t3::none) canon_[id] = choices[id].source;

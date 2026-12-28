@@ -43,7 +43,11 @@ lifetime-programs-region-loop-limit 456
 lifecycle-update 437
 ir-optimization-behavior 419
 backend-fleet 403
-concurrency-tiers-programs 355
+concurrency-tiers-programs-1 78  # share: the undivided entry took 355 s, divided by the times on Linux
+concurrency-tiers-programs-2 69  # share: the undivided entry took 355 s, divided by the times on Linux
+concurrency-tiers-programs-3 89  # share: the undivided entry took 355 s, divided by the times on Linux
+concurrency-tiers-programs-detached 77  # share: the undivided entry took 355 s, divided by the times on Linux
+concurrency-tiers-programs-tasks-helpers 42  # share: the undivided entry took 355 s, divided by the times on Linux
 lift-corpus 339
 stdlib-console 328
 nesting-limits 326

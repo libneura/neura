@@ -566,6 +566,11 @@
             self.record_frame_replay(*fn, state_id);
             return;
         }
+        if (reason == tier3::Reason::Kept) {
+            std::fprintf(stderr, "neura: NEURA_TIER3_TEST_KEEP_CHECKS: a check that the range analysis removed fails in function %u block %u\n",
+                         leaf.function, leaf.block);
+            std::abort();
+        }
 #endif
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block});
     }
@@ -1685,7 +1690,8 @@
             case tier3::Reason::StateTraps: ++region_counts_.state_traps; ++native_counts_.state_traps; break;
             case tier3::Reason::Guards: ++region_counts_.checks; ++native_counts_.guards; break;
             case tier3::Reason::Exits: ++region_counts_.exits; ++native_counts_.exits; break;
-            case tier3::Reason::FrameReplay: break;
+            case tier3::Reason::FrameReplay:
+            case tier3::Reason::Kept: break;
             }
             break;
         case tier3::Outcome::Trapped:

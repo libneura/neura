@@ -106,6 +106,16 @@ std::optional<std::uint64_t> frame_replay_seed() {
     }();
     return seed;
 }
+
+KeepChecks keep_checks() {
+    static const auto keep = [] {
+        const auto* text = std::getenv("NEURA_TIER3_TEST_KEEP_CHECKS");
+        if (text == nullptr) return KeepChecks::Off;
+        if (std::strcmp(text, "unproved") == 0) return KeepChecks::Unproved;
+        return std::strcmp(text, "1") == 0 ? KeepChecks::Proved : KeepChecks::Off;
+    }();
+    return keep;
+}
 #endif
 
 namespace {

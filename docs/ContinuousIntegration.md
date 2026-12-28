@@ -28,7 +28,7 @@ Tests of optional platform features do not skip when the runner lacks the featur
 
 A pull request that adds, renames or removes CTest entries updates the [inventories](#test-inventories) of the configurations that register them, which makes the change visible in review.
 
-Standalone SDK test builds in Tier 1 and Tier 2 enable `NEURA_TEST_FRAME_HOOKS`, and the native Tier 3 frame recovery test in optimized Linux x86-64 builds exercises `NEURA_TIER3_TEST_FRAME_SEED`, `NEURA_TIER3_TEST_FULL_FRAMES` and the frame liveness audit. The release job keeps the option off, so its CTest suite omits the hook test and the binaries it tests and packages have no frame test hooks.
+Standalone SDK test builds in Tier 1 and Tier 2 enable `NEURA_TEST_FRAME_HOOKS`, and the native Tier 3 frame recovery test in optimized Linux x86-64 builds exercises `NEURA_TIER3_TEST_FRAME_SEED`, `NEURA_TIER3_TEST_FULL_FRAMES` and the frame liveness audit. With the option, `NEURA_TIER3_TEST_KEEP_CHECKS=1` keeps each check of arithmetic that the range analysis removes beside its operation and aborts the process when one fails, and `unproved` removes checks without a proof as well, which shows that a wrong one is seen (`backend-tier3-kept-checks`). The release job keeps the option off, so its CTest suite omits the hook test and the binaries it tests and packages have no frame test hooks.
 
 ### Windows TLS, crypto coverage and the eBPF job
 

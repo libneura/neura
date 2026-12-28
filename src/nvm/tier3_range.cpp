@@ -978,7 +978,10 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
     Round round;
     Replacements repl(f.insts.size());
     std::vector<std::uint8_t> gone(f.insts.size(), 0);
-    std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> inserted_consts;
+    std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> inserted;
+#ifdef NEURA_TEST_FRAME_HOOKS
+    std::vector<std::tuple<std::uint32_t, std::uint32_t, Inst>> kept;
+#endif
     const auto accesses = bounds_accesses(f);
     const auto guard_for = [&](std::uint32_t block, std::uint32_t local_guard) {
         if (local_guard != none) return local_guard;
@@ -1008,13 +1011,27 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 }
                 continue;
             }
-            if (in.op == Op::Lift && (in.flags & Checked) != 0) {
+            if (in.op == Op::Lift && (in.flags & Checked) != 0 && (in.flags & Kept) == 0) {
                 const auto x = in.operands[0] == none ? Range{} : analysis.refined(in.operands[0], node);
                 const auto y = in.operands[1] == none ? Range{} : analysis.refined(in.operands[1], node);
                 const auto dx = in.operands[0] == none ? 64U : declared_width(f, in.operands[0]);
                 const auto dy = in.operands[1] == none ? 64U : declared_width(f, in.operands[1]);
-                if (const auto* kind = removable_kind(in.lifted, dx, dy, in.operands[1] != none, x, y)) {
+                const auto* kind = removable_kind(in.lifted, dx, dy, in.operands[1] != none, x, y);
+#ifdef NEURA_TEST_FRAME_HOOKS
+                if (kind == nullptr && !trial && keep_checks() == KeepChecks::Unproved &&
+                    (in.lifted.op == lift::Opcode::Add || in.lifted.op == lift::Opcode::Subtract ||
+                     in.lifted.op == lift::Opcode::Multiply)) {
+                    kind = "elim.unproved";
+                }
+#endif
+                if (kind != nullptr) {
                     if (trial) round.dropped.emplace_back(id, in);
+#ifdef NEURA_TEST_FRAME_HOOKS
+                    if (keep_checks() != KeepChecks::Off) {
+                        kept.emplace_back(b, id, in);
+                        std::get<Inst>(kept.back()).flags = static_cast<std::uint16_t>(in.flags | Kept);
+                    }
+#endif
                     drop_check(in);
                     in.guard = guard_for(b, local_guard);
                     ++counts[kind];
@@ -1045,7 +1062,7 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                         f.insts.push_back(std::move(k));
                         repl.grow(f.insts.size());
                         gone.push_back(0);
-                        inserted_consts.emplace_back(b, id, k_id);
+                        inserted.emplace_back(b, id, k_id);
                         // Re-fetch `in` since f.insts may have reallocated.
                         auto& div_inst = f.insts[id];
                         div_inst.lifted.op = lift::Opcode::ShiftRight;
@@ -1152,7 +1169,16 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
             }
         }
     }
-    for (const auto& [b, before_id, k_id] : inserted_consts) {
+#ifdef NEURA_TEST_FRAME_HOOKS
+    for (auto& [b, before_id, copy] : kept) {
+        inserted.emplace_back(b, before_id, static_cast<std::uint32_t>(f.insts.size()));
+        f.insts.push_back(std::move(copy));
+        repl.grow(f.insts.size());
+        gone.push_back(0);
+        ++counts["test.kept_check"];
+    }
+#endif
+    for (const auto& [b, before_id, k_id] : inserted) {
         auto& insts = f.blocks[b].insts;
         const auto pos = std::find(insts.begin(), insts.end(), before_id);
         insts.insert(pos, k_id);
@@ -1329,7 +1355,7 @@ bool has_checked_op(const Function& f, const Loop& loop) {
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
-            if (in.op == Op::Lift && (in.flags & Checked) != 0) return true;
+            if (in.op == Op::Lift && (in.flags & Checked) != 0 && (in.flags & Kept) == 0) return true;
         }
     }
     return false;

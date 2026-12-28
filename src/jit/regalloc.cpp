@@ -967,23 +967,6 @@ private:
         return best;
     }
 
-    // Where a value in memory comes back for a use at `hi`: split_position,
-    // but not inside a loop that the use is behind. The layout can put a
-    // block that leaves a loop between the loop's blocks, and it is shallower
-    // than they are. A part that starts there holds its register in the
-    // loop's later blocks as well, and every turn loads it.
-    Pos reload_position(Pos lo, Pos hi) const {
-        const Pos best = split_position(lo, hi);
-        if (best == kNever) return best;
-        const auto b = block_containing(best);
-        const auto use = block_containing(gap_at_or_before(hi));
-        for (const auto& loop : loops_) {  // outer loops first
-            const auto last = loop.body.back();
-            if (loop.header < b && b <= last && last < use) return start_[last + 1];
-        }
-        return best;
-    }
-
     // Where a value that nothing reads between `lo` (exclusive) and `hi`
     // (inclusive) goes to memory. In a loop that starts in between, that is
     // the loop's first position: from any later one, every back edge would
@@ -1129,7 +1112,7 @@ private:
             return false;
         }
         if (gap_at_or_before(first) <= start) return true;
-        const auto child = split(id, reload_position(start, first));
+        const auto child = split(id, split_position(start, first));
         intervals_[id].spilled = true;
         push(child, start);
         return false;
@@ -1322,7 +1305,7 @@ private:
                 return;
             }
             if (gap_at_or_before(first) <= start) no_register(id, first);
-            const auto child = split(id, reload_position(start, first));
+            const auto child = split(id, split_position(start, first));
             intervals_[id].spilled = true;
             push(child, start);
             return;
@@ -1340,7 +1323,7 @@ private:
                 while (mine != kNever && gap_at_or_before(mine) <= start) {
                     mine = next_want(intervals_[id], mine + 1);
                 }
-                if (mine != kNever) push(split(id, reload_position(start, mine)), start);
+                if (mine != kNever) push(split(id, split_position(start, mine)), start);
                 intervals_[id].spilled = true;
                 return;
             }
@@ -1387,7 +1370,7 @@ private:
             if (gap_at_or_before(u) <= start) {
                 reject(where(start) + "internal error: an eviction without a reload position");
             }
-            push(split(a, reload_position(start, u)), start);
+            push(split(a, split_position(start, u)), start);
         }
         if (intervals_[a].start() >= gap) {
             intervals_[a].reg = -1;

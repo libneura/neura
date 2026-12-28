@@ -299,6 +299,9 @@ public:
     // Whether freeing an old entry counts as a write (it does for the minor
     // collections that keep an exact old generation).
     void old_free_is_write(bool on) noexcept { old_free_is_write_ = on; }
+    // Whether old entries carry their marks from one collection to the next
+    // (an incremental major mark); check() allows marks only then.
+    void keeps_marks(bool on) noexcept { keeps_marks_ = on; }
     // Each logged object, in the order they were written, with its flag back.
     template <typename Visit>
     void take_old_log(Visit&& visit) {
@@ -2006,8 +2009,9 @@ public:
                                     (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
                     (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag |
-                                     published_storage_flag | gc_dirty_flag | old_gen_flag)) != 0 ||
-                    (item->flags & marked_flag) != 0) {
+                                     published_storage_flag | gc_dirty_flag | old_gen_flag | gc_scanned_flag)) != 0 ||
+                    ((item->flags & (marked_flag | gc_scanned_flag)) != 0 && !keeps_marks_) ||
+                    ((item->flags & gc_scanned_flag) != 0 && (item->flags & marked_flag) == 0)) {
                     return "the header of handle " + std::to_string(handle);
                 }
                 if ((item->flags & adopted_wide_flag) != 0 &&
@@ -3633,6 +3637,7 @@ private:
     std::unique_ptr<Entry*[]> old_log_ = std::make_unique<Entry*[]>(old_log_capacity);
     OldWrites old_writes_{0, 0, old_log_.get(), old_log_.get() + old_log_capacity};
     bool old_free_is_write_ = true;
+    bool keeps_marks_ = false;
     TextCounters text_counters_{};
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;

@@ -1,0 +1,142 @@
+// Constant format patterns whose values allocate, have effects, are large, or
+// are used more than once, in every place that can hold a call. The first
+// argument selects one case. Optimized and unoptimized builds have to agree
+// in text and order of effects, and the optimized one may need no more steps
+// or heap (tests/ir-optimization/cli.cmake).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+export let App = module:program.Entry (
+    let calls = 0;
+
+    const Loud = class (
+        last name: string;
+        export const init = func(text: string) {
+            name = text;
+        };
+
+        export override const to_string = func -> string {
+            calls += 1;
+            console.print_line("text of " + name + " as call " + calls.to_string());
+            return name + "/" + calls.to_string();
+        };
+    );
+
+    const Holder = class (
+        export last label: string = $"[{noted(3):>5}]";
+        export last twice: string;
+        export const init = func(n: int) {
+            twice = console.format("{0:x}{0:>4}{0:x}", n);
+        };
+    );
+
+    last title: string = $"{noted(7):0>3}<";
+
+    let noted = func(n: int) -> int {
+        calls += 1;
+        console.print_line("value " + n.to_string() + " as call " + calls.to_string());
+        return n;
+    };
+
+    let large = func(bytes: int) -> string => strings.repeat("ab", bytes / 2);
+
+    // Allocates `count` cells that the caller drops, so that this can be the
+    // place where the program needs the most heap.
+    let burden = func(count: int) -> int => large(count).byte_length;
+
+    let refused = func(n: int) -> int {
+        last zero = n - n;
+        return n / zero;
+    };
+
+    let order = func {
+        last item: Loud = new("late");
+        console.print_line($"{noted(1):>4}|{item:<9}|{noted(2):0>4}|{item:^12}|");
+        console.print_line($"{noted(4):>4}|{noted(5):x}");
+        console.print_line(console.format("{1:>4}|{0:<4}|{1:>2}", noted(6), noted(8)));
+        console.print_line(console.format("{:>4}{{}}{:<4}|", noted(9), true));
+        console.print_line("{:>4}|{:+}".formatted("é", noted(10)));
+        // The value after the object reads what its to_string changes.
+        console.print_line($"{item:>9}|{calls:>3}|");
+        // Its last argument is evaluated and not used.
+        console.print_line(console.format("{0:>4}", 1, noted(11)));
+    };
+
+    let absent = func {
+        last none: Loud? = nil;
+        last some: Loud? = new Loud("here");
+        last plain: int? = nil;
+        console.print_line($"{none:>6}|{some:>9}|{plain:>5}|{(1, "two"):>12}|{'é':>3}|");
+    };
+
+    // The value of a field may not be held after the text is made.
+    let dropped = func -> int {
+        let total = 0;
+        for (let i = 0; i < 3; i++) {
+            total += $"{large(4000):.3}{i:>3}".byte_length;
+            total += burden(9000);
+        }
+        total += $"{large(4000):>5}{new Loud(large(4000)):.4}".byte_length;
+        return total + burden(9000);
+    };
+
+    // The later value needs more heap than anything else in the program, and
+    // the earlier one makes a text wider than the value itself.
+    let later = func -> string => $"{1:>900}{burden(20000):>3}{2:>900}{burden(20000):>3}";
+
+    let many = func(n: int) -> int {
+        let total = 0;
+        for (let i = 0; i < n; i++) {
+            total += $"{i:>1}{i:0>12}{i as float64 / 8.0:>9.2f}{i % 3 == 0:^7}{i:#010x}".byte_length;
+        }
+        return total;
+    };
+
+    let one = func(n: int) -> string => $"<{n:>12}>";
+
+    let widths = func -> string {
+        last wide = console.format("{:>1000}", 1).byte_length;
+        last wider = console.format("{:>1001}", 1).byte_length;
+        return $"{wide}|{wider}|{1:>{wide / 200}}|{1.5:.{wide / 500}f}";
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last which = if (args.length > 0) args[0] else "";
+        if (which == "order") {
+            order();
+        } else if (which == "absent") {
+            absent();
+        } else if (which == "dropped") {
+            console.print_line(dropped().to_string());
+        } else if (which == "later") {
+            console.print_line(later());
+        } else if (which == "many") {
+            console.print_line(many(50).to_string() + one(5));
+        } else if (which == "widths") {
+            console.print_line(widths());
+        } else if (which == "place") {
+            last held: Holder = new(noted(20));
+            last inner = func(n: int) -> string => $"{n:>5}{held.label:>9}";
+            console.print_line(title + held.twice + inner(noted(21)));
+            console.print_line(if ($"{noted(22):>3}" == " 22") $"{1:>2}" else $"{2:>2}");
+        } else if (which == "trap") {
+            console.print_line($"{noted(1):>3}{refused(noted(2)):>3}{noted(3):>3}");
+        } else if (which == "first") {
+            // Two values that trap: the one written first is evaluated last.
+            last numbers = [1, 2];
+            last zero = args.length - 1;
+            console.print_line(console.format("{1:>3}{0:>3}", numbers[args.length + 5], 1 / zero));
+        } else if (which == "invalid") {
+            console.print_line(console.format("{:>3}{:y}", noted(1), noted(2)));
+        } else if (which == "missing") {
+            console.print_line(console.format("{:>3}{:>3}", noted(1)));
+        } else if (which == "precise") {
+            console.print_line(console.format("{:.100f}", noted(1) as float64 / 10.0));
+            console.print_line(console.format("{:.101f}", noted(2) as float64));
+        } else if (which == "character") {
+            console.print_line(console.format("{:c}{:>3}", noted(65), noted(2)));
+        }
+        return program.ExitCode.Ok;
+    };
+);

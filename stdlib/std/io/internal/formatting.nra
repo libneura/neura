@@ -592,7 +592,7 @@ export let Formatting = module (
     };
 
     /// @brief Returns an object's text representation, or `nil` for a nil reference.
-    let object_text = func(value: class?) -> string {
+    export let object_text = func(value: class?) -> string {
         return if (value == nil) "nil" else (value as class).to_string();
     };
 
@@ -611,7 +611,7 @@ export let Formatting = module (
     };
 
     /// @brief Adds quotation marks and escapes the text for quoted presentation.
-    let quote = func(text: string) -> string {
+    export let quote = func(text: string) -> string {
         last output = string_builder.create();
         output.append("\"");
         let start = 0;
@@ -819,4 +819,138 @@ export let Formatting = module (
         }
         return mantissa + "e" + sign + digits;
     };
+
+    // The functions below format one field whose options are known when the program is compiled. The format-fields
+    // pass of the compiler (docs/IrOptimization.md) calls them in place of try_vformat, by name, so each has to
+    // write what Cursor writes for the same options. Their constants also occur in Cursor's functions, so using
+    // them adds none to a program. `fills` is one or more copies of an ASCII fill character.
+
+    /// @brief `missing` copies of the fill character, for a positive count.
+    let fill_text = func(fills: string, missing: int) -> string {
+        let all = fills;
+        while (all.byte_length < missing) {
+            all = all + all;
+        }
+        return all.slice(0, missing);
+    };
+
+    /// @brief Fills on both sides, the odd one after the body.
+    let fill_around = func(body: string, missing: int, fills: string) -> string {
+        if (missing <= 0) {
+            return body;
+        }
+        last left = missing / 2;
+        last all = fill_text(fills, missing);
+        return all.slice(0, left) + body + all.slice(left, missing);
+    };
+
+    /// @brief An ASCII body aligned to the right.
+    export let number_right = func(body: string, width: int, fills: string) -> string {
+        last missing = width - body.byte_length;
+        return if (missing <= 0) body else fill_text(fills, missing) + body;
+    };
+
+    /// @brief An ASCII body aligned to the left.
+    export let number_left = func(body: string, width: int, fills: string) -> string {
+        last missing = width - body.byte_length;
+        return if (missing <= 0) body else body + fill_text(fills, missing);
+    };
+
+    /// @brief An ASCII body in the center.
+    export let number_center = func(body: string, width: int, fills: string) -> string =>
+        fill_around(body, width - body.byte_length, fills);
+
+    /// @brief A text aligned to the right by its Unicode scalars.
+    export let text_right = func(body: string, width: int, fills: string) -> string {
+        last missing = width - scalar_count(body);
+        return if (missing <= 0) body else fill_text(fills, missing) + body;
+    };
+
+    /// @brief A text aligned to the left by its Unicode scalars.
+    export let text_left = func(body: string, width: int, fills: string) -> string {
+        last missing = width - scalar_count(body);
+        return if (missing <= 0) body else body + fill_text(fills, missing);
+    };
+
+    /// @brief A text in the center by its Unicode scalars.
+    export let text_center = func(body: string, width: int, fills: string) -> string =>
+        fill_around(body, width - scalar_count(body), fills);
+
+    /// @brief Zeros between the sign and base prefix of an integer and its digits. `base` is the length of the
+    /// base prefix.
+    export let number_zeros = func(body: string, width: int, base: int, zeros: string) -> string {
+        last missing = width - body.byte_length;
+        if (missing <= 0) {
+            return body;
+        }
+        last first = body.byte_at(0);
+        last prefix = if (first == 45 || first == 43 || first == 32) base + 1 else base;
+        last filled = fill_text(zeros, missing);
+        return if (prefix == 0) filled + body
+            else body.slice(0, prefix) + filled + body.slice(prefix, body.byte_length);
+    };
+
+    /// @brief number_zeros for a float, whose NaN and infinities are filled with spaces.
+    export let float_zeros = func(body: string, width: int, zeros: string) -> string =>
+        // Only the names of those values end in a letter.
+        if (body.byte_at(body.byte_length - 1) > 57) number_right(body, width, " ")
+        else number_zeros(body, width, 0, zeros);
+
+    /// @brief The number with `sign` before it, unless it is negative.
+    export let number_signed = func(body: string, sign: string) -> string =>
+        if (body.byte_at(0) == 45) body else sign + body;
+
+    /// @brief An integer in a radix after its sign and `base`, the base prefix.
+    export let radix_signed = func(n: int64, radix: int, base: string) -> string {
+        if (n >= 0) {
+            return radix_unsigned(n as uint64, radix, base);
+        }
+        return "-" + base + unsigned.to_string_radix((-(n + 1) as uint64) + 1, radix);
+    };
+
+    /// @brief A magnitude in a radix after `base`, the base prefix.
+    export let radix_unsigned = func(n: uint64, radix: int, base: string) -> string {
+        last body = unsigned.to_string_radix(n, radix);
+        return if (base.byte_length == 0) body else base + body;
+    };
+
+    /// @brief A float with a fixed count of fraction digits. `alternate` keeps the point without digits after it.
+    export let float_fixed = func(n: float64, digits: int, alternate: bool) -> string {
+        if (floating.is_nan(n) || floating.is_infinite(n)) {
+            return float_special(n);
+        }
+        last body = floating.to_fixed(n, digits);
+        return if (alternate && digits == 0) body + "." else body;
+    };
+
+    /// @brief A float in exponent notation.
+    export let float_exponential = func(n: float64, digits: int, alternate: bool) -> string =>
+        if (floating.is_nan(n) || floating.is_infinite(n)) float_special(n)
+        else finish_float(floating.to_exponential(n, digits), alternate);
+
+    /// @brief A float with a count of significant digits.
+    export let float_general = func(n: float64, digits: int, alternate: bool) -> string =>
+        if (floating.is_nan(n) || floating.is_infinite(n)) float_special(n)
+        else finish_float(general_float(n, digits, alternate), alternate);
+
+    /// @brief float_general for a field without a presentation, which names the special values as to_string does.
+    export let float_digits = func(n: float64, digits: int, alternate: bool) -> string {
+        if (floating.is_nan(n)) {
+            return "NaN";
+        }
+        if (floating.is_infinite(n)) {
+            return if (n < 0.0) "-" + "Infinity" else "Infinity";
+        }
+        return finish_float(general_float(n, digits, alternate), alternate);
+    };
+
+    /// @brief The name of a NaN or an infinity in a field with a presentation.
+    let float_special = func(n: float64) -> string =>
+        if (floating.is_nan(n)) "nan" else if (n < 0.0) "-" + "inf" else "inf";
+
+    /// @brief The first `count` Unicode scalars of a text.
+    export let text_clipped = func(text: string, count: int) -> string => text.slice(0, scalar_end(text, count));
+
+    /// @brief The text with its ASCII letters in upper case.
+    export let text_upper = func(text: string) -> string => strings.to_ascii_upper(text);
 );

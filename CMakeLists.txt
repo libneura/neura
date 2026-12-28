@@ -636,6 +636,7 @@ add_library(neura_compiler STATIC
     src/ir-optimization/effects.cpp
     src/ir-optimization/nil_proof.cpp
     src/ir-optimization/analysis_cache.cpp
+    src/ir-optimization/format_fields.cpp
     src/ir-optimization/inlining.cpp
     src/ir-optimization/integer_folding.cpp
     src/ir-optimization/locals.cpp

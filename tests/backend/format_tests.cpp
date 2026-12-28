@@ -7,11 +7,14 @@
 #include "decompiler/decompile.hpp"
 #include "fixtures.hpp"
 #include "nvr/names.hpp"
+#include "runner/runner.hpp"
 
 #include <algorithm>
 #include <array>
 #include <fstream>
 #include <functional>
+#include <iterator>
+#include <random>
 #include <stdexcept>
 
 namespace neura::testing {
@@ -1875,6 +1878,87 @@ NEURA_TEST(format, graph_validation) {
     mutate_logic([](nvr::Image& i) { i.graphs[1].nodes[0].edges[1].source = 0; },
                  "edges are not sorted by unique source");
     mutate_logic([](nvr::Image& i) { i.graphs[1].outputs[0] = 3; }, "output wire 3 is out of range");
+    // The first of two broken graphs is the one reported, and a node may not
+    // read itself.
+    mutate_logic([](nvr::Image& i) {
+        i.graphs[1].outputs[0] = 3;
+        i.graphs[2].outputs[0] = 4000;
+    }, "graph 1: output wire 3 is out of range");
+    mutate_logic([](nvr::Image& i) {
+        auto& graph = i.graphs[1];
+        graph.nodes[0].edges[1].source = graph.input_lanes;
+    }, "does not refer to an earlier wire");
+    // A graph is reported in the order of the rules, wherever in the image the
+    // loader noticed it: after the globals, before the functions.
+    mutate_logic([](nvr::Image& i) {
+        i.graphs[1].outputs[0] = 3;
+        i.globals.push_back({4000, nvr::absent});
+    }, "global");
+    mutate_logic([](nvr::Image& i) {
+        i.graphs[1].outputs[0] = 3;
+        i.functions[0].blocks.clear();
+    }, "output wire 3 is out of range");
+}
+
+// A loaded image's graphs are cut from the image's own storage; what is copied
+// from it or assigned over stands alone.
+NEURA_TEST(format, copies_of_loaded_graphs_outlive_the_image) {
+    auto model = logic_model();
+    // Over several megabytes of nodes and edges, past the first block.
+    nvr::Graph large;
+    large.input_lanes = 2;
+    for (std::uint32_t n = 0; n < 60000; ++n) {
+        large.nodes.push_back({nvr::Activation::Relu, std::int64_t{n} - 5, {{0, n}, {1 + n, -std::int64_t{n}}}});
+    }
+    for (std::uint32_t n = 0; n < 60000; ++n) large.nodes.push_back({nvr::Activation::Identity, n, {}});
+    large.outputs = {large.input_lanes + 119999};
+    model.graphs.push_back(large);
+    const auto bytes = nvr::encode(model);
+    nvr::Image copy;
+    nvr::Graph graph;
+    nvr::Image moved = nvr::load(bytes);
+    {
+        const auto loaded = nvr::load(bytes);
+        check(loaded == model, "the image loads as it was written");
+        copy = loaded;
+        graph = loaded.graphs.back();
+        moved = nvr::load(bytes);
+    }
+    check(copy == model && moved == model, "a copied and a moved image");
+    check(graph == large, "a copied graph");
+    graph.nodes.push_back(graph.nodes.front());
+    copy.graphs.back().nodes.front().edges.push_back({1, 7});
+    check(graph.nodes.size() == large.nodes.size() + 1 && copy != model, "copies grow on their own");
+}
+
+// The file of an image is read whole, whatever its size and kind.
+NEURA_TEST(format, image_files_are_read_to_their_end) {
+    const auto path = std::filesystem::temp_directory_path() / ("neura-image-file-" + std::to_string(std::random_device{}()));
+    for (const std::size_t size : {0, 1, 4095, 4096, 4097, 2097152, 2097153, 5000000}) {
+        Bytes bytes(size);
+        for (std::size_t i = 0; i < size; ++i) bytes[i] = static_cast<std::uint8_t>(i * 7 + (i >> 8));
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(size));
+        const auto read = runner::read_image_file(path);
+        check(std::ranges::equal(read, bytes), std::to_string(size) + " bytes");
+        check(runner::read_file(path) == bytes, std::to_string(size) + " bytes as a file");
+    }
+    std::filesystem::remove(path);
+    for (const auto image : {true, false}) {
+        try {
+            image ? (void)runner::read_image_file(path) : (void)runner::read_file(path);
+            fail("a missing file was read");
+        } catch (const std::runtime_error& error) {
+            check(std::string(error.what()) == "cannot read " + path.string(), error.what());
+        }
+    }
+#ifdef __linux__
+    // Files that report no size.
+    std::ifstream status("/proc/self/limits", std::ios::binary);
+    const std::string expected((std::istreambuf_iterator<char>(status)), std::istreambuf_iterator<char>());
+    check(!expected.empty() && std::ranges::equal(runner::read_image_file("/proc/self/limits"), expected,
+                                                  [](auto a, auto b) { return a == static_cast<std::uint8_t>(b); }),
+          "a file without a size");
+#endif
 }
 
 NEURA_TEST(format, block_validation) {

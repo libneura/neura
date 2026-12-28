@@ -5911,6 +5911,15 @@ private:
                 return;
             }
             if (!signed_op) {
+                if (w <= 32 && fits && !o.has_b && step.b_value != 0) {
+                    // For positive b, a*b fits exactly when a <= (2^w - 1)/b.
+                    // Once checked, the low 32 bits are the whole product,
+                    // including when the immediate has its sign bit set.
+                    a_.alu(Alu::cmp, S32, o.a, imm32(lift::mask_of(w) / step.b_value));
+                    a_.jcc(Cond::a, fail());
+                    a_.imul(S32, d, o.a, imm32(step.b_value));
+                    return;
+                }
                 // The wrapping 64-bit product, which fails above the mask.
                 if (o.has_b) a_.imul(S64, d, o.b);
                 else a_.imul(S64, d, d, imm32(step.b_value));

@@ -1142,15 +1142,24 @@ NEURA_TEST(tier3_tasks, a_task_that_asks_stays_in_native_code) {
         nvm::TierCache cache(image, native_options(tier3));
         const auto quantum = quantum_of(1'024);
         for (int warm = 0; warm < 4; ++warm) run_polls(image, &cache, "root", 0, quantum);
-        const auto before = cache.statistics().native;
-        const auto run = run_polls(image, &cache, "root", 0, quantum);
-        const auto after = cache.statistics().native;
-        // 200 + 40 + 20 questions, and 20 of the deadline.
-        check(after.exits - before.exits <= 4, "exits from native code: " + std::to_string(after.exits - before.exits));
-        check((run.steps - (after.steps - before.steps)) * 10 < run.steps,
-              std::to_string(after.steps - before.steps) + " of " + std::to_string(run.steps) + " steps in native code");
-        // Nor does it count as the state operation its exit does not have.
-        check_equal(after.slow_allocations - before.slow_allocations, std::uint64_t{0}, "allocations through the helper");
+        std::vector<std::uint64_t> slow;
+        for (const std::size_t more : {0U, 100U}) {
+            const auto before = cache.statistics().native;
+            const auto run = run_polls(image, &cache, "root", more, quantum);
+            const auto after = cache.statistics().native;
+            // 200 + 40 + 20 questions, 20 of the deadline, and `more`.
+            check(after.exits - before.exits <= 4, "exits from native code: " + std::to_string(after.exits - before.exits));
+            check((run.steps - (after.steps - before.steps)) * 10 < run.steps,
+                  std::to_string(after.steps - before.steps) + " of " + std::to_string(run.steps) + " steps in native code");
+            // Nor does it count as the state operation its exit does not have.
+            // A heap that native code cannot allocate from (AddressSanitizer's)
+            // makes the program's own allocations through the helper.
+            slow.push_back(after.slow_allocations - before.slow_allocations);
+            if (after.fast_allocations != before.fast_allocations) {
+                check_equal(slow.back(), std::uint64_t{0}, "allocations through the helper");
+            }
+        }
+        check_equal(slow[1], slow[0], "allocations through the helper with more questions");
     }
 }
 

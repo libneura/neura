@@ -331,9 +331,16 @@
             if (limits_.observer || fleet_heap_) return Status::Fault;
             const bool send = exit.scheduler == nvr::SchedulerOp::ChannelSend;
             if (count != (send ? 2U : 1U)) return Status::Fault;
-            auto& queue = channel(arguments[0]);
-            if (queue.closed || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
-            if (send && !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+            auto& last = send ? scheduler_->last_send : scheduler_->last_receive;
+            if (last.handle != arguments[0] || !last.queue) {
+                auto& opened = channel(arguments[0]);
+                if (nvr::is_reference(type(opened.type).kind)) return Status::Fault;
+                last = {arguments[0], &opened};
+            }
+            auto& queue = *last.queue;
+            if (queue.closed) return Status::Fault;
+            if (send && exit.arguments[1].type != queue.type &&
+                !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
             const auto& peers = send ? queue.receivers : queue.senders;
             if (!peers.empty()) {
                 // Only a turn already bounded by its quantum can wake a

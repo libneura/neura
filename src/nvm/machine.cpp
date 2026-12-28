@@ -3415,6 +3415,19 @@ private:
         std::map<std::uint64_t, Budget> budgets;
         // Looked up by handle only, so their order never affects a run.
         std::unordered_map<std::uint64_t, Channel> channels;
+        // Workers often receive on one channel and send on another.
+        // Rehash preserves pointers to these records. Opening or removing
+        // a channel invalidates both lookups before changing its record.
+        struct ScalarChannel {
+            std::uint64_t handle = 0;
+            Channel* queue = nullptr;
+            bool operator==(const ScalarChannel&) const = default;
+        };
+        ScalarChannel last_send, last_receive;
+        void forget_channel(std::uint64_t handle) {
+            if (last_send.handle == handle) last_send.queue = nullptr;
+            if (last_receive.handle == handle) last_receive.queue = nullptr;
+        }
         std::unordered_map<std::uint64_t, Timer> timers;
         std::unordered_map<std::uint64_t, Guard> guards;
         // Only channels and guards opened for references can add edges
@@ -3460,9 +3473,9 @@ private:
         // not compile until it has its place in both lists.
         void start_over() {
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, reference_owners, next_channel, next_timer, next_guard,
-                   queued, peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
-                   deadlines, cancellations, sites, site_index] = *this;
+                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+                   next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index] = *this;
             const bool root_only = tasks.size() == 1 && tasks.begin()->first == 0 && next_id == 1 && live == 1 && peak_live == 1;
             const bool untouched = next_scope == 1 && next_channel == 1 && next_timer == 1 && next_guard == 1 &&
                                    peak_queued == 0 && peak_requests == 0 && runnable.empty() && scopes.empty() &&
@@ -3477,6 +3490,7 @@ private:
             tasks.begin()->second = Task{};
             current = polls = ticks = reference_owners = queued = held = held_answer_cells = over_limit_records = 0;
             deciding = polled = false;
+            last_send = last_receive = {};
         }
 
         // Test-only: the members that differ from those of a new scheduler
@@ -3484,9 +3498,9 @@ private:
         std::string differs_from_new() {
             const Scheduler made{};
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, reference_owners, next_channel, next_timer, next_guard,
-                   queued, peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
-                   deadlines, cancellations, sites, site_index] = *this;
+                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+                   next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index] = *this;
             std::string out;
             const auto same = [&](const char* name, bool equal) {
                 if (!equal) out += std::string(" ") + name;
@@ -3507,6 +3521,8 @@ private:
             same("scopes", scopes.empty());
             same("budgets", budgets.empty());
             same("channels", channels.empty());
+            same("last_send", last_send == made.last_send);
+            same("last_receive", last_receive == made.last_receive);
             same("timers", timers.empty());
             same("guards", guards.empty());
             same("reference_owners", reference_owners == made.reference_owners);
@@ -3532,9 +3548,9 @@ private:
         // task, and names it; empty past the last.
         std::string change_member(std::size_t index) {
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, reference_owners, next_channel, next_timer, next_guard,
-                   queued, peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
-                   deadlines, cancellations, sites, site_index] = *this;
+                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+                   next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index] = *this;
             std::string changed;
             const auto change = [&](const char* name, auto&& apply) {
                 if (index-- == 0) {
@@ -3556,6 +3572,8 @@ private:
             change("scopes", [&] { scopes[7] = {}; });
             change("budgets", [&] { budgets[7] = {}; });
             change("channels", [&] { channels[7] = {}; });
+            change("last_send", [&] { last_send.handle = 7; });
+            change("last_receive", [&] { last_receive.handle = 7; });
             change("timers", [&] { timers[7] = {}; });
             change("guards", [&] { guards[7] = {}; });
             change("reference_owners", [&] { reference_owners += 7; });
@@ -9865,6 +9883,9 @@ private:
             if (limits_.observable_stream &&
                 (arguments[1] != 0 || type(exit.target).kind != nvr::TypeKind::Signed || type(exit.target).width != 32))
                 unsupported_observable("observable profile requires signed i32 unbuffered channels");
+#ifndef NEURA_WASM_RUNTIME
+            scheduler_->forget_channel(arguments[0]);
+#endif
             auto& opened = scheduler_->channels[arguments[0]];
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
@@ -10625,6 +10646,9 @@ private:
         if (const auto found = scheduler_->channels.find(handle); found != scheduler_->channels.end()) {
             scheduler_->queued -= found->second.buffer.size();
             remove_live_cells(channel_record_cells + found->second.buffer.size());
+#ifndef NEURA_WASM_RUNTIME
+            scheduler_->forget_channel(handle);
+#endif
             scheduler_->channels.erase(found);
         } else if (const auto timed = scheduler_->timers.find(handle); timed != scheduler_->timers.end()) {
             // An armed timer is a root (collect), so only an unarmed one is

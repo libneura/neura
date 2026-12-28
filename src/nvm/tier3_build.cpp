@@ -2841,6 +2841,7 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     }
     verify = verify || (omitted != 0 && frame_replay_seed());
 #endif
+    if (index != 0 && detail::split_loop_resume(ir)) ++ir.pass_counts["entry.split"];
     optimize(image, ir, verify, checked_loops);
     place_canons(image, ir, verify);
     return entry;

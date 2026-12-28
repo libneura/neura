@@ -2939,6 +2939,64 @@ NEURA_TEST(tier3, an_increment_in_a_not_equal_loop_keeps_its_check_when_the_exit
 
 // --- Loop-invariant code motion ------------------------------------------------------------------------------
 
+// The interpreter arrives at the increment. The inner and outer paths
+// both return to the test. Only the entry needs a copy of the increment.
+NEURA_TEST(tier3, a_mid_loop_entry_brings_its_own_values_and_recovery_state_to_the_next_test) {
+    for (const bool escape : {false, true}) {
+        Ir ir;
+        const auto e = ir.entry_without_edge(2);
+        const auto head = ir.block(0);
+        const auto outer = ir.block(1);
+        const auto tail = ir.block(2);
+        ir.budget(e.block, e.counter, ir.state(2, e.counter));
+        ir.jump(e.block, tail);
+        const auto steps = ir.phi(head, 64, 2);
+        const auto value = ir.phi(head, 32, 2);
+        const auto resume = ir.phi(tail, 64, 2);
+        const auto input = ir.phi(tail, 32, 2);
+        const auto state = ir.state(0, steps, {{0, value}});
+        if (escape) {
+            // This state would read the original path on the copied edge.
+            ir.f.states[state].slots[1] = {t3::StateSlot::Kind::Value, input};
+        }
+        ir.budget(head, steps, state);
+        const auto test = ir.lift(head, Opcode::Less, true, value, e.slot[1]);
+        const auto count = ir.counter_add(head, steps, 1);
+        ir.branch(head, test, tail, outer);
+        ir.set_phi(resume, 0, e.counter);
+        ir.set_phi(resume, 1, count);
+        ir.set_phi(input, 0, e.slot[0]);
+        ir.set_phi(input, 1, value);
+        const auto add = ir.lift(tail, Opcode::Add, true, input, ir.konst(tail, 1), true,
+                                 ir.state(2, resume, {{0, input}}));
+        ir.set_phi(steps, 0, ir.counter_add(tail, resume, 1));
+        ir.set_phi(value, 0, add);
+        ir.jump(tail, head);
+        ir.set_phi(steps, 1, ir.counter_add(outer, count, 1));
+        ir.set_phi(value, 1, ir.konst(outer, 0));
+        ir.jump(outer, head);
+        ir.finish();
+        ir.expect_valid("before splitting the entry");
+        check_equal(d3::split_loop_resume(ir.f), !escape, "a state after the join can prevent the split");
+        ir.finish();
+        ir.expect_valid("after splitting the entry");
+        const auto first = ir.f.blocks[e.block].succs.front();
+        if (escape) {
+            check_equal(first, tail, "the original entry stays");
+            continue;
+        }
+        const auto pre = preheader_of(ir, head);
+        check(first != tail && pre != t3::none && ir.f.blocks[first].succs.front() == pre,
+              "only the entry copy goes through the preheader");
+        check_equal(ir.f.blocks[tail].succs.front(), head, "the loop still increments once per turn");
+        const auto& added = ir.f.insts[ir.f.blocks[first].insts.at(1)];
+        check(added.op == t3::Op::Lift && added.operands[0] == e.slot[0], "the entry adds to its incoming value");
+        const auto& entry_state = ir.f.states.at(added.state);
+        check(entry_state.blocks == e.counter && entry_state.slots[0].value == e.slot[0],
+              "a failed addition recovers the incoming counter and slot");
+    }
+}
+
 NEURA_TEST(tier3, an_invariant_pure_op_moves_to_the_preheader_and_a_loop_variant_one_stays) {
     std::uint32_t invariant = 0, variant = 0;
     auto l = counted_loop(LoopOptions{}, [&](Loop& loop) {

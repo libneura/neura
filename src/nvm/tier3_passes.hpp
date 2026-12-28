@@ -150,6 +150,8 @@ void make_constant(Inst& in, std::uint64_t bits);
 // Paths that decide a branch before they join sent on to the successor it
 // takes (tier3_rotate.cpp).
 bool thread_branches(Function& f, Counts& counts);
+// Give a specialized mid-loop entry its own path to the next checkpoint.
+bool split_loop_resume(Function& f);
 // Blocks of pure operations joined to their only predecessor, when it goes
 // nowhere else (tier3_rotate.cpp).
 bool merge_blocks(Function& f, Counts& counts);

@@ -673,6 +673,53 @@ public:
         return false;
     }
 
+    // Independent intervals lose the order between last and i.
+    // With 0 <= i < last or 0 <= i < last + 1, last - i lies in
+    // [0, last]. The bound can also be divided by a positive constant.
+    // A positive quotient needs a positive dividend at least as big.
+    // If last + 1 wraps, it is negative and the edge cannot be taken.
+    bool nonnegative_difference(std::uint32_t id, std::uint32_t node) const {
+        using lift::Opcode;
+        const auto& sub = f_.insts[index_input(f_, id)];
+        if (sub.op != Op::Lift || (sub.lifted.op != Opcode::Subtract && sub.lifted.op != Opcode::SubtractWrapping) ||
+            !sub.lifted.is_signed) return false;
+        const auto last = sub.operands[0], i = sub.operands[1];
+        const auto w = sub.lifted.width;
+        const auto exact = [&](std::uint32_t value) {
+            return value != none && tracked(f_.insts[value]) && declared_width(f_, value) == w;
+        };
+        if (w < 2 || !tracked(sub) || sub.type.width != w || !exact(last) || !exact(i) || refined(i, node).s.lo < 0)
+            return false;
+        const auto binary = [&](const Inst& in) {
+            return in.op == Op::Lift && in.lifted.is_signed && in.lifted.width == w &&
+                   in.operands[0] != none && in.operands[1] != none;
+        };
+        for (auto n = node; n != none; n = nodes_[n].parent) {
+            const auto cmp = nodes_[n].cmp;
+            Rel rel{};
+            bool sign = false;
+            unsigned width = 0;
+            if (!relation_of(f_, cmp, nodes_[n].sense, rel, sign, width) || !sign || width != w) continue;
+            auto value = f_.insts[cmp].operands[0], bound = f_.insts[cmp].operands[1];
+            if (rel == Rel::Gt) std::swap(value, bound);
+            else if (rel != Rel::Lt) continue;
+            if (value != i || !exact(bound)) continue;
+            const auto& div = f_.insts[bound];
+            if (binary(div) && div.lifted.op == Opcode::Divide) {
+                const auto& by = f_.insts[div.operands[1]];
+                if (!exact(div.operands[0]) || by.op != Op::Const || by.imm == 0 || by.imm > smax(w)) continue;
+                bound = div.operands[0];
+            }
+            if (bound == last) return true;
+            const auto& add = f_.insts[bound];
+            if (!binary(add) || (add.lifted.op != Opcode::Add && add.lifted.op != Opcode::AddWrapping)) continue;
+            auto base = add.operands[0], step = add.operands[1];
+            if (step == last) std::swap(base, step);
+            if (base == last && f_.insts[step].op == Op::Const && f_.insts[step].imm == 1) return true;
+        }
+        return false;
+    }
+
     // Upper bounds on the entire unsigned index word at this use. A signed
     // relation has the same order when the index is nonnegative. On a path
     // taking that relation, its bound then has to be nonnegative too.
@@ -1159,6 +1206,7 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 const auto dx = in.operands[0] == none ? 64U : declared_width(f, in.operands[0]);
                 const auto dy = in.operands[1] == none ? 64U : declared_width(f, in.operands[1]);
                 const auto* kind = removable_kind(in.lifted, dx, dy, in.operands[1] != none, x, y);
+                if (!kind && analysis.nonnegative_difference(id, node)) kind = "elim.difference";
 #ifdef NEURA_TEST_FRAME_HOOKS
                 if (kind == nullptr && !trial && keep_checks() == KeepChecks::Unproved &&
                     (in.lifted.op == lift::Opcode::Add || in.lifted.op == lift::Opcode::Subtract ||
@@ -1759,7 +1807,8 @@ bool proves(const Function& f, const Cfg& cfg, const Analysis& analysis,
             const auto range = [&](std::uint32_t v) { return v == none ? Range{} : analysis.refined(v, node); };
             const auto width = [&](std::uint32_t v) { return v == none ? 64U : declared_width(f, v); };
             if (removable_kind(in.lifted, width(in.operands[0]), width(in.operands[1]), in.operands[1] != none,
-                               range(in.operands[0]), range(in.operands[1])) == nullptr) {
+                               range(in.operands[0]), range(in.operands[1])) == nullptr &&
+                !analysis.nonnegative_difference(id, node)) {
                 return false;
             }
         }

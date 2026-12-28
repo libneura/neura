@@ -1287,8 +1287,70 @@ int total_compare(double a, double b) {
     return as == bs ? 0 : (as ? -1 : 1);
 }
 
+// One list of `n` integers of each shape the sort has a path of its own for:
+// no order, few values, values that share bytes, in order, in reverse, in
+// order but for a few places, the first or the last, and runs.
+std::vector<std::vector<std::int64_t>> sort_shapes(std::size_t n, std::mt19937_64& random) {
+    std::vector<std::vector<std::int64_t>> shapes(12, std::vector<std::int64_t>(n));
+    const auto signed_word = [&] { return static_cast<std::int64_t>(random()); };
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto place = static_cast<std::int64_t>(i) * 1009 - static_cast<std::int64_t>(n / 2) * 1009;
+        shapes[0][i] = signed_word();
+        shapes[1][i] = signed_word() % 5;
+        shapes[2][i] = (signed_word() % 200) << 40;
+        shapes[3][i] = place;
+        shapes[4][i] = -(place / 2048);
+        shapes[5][i] = random() % 50 != 0 ? place : signed_word() % 1'000'000;
+        shapes[6][i] = i == 0 ? std::numeric_limits<std::int64_t>::max() : place;
+        shapes[7][i] = i + 1 == n ? std::numeric_limits<std::int64_t>::min() : place;
+        shapes[8][i] = static_cast<std::int64_t>(i % (n / 7 + 1)) * 1009 - 5000;
+        shapes[9][i] = 7;
+        // One key too many, and exactly as many, as are set aside.
+        shapes[10][i] = i % 16 == 15 ? -place : place;
+        shapes[11][i] = i % 16 == 15 && i > 16 ? -place : place;
+    }
+    return shapes;
+}
+
+// Sorts `items`, which nothing may write past, with a scratch buffer of the
+// same length, which nothing may write past either.
+template <typename Mut, typename T, typename Less>
+void check_sorted(neura_status (*sort)(Mut, Mut), std::vector<T> items, Less less) {
+    const auto n = items.size();
+    std::vector<T> expected = items;
+    std::stable_sort(expected.begin(), expected.end(), less);
+    const T guard = static_cast<T>(12345);
+    std::vector<T> scratch(n + 2, guard);
+    items.resize(n + 2, guard);
+    CHECK(sort(Mut{items.data(), n}, Mut{scratch.data(), n}) == NEURA_OK);
+    CHECK(items[n] == guard && items[n + 1] == guard && scratch[n] == guard && scratch[n + 1] == guard);
+    CHECK(n == 0 || std::memcmp(items.data(), expected.data(), n * sizeof(T)) == 0);
+}
+
 int sort_suite() {
     std::mt19937_64 random(99);
+    for (std::size_t n : {0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 24, 31, 32, 33, 48, 63, 100, 128, 159, 160, 161, 176, 255, 256, 257,
+                          1000, 4096, 4097, 70'000}) {
+        for (const auto& shape : sort_shapes(n, random)) {
+            check_sorted(neura_k_sort_i64, shape, std::less<std::int64_t>{});
+            check_sorted(neura_k_sort_u64, std::vector<std::uint64_t>(shape.begin(), shape.end()), std::less<std::uint64_t>{});
+            // As floats of their value, as floats of their bits (NaNs of many
+            // payloads among them), and with a NaN here and there.
+            std::vector<double> values(shape.begin(), shape.end());
+            std::vector<double> bits(n);
+            for (std::size_t i = 0; i < n; ++i) bits[i] = from_bits(static_cast<std::uint64_t>(shape[i]));
+            const auto before = [](double a, double b) { return total_compare(a, b) < 0; };
+            check_sorted(neura_k_sort_f64, values, before);
+            check_sorted(neura_k_sort_f64, bits, before);
+            for (std::size_t i = 0; i < n; i += 1 + random() % 40) {
+                // The least payload too, the bits next to an infinity's.
+                const auto payload = random() % 3 == 0 ? 0 : random() & 0x000FFFFFFFFFFFFFull;
+                values[i] = from_bits((random() & 0x8000000000000000ull) | payload | 0x7FF0000000000001ull);
+            }
+            for (std::size_t i = 0; i < n; i += 1 + random() % 40) values[i] = random() % 2 == 0 ? 0.0 : -0.0;
+            check_sorted(neura_k_sort_f64, values, before);
+        }
+    }
     const std::vector<std::size_t> sizes = {0, 1, 2, 15, 16, 17, 31, 32, 33, 47, 64, 100, 257, 1000, 4097};
     for (std::size_t n : sizes) {
         for (int round = 0; round < 3; ++round) {

@@ -2,6 +2,7 @@
 // origins"). The resolver, socket and connect of this executable are wrapped: names
 // resolve to fixed answers, and the one simulated public address connects to
 // this process's loopback listener. No test reaches the public network.
+#include "nvm/client_socket.hpp"
 #include "nvm/http_fetch_provider.hpp"
 
 #include <arpa/inet.h>
@@ -333,6 +334,18 @@ int main() {
         assert(done.value.elements[3].bytes == origin("changing.test"));
         assert(connects == previous_connects + 1);
     }
+    // Kept addresses are those of one host, as it was written, and one port. A
+    // moved one is of none.
+    {
+        client_socket::NumericHost kept("127.0.0.1", 80);
+        assert(kept && kept.is_of("127.0.0.1", 80));
+        assert(!kept.is_of("127.0.0.1", 81) && !kept.is_of("127.0.0.2", 80) && !kept.is_of("localhost", 80));
+        const auto taken = std::move(kept);
+        assert(taken.is_of("127.0.0.1", 80) && !kept && !kept.is_of("127.0.0.1", 80));
+        assert(client_socket::NumericHost("localhost", 80).is_of("localhost", 80));
+        assert(!client_socket::NumericHost("public.test", 80) && !client_socket::NumericHost("010.0.0.1", 80));
+        assert(!client_socket::NumericHost().is_of("", 0));
+    }
     // Each request of an exchange connects to the address and the port of its
     // own URL, with a list of origins and without one.
     {
@@ -392,6 +405,21 @@ int main() {
         follows("127.0.0.1", origin("127.0.0.1"), listener, first_port, INADDR_LOOPBACK, std::nullopt);
         follows(public_host, origin("localhost"), listener, first_port, INADDR_LOOPBACK, std::nullopt);
         follows("localhost", origin(public_host), listener, first_port, public_address, std::nullopt);
+        // The absolute name of an address is that address.
+        follows("localhost", origin("127.0.0.1."), listener, first_port, INADDR_LOOPBACK, std::nullopt);
+        // An IPv4-mapped address must be listed as it is written.
+        const auto mapped = origin("[::ffff:127.0.0.1]");
+        stops(public_host, mapped, {origin(public_host)});
+        stops(public_host, mapped, {origin(public_host), origin("127.0.0.1")});
+        {
+            const auto previous_connects = connects.load();
+            attempted_v6 = {};
+            const auto server = serve({to(mapped)});
+            const auto done = fetch(origin(public_host), std::vector{origin(public_host), mapped});
+            assert(!done.success && done.value.bits == host_error::connection_refused);
+            assert(connects == previous_connects + 2 && IN6_IS_ADDR_V4MAPPED(&attempted_v6.sin6_addr));
+            assert(attempted_v6.sin6_port == first_port);
+        }
         // From an exchange without a thread to one that needs it.
         follows("127.0.0.1", origin("public.test"), listener, first_port, public_address, std::nullopt);
         // An https address gets a TLS handshake or nothing, also after a

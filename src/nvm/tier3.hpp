@@ -719,11 +719,19 @@ struct Program {
         const Program* program;
         const std::uint8_t* address;
         std::uint32_t index;
+        // The program and the entry of it that were asked for: `program`
+        // can be one made for that entry alone.
+        const Program* owner = nullptr;
+        std::uint32_t entry = 0;
     };
     // A lazy entry can have its own single-entry program. Its IR, address,
     // and local entry index always travel together. A null address means
     // code could not be made. `bytes` and `failure` report work done here.
     EntryCode entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes, std::string& failure) const;
+    // The code an entry in a nest of loops gets when it is entered after the
+    // nest's code has run for `nest_steps`, or null: the outermost loop's own graph for its
+    // entry, and for the others a graph that ends at that loop's head.
+    const Program* leave_nest(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
     void enter(Context& context, const std::uint8_t* address) const;
@@ -749,6 +757,15 @@ struct Program {
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;
         std::atomic<const Program*> replacement = nullptr;
+        // What leave_nest made for this entry, set at most once, and
+        // whether it has tried.
+        std::atomic<const Program*> outward = nullptr;
+        std::atomic<bool> outward_tried = false;
+        // At the entry of a nest's outermost loop: the steps run in code
+        // entered at the nest's loops, and those of them run since the code
+        // was last left for good.
+        std::atomic<std::uint64_t> nest_ran = 0;
+        std::atomic<std::uint64_t> nest_held = 0;
     };
     // Counts blocks run in the generic code of a lazy entry.
     void count_lazy(std::uint32_t index, std::uint64_t blocks) const {
@@ -756,11 +773,32 @@ struct Program {
         auto& slot = lazy_entries[index];
         if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
+    // Whether the entry at `index` is to get the nest's other code
+    // (leave_nest) when it is entered next.
+    bool nest_due(std::uint32_t index) const {
+        return in_nest(index) && !lazy_entries[index].outward_tried.load(std::memory_order_relaxed) &&
+               lazy_entries[nest_of[index]].nest_ran.load(std::memory_order_relaxed) >= nest_steps;
+    }
+    bool in_nest(std::uint32_t index) const { return index < nest_of.size() && nest_of[index] != index_none; }
+    // Counts steps run in code entered at `index`. `stays`: a budget ended
+    // the code, so the activation is still in the nest and comes back. It is
+    // not to pay for other code then, perhaps for its last steps.
+    void count_nest(std::uint32_t index, std::uint64_t steps, bool stays) const {
+        if (!in_nest(index)) return;
+        auto& nest = lazy_entries[nest_of[index]];
+        if (stays) {
+            nest.nest_held.fetch_add(steps, std::memory_order_relaxed);
+        } else {
+            steps += nest.nest_held.exchange(0, std::memory_order_relaxed);
+            nest.nest_ran.fetch_add(steps, std::memory_order_relaxed);
+        }
+    }
     mutable std::mutex lazy_mutex;
     mutable std::unique_ptr<LazyEntry[]> lazy_entries;
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;
     // Keep the unoptimized, already inlined IR only when an OSR entry can
-    // reach a bounds check. The last eligible attempt consumes the template.
+    // reach a bounds check or there is a nest of loops. Without a nest the
+    // last eligible attempt consumes the template.
     static constexpr unsigned max_osr_attempts = 8;
     std::vector<std::uint32_t> osr_entries;
     mutable std::unique_ptr<Function> osr_template;
@@ -769,6 +807,11 @@ struct Program {
     // entry's generic code has run this many blocks for each instruction of
     // the graph, so that a short run does not pay for a second compilation.
     std::uint64_t osr_blocks = 0;
+    // By entry: the entry of the outermost loop round its loop, that loop's
+    // own entry included, or index_none; empty without nests or a template.
+    static constexpr std::uint32_t index_none = 0xFFFFFFFFU;
+    std::vector<std::uint32_t> nest_of;
+    std::uint64_t nest_steps = 0;
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 

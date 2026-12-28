@@ -2740,6 +2740,106 @@ const std::uint8_t* const lazy_failed = reinterpret_cast<const std::uint8_t*>(st
 
 } // namespace
 
+// The loops of the function as a call runs it, without the entries at loop
+// heads, which would make every loop round such a head one with two ways in.
+static std::vector<detail::Loop> function_loops(const Function& f) {
+    Function whole;
+    whole.entries.assign(f.entries.begin(), f.entries.begin() + 1);
+    whole.blocks.resize(f.blocks.size());
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        whole.blocks[b].preds = f.blocks[b].preds;
+        whole.blocks[b].succs = f.blocks[b].succs;
+    }
+    whole.blocks[f.entries.front().ir_block].entry = 0;
+    for (std::uint32_t i = 1; i < f.entries.size(); ++i) {
+        const auto e = f.entries[i].ir_block;
+        for (const auto s : whole.blocks[e].succs) std::erase(whole.blocks[s].preds, e);
+        whole.blocks[e].succs.clear();
+    }
+    return detail::find_loops(whole, detail::Cfg(whole));
+}
+
+// The entry whose loader leads to block `head`, or none.
+static std::uint32_t entry_of_head(const Function& f, std::uint32_t head) {
+    for (std::uint32_t i = 1; i < f.entries.size(); ++i) {
+        const auto& succs = f.blocks[f.entries[i].ir_block].succs;
+        if (f.region->entries[i].loop_header && succs.size() == 1 && succs.front() == head) return i;
+    }
+    return none;
+}
+
+// Whether the graph of an inner loop's entry can end at the head of `loop`,
+// so that the run goes on in the code of the entry there.
+static bool can_end_at(const Function& f, const detail::Loop& loop) {
+    if (entry_of_head(f, loop.header) == none) return false;
+    const auto& block = f.blocks[loop.header];
+    if (!block.image_start) return false;
+    for (const auto id : block.insts) {
+        const auto& in = f.insts[id];
+        if (in.op == Op::Phi) continue;
+        return in.op == Op::Budget && in.state != none && f.states[in.state].caller == none;
+    }
+    return false;
+}
+
+// The entry of the outermost loop round each entry's loop, for the nests
+// whose outermost loop an inner graph can end at (Program::nest_of).
+static std::vector<std::uint32_t> loop_nests(const Function& f) {
+    std::vector<std::uint32_t> nest(f.entries.size(), none);
+    bool any = false;
+    // Outermost first.
+    const auto loops = function_loops(f);
+    for (auto outer = loops.rbegin(); outer != loops.rend(); ++outer) {
+        if (!can_end_at(f, *outer)) continue;
+        const auto entry = entry_of_head(f, outer->header);
+        if (nest[entry] != none) continue;
+        for (auto inner = loops.begin(); inner != loops.end(); ++inner) {
+            if (inner->header == outer->header || !outer->in_body[inner->header]) continue;
+            const auto i = entry_of_head(f, inner->header);
+            if (i == none || nest[i] != none) continue;
+            nest[i] = nest[entry] = entry;
+            any = true;
+        }
+    }
+    if (!any) nest.clear();
+    return nest;
+}
+
+// Ends the graph at the head of the loop entry `outer`. In a graph entered
+// at an inner loop the outer loop has its turn begin behind the inner one:
+// no place in front of the inner loop is passed on every turn, and nothing
+// can be moved there. Ended here, the run enters the outer loop's own graph
+// at its head from the next turn on.
+static void end_at_entry(Function& f, std::uint32_t outer) {
+    const auto head = f.blocks[f.entries[outer].ir_block].succs.front();
+    auto& block = f.blocks[head];
+    const auto at = std::ranges::find_if(block.insts, [&](auto id) { return f.insts[id].op != Op::Phi; });
+    const auto poll = f.insts[*at];
+    block.insts.erase(at, block.insts.end());
+    // The frame as the interpreter has it there, before the head's step.
+    Inst back;
+    back.op = Op::WriteBack;
+    back.flags = Effect;
+    back.state = poll.state;
+    back.origin_block = poll.origin_block;
+    back.origin_function = poll.origin_function;
+    back.origin_seq = poll.origin_seq;
+    Inst leave = back;
+    leave.op = Op::Leave;
+    leave.flags = 0;
+    leave.state = none;
+    leave.operands[0] = poll.operands[0];
+    leave.operands[1] = poll.operands[1];
+    leave.imm = f.states[poll.state].block;
+    ++leave.origin_seq;
+    for (const auto& in : {back, leave}) {
+        block.insts.push_back(static_cast<std::uint32_t>(f.insts.size()));
+        f.insts.push_back(in);
+    }
+    const auto succs = std::exchange(block.succs, {});
+    for (const auto s : succs) detail::remove_edge_target(f, head, s);
+}
+
 // Both passes that tag a heap preflight need a CheckIndex in the reachable
 // graph. A length operand can become a LoadLength after a phi simplifies,
 // so leave that test and loop membership to the specialized graph.
@@ -2775,9 +2875,10 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
 
 static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
                                                  std::uint32_t index, bool verify,
-                                                 std::span<const LoopSite> checked_loops) {
+                                                 std::span<const LoopSite> checked_loops, std::uint32_t end = none) {
     auto entry = std::make_unique<Program>();
     auto& ir = entry->ir;
+    if (end != none) end_at_entry(original, end);
     const auto selected = original.entries[index];
     ir = std::move(original);
     ir.entries.assign(1, selected);
@@ -2812,6 +2913,14 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         if (address == lazy_failed) return {this, nullptr, index};
         return {slot.program, address, slot.program == this ? index : 0};
     };
+    if (const auto* outward = slot.outward.load(std::memory_order_acquire)) {
+        return {outward, outward->machine->address() + outward->entry_code.front(), 0};
+    }
+    if (nest_due(index) && !slot.outward_tried.exchange(true, std::memory_order_relaxed)) {
+        if (const auto* outward = leave_nest(image, index, bytes)) {
+            return {outward, outward->machine->address() + outward->entry_code.front(), 0};
+        }
+    }
     if (const auto* better = slot.replacement.load(std::memory_order_acquire)) {
         return {better, better->machine->address() + better->entry_code.front(), 0};
     }
@@ -2830,7 +2939,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
     bool tried_osr = false;
-    if (osr_template && std::ranges::binary_search(osr_entries, index)) {
+    if (osr_template && osr_attempts < max_osr_attempts && std::ranges::binary_search(osr_entries, index)) {
         CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
         tried_osr = true;
         ++osr_attempts;
@@ -2838,7 +2947,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         try {
             // Every requested entry is cached, including generic fallbacks.
             // The last possible attempt takes ownership of the template's IR.
-            if (osr_attempts == max_osr_attempts || osr_attempts == osr_entries.size()) {
+            if (nest_of.empty() && (osr_attempts == max_osr_attempts || osr_attempts == osr_entries.size())) {
                 auto last = std::move(osr_template);
                 osr = specialize_entry(image, std::move(*last), index, verify, osr_checked_loops);
             } else {
@@ -2897,6 +3006,43 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     slot.address.store(address, std::memory_order_release);
     lazy.finish("published");
     return {this, address, index};
+}
+
+const Program* Program::leave_nest(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes) const {
+    const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
+    const auto make = [&](std::uint32_t entry, std::uint32_t end) -> const Program* {
+        CompileScope attempt(compile_observer, *ir.region, ir.variant, end == none ? "nest" : "nest_end", entry);
+        std::unique_ptr<Program> own;
+        try {
+            own = specialize_entry(image, *osr_template, entry, verify, osr_checked_loops, end);
+        } catch (const std::logic_error& error) {
+            if (std::getenv("NEURA_TIER_DUMP")) {
+                std::fprintf(stderr, "tier 3 nest %u entry %u: %s\n", ir.region->program_id, entry, error.what());
+            }
+        }
+        if (!own || !detail::budgets_fit(own->ir)) return nullptr;
+        auto generated = jit::native::generate(own->ir, verify);
+        if (generated.failure.empty()) own->machine = jit::Program::load(generated.code.bytes, generated.failure);
+        if (!own->machine) return nullptr;
+        const auto* program = keep_osr(std::move(own), entry, generated.code);
+        bytes += generated.code.bytes.size();
+        attempt.finish("published");
+        return program;
+    };
+    // The outermost loop first: without code of its own a graph that ends
+    // there would go back to the interpreter every turn.
+    const auto outermost = nest_of[index];
+    auto& outer = lazy_entries[outermost];
+    if (outer.outward.load(std::memory_order_relaxed) == nullptr) {
+        if (index != outermost && outer.outward_tried.exchange(true, std::memory_order_relaxed)) return nullptr;
+        const auto* program = make(outermost, none);
+        if (program == nullptr) return nullptr;
+        outer.outward.store(program, std::memory_order_release);
+    }
+    if (index == outermost) return outer.outward.load(std::memory_order_relaxed);
+    const auto* program = make(index, outermost);
+    if (program) lazy_entries[index].outward.store(program, std::memory_order_release);
+    return program;
 }
 
 const Program* Program::keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const {
@@ -3140,7 +3286,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {
                     built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
                     built.program->osr_entries = tier3::osr_candidate_entries(original);
-                    if (!built.program->osr_entries.empty()) {
+                    built.program->nest_of = tier3::loop_nests(original);
+                    built.program->nest_steps =
+                        std::uint64_t{64} * options_.native_after * original.insts.size();
+                    if (!built.program->osr_entries.empty() || !built.program->nest_of.empty()) {
                         built.program->osr_template = std::make_unique<tier3::Function>(original);
                         built.program->osr_checked_loops.assign(checked_loops.begin(), checked_loops.end());
                         built.program->osr_blocks = std::uint64_t{4} * options_.native_after;

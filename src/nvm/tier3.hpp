@@ -1457,6 +1457,8 @@ inline std::uint64_t native_limit(std::uint32_t depth, std::uint64_t max_frames,
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
+// The same inside an append run, whose steps take a fraction of a block's time.
+inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {
     Outcome outcome = Outcome::Leave;

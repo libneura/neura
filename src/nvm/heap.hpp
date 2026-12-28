@@ -672,6 +672,13 @@ public:
                                                : static_cast<std::uint8_t>(text(source)[index]);
     }
 
+    // Makes a list's buffer large enough for `words` more words.
+    void reserve_words(Ref ref, std::size_t words) {
+        auto& item = list(ref);
+        const auto end = static_cast<std::size_t>(item.array.head.count) + words;
+        if (end > item.capacity) grow(item, end);
+    }
+
     // The caller checks list storage widths and bounds in the source list
     // or text.
     // The first byte was read by the circuit; the remaining bytes are read

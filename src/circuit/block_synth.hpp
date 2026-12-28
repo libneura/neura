@@ -70,6 +70,9 @@ public:
     virtual const nvr::Type& type(std::uint32_t index) const = 0;
     virtual std::uint32_t constant(std::uint32_t type, std::vector<std::uint8_t> payload) = 0;
     virtual std::uint32_t graph(nvr::Graph graph) = 0;
+    // The graph of a finished block's circuit. Tables that need no graph of
+    // their own can read the circuit instead.
+    virtual std::uint32_t finished(const Circuit& circuit) { return graph(circuit.finish()); }
 };
 
 // Little-endian payload of an immediate of scalar type `type`.

@@ -28,6 +28,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -716,7 +717,8 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
     std::size_t of_own = 0;
     std::uint64_t of_generic = 0;
     for (const auto& [name, arguments] : std::vector<std::pair<std::string, std::vector<std::string>>>{
-             {"osr-preheader.nra", {"late"}}, {"osr-deferred.nra", {"50"}}, {"generic-loops.nra", {"2000"}}}) {
+             {"osr-preheader.nra", {"late"}}, {"osr-deferred.nra", {"50"}}, {"generic-loops.nra", {"2000", "3"}},
+             {"generic-loops.nra", {"2000", "0"}}}) {
         const auto image = build_program({backend_dir(environment) / "tier3" / name});
         const auto reference = run_at(image, 0, nullptr, arguments, serial);
         auto own = nvr::absent;
@@ -732,6 +734,10 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
         options.native_after = 7;
         nvm::TierCache cache(image, options);
         check_same(run_at(image, 2, &cache, arguments, serial), reference, name);
+        if (arguments.back() == "0") {
+            check(!reference.result.completed && reference.result.trap.function == own, "it traps after its loops");
+            check(cache.statistics().native_deopts.contains({own, reference.result.trap.block}), "and leaves native code there");
+        }
         // The checks the passes removed, in the statistics and in the graphs.
         const auto removed = [](const t3::Program& program) {
             std::uint64_t count = 0;
@@ -763,7 +769,9 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
                 for (std::size_t e = 0; e < code->entry_code.size(); ++e) {
                     const auto& slot = code->lazy_entries[e];
                     const auto* made = slot.address.load();
-                    needed = needed || (made && slot.program == code->generic_program.get());
+                    // For its code, or to compare a specialization with it.
+                    needed = needed || (made && slot.program == code->generic_program.get()) ||
+                             (made && slot.program->specializes == &slot && !slot.waiting.load());
                     // What later arrivals find: a specialization has the one entry.
                     if (!made || slot.waiting.load() || slot.replacement.load()) continue;
                     t3::EntryWork work;
@@ -796,73 +804,105 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
     check(of_own > 0, "one of them in the fixture whose loops read no list, whatever the library's do");
 }
 
-// An OSR graph without a heap preflight is compiled only once the generic code
-// of its entry has run for long, and serves the entry only when it costs less.
-NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_for_long) {
+// A loop entry runs in its specialization at once. One without a heap
+// preflight is compared with the entry's generic code once it has run for
+// long, and goes on unless that is estimated to cost no more.
+NEURA_TEST(tier3, a_specialization_without_a_preflight_is_compared_once_it_has_run_for_long) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     check(reference.result.completed, "tier 0 completes");
-    std::size_t refused = 0;
-    for (const bool soon : {false, true}) {
-        const std::string label = soon ? "soon" : "late";
-        // The wait before a replacement grows with native_after. Both are
+    std::size_t kept = 0;
+    std::size_t replaced = 0;
+    for (const std::string label : {"late, less", "late, as much", "soon"}) {
+        const bool soon = label == "soon";
+        // What the specialization is said to cost against the generic code.
+        const bool less = label == "late, less";
+        // The wait before the comparison grows with native_after. Both are
         // over the turns of the first loop, so that a run enters the others.
         auto options = machine_options();
         options.native_after = soon ? 100 : 5000;
         nvm::TierCache cache(image, options);
-        const auto visit = [&](auto&& each) {
-            for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
-                const auto* region = cache.program(f, 0).region;
-                if (!region) continue;
-                for (unsigned v = 0; v < t3::variant_count; ++v) {
-                    const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
-                    if (code && code->lazy_entries) each(*code);
-                }
-            }
-        };
         for (int run = 0; run < 3; ++run) {
             check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label + ": run " + std::to_string(run));
         }
-        std::size_t replaced = 0;
-        std::size_t waiting = 0;
+        const auto osr_programs = cache.statistics().native_osr_programs;
         std::vector<const t3::Program*> seen;
-        visit([&](const t3::Program& code) {
-            seen.push_back(&code);
-            for (std::size_t e = 0; e < code.entry_code.size(); ++e) {
-                const auto& slot = code.lazy_entries[e];
-                const auto* better = slot.replacement.load();
-                if (slot.waiting) ++waiting;
-                if (!better) continue;
-                ++replaced;
-                check(!slot.waiting && !slot.candidate && slot.program == &code.generic(image), label + ": the replacement is final");
-                check(std::ranges::none_of(better->ir.states, &t3::FrameState::loop_preflight),
-                      label + ": a loop with a preflight does not wait");
-                const auto generated = jit::native::generate(better->ir, false);
-                check(generated.failure.empty() && generated.code.cost < slot.generic_cost,
-                      label + ": the replacement is estimated to cost less");
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            if (!region) continue;
+            for (unsigned v = 0; v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (code && code->lazy_entries) seen.push_back(code);
             }
-        });
-        check(soon ? replaced > 0 : replaced == 0, label + ": replaced only after a long run");
-        check(soon || waiting > 0, label + ": an entry waits in its generic code");
-        if (soon) continue;
-        // A replacement that is estimated to cost as much as the generic code
-        // is dropped. Asking the cache for its programs again could form them
-        // again, without the entries.
+        }
+        std::size_t waiting = 0;
+        std::size_t compared = 0;
+        std::size_t specialized = 0;
         for (const auto* code : seen) {
             for (std::uint32_t e = 0; e < code->entry_code.size(); ++e) {
                 auto& slot = code->lazy_entries[e];
-                if (!slot.waiting || !slot.candidate) continue;
-                slot.generic_cost = jit::native::generate(slot.candidate->ir, false).code.cost;
-                std::uint64_t bytes = 0;
-                check(code->replace_entry(e, bytes) == nullptr && slot.replacement == nullptr && bytes == 0,
-                      "a replacement that costs the same is not taken");
-                ++refused;
+                if (!slot.address.load() || !slot.program || slot.program->ir.entries.size() != 1) continue;
+                ++specialized;
+                const bool preflight = std::ranges::any_of(slot.program->ir.states, &t3::FrameState::loop_preflight);
+                check_equal(slot.program->specializes == &slot, !preflight, label + ": one with a preflight stays");
+                if (preflight) {
+                    check(!slot.waiting && !slot.replacement.load(), label + ": and is compared with nothing");
+                    continue;
+                }
+                const auto own = jit::native::generate(slot.program->ir, false);
+                check(own.failure.empty() && own.code.cost == slot.specialized_cost, label + ": its estimated cost");
+                const auto due = code->osr_blocks * code->ir.insts.size();
+                if (slot.waiting) {
+                    ++waiting;
+                    check(slot.ran.load() > 0, label + ": its blocks are counted");
+                    check(slot.ran.load() < due || soon, label + ": it waits no longer than it has to");
+                    check(!slot.replacement.load(), label + ": it has not been compared yet");
+                    if (soon) continue;
+                    // What an arrival does before the wait is over, and after.
+                    const auto* before = slot.address.load();
+                    t3::EntryWork early;
+                    slot.ran = due - 1;
+                    const auto still = code->entry(image, e, early);
+                    check(still.osr && still.address == before && early.bytes == 0 && slot.waiting, "it still runs in the specialization");
+                    slot.ran = due;
+                    // It costs as much as the generic code, or less by one.
+                    const auto generic = jit::native::generate_entry(code->generic(image).ir, e, false);
+                    check(generic.failure.empty(), "the generic code can be made");
+                    slot.specialized_cost = generic.code.cost - (less ? 1 : 0);
+                    t3::EntryWork work;
+                    const auto found = code->entry(image, e, work);
+                    check(!slot.waiting, "it is compared once");
+                    if (less) {
+                        check(found.osr && found.address == before && work.bytes == 0 && !slot.replacement.load(),
+                              "a specialization that costs less goes on");
+                        ++kept;
+                    } else {
+                        check(!found.osr && found.index == e && found.program == &code->generic(image) && work.bytes > 0,
+                              "generic code that costs the same replaces it");
+                        ++replaced;
+                    }
+                    t3::EntryWork again;
+                    const auto later = code->entry(image, e, again);
+                    check(later.address == found.address && later.index == found.index && later.program == found.program &&
+                              later.osr == found.osr && again.bytes == 0,
+                          "and later arrivals find the same code");
+                    continue;
+                }
+                ++compared;
+                const auto generic = jit::native::generate_entry(code->generic(image).ir, e, false);
+                check(generic.failure.empty(), label + ": the generic code can be made");
+                check_equal(slot.replacement.load() != nullptr, generic.code.cost <= slot.specialized_cost,
+                            label + ": the cheaper code serves the entry");
             }
         }
+        check_equal(osr_programs, std::uint64_t{specialized}, label + ": the statistics count each specialization once");
+        check(soon ? compared > 0 : compared == 0, label + ": compared only after a long run");
+        check(soon || waiting > 0, label + ": an entry waits in its specialization");
+        check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label + ": with the code that stayed");
     }
-    check(refused > 0, "a replacement was refused for its cost");
+    check(kept > 0 && replaced > 0, "a comparison went either way");
 }
 
 // Where the function entry gets no code, the graph with every entry is
@@ -900,10 +940,9 @@ NEURA_TEST(tier3, a_refused_function_entry_leaves_the_specializations_as_they_ar
                     if (refuse) check(!code->function_entry && !code->generic_program, label + ": one graph serves every entry");
                     for (std::uint32_t e = 0; e < code->entry_code.size(); ++e) {
                         const auto& slot = code->lazy_entries[e];
-                        const auto* better = slot.replacement.load();
-                        const auto* graph = better ? better : slot.candidate.get();
-                        if (!graph && slot.address.load() && slot.program && slot.program->ir.entries.size() == 1) graph = slot.program;
-                        if (graph) graphs[{f, v, e}] = t3::describe(graph->ir);
+                        if (slot.address.load() && slot.program && slot.program->ir.entries.size() == 1) {
+                            graphs[{f, v, e}] = t3::describe(slot.program->ir);
+                        }
                     }
                 }
             }
@@ -967,7 +1006,7 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
                 const auto found = code.entry(image, e, work);
                 jit::set_load_failure_for_testing(false);
                 check(!found.address && !work.failure.empty() && work.bytes == 0, "the entry has no code, and the reason is given");
-                check(!code.lazy_entries[e].candidate && !code.lazy_entries[e].waiting, "and no specialization waits for it");
+                check(!code.lazy_entries[e].waiting, "and nothing waits to be compared");
                 t3::EntryWork again;
                 check(!code.entry(image, e, again).address && again.failure.empty(), "it is not tried again");
                 check(code.wants_entry(e, 1), "nor counted");
@@ -989,54 +1028,56 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
     check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "with refused entries");
 }
 
-// The graphs that wait hold no more than the cache's limit, give back what
-// they held when they go, and an entry whose graph does not fit runs its
-// generic code.
-NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
+// An entry that runs in a specialization does without the graph with every
+// entry until the two are compared, and the generic code serves an entry whose
+// specialization has none.
+NEURA_TEST(tier3, a_specialized_entry_does_without_the_graph_with_every_entry) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
-    const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
-    // What waits after three runs, and what the cache says it holds.
-    std::size_t replaced = 0;
-    const auto waiting = [&](std::uint64_t limit, std::uint32_t after) {
-        auto options = machine_options();
-        options.native_after = after;
-        options.waiting_graph_instructions = limit;
+    const auto reference = run_at(image, 0, nullptr, {"4"}, serial);
+    auto options = machine_options();
+    options.native_after = 20000;
+    std::size_t made = 0;
+    for (const bool fails : {false, true}) {
+        const std::string label = fails ? "without its code" : "with its code";
         nvm::TierCache cache(image, options);
-        const std::string label = "limit " + std::to_string(limit) + ", after " + std::to_string(after);
-        for (int run = 0; run < 3; ++run) check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label);
-        std::vector<std::uint64_t> graphs;
-        std::shared_ptr<t3::WaitingGraphs> held;
+        check_same(run_at(image, 2, &cache, {"4"}, serial), reference, label + ": before");
         for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
-            const auto* region = cache.program(f, 0).region;
-            if (!region) continue;
-            for (unsigned v = 0; v < t3::variant_count; ++v) {
-                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
-                if (!code || !code->lazy_entries) continue;
-                held = code->waiting_graphs;
-                for (std::size_t e = 0; e < code->entry_code.size(); ++e) {
-                    const auto& slot = code->lazy_entries[e];
-                    check_equal(slot.waiting.load(), slot.candidate != nullptr, label + ": only an entry with a graph waits");
-                    if (slot.candidate) graphs.push_back(slot.candidate->ir.insts.size());
-                    if (slot.replacement.load()) ++replaced;
+            const auto* region = cache.program(f, std::uint64_t{1} << 40).region;
+            if (!region || region->entries.size() < 3) continue;
+            const auto* code = cache.compile_native(*region, t3::Variant::SparseFrames);
+            if (!code || !code->lazy_entries || code->osr_entries.empty()) continue;
+            // Where the function's entry has no code of its own, the one graph serves all.
+            if (!code->function_entry) continue;
+            check(!code->generic_program, label + ": no graph for the other entries yet");
+            for (const auto e : code->osr_entries) {
+                t3::EntryWork work;
+                if (fails) {
+                    // Without memory for the specialization there is none for
+                    // the generic code either: the entry has no code.
+                    jit::set_load_failure_for_testing(true);
+                    const auto found = code->entry(image, e, work);
+                    jit::set_load_failure_for_testing(false);
+                    check(!found.address && !work.failure.empty() && code->generic_program, label + ": the generic code was tried");
+                    continue;
                 }
+                const auto found = code->entry(image, e, work);
+                check(found.address && work.bytes > 0, label + ": the entry has code");
+                // Not every candidate can be specialized. The first that
+                // cannot needs the graph with every entry.
+                if (!found.osr) {
+                    check(found.program == code->generic_program.get() && work.pass_counts != nullptr, label + ": the graph was made for it");
+                    break;
+                }
+                check(found.index == 0 && !code->generic_program && work.pass_counts == nullptr,
+                      label + ": it runs in the specialization, and the graph is not made");
+                ++made;
             }
         }
-        const auto sum = std::accumulate(graphs.begin(), graphs.end(), std::uint64_t{0});
-        check(held != nullptr, label + ": native code with lazy entries");
-        check(sum <= limit, label + ": within the limit");
-        check_equal(held->held.load(), sum, label + ": what the waiting graphs hold");
-        return graphs;
-    };
-    const auto all = waiting(std::uint64_t{1} << 15, 5000);
-    check(!all.empty(), "a graph waits");
-    const auto sum = std::accumulate(all.begin(), all.end(), std::uint64_t{0});
-    check(waiting(sum - 1, 5000).size() < all.size(), "a graph over the limit is dropped");
-    check(waiting(0, 5000).empty(), "no graph waits without room");
-    replaced = 0;
-    waiting(std::uint64_t{1} << 15, 100);
-    check(replaced > 0, "a graph that got its code waits no more");
+        check_same(run_at(image, 2, &cache, {"4"}, serial), reference, label + ": after");
+    }
+    check(made > 1, "entries that can be specialized");
 }
 
 NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {
@@ -1120,26 +1161,39 @@ NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {
     }
 
     // A check after the loop is reachable from its OSR entry but cannot
-    // produce a preflight there. The generic entry replays the original trap.
+    // produce a preflight there. The specialization replays the original trap,
+    // and the generic code takes its place once that has run for long. The
+    // fixture generic-loops.nra runs such a trap in generic code.
     const auto after_loop = run_at(image, 0, nullptr, {"after-loop"}, serial);
     check(!after_loop.result.completed && after_loop.result.trap.kind == nvm::TrapKind::IndexOutOfBounds,
           "the reference faults on the read after the loop");
     nvm::TierCache fallback_cache(image, options);
-    check_same(run_at(image, 2, &fallback_cache, {"after-loop"}, serial), after_loop, "generic OSR fallback");
+    check_same(run_at(image, 2, &fallback_cache, {"after-loop"}, serial), after_loop, "OSR without a preflight");
     const auto* region = fallback_cache.program(after_loop.result.trap.function, 0).region;
     check(region != nullptr, "the looping function has a Tier 2 program");
     const auto header = std::ranges::find_if(region->entries, &nvm::tier2::Region::Entry::loop_header);
     check(header != region->entries.end() && header != region->entries.begin(), "the loop has a nonzero OSR entry");
     const auto index = static_cast<std::uint32_t>(header - region->entries.begin());
     const auto* parent = fallback_cache.native_code(*region, sparse ? t3::Variant::SparseFrames : t3::Variant::Standard);
-    check(parent && parent->osr_attempts == 1 && parent->osr_programs.empty(), "the child was tried and refused");
-    check(parent->generic_program != nullptr, "the entry made the graph with every entry");
+    check(parent && parent->osr_attempts == 1 && parent->osr_programs.size() == 1, "the child was tried and published");
+    check(std::ranges::none_of(parent->osr_programs.front()->ir.states, &t3::FrameState::loop_preflight),
+          "it has no preflight");
+    check_equal(fallback_cache.statistics().native_osr_programs, std::uint64_t{1}, "the statistics count it");
+    check(fallback_cache.statistics().native_deopts.contains({after_loop.result.trap.function, after_loop.result.trap.block}),
+          "the read after the loop deoptimises");
+    check(parent->generic_program == nullptr, "the graph with every entry is not made for it");
+    // Once it has run for long, generic code that costs less takes its place.
+    auto& slot = parent->lazy_entries[index];
+    slot.specialized_cost = std::numeric_limits<std::uint64_t>::max();
+    slot.ran = parent->osr_blocks * parent->ir.insts.size();
     t3::EntryWork work;
-    const auto fallback = parent->entry(image, index, work);
-    check(fallback.program == &parent->generic(image) && fallback.address && fallback.index == index && !fallback.osr &&
-              work.bytes == 0 && work.failure.empty(),
-          "the loop used its cached generic entry");
-    check_equal(fallback_cache.statistics().native_osr_programs, std::uint64_t{0}, "the refusal published no OSR code");
+    const auto replaced = parent->entry(image, index, work);
+    check(parent->generic_program != nullptr, "the entry made the graph with every entry");
+    check(replaced.program == &parent->generic(image) && replaced.address && replaced.index == index && !replaced.osr &&
+              work.bytes > 0 && work.failure.empty(),
+          "the loop goes on in its generic entry");
+    check_same(run_at(image, 2, &fallback_cache, {"after-loop"}, serial), after_loop, "a later run");
+    check_equal(fallback_cache.statistics().native_osr_programs, std::uint64_t{1}, "no other specialization is made");
 
     // The induction index is in range. A second load takes its index from
     // the first load and faults only on the final iteration.

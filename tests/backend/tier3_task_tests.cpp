@@ -1017,7 +1017,7 @@ struct PollSubject {
     }
 };
 
-const char* const poll_modes[] = {"parent", "sibling", "nested", "inherited", "deadline"};
+const char* const poll_modes[] = {"parent", "sibling", "nested", "inherited", "scope", "deadline"};
 
 nvr::Image task_polls(const Environment& environment) {
     return build_program({backend_dir(environment) / "tier" / "task-polls.nra"});
@@ -1074,7 +1074,7 @@ std::pair<std::uint32_t, std::uint32_t> polls_and_settles(const nvr::Image& imag
 // Asking whether the task is cancelled, or when its deadline is, stays in
 // native code (tier2::scheduler_read) and sees what tier 0 sees: the parent,
 // a sibling's report, an outer scope or a deadline cancels at every step of
-// the asking tasks, under quanta that end their turns everywhere around it.
+// the asking tasks, or a task asks a scope of its own, under quanta that end their turns everywhere around it.
 NEURA_TEST(tier3_tasks, a_cancellation_is_seen_in_native_code_where_tier_0_sees_it) {
     const auto image = task_polls(environment);
     for (const std::string mode : poll_modes) {

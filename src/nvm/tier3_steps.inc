@@ -290,16 +290,15 @@
     static tier3::Status tier3_helper(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
                                       std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
-        // Every way out with Ok works out the room, here or in tier3_host.
+        // Every way out with Ok works out the room, here or in the helper of
+        // the exit.
         self.tier3_count(*context);
-        if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
-        if (exit->kind == nvr::ExitKind::State) {
-            if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
-            if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
-        }
+        if (exit->kind != nvr::ExitKind::State) return tier3_event_helper(context, *exit, arguments, count, result);
+        if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
+        if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
         try {
             self.tier3_copy_arguments(arguments, count);
-            *result = self.program_helper(*exit, self.region_arguments_);
+            *result = self.state(*exit, self.region_arguments_);
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;
@@ -310,8 +309,39 @@
             return tier3::Status::Exception;
         }
         ++self.region_counts_.helpers;
-        if (exit->kind == nvr::ExitKind::State && exit->operation == nvr::StateOp::Kernel) ++self.native_counts_.kernel_helpers;
+        if (exit->operation == nvr::StateOp::Kernel) ++self.native_counts_.kernel_helpers;
         // A state helper may charge steps of its own.
+        self.tier3_room(*context);
+        return tier3::Status::Ok;
+    }
+
+    // The helpers of exits that are no state operations. Out of line, so that
+    // the state operations, which are most helpers, do not pay for them.
+    NEURA_OUT_OF_LINE static tier3::Status tier3_event_helper(tier3::Context* context, const nvr::Exit& exit,
+                                                              const std::uint64_t* arguments, std::uint32_t count,
+                                                              std::uint64_t* result) {
+        if (exit.kind == nvr::ExitKind::Host) return tier3_host(context, exit, arguments, count, result);
+        return tier3_scheduler_helper(context, exit, arguments, count, result);
+    }
+
+    // A scheduler operation that only reads.
+    NEURA_OUT_OF_LINE static tier3::Status tier3_scheduler_helper(tier3::Context* context, const nvr::Exit& exit,
+                                                                  const std::uint64_t* arguments, std::uint32_t count,
+                                                                  std::uint64_t* result) {
+        auto& self = tier3_self(context);
+        try {
+            self.tier3_copy_arguments(arguments, count);
+            *result = self.program_helper(exit, self.region_arguments_);
+        } catch (const Fault& failure) {
+            self.trap(failure);
+            ++self.region_counts_.traps;
+            ++self.native_counts_.traps;
+            return tier3::Status::Trapped;
+        } catch (...) {
+            self.region_exception_ = std::current_exception();
+            return tier3::Status::Exception;
+        }
+        ++self.region_counts_.helpers;
         self.tier3_room(*context);
         return tier3::Status::Ok;
     }

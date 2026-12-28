@@ -2146,6 +2146,46 @@ NEURA_TEST(overflow, rounds_are_shared_only_between_identical_computations) {
     check(exceeded > 0, "a graph enumerates more than the limits hold");
 }
 
+// The cut the advice names is kept for the neurons of one instance that follow
+// each other, but only as long as no group is added: two halves that have
+// become a group are one variable of the cut, and not two that nothing links.
+NEURA_TEST(overflow, a_kept_cut_is_made_again_once_a_group_is_added) {
+    // s = x + (p + q) - 2 * relu(x + p + q - 1), where p = a && b and
+    // q = !a && !b are never both 1. Before it an instance's neuron reads x
+    // alone, whose cut is made while p and q are not known to be a group.
+    // p has no instance, so finding the group asks for no other cut. It reads
+    // a through a copy, so a cut of a, b and p leaves p free.
+    nvr::Graph graph;
+    graph.input_lanes = 3;
+    lift::ProofAdvice advice;
+    const auto node = [&](nvr::Activation activation, std::int64_t bias, std::vector<nvr::Edge> edges,
+                          std::uint32_t instance) {
+        nvr::Node added{activation, bias, {}};
+        added.edges.assign(edges.begin(), edges.end());
+        graph.nodes.push_back(std::move(added));
+        advice.instance.push_back(instance);
+        return graph.input_lanes + static_cast<std::uint32_t>(graph.nodes.size()) - 1;
+    };
+    constexpr std::uint32_t x = 0;
+    constexpr std::uint32_t a = 1;
+    constexpr std::uint32_t b = 2;
+    const auto copied = node(nvr::Activation::Identity, 0, {{a, 1}}, nvr::absent);
+    const auto p = node(nvr::Activation::Relu, -1, {{b, 1}, {copied, 1}}, nvr::absent);
+    const auto q = node(nvr::Activation::Relu, 1, {{a, -1}, {b, -1}}, 0);
+    const auto twice = node(nvr::Activation::Identity, 0, {{x, 2}}, 1);
+    const auto carry = node(nvr::Activation::Relu, -1, {{x, 1}, {p, 1}, {q, 1}}, 1);
+    const auto sum = node(nvr::Activation::Identity, 0, {{x, 1}, {p, 1}, {q, 1}, {carry, -2}}, 1);
+    graph.outputs = {twice, sum};
+    // The first instance reads a and b, the second x and the signal p + q.
+    advice.inputs = {{{a}, {b}}, {{x}, {p, q}}};
+    const auto proof = lift::prove_no_overflow(graph, true, nullptr, nullptr, &advice, lift::AdviceUse::decisive);
+    check(proof.safe && proof.advice_use == lift::AdviceUse::decisive, "the graph cannot overflow, by its advice");
+    check(proof.group_of[p] != nvr::absent && proof.group_of[p] == proof.group_of[q], "the halves are a group");
+    check(proof.wires[twice].lo == 0 && proof.wires[twice].hi == 2, "the neuron before the group asks for a cut");
+    check_equal(std::to_string(proof.wires[sum].lo) + " to " + std::to_string(proof.wires[sum].hi), std::string("0 to 1"),
+                "the sum's cut reads the group as one variable");
+}
+
 // ---------------------------------------------------------------------------
 // The overflow proof against exhaustive evaluation.
 //

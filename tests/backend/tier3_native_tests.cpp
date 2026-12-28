@@ -16,6 +16,7 @@
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_frame_liveness.hpp"
+#include "nvr/names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -712,11 +713,21 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
     std::size_t with = 0;
     std::size_t specialized = 0;
     std::size_t general = 0;
+    std::size_t of_own = 0;
     std::uint64_t of_generic = 0;
     for (const auto& [name, arguments] : std::vector<std::pair<std::string, std::vector<std::string>>>{
-             {"osr-preheader.nra", {"late"}}, {"osr-deferred.nra", {"50"}}}) {
+             {"osr-preheader.nra", {"late"}}, {"osr-deferred.nra", {"50"}}, {"generic-loops.nra", {"2000"}}}) {
         const auto image = build_program({backend_dir(environment) / "tier3" / name});
         const auto reference = run_at(image, 0, nullptr, arguments, serial);
+        auto own = nvr::absent;
+        if (name == "generic-loops.nra") {
+            const auto names = nvr::decode_names(image);
+            check(names.has_value(), "the image has names");
+            for (std::uint32_t f = 0; f < names->functions.size(); ++f) {
+                if (names->functions[f].ends_with(".mix")) own = f;
+            }
+            check(own != nvr::absent, "the fixture's function");
+        }
         auto options = machine_options();
         options.native_after = 7;
         nvm::TierCache cache(image, options);
@@ -761,6 +772,7 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
                     check(found.program == slot.program && found.address == made && work.bytes == 0, name + ": the code made before");
                     check(found.osr == osr && found.index == (osr ? 0 : e), name + ": at its index");
                     ++(osr ? specialized : general);
+                    if (!osr && f == own) ++of_own;
                 }
                 check_equal(code->generic_program != nullptr, needed, name + ": made for the entries that run in it");
                 ++(needed ? with : without);
@@ -781,6 +793,7 @@ NEURA_TEST(tier3, the_graph_with_every_entry_is_made_when_an_entry_needs_it) {
     check(with > 0, "a program made the graph");
     check(of_generic > 0, "passes changed that graph");
     check(specialized > 0 && general > 0, "entries of both kinds were found again");
+    check(of_own > 0, "one of them in the fixture whose loops read no list, whatever the library's do");
 }
 
 // An OSR graph without a heap preflight is compiled only once the generic code

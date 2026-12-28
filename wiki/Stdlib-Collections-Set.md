@@ -65,13 +65,13 @@ The following public declarations are taken from the module source; each links t
   The wrapping sum of the element hashes.
 - **Set.Set** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L232)
   Formats elements as `{a, b, c}` in iteration order. The set prints "(this collection)" where its own text reaches it again.
-- **Set** · [`export let create = func<T> -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L432)
+- **Set** · [`export let create = func<T> -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L423)
   Creates an empty set using `equals` and `hash_code` for its elements.
-- **Set** · [`export let with_capacity = func<T>(capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L437)
+- **Set** · [`export let with_capacity = func<T>(capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L428)
   Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
-- **Set** · [`export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L444)
+- **Set** · [`export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L435)
   Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
-- **Set** · [`export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L454)
+- **Set** · [`export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L445)
   Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
 <!-- END SOURCE API -->
 

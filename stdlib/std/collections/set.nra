@@ -308,26 +308,15 @@ export let Set = module (
                     if (held == -1) {
                         return -free - 1;
                     }
-                } else {
-                    // HashCore.EntryBits, and below Passed and Tombstone, as literals.
-                    last entry = held & 1073741823;
-                    if (cached[entry] == hash) {
-                        last equal = same(value, elements[entry]);
+                } else if (cached[held] == hash) {
+                    last equal = same(value, elements[held]);
+                    if (equal) {
                         // The comparison may have changed this collection, so
                         // read the slot again. A slot that lost its entry gives
                         // a number no entry has, which is a bounds failure
                         // where it is used. So does every slot of an index that
                         // was replaced meanwhile (HashCore.Discarded).
-                        last now = slots[slot];
-                        if (equal) {
-                            return now & 1073741823;
-                        }
-                        if (now != -2 && now < 1073741824) {
-                            return if (free < 0) -slot - 1 else -free - 1;
-                        }
-                    } else if (held < 1073741824) {
-                        // No entry lies further along a walk through this slot.
-                        return if (free < 0) -slot - 1 else -free - 1;
+                        return slots[slot] & 1073741823;
                     }
                 }
                 if (step == 0) {
@@ -346,13 +335,15 @@ export let Set = module (
 
         /// @brief Claims a slot and appends the corresponding owner data, compacting first when the table is full.
         let insert = func(value: T, hash: uint32, slot: int) {
-            let target = slot;
-            if (core.is_full()) {
-                compact(core.grown_size());
-                target = core.home(hash);
-            }
-            core.claim(target, hash);
             elements.append(value);
+            if (core.is_full()) {
+                // The rebuilt index takes in the new entry as well.
+                last table_size = core.grown_size();
+                core.enter(hash);
+                compact(table_size);
+                return;
+            }
+            core.claim(slot, hash);
         };
 
         /// @brief Releases an entry, drops trailing dead entries, and compacts when required by the table.

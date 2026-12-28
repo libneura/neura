@@ -7,8 +7,9 @@ import Std.Program as program;
 export let Main = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         last core = hash_core.create();
-        core.claim(core.home(5), 5);
-        core.claim(core.home(13), 13);
+        core.claim(5, 5);
+        core.enter(13);
+        core.reindex(8);
         core.validate();
         core.index[5] = -1;
         core.validate();

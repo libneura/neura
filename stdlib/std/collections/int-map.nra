@@ -414,17 +414,9 @@ export let IntMap = module (
                     if (held == -1) {
                         return -free - 1;
                     }
-                } else {
-                    // HashCore.EntryBits, and below HashCore.Passed, both as literals.
-                    last entry = held & 1073741823;
-                    if (cached[entry] == hash) {
-                        if (key == stored_keys[entry]) {
-                            return entry;
-                        }
-                    }
-                    if (held < 1073741824) {
-                        // No entry lies further along a walk through this slot.
-                        return if (free < 0) -slot - 1 else -free - 1;
+                } else if (cached[held] == hash) {
+                    if (key == stored_keys[held]) {
+                        return held;
                     }
                 }
                 if (step == 0) {
@@ -443,14 +435,16 @@ export let IntMap = module (
 
         /// @brief Claims a slot and appends the corresponding owner data, compacting first when the table is full.
         let insert = func(key: int, value: V, hash: uint32, slot: int) {
-            let target = slot;
-            if (core.is_full()) {
-                compact(core.grown_size());
-                target = core.home(hash);
-            }
-            core.claim(target, hash);
             stored_keys.append(key);
             stored_values.append(value);
+            if (core.is_full()) {
+                // The rebuilt index takes in the new entry as well.
+                last table_size = core.grown_size();
+                core.enter(hash);
+                compact(table_size);
+                return;
+            }
+            core.claim(slot, hash);
         };
 
         /// @brief Releases an entry, drops trailing dead entries, and compacts when required by the table.

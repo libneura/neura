@@ -2,88 +2,72 @@ import HashCore as hash_core;
 import Std.Test as test;
 
 // The index of the hash collections' shared core (Stdlib.md section 9.6):
-// which slots an insertion marks as passed, and what a removal leaves. The
-// owners' tests (hash-core) cannot see this, since it changes only how long
-// searches take.
+// what an insertion, a removal and a rebuild leave in its slots. The owners'
+// tests (hash-core) see only the entries.
 let HashTableTests = module (
     const Empty: int = -1;
     const Tombstone: int = -2;
-    const Passed: int = 1073741824;
 
     // Hashes with the same home slot, 5, in a table of 8.
     const First: uint32 = 5;
     const Second: uint32 = 13;
     const Third: uint32 = 21;
 
-    // Inserts an entry as an owner does whose search ended in the home slot.
-    let add = func(core: hash_core.HashCore, hash: uint32) -> int {
-        last entry = core.claim(core.home(hash), hash);
+    export let test_removal_leaves_a_tombstone = func() -> void {
+        last core = hash_core.create();
+        last entry = core.claim(5, First);
         core.validate();
-        return entry;
-    };
-
-    let remove = func(core: hash_core.HashCore, entry: int) {
+        test.assert_equal_int32(entry, core.index[5]);
         core.release(entry);
         core.validate();
+        test.assert_equal_int32(Tombstone, core.index[5]);
     };
 
-    export let test_unmarked_slot_becomes_empty = func() -> void {
+    export let test_tombstone_is_used_again = func() -> void {
         last core = hash_core.create();
-        last entry = add(core, First);
+        core.release(core.claim(5, First));
+        last entry = core.claim(5, Third);
+        core.validate();
         test.assert_equal_int32(entry, core.index[5]);
-        remove(core, entry);
-        test.assert_equal_int32(Empty, core.index[5]);
     };
 
-    export let test_only_passed_slots_are_marked = func() -> void {
+    // The entry that joins during a rebuild finds its home slot taken. Neither
+    // entry may take the place of the other.
+    export let test_rebuild_places_an_entry_whose_home_slot_is_taken = func() -> void {
         last core = hash_core.create();
-        last first = add(core, First);
-        last second = add(core, Second);
-        test.assert_equal_int32(first | Passed, core.index[5]);
-        test.assert_equal_int32(second, core.index[core.slot_of(second)]);
-        test.assert(core.slot_of(second) != 5);
+        last first = core.claim(5, First);
+        core.enter(Second);
+        core.enter(Third);
+        core.reindex(8);
+        core.validate();
+        test.assert_equal_int32(3, core.count);
+        test.assert_equal_int32(first, core.index[5]);
+        test.assert(core.slot_of(1) != 5);
+        test.assert(core.slot_of(2) != 5);
+        test.assert(core.slot_of(1) != core.slot_of(2));
     };
 
-    // The mark outlives the entry that set it, and a slot that was passed
-    // leaves a tombstone.
-    export let test_mark_stays = func() -> void {
+    // In a table of 16 the two home slots differ.
+    export let test_growth_moves_entries_home = func() -> void {
         last core = hash_core.create();
-        last first = add(core, First);
-        last second = add(core, Second);
-        last slot = core.slot_of(second);
-        remove(core, second);
-        test.assert_equal_int32(Empty, core.index[slot]);
-        test.assert_equal_int32(first | Passed, core.index[5]);
-        remove(core, first);
-        test.assert_equal_int32(Tombstone, core.index[5]);
-    };
-
-    // The second entry's walk still goes past the slot that the third takes.
-    export let test_reused_tombstone_is_marked = func() -> void {
-        last core = hash_core.create();
-        last first = add(core, First);
-        last second = add(core, Second);
-        remove(core, first);
-        test.assert_equal_int32(Tombstone, core.index[5]);
-        last third = add(core, Third);
-        test.assert_equal_int32(third | Passed, core.index[5]);
-        remove(core, third);
-        test.assert_equal_int32(Tombstone, core.index[5]);
-        test.assert_equal_int32(second, core.index[core.slot_of(second)]);
-    };
-
-    // In a table of 16 the two home slots differ, so no walk goes past either.
-    export let test_growth_drops_marks = func() -> void {
-        last core = hash_core.create();
-        last first = add(core, First);
-        last second = add(core, Second);
+        last first = core.claim(5, First);
+        core.enter(Second);
         core.reindex(16);
         core.validate();
         test.assert_equal_int32(first, core.index[5]);
-        test.assert_equal_int32(second, core.index[13]);
-        core.reindex(8);
+        test.assert_equal_int32(1, core.index[13]);
+    };
+
+    export let test_rebuild_drops_tombstones = func() -> void {
+        last core = hash_core.create();
+        core.claim(5, First);
+        core.claim(6, 6);
+        core.release(0);
+        test.assert_equal_int32(Tombstone, core.index[5]);
+        core.rebuild(core.live_entries(), 8);
         core.validate();
-        test.assert_equal_int32(first | Passed, core.index[5]);
+        test.assert_equal_int32(Empty, core.index[5]);
+        test.assert_equal_int32(0, core.index[6]);
     };
 
     // A replaced index is of no use to a search that still holds it: every
@@ -101,7 +85,7 @@ let HashTableTests = module (
             test.assert_equal_int32(hash_core.Discarded, between[slot]);
         }
         for (let slot in 0 .. 64) {
-            test.assert_equal_int32(hash_core.Empty, core.index[slot]);
+            test.assert_equal_int32(Empty, core.index[slot]);
         }
         core.validate();
     };

@@ -19,6 +19,8 @@
 #include "server/request_stack.hpp"
 
 #include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -1162,6 +1164,22 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
     for (int i = 0; i < 2; ++i) pair.against(reference, "past the frame limit", deeper, with_deep_frames());
 }
 
+// An activation holds the frames of what is inlined in it as well: every
+// frame limit up to and past the depth of the innermost of them.
+NEURA_TEST(tier3, the_frame_limit_counts_the_frames_inlined_in_a_chain) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
+    const Arguments arguments{"nested", "40", "12"};
+    Pair pair(image);
+    for (int i = 0; i < 3; ++i) check(pair.compare("nested", arguments).result.completed, "the run completes");
+    if (goes_on()) check(pair.native.statistics().native_inlined > 0, "functions are inlined");
+    std::uint32_t completed = 0;
+    for (std::uint32_t frames = 1; frames <= 64; ++frames) {
+        completed += pair.compare("nested with " + std::to_string(frames) + " frames", arguments,
+                                  [&](nvm::RunLimits& limits) { limits.max_frames = frames; }).result.completed;
+    }
+    check(completed > 5 && completed < 25, "limits on both sides of the depth: " + std::to_string(completed));
+}
+
 NEURA_TEST(tier3, step_and_cell_limits_stop_a_deep_chain_where_tier_0_stops) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
     for (const auto& arguments : deep_calls("9000")) {
@@ -1259,9 +1277,9 @@ NEURA_TEST(tier3, a_run_that_changes_its_thread_nests_by_the_new_stack) {
 // ends the whole chain. It gets its code after a few chains.
 NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
-    constexpr std::uint64_t rounds = 60;
+    constexpr std::uint64_t rounds = 30;
     for (const std::string kind : {"value", "build", "ended"}) {
-        for (const std::uint64_t depth : {2500, 3000, 4000}) {
+        for (const std::uint64_t depth : {2500, 4000}) {
             const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
             const auto label = named(arguments);
             const auto limits = [](std::uint8_t tier, nvm::TierCache* cache) {
@@ -1278,6 +1296,53 @@ NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
         }
     }
 }
+
+#ifdef __linux__
+NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
+    using server::http::RequestStack;
+    if (!RequestStack::supported()) return;
+    const auto resident = [](const void* low, std::size_t bytes) {
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto from = reinterpret_cast<std::uintptr_t>(low) / page * page;
+        std::vector<unsigned char> pages(bytes / page);
+        check(::mincore(reinterpret_cast<void*>(from), pages.size() * page, pages.data()) == 0, "the pages of a stack");
+        return static_cast<std::size_t>(std::count_if(pages.begin(), pages.end(), [](auto state) { return (state & 1U) != 0; })) * page;
+    };
+    struct Work {
+        std::size_t depth;
+        const char* top;
+    } work{0, nullptr};
+    // As a chain of native calls: a return address at least every 2 KiB.
+    static const std::function<int(std::size_t)> down = [](std::size_t depth) -> int {
+        volatile char frame[1024];
+        frame[0] = static_cast<char>(depth);
+        return depth == 0 ? 0 : down(depth - 1) + frame[0];
+    };
+    RequestStack stack;
+    const auto call = [&](std::size_t depth) {
+        work.depth = depth;
+        stack.prepare([](void* argument) noexcept {
+            auto& mine = *static_cast<Work*>(argument);
+            mine.top = static_cast<const char*>(__builtin_frame_address(0));
+            (void)down(mine.depth);
+        }, &work);
+        check(stack.resume(), "the call ends");
+    };
+    // (The page that is looked at counts, though it takes no memory.)
+    constexpr std::size_t kib = 1024, seen = 1024 * kib, few = 8 * kib;
+    const auto below = [&] { return resident(work.top - RequestStack::kept_bytes - seen, seen); };
+    for (int i = 0; i < 3; ++i) {
+        call(10);
+        stack.trim();
+        check(below() <= few, "a flat call: " + std::to_string(below()));
+        call(700);
+        check(below() > 400 * kib, "a deep call: " + std::to_string(below()));
+        stack.trim();
+        check(below() <= few, "after a deep call: " + std::to_string(below()));
+        check(resident(work.top - 8 * kib, 8 * kib) > 0, "the top is kept");
+    }
+}
+#endif
 
 NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});

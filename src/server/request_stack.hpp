@@ -30,6 +30,12 @@ public:
     void prepare(void (*entry)(void*) noexcept, void* argument) noexcept;
     // Runs the call until it suspends or ends; true when it has ended.
     bool resume() noexcept;
+    // Gives back the memory of a call that went deep: what lies more than
+    // kept_bytes below the top, if the call reached that. Not while a call is
+    // under way. A stack that waits for its next request then holds little,
+    // and a call that stayed above that point costs one look at one page.
+    void trim() noexcept;
+    static constexpr std::size_t kept_bytes = std::size_t{128} << 10;
     // For the code of the call: back to the thread in resume().
     void suspend() noexcept;
 

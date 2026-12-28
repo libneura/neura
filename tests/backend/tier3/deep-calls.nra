@@ -102,6 +102,26 @@ let DeepCalls = module:program.Entry (
         return (below + a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p) & 1048575;
     };
 
+    // Small functions that call each other, which one activation can hold at
+    // once: its frames are more than itself.
+    let small_1 = func(a: int64, b: int64) -> int64 => (a ^ b) + b & 1048575;
+    let small_2 = func(a: int64, b: int64) -> int64 => small_1(a + 1, b) + b & 1048575;
+    let small_3 = func(a: int64, b: int64) -> int64 => small_2(a + 1, b) + b & 1048575;
+    let small_4 = func(a: int64, b: int64) -> int64 => small_3(a + 1, b) + b & 1048575;
+    let small_5 = func(a: int64, b: int64) -> int64 => small_4(a + 1, b) + b & 1048575;
+    let small_6 = func(a: int64, b: int64) -> int64 => small_5(a + 1, b) + b & 1048575;
+    let small_7 = func(a: int64, b: int64) -> int64 => small_6(a + 1, b) + b & 1048575;
+    let small_8 = func(a: int64, b: int64) -> int64 => small_7(a + 1, b) + b & 1048575;
+
+    let nested = func(depth: int32, a: int64) -> int64 {
+        if (depth == 0) {
+            return small_8(a, 5);
+        }
+        let x = small_8(a, depth as int64);
+        let y = nested(depth - 1, x);
+        return small_8(y, a) + nested(0, y) & 1048575;
+    };
+
     // Called by the innermost call of `ended` and nowhere else.
     let ending = func(by: int64, more: bool) -> int64 {
         if (more) {
@@ -196,6 +216,8 @@ let DeepCalls = module:program.Entry (
                 total = total + wide(depth, i as int64);
             } else if (kind == "read") {
                 total = total + accumulate(depth, i as int64);
+            } else if (kind == "nested") {
+                total = total + nested(depth, i as int64);
             } else if (kind == "ended") {
                 total = total + ended(depth, i as int64);
             } else if (kind == "real") {

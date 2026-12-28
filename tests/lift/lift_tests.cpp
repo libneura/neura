@@ -1986,6 +1986,144 @@ NEURA_TEST(overflow, enumerations_are_shared_only_between_identical_computations
     expect(bias, -2, 0, "a gadget with another bias");
 }
 
+NEURA_TEST(overflow, rounds_are_shared_only_between_identical_computations) {
+    // The case analysis also keeps the result of a whole round of range()
+    // under a key in which wires are renamed (round_sum), and finds it again
+    // in other graphs through a scratch. One gadget,
+    // s = x + y - 2 * relu(x + y - 1), and variants that differ from it in
+    // one thing the key must state, each over its own inputs, analysed in
+    // every order in one graph and across graphs. Each must get the range it
+    // gets when analysed alone.
+    struct Variant {
+        const char* what;
+        std::int64_t weight = 2;
+        std::int64_t bias = 0;
+        std::int64_t inner = 1;
+        nvr::Activation activation = nvr::Activation::Relu;
+        // The range of y: a lane, or twice a lane, computed as one wire.
+        bool wide = false;
+        // y a step pair, P - Q; or P + Q, which does not read the pair in
+        // proportion; or Q - P with Q the earlier wire, so that its weights
+        // follow each other as those of P - Q; or P alone.
+        enum Pair { none, whole, added, negated, half } pair = none;
+        // x read twice instead of x and y.
+        bool same = false;
+        // A weight that differs only above its low 32 bits.
+        std::int64_t high = 0;
+        // A third neuron that reads the first or the second of two others.
+        int reads = 0;
+    };
+    const std::vector<Variant> variants{
+        {"the gadget"},
+        {"another weight", 3},
+        {"another bias", 2, 1},
+        {"another inner bias", 2, 0, 0},
+        {"another activation", 2, 0, 1, nvr::Activation::Identity},
+        {"a wider input", 2, 0, 1, nvr::Activation::Relu, true},
+        {"a step pair", 2, 0, 1, nvr::Activation::Relu, false, Variant::whole},
+        {"a step pair's members added", 2, 0, 1, nvr::Activation::Relu, false, Variant::added},
+        {"a step pair subtracted", 2, 0, 1, nvr::Activation::Relu, false, Variant::negated},
+        {"half a step pair", 2, 0, 1, nvr::Activation::Relu, false, Variant::half},
+        {"one input twice", 2, 0, 1, nvr::Activation::Relu, false, Variant::none, true},
+        {"a weight above 32 bits", 2, 0, 1, nvr::Activation::Relu, false, Variant::none, false, std::int64_t{1} << 32},
+        {"another weight above 32 bits", 2, 0, 1, nvr::Activation::Relu, false, Variant::none, false,
+         std::int64_t{1} << 33},
+        {"a neuron reading one", 2, 0, 1, nvr::Activation::Relu, false, Variant::none, false, 0, 1},
+        {"a neuron reading another", 2, 0, 1, nvr::Activation::Relu, false, Variant::none, false, 0, 2},
+    };
+    // Six input lanes per gadget. Returns the gadget's sum.
+    const auto add_gadget = [](nvr::Graph& graph, const Variant& v, std::uint32_t lanes) {
+        const auto node = [&](nvr::Activation activation, std::int64_t bias, std::vector<nvr::Edge> edges) {
+            nvr::Node added{activation, bias, {}};
+            added.edges.assign(edges.begin(), edges.end());
+            std::sort(added.edges.begin(), added.edges.end(),
+                      [](const nvr::Edge& a, const nvr::Edge& b) { return a.source < b.source; });
+            graph.nodes.push_back(std::move(added));
+            return graph.input_lanes + static_cast<std::uint32_t>(graph.nodes.size()) - 1;
+        };
+        const auto x = lanes;
+        std::vector<nvr::Edge> y{{lanes + 1, 1}};
+        if (v.wide) y = {{node(nvr::Activation::Identity, 0, {{lanes + 1, 2}}), 1}};
+        if (v.reads != 0) {
+            const auto both = node(nvr::Activation::Relu, -1, {{x, 1}, {lanes + 1, 1}});
+            const auto neither = node(nvr::Activation::Relu, 1, {{x, -1}, {lanes + 1, -1}});
+            const auto third = node(nvr::Activation::Relu, -1, {{v.reads == 1 ? both : neither, 1}, {x, 1}});
+            return node(nvr::Activation::Identity, 0, {{both, 1}, {neither, 1}, {third, 2}});
+        }
+        if (v.pair != Variant::none) {
+            const std::vector<nvr::Edge> three{{lanes + 2, 1}, {lanes + 3, 1}, {lanes + 4, 1}};
+            const auto first = node(nvr::Activation::Relu, v.pair == Variant::negated ? -2 : -1, three);
+            const auto second = node(nvr::Activation::Relu, v.pair == Variant::negated ? -1 : -2, three);
+            y = {{first, 1}, {second, v.pair == Variant::added ? 1 : -1}};
+            if (v.pair == Variant::half) y.pop_back();
+        }
+        std::vector<nvr::Edge> sum{{x, v.same ? 2 : 1}};
+        if (!v.same) sum.insert(sum.end(), y.begin(), y.end());
+        const auto inner = node(v.activation, -v.inner, sum);
+        sum.push_back({inner, -v.weight});
+        if (v.high != 0) sum.push_back({lanes + 5, v.high});
+        return node(nvr::Activation::Identity, v.bias, sum);
+    };
+    const auto alone = [&](const Variant& v) {
+        nvr::Graph graph;
+        graph.input_lanes = 6;
+        const auto wire = add_gadget(graph, v, 0);
+        graph.outputs = {wire};
+        const auto proof = lift::prove_no_overflow(graph);
+        check(proof.safe, "a gadget alone cannot overflow");
+        // The exact range, by evaluation.
+        const auto unrefined = lift::prove_no_overflow(graph, false);
+        check(unrefined.safe, "nor by its intervals alone");
+        lift::Interval exact{std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::min()};
+        for (std::uint64_t a = 0; a < 64; ++a) {
+            std::vector<std::int64_t> wires;
+            for (unsigned i = 0; i < 6; ++i) wires.push_back(static_cast<std::int64_t>((a >> i) & 1));
+            check(!nvm::evaluate_graph(graph, wires), "the gadget evaluates");
+            exact.lo = std::min(exact.lo, wires[wire]);
+            exact.hi = std::max(exact.hi, wires[wire]);
+            for (std::size_t w = 0; w < wires.size(); ++w) {
+                check(proof.wires[w].lo <= wires[w] && wires[w] <= proof.wires[w].hi &&
+                          unrefined.wires[w].lo <= wires[w] && wires[w] <= unrefined.wires[w].hi,
+                      std::string(v.what) + ": every wire stays in its range");
+            }
+        }
+        check(proof.wires[wire].lo == exact.lo && proof.wires[wire].hi == exact.hi,
+              std::string(v.what) + ": the exact range when analysed alone");
+        return exact;
+    };
+    std::vector<lift::Interval> expected;
+    for (const auto& v : variants) expected.push_back(alone(v));
+    lift::OverflowScratch scratch;
+    std::vector<std::size_t> order(variants.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::mt19937_64 random(0x5ca1ab1e);
+    for (int round = 0; round < 60; ++round) {
+        std::shuffle(order.begin(), order.end(), random);
+        // All in one graph, and some of them, which carries results over.
+        const auto taken = round % 2 == 0 ? order.size() : 1 + random() % 3;
+        nvr::Graph graph;
+        graph.input_lanes = static_cast<std::uint32_t>(6 * taken);
+        std::vector<std::uint32_t> wires;
+        for (std::size_t i = 0; i < taken; ++i) {
+            wires.push_back(add_gadget(graph, variants[order[i]], static_cast<std::uint32_t>(6 * i)));
+        }
+        graph.outputs = wires;
+        for (auto* lent : {static_cast<lift::OverflowScratch*>(nullptr), &scratch}) {
+            const auto proof = lift::prove_no_overflow(graph, true, nullptr, nullptr, nullptr, lift::AdviceUse::none,
+                                                       nullptr, lent);
+            check(proof.safe, "the gadgets cannot overflow");
+            for (std::size_t i = 0; i < taken; ++i) {
+                const auto& found = proof.wires[wires[i]];
+                const auto& want = expected[order[i]];
+                check(found.lo == want.lo && found.hi == want.hi,
+                      std::string(variants[order[i]].what) + ": [" + std::to_string(found.lo) + ", " +
+                          std::to_string(found.hi) + "], expected [" + std::to_string(want.lo) + ", " +
+                          std::to_string(want.hi) + "]");
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The overflow proof against exhaustive evaluation.
 //
@@ -3434,6 +3572,102 @@ std::string in_child([[maybe_unused]] const Environment& environment, [[maybe_un
 }
 
 } // namespace overflow_defects
+
+NEURA_TEST(overflow, a_lent_scratch_changes_neither_the_proof_nor_its_work) {
+    // An analysis that borrows what others enumerated finds the same proof
+    // for the same work as one that starts empty, and runs out of work at
+    // the same node: the library's gadgets and edits of them, one after
+    // another through one scratch, with every use of their advice, unbounded
+    // and with work that ends inside the analysis.
+    using namespace overflow_fuzz;
+    std::mt19937_64 random(0x1e27);
+    lift::OverflowScratch scratch;
+    std::size_t compared = 0;
+    std::size_t exhausted = 0;
+    const auto same = [](const lift::OverflowProof& a, const lift::OverflowProof& b) {
+        return a.safe == b.safe && a.exhausted == b.exhausted && a.node == b.node && a.group_of == b.group_of &&
+               std::ranges::equal(a.wires, b.wires,
+                                  [](const auto& x, const auto& y) { return x.lo == y.lo && x.hi == y.hi; }) &&
+               std::ranges::equal(a.groups, b.groups, [](const auto& x, const auto& y) {
+                   return x.members == y.members && x.range.lo == y.range.lo && x.range.hi == y.range.hi;
+               });
+    };
+    const auto compare = [&](const nvr::Graph& graph, const lift::ProofAdvice& advice, const std::string& name) {
+        std::vector<std::uint32_t> lanes(graph.outputs.size());
+        std::iota(lanes.begin(), lanes.end(), 0U);
+        for (const auto use : {lift::AdviceUse::decisive, lift::AdviceUse::first, lift::AdviceUse::none}) {
+            for (const std::uint64_t given : {std::uint64_t{1} << 40, 20 + random() % 200, 200 + random() % 4000}) {
+                auto alone_work = given;
+                auto lent_work = given;
+                const auto alone = lift::prove_no_overflow(graph, true, &alone_work, nullptr, &advice, use);
+                const auto lent =
+                    lift::prove_no_overflow(graph, true, &lent_work, nullptr, &advice, use, nullptr, &scratch);
+                ++compared;
+                exhausted += alone.exhausted ? 1 : 0;
+                check(same(alone, lent), name + ": the same proof with a lent scratch");
+                check_equal(lent_work, alone_work, name + ": work left");
+                if (!alone.safe) continue;
+                lift::BitEvidence alone_evidence;
+                lift::BitEvidence lent_evidence;
+                const bool alone_bits =
+                    lift::lanes_are_bits(alone, graph, lanes, &alone_evidence, true, &alone_work, &advice);
+                const bool lent_bits =
+                    lift::lanes_are_bits(lent, graph, lanes, &lent_evidence, true, &lent_work, &advice, &scratch);
+                check(alone_bits == lent_bits && alone_evidence.cases == lent_evidence.cases &&
+                          alone_evidence.eliminated == lent_evidence.eliminated,
+                      name + ": the same lanes proven");
+                check_equal(lent_work, alone_work, name + ": work left after the lanes");
+            }
+        }
+    };
+    for (const auto& gadget : library_gadgets()) {
+        compare(gadget.graph, gadget.advice, gadget.name);
+        for (int edit = 0; edit < 2; ++edit) {
+            auto changed = gadget.graph;
+            auto& node = changed.nodes[random() % changed.nodes.size()];
+            if (node.edges.empty() || random() % 2 == 0) {
+                node.bias += random() % 2 ? 1 : -1;
+            } else {
+                node.edges[random() % node.edges.size()].weight += random() % 2 ? 1 : -1;
+            }
+            compare(changed, gadget.advice, gadget.name + ", edited");
+        }
+    }
+    // Circuits of the widths programs use, whose single ranges can run out of
+    // the work one range may take.
+    std::vector<Built> wide;
+    const FloatFormat single{8, 23};
+    wide.push_back(build("multiply i32", [&](backend::Circuit& c) {
+        const auto a = word(c, 32);
+        const auto b = word(c, 32);
+        output(c, backend::multiply(c, a, b, true));
+    }));
+    wide.push_back(build("multiply u16", [&](backend::Circuit& c) {
+        const auto a = word(c, 16);
+        const auto b = word(c, 16);
+        output(c, backend::multiply(c, a, b, false));
+    }));
+    wide.push_back(build("float add f8/23", [&](backend::Circuit& c) {
+        const auto a = word(c, single.width());
+        const auto b = word(c, single.width());
+        output(c, backend::float_add(c, a, b, single));
+    }));
+    wide.push_back(build("float divide f8/23", [&](backend::Circuit& c) {
+        const auto a = word(c, single.width());
+        const auto b = word(c, single.width());
+        output(c, backend::float_divide(c, a, b, single));
+    }));
+    for (const auto& gadget : wide) {
+        compare(gadget.graph, gadget.advice, gadget.name);
+        // Wrong advice sends the analysis to cuts too large to finish.
+        auto wrong = gadget.advice;
+        for (int swap = 0; swap < 40; ++swap) {
+            std::swap(wrong.instance[random() % wrong.instance.size()], wrong.instance[random() % wrong.instance.size()]);
+        }
+        compare(gadget.graph, wrong, gadget.name + ", wrong advice");
+    }
+    check(compared > 1000 && exhausted > compared / 10, "many analyses ended for want of work");
+}
 
 NEURA_TEST(overflow, a_node_reading_one_wire_twice_is_not_proven_from_the_wires_group) {
     // P = relu(x0 + 2 x1 + 4 x2) and Q = relu(x0 + 2 x1 + 4 x2 - 1) form a

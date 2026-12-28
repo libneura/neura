@@ -3,6 +3,9 @@
 #include "circuit/circuit.hpp"
 #include "nvr/image.hpp"
 
+#include <utility>
+#include <memory>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -62,8 +65,9 @@ struct Interval {
 // bounds, which are sound, so the overflow proof stays exact in the sense
 // above: it fails only where overflow was not excluded.
 struct WireGroup {
-    // (wire, coefficient); the first coefficient is 1.
-    std::vector<std::pair<std::uint32_t, std::int64_t>> members;
+    // (wire, coefficient) of its two members; the first coefficient is 1.
+    using Members = std::array<std::pair<std::uint32_t, std::int64_t>, 2>;
+    Members members;
     Interval range;
 };
 
@@ -136,11 +140,30 @@ struct OverflowProof {
 // node that breaks it (0 when there are too many wires); nothing else is
 // analysed. lanes_are_bits accepts no lane of such a graph either, nor of a
 // proof whose wires or group entries do not match the graph's wire count.
+//
+// `scratch`, when given, lends the analysis its buffers and what earlier
+// analyses that used it enumerated, of whatever graph. It changes only the
+// time the proof takes: not the proof, nor the work it is charged, nor when
+// that work runs out. One analysis at a time may use it.
 using ProofAdvice = backend::GadgetAdvice;
+class OverflowScratch {
+public:
+    OverflowScratch();
+    ~OverflowScratch();
+    OverflowScratch(const OverflowScratch&) = delete;
+    OverflowScratch& operator=(const OverflowScratch&) = delete;
+
+    struct State;
+    State& state() { return *state_; }
+
+private:
+    std::unique_ptr<State> state_;
+};
 OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine = true, std::uint64_t* work = nullptr,
                                 const OverflowProof* resume = nullptr, const ProofAdvice* advice = nullptr,
                                 AdviceUse use = AdviceUse::none,
-                                const std::chrono::steady_clock::time_point* yield_at = nullptr);
+                                const std::chrono::steady_clock::time_point* yield_at = nullptr,
+                                OverflowScratch* scratch = nullptr);
 
 // How lanes_are_bits established each lane.
 struct BitEvidence {
@@ -165,6 +188,6 @@ struct BitEvidence {
 // false and *work is zero.
 bool lanes_are_bits(const OverflowProof& proof, const nvr::Graph& graph, std::span<const std::uint32_t> lanes,
                     BitEvidence* evidence = nullptr, bool cases = true, std::uint64_t* work = nullptr,
-                    const ProofAdvice* advice = nullptr);
+                    const ProofAdvice* advice = nullptr, OverflowScratch* scratch = nullptr);
 
 } // namespace neura::lift

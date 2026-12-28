@@ -115,7 +115,10 @@
         // Count failures at the original loop header, including across OSR,
         // direct native entry and Tier 2 program refreshes. Other runs using
         // the same cache have independent feedback and callee cells.
-        constexpr unsigned failure_limit = 3;
+        // One failure is enough for the guards of a loop's inputs: the size a
+        // program works on does not change back, and the call that failed goes
+        // on in the code of a loop entry.
+        const unsigned failure_limit = site.inputs ? 1 : 3;
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
         tier3_checked_loops_[function].sites.push_back(site);
@@ -572,7 +575,7 @@
             std::abort();
         }
 #endif
-        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block});
+        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {

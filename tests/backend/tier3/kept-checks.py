@@ -23,6 +23,13 @@ PROGRAMS = {
     'passes': (['window', '130', '-90'], ['window', '300', '0'], ['count', '3', '30'], ['digits', '30'], ['scaled', '12', '5'],
                ['skipped', '5', '9']),
     'shapes': (['sum', '40'], ['make', '8'], ['descend', '6'], ['grow', '30']),
+    # The loops whose guards stand for their overflow checks, up to the limits of those guards and past them.
+    'value-ranges': (['triangle', '16383', '16300', '16383', '9'], ['triangle', '16384', '16300', '16383', '9'],
+                     ['wide', '16000', '16000', '16200', '9'], ['wide', '30000', '20000', '20200', '9'],
+                     ['sums', '1000000', '0', '200', '9'], ['sums', '1073741000', '0', '900', '9'],
+                     ['arms', '0', '16300', '16383', '9'], ['arms', '0', '-4', '90', '9'],
+                     ['arms-end', '0', '0', '16383', '4'], ['arms-mixed', '0', '1', '200', '9'],
+                     ['arms-constant', '0', '4', '200', '9']),
 }
 ENVIRONMENT = {key: value for key, value in os.environ.items()
                if not key.startswith('NEURA_') and key not in {'LD_LIBRARY_PATH', 'LD_PRELOAD'}}

@@ -80,6 +80,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
+        ("recursive-register", [], b"read-only recursion"),
         ("recursive-inputs", [], b"read-only recursion"),
         ("recursive-fields", [], b"read-only recursion"),
         ("recursive-build", [], b"allocating recursion"),
@@ -101,6 +102,9 @@ with tempfile.TemporaryDirectory() as directory:
                     raise AssertionError((name, marker, feature))
             if (b"read-only reuse" in dump) != (name == "recursive-fields"):
                 raise AssertionError((name, "read-only reuse"))
+            if name in ("recursive-register", "recursive-inputs"):
+                if (b"recursive register argument" in dump) != (name == "recursive-register"):
+                    raise AssertionError((name, "recursive register argument"))
         if name == "byte-reduction":
             compare(image, [text, "overflow"], trap=b"arithmetic")
             for length in (0, 1, 8, 9, 256, 257):
@@ -142,6 +146,12 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
+        if name == "recursive-register":
+            # Entry, main and 64 invocations of sum_down, including the base case.
+            compare(image, args, ["--max-frames", "65"], trap=b"frame depth limit")
+            for frames in (66, 67):
+                if compare(image, args, ["--max-frames", str(frames)]) != steps:
+                    raise AssertionError((name, frames, "frame limit changed steps"))
         if name in ("recursive-inputs", "recursive-fields", "recursive-build"):
             compare(image, ["overflow"], trap=b"arithmetic")
             compare(image, args, ["--max-frames", "30"])

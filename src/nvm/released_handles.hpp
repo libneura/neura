@@ -10,11 +10,11 @@
 namespace neura::nvm {
 
 // The handles whose entries a storage region released (NVR 1.7), as ascending
-// ranges [first, last] of which no two touch. A handle is released at most
-// once, and handles are never reused. Most are released soon after they were
-// made, so nearly every one goes to the end, or near it. The others wait in a
-// list of their own, which is put in its place before anything reads the
-// ranges, or once it is half as long as they are.
+// ranges [first, last] of which no two touch. Most are released soon after they
+// were made, so nearly every one goes to the end, or near it. The others wait
+// in a list of their own, which is put in its place before anything reads the
+// ranges, or once it is half as long as they are. A run releases a handle at
+// most once, but adding one again changes nothing.
 class ReleasedHandles {
 public:
     using Range = std::pair<std::uint64_t, std::uint64_t>;
@@ -37,6 +37,9 @@ public:
             if (late_.size() >= 64 && late_.size() >= ranges_.size() / 2) settle();
             return;
         }
+        // `next` is the end if the last range ends with the handle.
+        if (next == ranges_.end() || next->first <= handle) return;
+        if (next != ranges_.begin() && std::prev(next)->second == handle) return;
         const bool joins_next = next->first == handle + 1;
         if (next != ranges_.begin() && std::prev(next)->second + 1 == handle) {
             std::prev(next)->second = joins_next ? next->second : handle;
@@ -79,7 +82,8 @@ private:
         std::ranges::merge(ranges_, late_, std::back_inserter(all));
         std::size_t kept = 0;
         for (std::size_t i = 1; i < all.size(); ++i) {
-            if (all[kept].second + 1 == all[i].first) all[kept].second = all[i].second;
+            // The late ones may be in the ranges already.
+            if (all[i].first <= all[kept].second + 1) all[kept].second = std::max(all[kept].second, all[i].second);
             else all[++kept] = all[i];
         }
         all.resize(kept + 1);

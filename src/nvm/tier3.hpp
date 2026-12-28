@@ -316,7 +316,17 @@ enum class FastOpKind : std::uint8_t {
     AllocEmptyCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
+    // The removal of a list's last element: operands[1] is the checked list
+    // entry, the extras are the list and the index, the packed extra is the
+    // words of an element. Its value stands for nothing. Any other index, a
+    // list in a storage region, and what the variant must record go to the
+    // helper, which may move elements.
+    RemoveLast = 7,
 };
+constexpr bool removes_last(std::uint64_t spec) {
+    return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
+}
+constexpr std::uint64_t removed_words(std::uint64_t spec) { return spec >> 40; }
 
 // Whether machine code tries Context::HeapFunctions::region_op for a state
 // operation before its helper.
@@ -583,6 +593,9 @@ constexpr bool inline_overwrites(Variant variant) {
 
 // The words of an aggregate element that Op::Append writes itself.
 inline constexpr std::size_t max_append_words = 8;
+
+// The most words of an element that Op::FastOp removes itself.
+inline constexpr std::size_t max_remove_words = 1024;
 
 // Whether an element of the list type `list` can hold a reference (RefWrite).
 inline bool appends_reference(const nvr::Image& image, std::uint32_t list) {
@@ -1647,5 +1660,9 @@ bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, b
 // bytes each.
 bool append_words_inline(Context& context, std::uint64_t entry, std::span<const std::uint64_t> words,
                          bool* failed = nullptr);
+// The removal of element `index`, of `words` words, when it is the last of its
+// list (FastOpKind::RemoveLast); false, having changed nothing, for any other
+// and where the helper has to do it.
+bool remove_last_inline(Context& context, std::uint64_t entry, std::uint64_t index, std::uint64_t words);
 
 } // namespace neura::nvm::tier3

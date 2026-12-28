@@ -1735,6 +1735,108 @@ NEURA_TEST(tier3, the_verifier_rejects_an_append_that_is_not_its_exits) {
     check(made == std::set<std::uint32_t>{2, 3, 5, 8}, "appends of 2, 3, 5 and 8 words are native code's, one of 9 is not");
 }
 
+// The removal of a list's last element is native code's own, whatever the
+// element's words; every other removal, and one that has to be recorded, is the
+// runtime's (tests/backend/tier3/remove-elements.nra).
+void a_removal_matches_tier_0(const Environment& environment) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "remove-elements.nra"});
+    struct Case {
+        std::vector<std::string> arguments;
+        std::optional<nvm::TrapKind> trap;
+    };
+    const std::vector<Case> cases{
+        {{"stacks", "1000"}, {}},
+        {{"places", "1000"}, {}},
+        {{"bits", "1000"}, {}},
+        {{"moved", "9000"}, {}},
+        {{"peak", "1000"}, {}},
+        {{"modified", "400"}, nvm::TrapKind::Program},
+        {{"empty", "400"}, nvm::TrapKind::Program},
+        {{"length", "3"}, nvm::TrapKind::IndexOutOfBounds},
+        {{"empty-pairs", "400"}, nvm::TrapKind::Program},
+        {{"length-pairs", "3"}, nvm::TrapKind::IndexOutOfBounds},
+    };
+    for (const auto& [arguments, trap] : cases) {
+        const auto& kind = arguments.front();
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, kind, arguments);
+        if (trap) {
+            check(!reference.result.completed && reference.result.trap.kind == *trap, kind + ": traps at tier 0");
+        } else {
+            check(reference.result.completed, kind + ": runs to the end at tier 0");
+        }
+        same_as_tier_0(image, cache, kind + " again", arguments);
+        const auto stats = cache.statistics();
+        if (nvm::tier_ceiling() >= 2) check(stats.native.entered > 0, kind + ": native code ran");
+        for (const auto* ir : native_functions(image, cache)) {
+            const auto violations = t3::verify(image, *ir);
+            check(violations.empty(), kind + ": the IR verifies" + (violations.empty() ? "" : ": " + violations.front()));
+        }
+    }
+}
+
+NEURA_TEST(tier3_removals, a_removal_matches_tier_0) {
+    in_each_mode([&] { a_removal_matches_tier_0(environment); });
+}
+
+NEURA_TEST(tier3_removals, a_removal_leaves_the_heap_the_reference_leaves_word_for_word) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "remove-elements.nra"});
+    for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{1400}}) {
+        auto reference_limits = heap_limits(0);
+        reference_limits.max_heap_cells = cells;
+        const auto reference = heap_after(image, reference_limits);
+        check(reference.second == nvm::Event::Kind::Completed, "the reference runs to the end");
+        in_each_mode([&] {
+            nvm::TierCache cache(image, heap_options());
+            auto limits = heap_limits(2, &cache);
+            limits.max_heap_cells = cells;
+            check(heap_after(image, limits) == reference, std::to_string(cells) + " cells: the heap is tier 0's");
+        });
+    }
+}
+
+NEURA_TEST(tier3_removals, the_verifier_rejects_a_removal_that_is_not_its_exits) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "remove-elements.nra"});
+    nvm::TierCache cache(image, heap_options());
+    same_as_tier_0(image, cache, "stacks", {"stacks", "1000"});
+    if (nvm::tier_ceiling() < 2) return;
+    std::set<std::uint64_t> made;
+    std::size_t references = 0;
+    for (const auto* ir : native_functions(image, cache)) {
+        for (const auto& block : ir->blocks) {
+            for (const auto id : block.insts) {
+                const auto& in = ir->insts[id];
+                if (in.op != t3::Op::FastOp || !t3::removes_last(in.imm)) continue;
+                const auto words = t3::removed_words(in.imm);
+                const bool reference = (in.flags & t3::RefWrite) != 0;
+                if (!made.insert(words).second && (!reference || references != 0)) continue;
+                check(t3::verify(image, *ir).empty(), "the program as it was made is well formed");
+                const auto rejects = [&](const std::string& what, const std::string& why,
+                                         const std::function<void(t3::Function&, t3::Inst&)>& edit) {
+                    auto broken = *ir;
+                    edit(broken, broken.insts[id]);
+                    const auto violations = t3::verify(image, broken);
+                    check(std::any_of(violations.begin(), violations.end(),
+                                      [&](const std::string& v) { return v.starts_with("V2") && v.find(why) != std::string::npos; }),
+                          "V2 rejects " + what + " of " + std::to_string(words) + " words");
+                };
+                rejects("a removal of one word more", "another number of words",
+                        [](t3::Function&, t3::Inst& i) { i.imm += std::uint64_t{1} << 40; });
+                rejects("a removal without its index", "a list and an index", [](t3::Function&, t3::Inst& i) { --i.count; });
+                if (reference) {
+                    ++references;
+                    rejects("a removal without a barrier", "without a barrier",
+                            [](t3::Function&, t3::Inst& i) { i.flags &= static_cast<std::uint16_t>(~t3::RefWrite); });
+                    rejects("a removal the journal does not see", "has to record",
+                            [](t3::Function& f, t3::Inst&) { f.variant = t3::Variant::Journal; });
+                }
+            }
+        }
+    }
+    check(made == std::set<std::uint64_t>{1, 2, 3}, "removals of 1, 2 and 3 words are native code's");
+    check(references > 0, "so are removals of references");
+}
+
 NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
     nvm::TierCache cache(image, heap_options());

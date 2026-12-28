@@ -1118,7 +1118,7 @@ private:
                 if (!liveness) liveness.emplace(image_, region_.function);
                 const bool dead = liveness->dead_scalar(entry.block, slot);
 #else
-                const bool dead = false; // No native code: every flag is as the path wrote it.
+                const bool dead = false; // Only tier 3 and the dump of a region read these facts.
 #endif
                 std::size_t k = 0;
                 for (; k < representatives.size(); ++k) {

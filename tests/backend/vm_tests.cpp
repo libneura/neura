@@ -507,6 +507,67 @@ NEURA_TEST(vm, host_compound_values_are_copied_in_both_directions) {
           "a tuple completion must have all fields");
 }
 
+// Entries inside entries: what the inner ones needed while they were built is
+// no part of the outer ones, whichever follow them, also when the heap
+// collects between two parts of an answer.
+NEURA_TEST(vm, nested_host_answers_arrive_whole) {
+    using Kind = nvr::TypeKind;
+    using nvm::HostValue;
+    auto image = garbage_collection_image();
+    // Row = (List<int32>, int32, (text, int32), text); the answer is a list of rows.
+    image.types.push_back({Kind::List, 0, 1});    // 8
+    image.types.push_back({Kind::Object, 0, 1});  // 9
+    image.types.push_back({Kind::Object, 0, 2});  // 10
+    image.types.push_back({Kind::List, 0, 10});   // 11
+    image.layouts.push_back({nvr::absent, {2, 1}});
+    image.layouts.push_back({nvr::absent, {8, 1, 9, 2}});
+    image.imports = {{"neura.test.get_rows", 1, {}, 11, 7}, {"neura.test.take_rows", 1, {11}, 0, 7}};
+    auto& function = image.functions.front();
+    function.frame_types = {3, 11, 7};
+    nvr::Exit get;
+    get.kind = nvr::ExitKind::Host;
+    get.result_slot = 1;
+    get.resume = 1;
+    get.error_slot = 2;
+    get.error_resume = 2;
+    nvr::Exit take;
+    take.kind = nvr::ExitKind::Host;
+    take.target = 1;
+    take.arguments = {{ValueKind::Slot, 11, 1}};
+    take.resume = 2;
+    take.error_slot = 2;
+    take.error_resume = 2;
+    const auto done = function.blocks.back();
+    function.blocks = {one_exit(get), one_exit(take), done};
+    image = nvr::load(nvr::encode(image));
+
+    const auto number = [](std::uint64_t bits) { return HostValue{bits, {}, {}}; };
+    const auto text = [](std::string bytes) { return HostValue{0, std::move(bytes), {}}; };
+    for (const std::size_t rows : {1, 2, 40}) {
+        HostValue expected;
+        for (std::size_t row = 0; row < rows; ++row) {
+            HostValue numbers;
+            for (std::size_t i = 0; i < row % 5; ++i) numbers.elements.push_back(number(100 * row + i));
+            const HostValue pair{0, {}, {text("inner " + std::to_string(row)), number(7000 + row)}};
+            expected.elements.push_back(HostValue{0, {}, {numbers, number(row), pair, text(std::string(row % 7, 'x'))}});
+        }
+        for (const std::uint64_t window : {std::uint64_t{1}, std::uint64_t{32768}}) {
+            const auto what = std::to_string(rows) + " rows, window " + std::to_string(window);
+            nvm::RunLimits limits;
+            limits.soft_heap_window = window;
+            nvm::Execution execution(image, std::vector<std::string>{}, limits);
+            auto event = execution.advance();
+            check(event.kind == nvm::Event::Kind::HostRequest && event.request.import == 0, what + ": asked for");
+            execution.complete(nvm::HostCompletion::ok(expected));
+            event = execution.advance();
+            check(event.kind == nvm::Event::Kind::HostRequest && event.request.import == 1, what + ": handed back");
+            check(event.request.arguments == std::vector{expected}, what + ": every part is where it was");
+            execution.complete(nvm::HostCompletion::ok());
+            check(execution.advance().kind == nvm::Event::Kind::Completed, what + ": completed");
+        }
+    }
+}
+
 NEURA_TEST(vm, terminal_host_completions_record_and_replay) {
     using Kind = nvr::TypeKind;
     auto image = garbage_collection_image();

@@ -1317,6 +1317,26 @@ int text_suite() {
         }
     }
     CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(20));
+    // More occurrences than the buffer for their offsets holds: all are counted, up to the limit, and
+    // nothing is written past the buffer.
+    for (const std::string& needle : {std::string("ab"), std::string("abc"), std::string("aaa")}) {
+        for (const std::size_t matches : {std::size_t{5}, std::size_t{4000}}) {
+            std::string hay;
+            for (std::size_t i = 0; i < matches; ++i) hay += needle;
+            for (const std::size_t room : {std::size_t{0}, std::size_t{3}, matches - 1, matches}) {
+                for (const std::size_t limit : {matches - 2, matches, matches + 9}) {
+                    std::vector<std::int64_t> offsets(matches + 12, -7);
+                    std::int64_t count = 0;
+                    CHECK(neura_k_text_split(text(hay), text(needle), static_cast<std::int64_t>(limit), {offsets.data(), room}, &count) == NEURA_OK);
+                    const auto found = std::min(limit, matches);
+                    CHECK_EQ(count, static_cast<std::int64_t>(found));
+                    for (std::size_t i = 0; i < offsets.size(); ++i) {
+                        CHECK_EQ(offsets[i], i < std::min(room, found) ? static_cast<std::int64_t>(i * needle.size()) : -7);
+                    }
+                }
+            }
+        }
+    }
     return failures;
 }
 

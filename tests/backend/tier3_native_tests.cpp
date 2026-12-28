@@ -552,6 +552,35 @@ NEURA_TEST(tier3, runs_on_one_cache_share_the_program_without_a_failed_preflight
     }
 }
 
+// Where the start is an argument, a guard of it can fail. A run's third
+// failure is its last one, and later runs find the program they need made.
+NEURA_TEST(tier3, a_guard_of_a_loops_start_stops_after_three_failures_and_builds_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::string> below{"given", "-4"};
+    const std::vector<std::string> zero{"given", "0"};
+    const auto from_below = run_at(image, 0, nullptr, below, serial);
+    const auto from_zero = run_at(image, 0, nullptr, zero, serial);
+    check(from_below.result.completed && from_zero.result.completed, "both runs end");
+    auto options = machine_options();
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    std::uint64_t guards = 0;
+    std::uint64_t programs = 0;
+    for (std::uint64_t i = 0; i < 40; ++i) {
+        // Every third run starts at 0, where the guard holds.
+        const bool holds = i % 3 == 2;
+        check_same(run_at(image, 2, &cache, holds ? zero : below, serial), holds ? from_zero : from_below, holds ? "from 0" : "from below 0");
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        const auto stats = cache.statistics();
+        check_equal(stats.native.guards - guards, holds ? std::uint64_t{0} : std::uint64_t{3}, "guards that failed in the run");
+        guards = stats.native.guards;
+        // By then the other functions of the program have theirs, too.
+        if (i == 20) programs = stats.native_programs;
+        if (i > 20) check_equal(stats.native_programs, programs, "no later run builds a program");
+    }
+}
+
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };

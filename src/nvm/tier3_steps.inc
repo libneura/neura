@@ -588,6 +588,7 @@
         }
 #endif
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
+        if (leaf.start_guard) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, false, true});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {

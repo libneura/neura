@@ -18,10 +18,14 @@ export let Ui = module (
         export last descriptor: string;
         .Internal
         export last fragment: uint32;
-        /// The slot evaluated last; each slot's `next` is the one evaluated before it. Walk the slots in
-        /// evaluation order with `Std.Ui.Internal.Build.slots_in_order`. Nil when there are no slots.
+        /// The template slot evaluated last. Walk template slots in evaluation order with
+        /// `Std.Ui.Internal.Build.slots_in_order`. A view from `ui.slot` has no template slots.
         .Internal
         export last last_slot: storage.Slot?;
+        // A component view holds its only child directly. A fresh compiler-created
+        // mount can be rebound to a retained component before publication.
+        .Internal
+        export let slotted: Component? = nil;
         /// The reconciler that last placed this view in a tree, and in which pass.
         .Internal
         export let owner: class? = nil;
@@ -36,6 +40,11 @@ export let Ui = module (
             instance.descriptor = descriptor;
             instance.fragment = fragment;
             instance.last_slot = last_slot;
+        } or func(child: Component) {
+            descriptor = "neura:slot";
+            fragment = 0;
+            last_slot = nil;
+            slotted = child;
         };
 
         /// @brief "View": the template's fragment number is internal to the library.
@@ -1868,7 +1877,7 @@ export let Ui = module (
                 next = render();
                 if (keyed_children && retained != nil && retained.descriptor == next.descriptor &&
                     retained.fragment == next.fragment) {
-                    build.retain(retained.last_slot, next.last_slot);
+                    build.retain_children(retained, next);
                 }
                 if (retained != nil && (had_observers || observers.length != 0)) {
                     last component = instance;
@@ -1980,7 +1989,7 @@ export let Ui = module (
 
     /// @brief A view that embeds `child`. The child renders by itself when its own state changes;
     /// the parent's render does not run again for it.
-    export let slot = func(child: Component) -> View => new View("neura:slot", 0, new storage.Payload<Component>(0, child));
+    export let slot = func(child: Component) -> View => new View(child);
 
     /// @brief A failed commit, as given to a root's render-failure handler. `Fault` means the host
     /// failed while applying: the root stops taking events until `reset`.
@@ -2921,12 +2930,12 @@ export let Ui = module (
         if (view == nil) {
             return;
         }
-        last only = view.last_slot;
-        if (only == nil) {
+        if (let child = view.slotted; child != nil) {
+            mark_child(child, found);
             return;
         }
-        if (only.next == nil && only is storage.Payload<Component>) {
-            mark_child((only as storage.Payload<Component>).value, found);
+        last only = view.last_slot;
+        if (only == nil) {
             return;
         }
         if (only.next == nil && only is storage.Payload<View>) {
@@ -2936,7 +2945,7 @@ export let Ui = module (
         // A text, attribute or listener payload cannot own a component.
         // Most leaf views need no slot array or ordering pass at all.
         let scan: storage.Slot? = only;
-        while (scan != nil && scan !is storage.Payload<View> && scan !is storage.Payload<Component> &&
+        while (scan != nil && scan !is storage.Payload<View> &&
             scan !is storage.Payload<build.Items> && scan !is storage.Payload<build.Builder>) {
             scan = scan.next;
         }
@@ -2944,9 +2953,7 @@ export let Ui = module (
             return;
         }
         for (let slot in build.slots_in_order(view)) {
-            if (slot is storage.Payload<Component>) {
-                mark_child((slot as storage.Payload<Component>).value, found);
-            } else if (slot is storage.Payload<View>) {
+            if (slot is storage.Payload<View>) {
                 children_of((slot as storage.Payload<View>).value, found);
             } else if (slot is storage.Payload<build.Items>) {
                 last items = (slot as storage.Payload<build.Items>).value;

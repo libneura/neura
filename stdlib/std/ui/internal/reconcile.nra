@@ -575,9 +575,6 @@ export let Reconcile = module (
         export override let to_string = func -> string => "Expansion(" + nodes.to_string() + " nodes)";
     );
 
-    // The descriptor of the view that `ui.slot` makes: one payload, the embedded component.
-    let SlotDescriptor: string = "neura:slot";
-
     let slice_nodes = func(items: List<VNode>, from: int) -> List<VNode> {
         last out: List<VNode> = new();
         for (let i = from; i < items.length; i++) {
@@ -677,11 +674,11 @@ export let Reconcile = module (
 
         // A component boundary: the embedded component's current view takes the slot's place, expanded as fresh
         // when the component rendered for this commit and as retained otherwise. Its listeners belong to it.
-        const expand_component = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: List<VNode>) {
+        const expand_component = func(view: ui.View, child: ui.Component, key: string, pass: uint64,
+            state: Expansion, out: List<VNode>) {
             if (!claim(view, pass, state)) {
                 return;
             }
-            last child = (view.last_slot as storage.Payload<ui.Component>).value;
             last current = child.current_view();
             if (current == nil) {
                 trap_with_message("a component in a slot has not rendered");
@@ -753,8 +750,8 @@ export let Reconcile = module (
         };
 
         const expand_view = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: List<VNode>) {
-            if (view.descriptor == SlotDescriptor) {
-                expand_component(view, key, pass, state, out);
+            if (let child = view.slotted; child != nil) {
+                expand_component(view, child, key, pass, state, out);
                 return;
             }
             if (!claim(view, pass, state)) {
@@ -1293,7 +1290,7 @@ export let Reconcile = module (
             }
             last previous = memo.views[0];
             if (!(previous.owner === instance) || !holds(previous.pass) || previous.descriptor != view.descriptor ||
-                previous.fragment != view.fragment || view.descriptor == SlotDescriptor ||
+                previous.fragment != view.fragment || view.slotted != nil ||
                 (view.owner != nil && !(child.setup_once && view === previous))) {
                 return nil;
             }
@@ -1303,8 +1300,7 @@ export let Reconcile = module (
             let dense = true;
             for (let i = 0; i < values.length; i++) {
                 last slot = values[i];
-                if (slot is storage.Payload<ui.View> || slot is storage.Payload<build.Items> ||
-                    slot is storage.Payload<ui.Component>) {
+                if (slot is storage.Payload<ui.View> || slot is storage.Payload<build.Items>) {
                     return nil;
                 }
                 if (slot.index as int != i) {

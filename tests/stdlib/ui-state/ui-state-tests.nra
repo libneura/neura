@@ -606,6 +606,51 @@ let UiStateTests = module (
         root.close();
     };
 
+    // A slot can be the whole render, without a containing template. A
+    // refused replacement must leave its old child able to render by itself.
+    export let test_slot_as_root_after_refusal = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last left = new ui.State<int32>(1);
+        last right = new ui.State<int32>(2);
+        last first = ui.component<int32>(left, new func(n: int32) -> ui.View => moved_row_view("a", n));
+        last second = ui.component<int32>(right, new func(n: int32) -> ui.View => moved_row_view("b", n));
+        last selection = new ui.State<int32>(0);
+        last parent = ui.component<int32>(selection, new func(i: int32) -> ui.View =>
+            ui.slot(if (i == 0) first else second));
+        last root = mounted(host, "#app", parent);
+        last before = parent.current_view();
+        last failures: List<ui.RenderFailure> = new;
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            failures.append(failure);
+        });
+        host.refuse_next_commit(ui.DiagnosticKind.DuplicateKey);
+        root.post(1, parent, false, new func() {
+            selection.set(1);
+        });
+        root.run();
+        test.assert(failures.length == 1);
+        test.assert(parent.current_view() === before);
+        test.assert(first.is_mounted() && first.generation() == 0);
+        test.assert(!second.is_mounted() && second.generation() == 1);
+        host.clear_log();
+        root.post(2, first, false, new func() {
+            left.set(7);
+        });
+        root.run();
+        test.assert_equal_string("  {\"op\":\"setText\",\"id\":2,\"value\":\"7\"}", host.log[1]);
+        root.post(3, parent, false, new func() {
+            selection.set(2);
+        });
+        root.run();
+        test.assert(failures.length == 1);
+        test.assert(!first.is_mounted() && first.generation() == 1);
+        test.assert(second.is_mounted() && second.generation() == 1);
+        test.assert_equal_int32(0, left.subscriber_count());
+        test.assert_equal_int32(1, right.subscriber_count());
+        root.close();
+    };
+
     // A refused child commit keeps the mounted tree; the next valid render of the child converges to it.
     export let test_refused_subtree_converges = func() -> void {
         let host = new model.Host();

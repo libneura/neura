@@ -115,6 +115,9 @@ constexpr std::uint64_t max_opened_ops = 128;
 // And one that the root calls itself, in a loop, up to this size.
 constexpr std::uint64_t max_root_open_blocks = 16;
 constexpr std::uint64_t max_root_open_ops = 16;
+// A function with more blocks than this hardly ever stays within those
+// operations: it is not formed only to be refused.
+constexpr std::size_t max_root_open_image_blocks = 4;
 constexpr std::uint64_t max_extended_caller_cost = 200000;
 constexpr std::uint64_t max_extended_program_cost = 300000;
 
@@ -620,6 +623,7 @@ private:
             return true;
         }
         const auto& image = image_.functions.at(function);
+        if (level == 1 && image.blocks.size() > max_root_open_image_blocks) return false;
         needs.blocks += image.blocks.size();
         if (found.settled || !source_.can_form || needs.blocks > max_formed_blocks || uses_storage_regions(image) ||
             makes_requests(image)) return false;
@@ -646,9 +650,6 @@ private:
         });
     }
 
-    // The callee `function`'s IR after its own inlining at `level`, when it
-    // passes the rules; `max_blocks` is the most blocks it may have. The
-    // program of an open callee is used, and formed, only when `wanted`.
     // The blocks of a loop-free callee that call a function which has run,
     // but far too little to be compiled. The checkpoint of such an exit
     // precedes the call's assignments, counter update and poll.
@@ -701,6 +702,9 @@ private:
         prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), own, outlines_helper};
     }
 
+    // The callee `function`'s IR after its own inlining at `level`, when it
+    // passes the rules; `max_blocks` is the most blocks it may have. The
+    // program of an open callee is used, and formed, only when `wanted`.
     std::optional<Callee> prepare(std::uint32_t function, std::vector<std::uint32_t>& chain, std::uint32_t level,
                                   std::uint64_t max_blocks, bool wanted = false) {
         const auto reject = [&](const char* reason) -> std::optional<Callee> {

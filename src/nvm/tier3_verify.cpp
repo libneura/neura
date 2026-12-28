@@ -2,7 +2,9 @@
 #include "heap.hpp"
 #include "tier3_frame_liveness.hpp"
 
+#include "lift/evaluate.hpp"
 #include "tier3_bounds.hpp"
+#include "tier3_kernels.hpp"
 #include "tier3_passes.hpp"
 
 #include <algorithm>
@@ -143,6 +145,7 @@ bool has_value(Op op) {
     case Op::AllocObject:
     case Op::TextEqual:
     case Op::TextKernel:
+    case Op::PureKernel:
     case Op::TextRun:
     case Op::RunCounter:
     case Op::RunByte:
@@ -300,6 +303,7 @@ bool needs_state(const Inst& in) {
     switch (in.op) {
     case Op::Budget:
     case Op::TextKernel:
+    case Op::PureKernel:
     case Op::SwitchCheck:
     case Op::Guard:
     case Op::StateCall:
@@ -360,7 +364,7 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
+                                  "resultword", "textequal", "textkernel", "purekernel", "fastop", "loopbound", "budgetheld",
                                   "hostready", "frameenter", "frameleave", "textrun", "runcounter", "runbyte"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::RunByte) + 1);
     return names[static_cast<int>(op)];
@@ -416,6 +420,7 @@ public:
         entries();
         frame_cells();
         text_runs();
+        pure_kernels();
         return violations_;
     }
 
@@ -437,7 +442,7 @@ private:
         if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) visit(f_.extras[in.extra + i]);
         } else if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || fast_path(in.op) ||
-                   in.op == Op::Select || in.op == Op::TextRun || in.op == Op::Return) {
+                   in.op == Op::Select || in.op == Op::TextRun || in.op == Op::PureKernel || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) visit(f_.extras[in.extra + i]);
         }
     }
@@ -875,6 +880,40 @@ private:
                     fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
                 }
                 break;
+            case Op::PureKernel: {
+                if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
+                }
+                if (in.operands[2] == none || f_.insts[in.operands[2]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
+                }
+                if (!pure_kernel_shape(in)) break;  // V17
+                const auto& info = kernels::kKernels[in.imm];
+                auto next = in.extra;
+                for (std::size_t p = 0; p < detail::pure_kernel_arguments(info); ++p) {
+                    if (info.params[p] == kernels::Kind::Text) {
+                        pointer(f_.extras[next++], "a text entry");
+                        ++next;  // the length: V17
+                        continue;
+                    }
+                    const auto v = f_.extras[next++];
+                    const auto type = v == none ? ValueType{} : f_.insts[v].type;
+                    const auto width = kernels::scalar_width(info.params[p]);
+                    // A float may be a constant of its bits, as one of any operation may.
+                    const bool constant = v != none && f_.insts[v].op == Op::Const && type.type == Type::Int;
+                    if (kernels::float_kind(info.params[p]) ? type != ValueType{Type::F64, 64} && !constant
+                                                            : type.type != Type::Int || type.width > width) {
+                        fail("V2", at(id) + " passes a " + type_name(type) + " as a " +
+                                       std::string(kernels::neura_scalar_name(info.params[p])));
+                    }
+                }
+                const auto result = detail::pure_kernel_result(info);
+                const auto expected = result == kernels::Kind::F64    ? ValueType{Type::F64, 64}
+                                      : result == kernels::Kind::Bool ? ValueType{Type::Int, 1}
+                                                                      : ValueType{Type::Int, static_cast<std::uint8_t>(kernels::scalar_width(result))};
+                if (in.type != expected) fail("V2", at(id) + " has the type " + type_name(in.type) + ", not its kernel's");
+                break;
+            }
             case Op::TextRun: {
                 if (!inline_insertions(f_.variant)) fail("V2", at(id) + " bypasses the variant's required state helper");
                 // A narrower value, as a folded constant is, stands for itself
@@ -1911,6 +1950,7 @@ private:
         case Op::TextRun:
         case Op::RunCounter:
         case Op::TextKernel:
+        case Op::PureKernel:
         case Op::FastOp: return true;
         default: return false;
         }
@@ -2151,7 +2191,7 @@ private:
                 const auto short_of = [&](std::uint64_t p) {
                     return tasks ? packed::larger(p, longest[b]) != p : p < longest[b];
                 };
-                if (((tasks && in.op == Op::TextKernel) || in.op == Op::TextRun) && short_of(in.aux)) {
+                if (((tasks && in.op == Op::TextKernel) || in.op == Op::PureKernel || in.op == Op::TextRun) && short_of(in.aux)) {
                     fail("V8", at(id) + " covers less than the longest run to the next Budget");
                 }
                 if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && short_of(in.imm)) {
@@ -2643,7 +2683,8 @@ private:
             return field == 0 ? kind == EntryKind::List : kind == EntryKind::Text || kind == EntryKind::Bytes;
         case Op::LoadVersion: return kind == EntryKind::List;
         case Op::TextEqual:
-        case Op::TextKernel: return kind == EntryKind::Text;
+        case Op::TextKernel:
+        case Op::PureKernel: return kind == EntryKind::Text;
         default: return true;
         }
     }
@@ -2691,6 +2732,11 @@ private:
                 check_entry(id, in, in.operands[1], in.imm);
                 continue;
             }
+            if (in.op == Op::PureKernel) {
+                if (!pure_kernel_shape(in)) continue;  // V17
+                each_kernel_text(in, [&](std::uint32_t entry, std::uint32_t) { check_entry(id, in, entry, 0); });
+                continue;
+            }
             if (in.op == Op::TextRun) {
                 for (std::uint32_t j = 0; j < in.count; ++j) check_entry(id, in, f_.extras[in.extra + j], j);
                 continue;
@@ -2707,6 +2753,130 @@ private:
             default: continue;
             }
             check_entry(id, in, in.operands[0], in.imm);
+        }
+    }
+
+    // --- V17: a direct kernel call is one the kernel table allows, charged as it says ----------
+    //
+    // The kernel is one that detail::pure_kernel admits, so it neither allocates, waits nor sees
+    // anything but its operands, which are as many as it takes. A text's length is the LoadLength of
+    // the same entry: the kernel reads as far as it says. C and K at the call are those of its state,
+    // but for the charge: K has the kernel's formula of the operands added. Passes rewrite that
+    // arithmetic, so what is compared is not its shape but what it gives, for the lengths and scalars
+    // at which the formulas of the table bend (0, the multiples of their divisors and the values beside
+    // them, equal and unequal ones, negative ones) and for others, with every value the arithmetic
+    // starts from set to the same bits on both sides. That is a test, not a proof, of the charge.
+
+    bool pure_kernel_shape(const Inst& in) const {
+        return in.imm < kernels::kKernelCount && detail::pure_kernel(kernels::kKernels[in.imm]) &&
+               in.count == detail::pure_kernel_operands(kernels::kKernels[in.imm]);
+    }
+
+    // Calls `visit` with the entry and the length of each text the kernel takes.
+    template <typename Visit>
+    void each_kernel_text(const Inst& in, Visit&& visit) const {
+        const auto& info = kernels::kKernels[in.imm];
+        auto next = in.extra;
+        for (std::size_t p = 0; p < detail::pure_kernel_arguments(info); ++p) {
+            if (info.params[p] == kernels::Kind::Text) {
+                visit(f_.extras[next], f_.extras[next + 1]);
+                next += 2;
+            } else {
+                ++next;
+            }
+        }
+    }
+
+    // What arithmetic gives when each value it starts from has the bits `leaf` gives it.
+    template <typename Leaf>
+    std::uint64_t sample(std::uint32_t v, std::map<std::uint32_t, std::uint64_t>& known, const Leaf& leaf) const {
+        if (v == none || v >= f_.insts.size()) return 0;
+        if (const auto found = known.find(v); found != known.end()) return found->second;
+        const auto& in = f_.insts[v];
+        std::uint64_t bits = 0;
+        const auto operand = [&](int k) { return sample(in.operands[k], known, leaf); };
+        if (in.op == Op::Const) {
+            bits = in.imm;
+        } else if (in.op == Op::CounterAdd) {
+            bits = operand(0) + in.imm;
+        } else if (in.op == Op::Select && in.count != 0) {
+            const auto chosen = operand(0);
+            bits = chosen < in.count ? sample(f_.extras[in.extra + chosen], known, leaf) : 0;
+        } else if (in.op == Op::Lift && (in.flags & Checked) == 0 && !lift::float_opcode(in.lifted.op)) {
+            const auto a = operand(0);
+            const auto b = in.operands[1] == none ? 0 : operand(1);
+            bool failed = false;
+            const auto value = lift::evaluate(in.lifted, a, b, failed);
+            bits = failed ? 0 : value;
+        } else {
+            bits = leaf(v);
+        }
+        known.emplace(v, bits);
+        return bits;
+    }
+
+    void pure_kernels() {
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if (in.op != Op::PureKernel || block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if (!pure_kernel_shape(in)) {
+                fail("V17", at(id) + " calls a kernel, or passes operands, that the table does not allow");
+                continue;
+            }
+            each_kernel_text(in, [&](std::uint32_t entry, std::uint32_t length) {
+                if (length == none || f_.insts[length].op != Op::LoadLength || f_.insts[length].operands[0] != entry) {
+                    fail("V17", at(id) + " passes a length that is not the one of its text");
+                }
+            });
+            if (in.state == none || in.state >= f_.states.size()) continue;  // V3
+            const auto& state = f_.states[in.state];
+            if (state.kernel_steps == none || state.blocks == none || in.operands[0] == none || in.operands[2] == none) {
+                fail("V17", at(id) + " has no kernel steps to add its charge to");
+                continue;
+            }
+            const auto& info = kernels::kKernels[in.imm];
+            static constexpr std::uint64_t bends[] = {0, 1, 15, 16, 17, 31, 32, 33, 47, 48, 63, 64, 65, 127, 128, 129, 1000, 4096};
+            std::uint64_t random = 0x9E3779B97F4A7C15ULL;
+            const auto next_random = [&] {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                return random;
+            };
+            for (std::uint32_t round = 0; round < 256; ++round) {
+                // A leaf's bits: a length is one, any other value of its width.
+                const auto leaf = [&](std::uint32_t v) -> std::uint64_t {
+                    const auto r = next_random();
+                    const bool length = f_.insts[v].op == Op::LoadLength;
+                    const auto width = f_.insts[v].type.type == Type::Int ? f_.insts[v].type.width : 64;
+                    auto bits = (r & 7U) != 0 ? bends[(r >> 3) % std::size(bends)] : r >> 17;
+                    if (length) return bits;
+                    if ((r & 0x700U) == 0) bits = r >> 1;
+                    if ((r & 0x1800U) == 0) bits = ~bits;
+                    return width >= 64 ? bits : bits & ((std::uint64_t{1} << width) - 1);
+                };
+                std::map<std::uint32_t, std::uint64_t> known;
+                const auto value = [&](std::uint32_t v) { return sample(v, known, leaf); };
+                std::vector<std::uint64_t> seen;
+                auto next = in.extra;
+                for (std::size_t p = 0; p < detail::pure_kernel_arguments(info); ++p) {
+                    if (info.params[p] == kernels::Kind::Text) {
+                        seen.push_back(value(f_.extras[next + 1]));
+                        next += 2;
+                    } else {
+                        seen.push_back(nvm::detail::formula_scalar(info.params[p], value(f_.extras[next++])));
+                    }
+                }
+                seen.push_back(0);  // the place of the result
+                if (value(in.operands[2]) - value(state.kernel_steps) != info.cost.compute(seen.data())) {
+                    fail("V17", at(id) + " does not charge what " + info.name + " costs");
+                    break;
+                }
+                if (value(in.operands[0]) != value(state.blocks)) {
+                    fail("V17", at(id) + " counts other blocks than its frame state");
+                    break;
+                }
+            }
         }
     }
 

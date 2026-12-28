@@ -32,6 +32,7 @@
 #include "jit/tier3_lower.hpp"
 #include "jit/x64.hpp"
 #include "lift/evaluate.hpp"
+#include "nvm/tier3_kernels.hpp"
 #include "nvm/environment.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
@@ -3204,6 +3205,7 @@ private:
             return append(inst, ia, step);
         case Kind::FastOp: return fast_op(inst, ia, step);
         case Kind::TextEqual: return text_equal(ia);
+        case Kind::PureKernel: return pure_kernel(inst, ia, step);
         case Kind::TextKernel: return text_kernel(inst, ia, step);
         case Kind::TextRun: return text_run(ia, step);
         case Kind::RunByte: return run_byte(ia, step);
@@ -3264,12 +3266,9 @@ private:
         a_.bind(done);
     }
 
-    void text_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
-        const auto e = gpr(ia.uses[0]);
-        const auto k_next = gpr(ia.uses[1]);
-        const auto d = gpr(ia.defs[0]);
-        const Gpr t1{ia.temps_gpr.at(0)}, t2{ia.temps_gpr.at(1)};
-        const auto fail = stub(inst, ia);
+    // Leaves by `fail` unless C, the kernel steps charged up to `k_next` and
+    // the blocks that follow fit the room.
+    void check_kernel_steps(Gpr k_next, const Step& step, Label fail) {
         if (t3::task_variant(f_.variant)) {
             // The kernel's own steps, which may be many, must not carry into
             // the polls.
@@ -3288,6 +3287,83 @@ private:
         }
         a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
         check_room(fail);
+    }
+
+    // The kernel is called as C calls it: the allocator put the arguments
+    // where the convention takes them and keeps nothing else in a register
+    // the call destroys. It touches neither the frame nor the heap, so
+    // nothing is written back for it.
+    void pure_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        namespace t3d = t3::detail;
+        const auto& info = kernels::kKernels[step.imm];
+        check_kernel_steps(gpr(ia.uses[0]), step, stub(inst, ia));
+        // A text is its entry so far.
+        std::size_t use = 1;
+        for (std::size_t p = 0; p < t3d::pure_kernel_arguments(info); ++p) {
+            if (info.params[p] != kernels::Kind::Text) {
+                ++use;
+                continue;
+            }
+            a_.alu(Alu::add, S64, gpr(ia.uses[use]), imm32(static_cast<std::uint32_t>(H::inline_data_offset())));
+            use += 2;
+        }
+        const bool status = t3d::kernel_result_pointer(info);
+        bool pushed = false;
+        if (status) {
+            static constexpr Gpr registers[] = {x64::rdi, x64::rsi, x64::rdx, x64::rcx, x64::r8, x64::r9};
+            const auto before = static_cast<std::size_t>(
+                std::count_if(inst.uses.begin() + 1, inst.uses.end(),
+                              [](const mir::Operand& operand) { return operand.vreg.cls == mir::RegClass::Gpr; }));
+            const auto place = Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_result)));
+            if (before < std::size(registers)) {
+                a_.lea(S64, registers[before], place);
+            } else {
+                a_.lea(S64, scratch, place);
+                a_.alu(Alu::sub, S64, x64::rsp, Imm32{16});
+                a_.mov(S64, Mem::at(x64::rsp), scratch);
+                pushed = true;
+            }
+        }
+        a_.mov(S64, scratch, Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_functions))));
+        a_.call(Mem::at(scratch, static_cast<std::int32_t>(step.imm * sizeof(kernels::Function))));
+        if (pushed) a_.alu(Alu::add, S64, x64::rsp, Imm32{16});
+        const auto place = Mem::at(context, static_cast<std::int32_t>(offsetof(t3::Context, kernel_result)));
+        if (status) {
+            // Any status but success is a trap, which tier 1 raises.
+            a_.test(S32, x64::rax, x64::rax);
+            a_.jcc(Cond::ne, stub(inst, ia, t3::Reason::StateTraps));
+        }
+        const auto result = t3d::pure_kernel_result(info);
+        if (f_.check_heap && !status && result != kernels::Kind::F64 && kernels::scalar_width(result) < 64) {
+            // NEURA_TIER3_VERIFY=1: the convention leaves the bits above a
+            // narrow result open, whatever this kernel's compiler put there.
+            a_.mov_constant(scratch, ~std::uint64_t{0} << kernels::scalar_width(result));
+            a_.alu(Alu::or_, S64, x64::rax, scratch);
+        }
+        switch (result) {
+        case kernels::Kind::F64: return;
+        case kernels::Kind::Bool:
+            if (status) a_.movzx(S32, x64::rax, S8, place);
+            else a_.movzx(S32, x64::rax, S8, x64::rax);
+            return;
+        case kernels::Kind::I32:
+        case kernels::Kind::U32:
+            // The bits above are the convention's to leave as they are.
+            if (status) a_.mov(S32, x64::rax, place);
+            else a_.mov(S32, x64::rax, x64::rax);
+            return;
+        default:
+            if (status) a_.mov(S64, x64::rax, place);
+            return;
+        }
+    }
+
+    void text_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
+        const auto e = gpr(ia.uses[0]);
+        const auto k_next = gpr(ia.uses[1]);
+        const auto d = gpr(ia.defs[0]);
+        const Gpr t1{ia.temps_gpr.at(0)}, t2{ia.temps_gpr.at(1)};
+        check_kernel_steps(k_next, step, stub(inst, ia));
         const auto base_off = static_cast<std::int32_t>(H::inline_data_offset());
         const auto loop = a_.label();
         const auto done = a_.label();
@@ -5534,7 +5610,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
-                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "AndNot", "ResultWord", "TextEqual", "TextKernel",
+                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "RotateRight", "AndNot", "ResultWord", "TextEqual", "PureKernel", "TextKernel",
                     "FastOp", "LoopBound", "HostReady", "FrameEnter", "FrameLeave", "TextRun", "RunByte"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::RunByte) + 1,
                               "one name for every step kind");

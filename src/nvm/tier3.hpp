@@ -1,6 +1,7 @@
 #pragma once
 
 #include "jit/jit.hpp"
+#include "kernels/kernel_table.hpp"
 #include "kernels/neura_hash.h"
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
@@ -200,6 +201,14 @@ enum class Op : std::uint8_t {
     // Inline pure text kernel with variable step cost (1 + len/64): operands[0] = C, operands[1] = checked Text entry,
     // operands[2] = K_next; imm = TextKernelKind; aux = remaining block budget P from compute_budgets.
     TextKernel,
+    // A call of kernel `imm` of the kernel table, one that detail::pure_kernel
+    // (tier3_kernels.hpp) admits: operands[0] = C, operands[2] = K with the
+    // kernel's step charge added; extras: for each argument a text's checked
+    // entry and its length, or a scalar's bits; aux as TextKernel's. Its value
+    // is the kernel's scalar. It deoptimizes before the call when the steps do
+    // not fit the room, and after it when the kernel's status is a trap, which
+    // tier 1 then raises: nothing has been charged or written by then.
+    PureKernel,
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
     FastOp,
@@ -1289,6 +1298,10 @@ struct Context {
     // Large text hashes use the runtime's vectorized implementation.
     // Keep its address out of the generated machine code.
     decltype(&neura_k_hash_string) hash_string = &neura_k_hash_string;
+    // The kernels by their place in the kernel table, which Op::PureKernel
+    // calls, and where one that returns a status leaves its scalar.
+    const kernels::Function* kernel_functions = kernels::kKernelFunctions;
+    std::uint64_t kernel_result = 0;
     // A failed speculation can otherwise repeat in materialized callees.
     std::uint8_t probe_failed = 0;
     // By import of the image: 1 when this run serves the import's requests

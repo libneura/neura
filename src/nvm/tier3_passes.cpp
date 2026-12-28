@@ -1756,6 +1756,9 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         run("check elimination", [&] { eliminate_checks(image, f, counts); });
         run("fold and propagate", [&] { simplify(f, counts); });
     }
+    if (guard_value_ranges(f, counts, checked_loops)) {
+        run("guarded value ranges", [&] { simplify(f, counts); });
+    }
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     // No pass after this moves a read across what may change it.
     forget_lengths(f);

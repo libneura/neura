@@ -207,12 +207,12 @@ std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
     return clone_state(clone_state, source);
 }
 
-bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops) {
+bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs) {
     if (checked_loops.empty()) return false;
     const auto state = head_state(f, loop);
     if (state == none) return false;
     const auto& header = f.states[state];
-    return std::ranges::find(checked_loops, LoopSite{header.function, header.block}) != checked_loops.end();
+    return std::ranges::find(checked_loops, LoopSite{header.function, header.block, inputs}) != checked_loops.end();
 }
 
 namespace {

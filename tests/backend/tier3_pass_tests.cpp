@@ -2022,8 +2022,8 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
     });
     auto& ir = l->ir;
     ir.expect_valid("before guarded heap bounds");
-    const t3::LoopSite disabled[] = {{0, 1}};
-    const auto sites = checked_loop ? std::span<const t3::LoopSite>(disabled) : std::span<const t3::LoopSite>();
+    // A loop that lost the guards of its inputs keeps those of its bounds.
+    const t3::LoopSite sites[] = {{0, 1, !checked_loop}};
     const bool applied = bounded && !checked_loop;
     check_equal(d3::guard_heap_bounds(ir.f, ir.counts, sites), applied, "whether the heap bounds pass applies");
     ir.expect_valid("after guarded heap bounds");

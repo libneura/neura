@@ -8,6 +8,7 @@
 #include <bit>
 #include <map>
 #include <optional>
+#include <set>
 
 // Range analysis and check elimination (docs/runtime/NVM.md, "Execution
 // tiers"). Every Int value gets an interval, as an unsigned register value
@@ -518,8 +519,20 @@ void refine_by(Rel rel, bool is_signed, unsigned w, Range& r, const Range& o, un
 // it up through its dominators: a fact about the operands of a comparison.
 struct Node {
     std::uint32_t parent = none;
+    // None: what the `assumed` loop's entry of that number would state.
     std::uint32_t cmp = none;
     bool sense = true;
+    std::uint32_t assumed = none;
+    // The nearest fact above this one that a guard states, or would.
+    std::uint32_t guard_above = none;
+    bool guards = false;
+};
+
+// Values that would be at most their limit, as unsigned words, wherever the
+// loop runs, if its preheader compared them (guard_value_ranges).
+struct Assumed {
+    const Loop* loop = nullptr;
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> at_most;
 };
 
 struct UpperBound {
@@ -539,13 +552,28 @@ std::uint32_t index_input(const Function& f, std::uint32_t index) {
 
 class Analysis {
 public:
-    Analysis(const Function& f, const Cfg& cfg) : f_(f), cfg_(cfg) {}
+    // With `assumed`, the ranges hold only if those facts do: they say what
+    // guards would prove, and only `refined` may be asked.
+    Analysis(const Function& f, const Cfg& cfg, std::span<const Assumed> assumed = {}) : f_(f), cfg_(cfg), assumed_(assumed) {}
 
-    // False when the intervals did not settle: none of them may be used.
-    bool run() {
+    // False when the intervals did not settle: none of them may be used. With
+    // `only`, one byte a block, just the values of those blocks get an
+    // interval of their own; any other but a constant may be anything of its
+    // type.
+    bool run(std::span<const std::uint8_t> only = {}) {
         if (f_.insts.size() > 60000) return false;
+        only_ = only;
         build_facts();
         base_.assign(f_.insts.size(), bottom_range());
+        if (!only.empty()) {
+            for (const auto b : cfg_.rpo) {
+                if (only[b] != 0) continue;
+                for (const auto id : f_.blocks[b].insts) {
+                    const auto& in = f_.insts[id];
+                    if (tracked(in)) base_[id] = in.op == Op::Const ? exact(in.type.width, in.imm) : top(in.type.width);
+                }
+            }
+        }
         grown_.assign(f_.insts.size(), 0);
         for (unsigned round = 0; round < 80; ++round) {
             if (!sweep()) return true;
@@ -659,8 +687,11 @@ public:
     }
 
 private:
-    std::uint32_t push(std::uint32_t parent, std::uint32_t cmp, bool sense) {
-        nodes_.push_back({parent, cmp, sense});
+    std::uint32_t push(std::uint32_t parent, std::uint32_t cmp, bool sense, bool guard = false) {
+        Node node{parent, cmp, sense};
+        if (parent != none) node.guard_above = nodes_[parent].guards ? parent : nodes_[parent].guard_above;
+        node.guards = guard;
+        nodes_.push_back(node);
         return static_cast<std::uint32_t>(nodes_.size() - 1);
     }
 
@@ -672,6 +703,9 @@ private:
             const auto& block = f_.blocks[b];
             const auto parent = cfg_.idom[b];
             std::uint32_t node = parent == cfg_.root ? none : fout_[parent];
+            for (std::uint32_t i = 0; i < assumed_.size(); ++i) {
+                if (assumed_[i].loop->header == b) node = assume(node, i);
+            }
             if (block.preds.size() == 1) {
                 const auto x = block.preds[0];
                 const auto& xb = f_.blocks[x];
@@ -686,15 +720,56 @@ private:
             for (const auto id : block.insts) {
                 const auto& in = f_.insts[id];
                 if (in.op == Op::Guard && is_compare(f_, in.operands[0])) {
-                    node = push(node, in.operands[0], true);
+                    node = push(node, in.operands[0], true, true);
                     guard_node_[id] = node;
                 }
             }
             fout_[b] = node;
         }
+        for (std::uint32_t i = 0; i < assumed_.size(); ++i) {
+            const auto& loop = *assumed_[i].loop;
+            for (const auto p : f_.blocks[loop.header].preds) {
+                if (!loop.in_body[p]) entering_[{p, loop.header}] = assume(fout_[p], i);
+            }
+        }
     }
 
+    std::uint32_t assume(std::uint32_t parent, std::uint32_t assumed) {
+        const auto node = push(parent, none, true, true);
+        nodes_[node].assumed = assumed;
+        return node;
+    }
+
+    // The facts on the edge from `pred` to `block`.
+    std::uint32_t edge_node(std::uint32_t pred, std::uint32_t block) const {
+        if (!entering_.empty()) {
+            const auto found = entering_.find({pred, block});
+            if (found != entering_.end()) return found->second;
+        }
+        return fout_[pred];
+    }
+
+    // Narrows `r`, the range of `v`, by one fact. A comparison with a value
+    // that guards above it bound says as much as those bounds let it.
     void apply(const Node& fact, std::uint32_t v, Range& r) const {
+        if (fact.assumed == none) {
+            const auto& c = f_.insts[fact.cmp];
+            if (v == c.operands[0] || v == c.operands[1]) apply_compare(fact, v, r, true);
+            return;
+        }
+        apply_assumed(fact, v, r);
+    }
+
+    void apply_assumed(const Node& fact, std::uint32_t v, Range& r) const {
+        for (const auto& [value, limit] : assumed_[fact.assumed].at_most) {
+            if (value != v) continue;
+            const auto w = declared_width(f_, v);
+            r = meet(r, from_u(w, 0, limit), w);
+        }
+    }
+
+    // `v` is one of the compared values.
+    void apply_compare(const Node& fact, std::uint32_t v, Range& r, bool with_guards) const {
         Rel rel{};
         bool is_signed = false;
         unsigned w = 0;
@@ -702,12 +777,23 @@ private:
         const auto& c = f_.insts[fact.cmp];
         const auto x = c.operands[0];
         const auto y = c.operands[1];
-        if (x == y || (v != x && v != y)) return;
+        if (x == y) return;
         const auto other = v == x ? y : x;
         if (!tracked(f_.insts[other]) || !tracked(f_.insts[v])) return;
         if (v == y) rel = flip(rel);
-        const auto& o = base_[other];
+        auto o = base_[other];
         if (o.bottom) return;
+        if (with_guards) {
+            for (auto n = fact.guard_above; n != none && !o.bottom; n = nodes_[n].guard_above) {
+                const auto& above = nodes_[n];
+                if (above.assumed != none) {
+                    apply_assumed(above, other, o);
+                } else if (other == f_.insts[above.cmp].operands[0] || other == f_.insts[above.cmp].operands[1]) {
+                    apply_compare(above, other, o, false);
+                }
+            }
+            if (o.bottom) o = base_[other];
+        }
         refine_by(rel, is_signed, w, r, o, declared_width(f_, v), declared_width(f_, other));
     }
 
@@ -715,6 +801,7 @@ private:
     bool sweep() {
         bool changed = false;
         for (const auto b : cfg_.rpo) {
+            if (!only_.empty() && only_[b] == 0) continue;
             auto node = fin_[b];
             for (const auto id : f_.blocks[b].insts) {
                 const auto& in = f_.insts[id];
@@ -759,7 +846,7 @@ private:
             for (std::uint32_t i = 0; i < in.count; ++i) {
                 const auto v = f_.extras[in.extra + i];
                 if (!tracked(f_.insts[v])) return top(w);
-                auto operand_range = rewidth(operand(v, i < preds.size() ? fout_[preds[i]] : none), declared_width(f_, v), w);
+                auto operand_range = rewidth(operand(v, i < preds.size() ? edge_node(preds[i], block) : none), declared_width(f_, v), w);
                 if (operand_range.bottom) continue;
                 r = join(r, operand_range);
             }
@@ -808,6 +895,9 @@ private:
 
     const Function& f_;
     const Cfg& cfg_;
+    std::span<const Assumed> assumed_;
+    std::span<const std::uint8_t> only_;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> entering_;
     std::vector<Range> base_;
     std::vector<std::uint8_t> grown_;
     std::vector<Node> nodes_;
@@ -1551,7 +1641,7 @@ bool proves(const Function& f, const Cfg& cfg, const Analysis& analysis,
 // proof may rest on others, also on one that does not dominate it (through a
 // phi): the checks that went have to be proved again without the guards that
 // go, or all guards stay.
-void prune_guards(Function& f, const Made& made, const Round& round, Counts& counts) {
+void prune_guards(Function& f, const Made& made, const Round& round, Counts& counts, std::span<const std::uint8_t> only = {}) {
     std::vector<std::uint8_t> named(f.insts.size(), 0);
     for (const auto& in : f.insts) {
         if (in.guard != none && in.guard < named.size()) named[in.guard] = 1;
@@ -1574,7 +1664,7 @@ void prune_guards(Function& f, const Made& made, const Round& round, Counts& cou
     if (!round.dropped.empty()) {
         const Cfg cfg(f);
         Analysis analysis(f, cfg);
-        if (!analysis.run() || !proves(f, cfg, analysis, round.dropped)) {
+        if (!analysis.run(only) || !proves(f, cfg, analysis, round.dropped)) {
             for (auto& [b, insts] : before) f.blocks[b].insts = std::move(insts);
             ++counts["guard.kept"];
             return;
@@ -1762,6 +1852,191 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         eliminate(f, cfg3, settled, counts, guards_of(f, cfg3), false);
     }
     return any;
+}
+
+bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
+    // Fewer checks than this in a turn are not worth two more analyses of the
+    // function.
+    constexpr std::size_t least_checks = 3;
+    // An overflow check of a sum, a difference or a product.
+    const auto overflows = [&](std::uint32_t id) {
+        const auto& in = f.insts[id];
+        return in.op == Op::Lift && (in.flags & Checked) != 0 &&
+               (in.lifted.op == lift::Opcode::Add || in.lifted.op == lift::Opcode::Subtract ||
+                in.lifted.op == lift::Opcode::Multiply);
+    };
+    const auto checks_of = [&](const Loop& loop) {
+        std::size_t count = 0;
+        for (const auto b : loop.body) count += static_cast<std::size_t>(std::ranges::count_if(f.blocks[b].insts, overflows));
+        return count;
+    };
+    const Cfg cfg(f);
+    const Places places(f);
+    auto loops = find_loops(f, cfg);
+    std::vector<std::uint8_t> heads(f.blocks.size(), 0);
+    for (const auto& loop : loops) heads[loop.header] = 1;
+    std::erase_if(loops, [&](const Loop& loop) {
+        const bool innermost = std::ranges::none_of(loop.body, [&](std::uint32_t b) { return b != loop.header && heads[b] != 0; });
+        return !innermost || head_state(f, loop) == none || checks_of(loop) < least_checks ||
+               loop_preflight_disabled(f, loop, checked_loops, true);
+    });
+    if (loops.empty()) return false;
+
+    // What each loop's checked operations rest on and the loop does not
+    // change: their operands from outside it, the start of a variable they
+    // read, and what the loop compares such a variable with. An operation that
+    // rests on anything else (what the loop loads, a sum it keeps) stays
+    // checked whatever the preheader compares, so it does not count.
+    constexpr std::size_t most_values = 4;
+    std::vector<std::vector<std::uint32_t>> inputs(loops.size());
+    std::vector<std::uint8_t> multiplies(loops.size(), 0);
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+        const auto& loop = loops[i];
+        std::vector<std::uint32_t> compares;
+        for (const auto b : loop.body) {
+            for (const auto id : f.blocks[b].insts) {
+                if (is_compare(f, id)) compares.push_back(id);
+            }
+        }
+        // Whether `v` can have a bound, and what from outside the loop that
+        // takes. A value met again on the way says nothing new.
+        std::map<std::uint32_t, bool> known;
+        std::set<std::uint32_t> rests_on;
+        const auto bounded = [&](const auto& self, std::uint32_t v, unsigned depth) -> bool {
+            if (v == none || depth > 16 || !tracked(f.insts[v])) return false;
+            const auto& in = f.insts[v];
+            if (in.op == Op::Const || in.type.width < 32) return true;
+            const auto b = places.block[v];
+            if (b == none) return false;
+            if (!loop.in_body[b]) {
+                rests_on.insert(v);
+                return true;
+            }
+            const auto [found, fresh] = known.try_emplace(v, true);
+            if (!fresh) return found->second;
+            bool result = in.op == Op::Lift || in.op == Op::Mask || in.op == Op::Phi;
+            if (in.op == Op::Phi && b == loop.header) {
+                bool compared = false;
+                for (const auto c : compares) {
+                    const auto& compare = f.insts[c];
+                    for (unsigned side = 0; side < 2; ++side) {
+                        const auto x = compare.operands[side];
+                        if (x != v && std::find(f.extras.begin() + in.extra, f.extras.begin() + in.extra + in.count, x) ==
+                                          f.extras.begin() + in.extra + in.count) {
+                            continue;
+                        }
+                        compared = self(self, compare.operands[1 - side], depth + 1) || compared;
+                    }
+                }
+                result = compared;
+            }
+            if (result) for_each_operand(f, in, [&](std::uint32_t operand) { result = result && self(self, operand, depth + 1); });
+            return known[v] = result;
+        };
+        std::size_t count = 0;
+        std::set<std::uint32_t> all;
+        for (const auto b : loop.body) {
+            for (const auto id : f.blocks[b].insts) {
+                if (!overflows(id)) continue;
+                rests_on.clear();
+                known.clear();
+                if (!bounded(bounded, id, 0)) continue;
+                all.merge(rests_on);
+                ++count;
+                const auto& in = f.insts[id];
+                if (in.lifted.op == lift::Opcode::Multiply && f.insts[in.operands[0]].op != Op::Const &&
+                    f.insts[in.operands[1]].op != Op::Const) {
+                    multiplies[i] = 1;
+                }
+            }
+        }
+        if (count >= least_checks && count > all.size()) inputs[i].assign(all.begin(), all.end());
+    }
+
+    // The limit leaves room for sums of a few terms, and where the loop
+    // multiplies two of its values, for products of such sums.
+    std::vector<Assumed> assumed;
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+        if (inputs[i].empty() || inputs[i].size() > most_values) continue;
+        Assumed facts;
+        facts.loop = &loops[i];
+        for (const auto v : inputs[i]) {
+            const auto w = f.insts[v].type.width;
+            facts.at_most.emplace_back(v, (std::uint64_t{1} << (multiplies[i] != 0 ? w / 2 - 2 : w - 4)) - 1);
+        }
+        assumed.push_back(std::move(facts));
+    }
+    if (assumed.empty()) return false;
+    // Both analyses look at these loops alone, whose operations rest on the
+    // compared values and nothing else outside.
+    std::vector<std::uint8_t> only(f.blocks.size(), 0);
+    for (const auto& facts : assumed) {
+        for (const auto b : facts.loop->body) only[b] = 1;
+    }
+    std::vector<Assumed> chosen;
+    {
+        Analysis analysis(f, cfg, assumed);
+        if (!analysis.run(only)) return false;
+        for (const auto& facts : assumed) {
+            std::size_t proven = 0;
+            for (const auto b : facts.loop->body) {
+                auto node = analysis.start_node(b);
+                for (const auto id : f.blocks[b].insts) {
+                    node = analysis.after(node, id);
+                    if (!overflows(id)) continue;
+                    const auto& in = f.insts[id];
+                    proven += removable_kind(in.lifted, declared_width(f, in.operands[0]), declared_width(f, in.operands[1]), true,
+                                             analysis.refined(in.operands[0], node), analysis.refined(in.operands[1], node)) != nullptr;
+                }
+            }
+            if (proven >= least_checks && proven > facts.at_most.size()) chosen.push_back(facts);
+        }
+    }
+
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> guards;
+    Made made;
+    for (const auto& facts : chosen) {
+        // The preheaders of other loops are new blocks.
+        const auto current = find_loops(f, Cfg(f));
+        const auto loop = std::ranges::find(current, facts.loop->header, &Loop::header);
+        if (loop == current.end()) continue;
+        const auto preheader = make_preheader(f, *loop);
+        const auto state = preheader_state(f, *loop, preheader);
+        f.states[state].loop_preflight = true;
+        f.states[state].input_preflight = true;
+        for (const auto& [value, limit] : facts.at_most) {
+            const auto width = f.insts[value].type.width;
+            Inst most_word;
+            most_word.op = Op::Const;
+            most_word.type = {Type::Int, width};
+            most_word.imm = limit;
+            Inst compare;
+            compare.op = Op::Lift;
+            compare.type = {Type::Int, 1};
+            compare.lifted.op = lift::Opcode::LessEqual;
+            compare.lifted.width = width;
+            compare.operands[0] = value;
+            compare.operands[1] = add_inst(f, preheader, most_word);
+            Inst guard;
+            guard.op = Op::Guard;
+            guard.operands[0] = add_inst(f, preheader, compare);
+            guard.state = state;
+            guard.flags = Checked;
+            const auto id = add_inst(f, preheader, guard);
+            guards.emplace_back(id, preheader);
+            made.emplace_back(id, "guard.value_range");
+            ++counts["guard.value_range"];
+        }
+    }
+    if (made.empty()) return false;
+    const Cfg with(f);
+    Analysis analysis(f, with);
+    // Without ranges the guards stay, which is sound.
+    only.resize(f.blocks.size(), 0);
+    if (!analysis.run(only)) return true;
+    const auto round = eliminate(f, with, analysis, counts, guards, false, true);
+    prune_guards(f, made, round, counts, only);
+    return true;
 }
 
 bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {

@@ -67,18 +67,18 @@ def redirect(status, target):
 
 class Peer:
     """A finite server. The stop event also releases intentionally quiet peers."""
-    def __init__(self, case, context=None, *, target=None):
+    def __init__(self, case, context=None, *, target=None, address="127.0.0.1"):
         self.case = case
         self.context = context
         self.target = target
         self.paths = []
         self.stop = threading.Event()
         self.errors = queue.Queue()
-        self.listener = socket.socket()
+        self.listener = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET)
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if case == "non-reading":
             self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        self.listener.bind(("127.0.0.1", 0))
+        self.listener.bind((address, 0))
         self.listener.listen(8)
         self.listener.settimeout(0.2)
         self.port = self.listener.getsockname()[1]
@@ -214,7 +214,7 @@ class Peer:
                 if fields.keys() != allowed:
                     raise AssertionError(f"caller headers crossed the origin: {fields!r}")
                 connection.sendall(fixed())
-        elif self.case == "redirect-downgrade":
+        elif self.case in {"redirect-downgrade", "redirect-upgrade"}:
             connection.sendall(redirect(b"302 Found", self.target))
         elif self.case == "redirect-loop":
             connection.sendall(b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -396,10 +396,11 @@ def task_fixture_self_test():
     print("PASS fixture-cancelled-socket-cleanup", flush=True)
 
 
-def certificate(openssl, directory, stem):
+def certificate(openssl, directory, stem, name="DNS:localhost"):
     cert, key = directory / f"{stem}.pem", directory / f"{stem}.key"
-    command([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
-             "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", cert], timeout=20)
+    command([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+             "-subj", f"/CN={'localhost' if name == 'DNS:localhost' else stem}",
+             "-addext", f"subjectAltName={name}", "-keyout", key, "-out", cert], timeout=20)
     return cert, key
 
 
@@ -466,6 +467,42 @@ def redirect_cases(invoke, api, cert, key):
                 expect_no_connection(unused, "HTTPS-to-HTTP redirect")
 
 
+def has_ipv6_loopback():
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+            return True
+    except OSError:
+        return False
+
+
+def address_certificates(openssl, root):
+    """Trusted certificates that name an address, by that name; one has the address as a DNS name."""
+    names = ("IP:127.0.0.1", "IP:127.0.0.2", "DNS:127.0.0.1", "IP:::1", "IP:::2")
+    return {name: certificate(openssl, root, f"address-{number}", name) for number, name in enumerate(names)}
+
+
+def address_certificate_cases(invoke, api, certificates):
+    """HTTPS to a numeric address: the certificate must name that address, as an address."""
+    for address, others in (("127.0.0.1", ("IP:127.0.0.2", "DNS:127.0.0.1")), ("::1", ("IP:::2", "IP:127.0.0.1"))):
+        if address == "::1" and not has_ipv6_loopback():
+            print("SKIP this machine has no ::1", flush=True)
+            continue
+        host = f"[{address}]" if ":" in address else address
+        with Peer("tls", server_context(*certificates[f"IP:{address}"]), address=address) as peer:
+            url = f"https://{host}:{peer.port}/fixed"
+            expect(invoke(api, url), "Ok:200:hello", f"{api}-tls-{address}")
+            # From an address over plain HTTP, whose exchange needs no thread.
+            with Peer("redirect-upgrade", target=url.encode()) as first:
+                expect(invoke(api, f"http://127.0.0.1:{first.port}/fixed"), "Ok:200:hello", f"{api}-redirect-to-tls-{address}")
+            if peer.paths != [b"/fixed", b"/fixed"]:
+                raise AssertionError(f"{address}: unexpected paths over TLS: {peer.paths!r}")
+        for other in others:
+            with Peer("wrong-name", server_context(*certificates[other]), address=address) as peer:
+                expect(invoke(api, f"https://{host}:{peer.port}/fixed"), "Io:PermissionDenied",
+                       f"{api}-tls-{address}-certificate-for-{other}")
+
+
 def origin_cases(invoke):
     """An http_client grant limited to listed origins, end to end through `neura run`."""
     def only(*origins):
@@ -506,7 +543,10 @@ def native_cases(args, root, cert, key, other_cert, other_key):
     command([args.neura, "build", HERE / "loopback/native-fetch.nra", "-o", image])
     env = os.environ.copy()
     if cert is not None:
-        env["SSL_CERT_FILE"] = str(cert)
+        addresses = address_certificates(args.openssl, root)
+        trusted = root / "trusted.pem"
+        trusted.write_bytes(b"".join(path.read_bytes() for path, _ in ((cert, key), *addresses.values())))
+        env["SSL_CERT_FILE"] = str(trusted)
         env["SSL_CERT_DIR"] = str(root / "empty-ca-directory")
         (root / "empty-ca-directory").mkdir()
 
@@ -575,6 +615,8 @@ def native_cases(args, root, cert, key, other_cert, other_key):
                 expected = "Io:PermissionDenied" if case in {"untrusted", "wrong-name"} else (
                     "Io:TimedOut" if case == "handshake-timeout" else "Ok:200:hello")
                 expect(invoke(api, url, "short" if case == "handshake-timeout" else "get"), expected, f"{api}-{case}")
+        if cert is not None:
+            address_certificate_cases(invoke, api, addresses)
         if args.without_tls:
             # The compiled-out service must refuse HTTPS before opening TCP.
             with socket.socket() as listener:

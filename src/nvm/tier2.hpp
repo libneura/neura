@@ -217,9 +217,11 @@ struct Region {
     std::vector<Checkpoint> checkpoints;
     bool uses_float = false;
     // Whether the function has an EnterRegion exit (NVR 1.7), lifted or not:
-    // a frame of it may own storage regions, which its return releases, so
-    // tier 3 never pops such a frame in place (tier3::Function::enters_region).
+    // a frame of it may own storage regions, which its return releases.
     bool enters_region = false;
+    // Whether a Return of the function may find a storage region or a class
+    // hook event of its frame open (returns_in_region).
+    bool returns_open = false;
     // Overflow checks removed by the region's range analysis (each proven
     // never to fail; the image keeps them).
     std::uint32_t eliminated_checks = 0;
@@ -240,6 +242,19 @@ struct Region {
         // Slots read before any write on some path from this entry: they
         // must be initialized when the program is entered here.
         std::vector<std::uint32_t> reads;
+        // Slots that such a path reads too, but that no run reads unset from
+        // here (Compiler::analyse_unset_reads): every frame that arrives here
+        // without the slot goes on along paths that write it first, because of
+        // a constant another slot has (the arm a match chose). The program is
+        // entered whether or not they are initialized. One that is must fit
+        // its width as a read does, one that is not is zero for the program
+        // (clear_unset_slots). Ascending, and disjoint from `reads`.
+        std::vector<std::uint32_t> unset;
+        // With NEURA_TIER3_VERIFY, what the analysis found the frames that
+        // arrive here to have in Region::tracked, one vector for each
+        // combination, in that order (no_value where it knows nothing, or where
+        // nothing reads the slot before it is written).
+        std::vector<std::vector<std::uint64_t>> arrivals;
         // By slot, what every frame that arrives at this block has of the
         // slot's initialized flag (Builder::analyse_flags): 0 or 1 when the
         // flag is that on every path from block 0, a number above 1 shared by
@@ -255,6 +270,20 @@ struct Region {
     static constexpr std::uint32_t flag_unknown = 0xFFFFFFFFU;
     // Ascending by block.
     std::vector<Entry> entries;
+    // What Entry::arrivals describes: a slot's initialized flag, or the value
+    // of a slot that decides an exit. Empty where the analysis did not run or
+    // gave up.
+    struct Tracked {
+        std::uint32_t slot = 0;
+        bool flag = false;
+    };
+    static constexpr std::uint64_t no_value = ~std::uint64_t{0};
+    std::vector<Tracked> tracked;
+    // With NEURA_TIER3_VERIFY, whether check_unset_reads followed every
+    // combination of this program (a refuted program aborts the process), or
+    // gave up and proved nothing. None where there was nothing to check.
+    enum class UnsetCheck : std::uint8_t { None, Agreed, GaveUp };
+    UnsetCheck unset_check = UnsetCheck::None;
     // The label of every block (by image block).
     std::vector<std::uint32_t> block_labels;
     // Lanes of each slot's type, at most 64: a slot that an entry reads must
@@ -285,16 +314,51 @@ struct Region {
 bool inline_state_operation(const nvr::Exit& exit);
 
 // Whether every slot that `entry` of the function program `program` reads is
-// initialized in the frame and fits its width (Region::slot_widths): what the
-// dispatcher checks before it enters the program there, at tier 2 and in
-// native code.
+// initialized in the frame and fits its width (Region::slot_widths), and every
+// slot of Entry::unset that is initialized fits its own: what the dispatcher
+// checks before it enters the program there, at tier 2 and in native code.
 inline bool entry_reads_hold(const Region& program, const Region::Entry& entry, const std::uint64_t* slots,
                              const std::uint8_t* initialized) {
-    return std::ranges::all_of(entry.reads, [&](const std::uint32_t slot) {
+    const auto fits = [&](const std::uint32_t slot) {
         const auto width = program.slot_widths[slot];
-        return initialized[slot] != 0 && (width >= 64 || (slots[slot] >> width) == 0);
-    });
+        return width >= 64 || (slots[slot] >> width) == 0;
+    };
+    return std::ranges::all_of(entry.reads, [&](const std::uint32_t slot) { return initialized[slot] != 0 && fits(slot); }) &&
+           std::ranges::all_of(entry.unset, [&](const std::uint32_t slot) { return initialized[slot] == 0 || fits(slot); });
 }
+
+// Gives the slots of Entry::unset that the frame has uninitialized the word
+// zero. A frame that native code pushed holds there what the stack held before
+// (tier3_emit.cpp, inline_push), such as a handle that has since been reused
+// or a word too wide for the slot. Nothing reads the word of an uninitialized
+// slot, so the write is seen by nobody; the program may carry the word along
+// and move an operation on it to where it runs before the slot is written.
+inline void clear_unset_slots(const Region::Entry& entry, std::uint64_t* slots, const std::uint8_t* initialized) {
+    for (const auto slot : entry.unset) {
+        if (initialized[slot] == 0) slots[slot] = 0;
+    }
+}
+
+#ifndef NEURA_WASM_RUNTIME
+// Looks for a run that refutes an Entry::unset of the program `region`, by
+// another road than the analysis that made it (tier2_unset_check.cpp): it
+// follows the image's blocks forwards from block 0 with the constants the
+// slots hold, choosing exits with the reference evaluator, and looks at every
+// read. `leaves` says that the program does not run on through an exit of a
+// block (with a null exit: does not run the block).
+struct UnsetReadCheck {
+    // More combinations than it follows: neither proven nor refuted.
+    bool gave_up = false;
+    // A read of a slot that is not set, in block `block` of a run that passed
+    // the entry at `entry` with the slot unset.
+    bool refuted = false;
+    std::uint32_t entry = 0;
+    std::uint32_t block = 0;
+    std::uint32_t slot = 0;
+};
+UnsetReadCheck check_unset_reads(const nvr::Image& image, const Region& region,
+                                 const std::function<bool(std::uint32_t block, const nvr::Exit* exit)>& leaves);
+#endif
 
 // How tier 1 runs a block, as region formation needs it.
 struct BlockForm {
@@ -332,5 +396,11 @@ Formation form_program(const nvr::Image& image, std::uint32_t function,
 
 // A readable listing of a region program, for tests and debugging.
 std::string describe(const Region& region);
+
+// Whether some path through the blocks of `function` reaches a Return with a
+// storage region open that the frame entered (NVR 1.7). A ReleaseRegion ends
+// the region whose EnterRegion last wrote the slot it reads, and those entered
+// after it; where that is not certain, the answer is that a Return may.
+bool returns_in_region(const nvr::Image& image, const nvr::Function& function);
 
 } // namespace neura::nvm::tier2

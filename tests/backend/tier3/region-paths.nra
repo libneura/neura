@@ -1,0 +1,128 @@
+// Local storage regions in hot native code: entered in frames that are not in the frame stack yet,
+// deeper than native code counts, more of them open than it keeps lists for, with arrays of every
+// width and objects, and with traps while they are open.
+import Std.Core.Error as error;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let RegionPaths = module:program.Entry (
+    let Node = class (
+        export last value: int64;
+        export last next: Node?;
+        export let init = func(start: int64, after: Node?) {
+            value = start;
+            next = after;
+        };
+    );
+
+    let wide = func(i: int64) -> int64 {
+        let a: int64[] = [i, i + 1, i * 3];
+        return a[(i % 3) as int];
+    };
+
+    let bytes = func(i: int) -> int64 {
+        let a: uint8[] = [(i & 255) as uint8, 7, 9, ((i >> 3) & 255) as uint8];
+        a[i & 3] = 200;
+        return (a[0] as int64) + (a[3] as int64) + (a[i & 3] as int64);
+    };
+
+    let flags = func(i: int) -> int64 {
+        let a: bool[] = [i % 2 == 0, i % 3 == 0, true];
+        return if (a[i % 3]) 1 else 0;
+    };
+
+    // The array holds the only references to its nodes, across collections.
+    let nodes = func(i: int64) -> int64 {
+        let a: Node[] = [new Node(i, nil), new Node(i + 1, nil)];
+        let chain: Node? = nil;
+        for (let k = 0; k < 6; k += 1) {
+            chain = new Node(k as int64, chain);
+        }
+        return a[0].value + a[1].value + (if (chain == nil) 0 else 1);
+    };
+
+    // Three regions of one frame, and one per turn of a loop.
+    let nested = func(i: int64) -> int64 {
+        let outer: int64[] = [i, 2];
+        let sum: int64 = 0;
+        for (let k = 0; k < 3; k += 1) {
+            let inner: int64[] = [k as int64, outer[1]];
+            if (k == 1) {
+                continue;
+            }
+            let third: int64[] = [inner[0] + sum];
+            sum += third[0] + inner[1];
+        }
+        return sum + outer[0];
+    };
+
+    let checked = func(i: int) -> result.Result<int64> {
+        if (i % 7 == 3) {
+            return result.Result<int64>.Err(
+                error.Error.Parse { kind: error.ParseErrorKind.Syntax, offset: 0, message: "seven" });
+        }
+        return result.Result<int64>.Ok(i as int64);
+    };
+
+    // Out of two open regions by a return, a break and a failure passed on.
+    let ways = func(i: int) -> result.Result<int64> {
+        let outer: int64[] = [i as int64, 5];
+        let sum: int64 = 0;
+        for (let k = 0; k < 4; k += 1) {
+            let inner: int64[] = [k as int64, outer[0]];
+            if (k == 2 && i % 5 == 1) {
+                return result.Result<int64>.Ok(sum + inner[1]);
+            }
+            if (k == 3 && i % 5 == 2) {
+                break;
+            }
+            sum += checked(i + k)? + inner[0];
+        }
+        return result.Result<int64>.Ok(sum + outer[1]);
+    };
+
+    let apply = func(v: int64, f: func(int64) -> int64) -> int64 {
+        return f(v);
+    };
+
+    let captured = func(i: int64) -> int64 {
+        return apply(i, func(v: int64) -> int64 => v + i);
+    };
+
+    // Every frame of the recursion has its region open.
+    let deep = func(n: int, seed: int64) -> int64 {
+        let a: int64[] = [seed, n as int64];
+        if (n == 0) {
+            return a[0];
+        }
+        return a[1] + deep(n - 1, a[0] + 1);
+    };
+
+    // Reads past the end for the last turn when asked to.
+    let past = func(i: int, end: int) -> int64 {
+        let a: int64[] = [1, 2, 3];
+        return a[if (i == end) 3 else i % 3];
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last turns = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last depth = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last end = result.value_or<int32>(int32s.parse(args[2]), 0);
+        let sum: int64 = 0;
+        for (let i = 0; i < turns; i += 1) {
+            last v = i as int64;
+            sum += wide(v) + bytes(i) + flags(i) + nodes(v) + nested(v) + captured(v);
+            sum += deep(i % 13, v) + result.value_or<int64>(ways(i), -1);
+        }
+        console.println("{}", sum);
+        console.println("{}", deep(depth, 1) + deep(depth, 2));
+        sum = 0;
+        for (let i = 0; i < turns; i += 1) {
+            sum += past(i, end);
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

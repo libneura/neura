@@ -10,6 +10,8 @@
 
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_binding.hpp"
+#include "util/stack_bounds.hpp"
+#include "tier3_kernels.hpp"
 
 #if defined(__linux__) && defined(__x86_64__)
 #include <sys/mman.h>
@@ -105,6 +107,21 @@ std::optional<std::uint64_t> frame_replay_seed() {
         return value;
     }();
     return seed;
+}
+
+KeepChecks keep_checks() {
+    static const auto keep = [] {
+        const auto* text = std::getenv("NEURA_TIER3_TEST_KEEP_CHECKS");
+        if (text == nullptr) return KeepChecks::Off;
+        if (std::strcmp(text, "unproved") == 0) return KeepChecks::Unproved;
+        return std::strcmp(text, "1") == 0 ? KeepChecks::Proved : KeepChecks::Off;
+    }();
+    return keep;
+}
+
+std::atomic<std::uint64_t>& poisoned_slots() {
+    static std::atomic<std::uint64_t> slots{0};
+    return slots;
 }
 #endif
 
@@ -267,6 +284,31 @@ bool scalar_append(const nvr::Image& image, const nvr::Exit& exit) {
            nvr::collection_components(image, exit.arguments[0].type) == nullptr;
 }
 
+// An append of an aggregate element (NVR 1.7) of few enough words that native
+// code writes them itself.
+bool aggregate_append(const nvr::Image& image, const nvr::Exit& exit) {
+    if (exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+        image.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+        return false;
+    }
+    const auto* components = nvr::collection_components(image, exit.arguments[0].type);
+    return components != nullptr && !components->empty() && components->size() <= max_append_words &&
+           exit.arguments.size() == 1 + components->size();
+}
+
+// The words of an element that `exit` removes from a list, where native code
+// may do it for the last one; else 0. A variant that records a reference
+// before it is overwritten also records one before it is removed.
+std::size_t removal_words(const nvr::Image& image, const nvr::Exit& exit, Variant variant) {
+    if (exit.operation != nvr::StateOp::RemoveElement || exit.arguments.size() != 2) return 0;
+    const auto list = exit.arguments[0].type;
+    if (image.types[list].kind != nvr::TypeKind::List) return 0;
+    if (appends_reference(image, list) && !inline_overwrites(variant)) return 0;
+    const auto* components = nvr::collection_components(image, list);
+    const auto words = components != nullptr ? components->size() : 1;
+    return words <= max_remove_words ? words : 0;
+}
+
 // Whether `exit` is the kernel exit that native code computes itself (design
 // 7.3): the KERN entry neura.math.sqrt at ABI version 1, whose kernel takes
 // one binary64 argument, charges the constant formula 1 and returns a
@@ -398,12 +440,14 @@ private:
         f_->parameter_count = region_.parameter_count;
         f_->uses_float = region_.uses_float;
         f_->enters_region = region_.enters_region;
+        f_->returns_open = region_.returns_open;
         if (task_variant(variant_)) {
             // A return with a scope open is tier 1's to refuse. Only a frame
             // that entered a scope can hold one.
             for (const auto& block : fn.blocks) {
                 for (const auto& exit : block.exits) {
-                    f_->enters_region |= exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ScopeEnter;
+                    if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::ScopeEnter) continue;
+                    f_->enters_region = f_->returns_open = true;
                 }
             }
         }
@@ -414,7 +458,8 @@ private:
                 if (inline_sqrt(image_, *region_.exits[op.index])) {
                     f_->inline_kernels = true;
                     f_->uses_float = true;
-                } else if (inline_text_kernel(image_, *region_.exits[op.index])) {
+                } else if (inline_text_kernel(image_, *region_.exits[op.index]) ||
+                           direct_kernel(*region_.exits[op.index])) {
                     f_->inline_kernels = true;
                 }
             }
@@ -1531,6 +1576,175 @@ private:
         return entry;
     }
 
+    std::uint32_t lift64(lift::Opcode code, std::uint32_t a, std::uint32_t b, unsigned width = 64, bool is_signed = false) {
+        Inst in;
+        in.op = Op::Lift;
+        in.lifted.op = code;
+        in.lifted.width = 64;
+        in.lifted.is_signed = is_signed;
+        in.operands[0] = a;
+        in.operands[1] = b;
+        in.type = integer(width);
+        return emit(std::move(in));
+    }
+
+    // `yes` where the i1 `test` is 1, else `no`.
+    std::uint32_t choose(std::uint32_t test, std::uint32_t yes, std::uint32_t no) {
+        Inst in;
+        in.op = Op::Select;
+        in.operands[0] = test;
+        in.type = integer(64);
+        set_extras(in, {no, yes});
+        return emit(std::move(in));
+    }
+
+    // The step charge of a kernel that pure_kernel_cost admits, from what its
+    // formula sees of each parameter: a length, or an integer that counts as 0
+    // when it is negative. pure_kernel_cost has shown that no sum wraps.
+    std::uint32_t kernel_cost(const kernels::KernelInfo& info, const std::vector<std::uint32_t>& seen) {
+        using lift::Opcode;
+        std::vector<std::uint32_t> stack;
+        for (std::size_t i = 0; i < info.cost.step_count; ++i) {
+            const auto& step = info.cost.steps[i];
+            if (step.op == kernels::Op::Const) {
+                stack.push_back(constant(step.value, integer(64)));
+                continue;
+            }
+            if (step.op == kernels::Op::Arg) {
+                stack.push_back(seen[step.value]);
+                continue;
+            }
+            const auto b = stack.back();
+            stack.pop_back();
+            const auto a = stack.back();
+            switch (step.op) {
+            case kernels::Op::Add: stack.back() = lift64(Opcode::AddWrapping, a, b); break;
+            case kernels::Op::Min: stack.back() = choose(lift64(Opcode::Less, b, a, 1), b, a); break;
+            case kernels::Op::Sub:
+                stack.back() = lift64(Opcode::SubtractWrapping, choose(lift64(Opcode::Less, a, b, 1), b, a), b);
+                break;
+            default:  // Div, by a power of two
+                stack.back() = lift64(Opcode::ShiftRight, a,
+                                      constant(static_cast<std::uint64_t>(std::countr_zero(f_->insts[b].imm)), integer(6)));
+                break;
+            }
+        }
+        return stack.back();
+    }
+
+    // The object of a direct kernel call's status, error offset and value, as
+    // nvm::detail::call_kernel makes it: an error has the value 0, a success
+    // the offset 0. The call has happened and its charge is in `k`, so the
+    // allocation's slow path only allocates, by an exit of its own that has
+    // the fields as arguments.
+    void outcome(const tier2::Op& op, const nvr::Exit& exit, std::uint32_t call, std::uint32_t c, std::uint32_t k) {
+        const auto word = [&](std::uint64_t number) {
+            Inst in;
+            in.op = Op::ResultWord;
+            in.operands[0] = call;
+            in.imm = number;
+            in.type = integer(64);
+            return emit(std::move(in));
+        };
+        const auto raw_value = word(detail::outcome_value);
+        const auto raw_offset = word(detail::outcome_offset);
+        const auto zero = constant(0, integer(64));
+        const auto good = lift64(lift::Opcode::Equal, call, zero, 1);
+        const std::vector<std::uint32_t> fields{call, choose(good, zero, raw_offset), choose(good, raw_value, zero)};
+
+        const auto result = image_.kernels[exit.immediate].result_type;
+        auto made = std::make_shared<nvr::Exit>(exit);
+        made->operation = nvr::StateOp::AllocateObject;
+        made->immediate = image_.types[result].reference;
+        made->arguments.clear();
+        const auto charged = counter_add(c, 1);
+        def_[cur_][c_var()] = charged;
+        def_[cur_][k_var()] = k;
+        Inst in;
+        in.op = Op::AllocObject;
+        in.operands[0] = charged;
+        in.aux = static_cast<std::uint32_t>(f_->exits.size());
+        in.imm = fields.size();
+        in.flags = Effect;
+        in.state = commit_state(op.block, charged);
+        in.type = slot_type_or(exit.result_slot, ValueType{Type::Ref, 64});
+        set_extras(in, fields);
+        f_->exits.push_back(made.get());
+        f_->own_exits.push_back(std::move(made));
+        const auto object = emit(std::move(in));
+        write(op.dst, object, true);
+    }
+
+    // The kernel native code calls directly for `exit`. An outcome is an
+    // object that it allocates itself.
+    std::optional<std::uint32_t> direct_kernel(const nvr::Exit& exit) const {
+        const auto kernel = detail::pure_kernel_exit(image_, exit);
+        if (kernel && detail::kernel_outcome(kernels::kKernels[*kernel]) &&
+            !inline_insertions(variant_)) {
+            return std::nullopt;
+        }
+        return kernel;
+    }
+
+    // The block of an exit that calls kernel `index` of the kernel table: its
+    // step, the kernel's steps, and the call. Every check is one the block's
+    // entry covers, so nothing is written back.
+    void pure_kernel(const tier2::Op& op, const nvr::Exit& exit, std::uint32_t index,
+                     const std::vector<std::uint32_t>& arguments) {
+        const auto& info = kernels::kKernels[index];
+        const auto state = entry_state(op.block);
+        std::vector<std::uint32_t> operands;
+        std::vector<std::uint32_t> seen;
+        for (std::size_t p = 0; p < arguments.size(); ++p) {
+            const auto kind = info.params[p];
+            if (kind == kernels::Kind::Text) {
+                const auto entry = typed_entry(arguments[p], exit.arguments[p].type, state);
+                const auto length = heap_op(Op::LoadLength, integer(64), entry);
+                operands.push_back(entry);
+                operands.push_back(length);
+                seen.push_back(length);
+                continue;
+            }
+            operands.push_back(arguments[p]);
+            // Only a scalar that the charge names is looked at.
+            const auto named = std::any_of(info.cost.steps, info.cost.steps + info.cost.step_count, [&](const auto& step) {
+                return step.op == kernels::Op::Arg && step.value == p;
+            });
+            auto value = arguments[p];
+            if (named && kernels::signed_kind(kind)) {
+                const auto zero = constant(0, integer(64));
+                value = choose(lift64(lift::Opcode::Less, value, zero, 1, true), zero, value);
+            }
+            seen.push_back(value);
+        }
+        const auto c = read(c_var(), cur_);
+        const auto k = lift64(lift::Opcode::AddWrapping, read(k_var(), cur_), kernel_cost(info, seen));
+        Inst in;
+        in.op = Op::PureKernel;
+        in.operands[0] = c;
+        in.operands[2] = k;
+        in.imm = index;
+        in.aux = 1;
+        in.flags = Checked;
+        in.state = state;
+        const auto result = detail::pure_kernel_result(info);
+        in.type = result == kernels::Kind::F64    ? ValueType{Type::F64, 64}
+                  : result == kernels::Kind::Bool ? integer(1)
+                                                  : integer(kernels::scalar_width(result));
+        set_extras(in, operands);
+        const auto id = emit(std::move(in));
+        ++f_->pass_counts["build.pure_kernel"];
+        if (detail::kernel_outcome(info)) {
+            outcome(op, exit, id, c, k);
+            terminate(Op::Jump);
+            return;
+        }
+        def_[cur_][c_var()] = counter_add(c, 1);
+        def_[cur_][k_var()] = k;
+        if (op.dst != none) write(op.dst, id, true);
+        terminate(Op::Jump);
+    }
+
     // The declared element width, in bytes, of a collection of type
     // `type_index` (one for text and bytes).
     unsigned declared_bytes(std::uint32_t type_index) const {
@@ -1755,14 +1969,19 @@ private:
     // block's step, then the op, which writes the frame back only on its slow
     // path. An append checks its list first, as the reference's typed_entry
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
-    // there. False for any other helper.
+    // there. So does a removal of an element. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
         if (!inline_insertions(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
-        const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
+        const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
+        const bool appends = aggregate || (arguments.size() == 2 && scalar_append(image_, exit));
+        const auto removed = arguments.size() == 2 ? removal_words(image_, exit, variant_) : 0;
         std::uint64_t fast_spec = 0;
-        if (!allocates && !appends) {
+        if (removed != 0) {
+            fast_spec = static_cast<std::uint64_t>(FastOpKind::RemoveLast) |
+                        (std::uint64_t{exit.arguments[0].type} << 8) | (std::uint64_t{removed} << 40);
+        } else if (!allocates && !appends) {
             const auto pack = [](FastOpKind kind, std::uint32_t result_type, std::uint64_t extra = 0) {
                 return static_cast<std::uint64_t>(kind) | (std::uint64_t{result_type} << 8) | (extra << 40);
             };
@@ -1784,8 +2003,9 @@ private:
                        arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
                 fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
             } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
-                       exit.immediate < image_.types.size() &&
-                       nvr::collection_components(image_, exit.immediate) == nullptr) {
+                       exit.immediate < image_.types.size()) {
+                // Aggregate elements too: an empty collection's entry says
+                // nothing of its elements but their width, eight bytes there.
                 const auto& col_t = image_.types[exit.immediate];
                 if (col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) {
                     const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
@@ -1812,7 +2032,7 @@ private:
             if (fast_spec == 0) return false;
         }
         std::uint32_t entry = none;
-        if (appends) entry = typed_entry(arguments[0], exit.arguments[0].type, entry_state(op.block));
+        if (appends || removed != 0) entry = typed_entry(arguments[0], exit.arguments[0].type, entry_state(op.block));
         const auto charged = counter_add(read(c_var(), cur_), 1);
         def_[cur_][c_var()] = charged;
         Inst in;
@@ -1820,24 +2040,23 @@ private:
         in.operands[0] = charged;
         if (appends) {
             in.operands[1] = entry;
-            in.operands[2] = arguments[1];
+            if (!aggregate) in.operands[2] = arguments[1];
+        } else if (removed != 0) {
+            in.operands[1] = entry;
         }
         in.aux = op.index;
         in.imm = allocates ? image_.layouts[exit.immediate].fields.size()
+                           : aggregate ? 8
                            : appends ? declared_bytes(exit.arguments[0].type) : fast_spec;
         in.flags = Effect;
-        if (appends) {
-            const auto& col_type = image_.types[exit.arguments[0].type];
-            if (col_type.kind == nvr::TypeKind::List && nvr::is_reference(image_.types[col_type.reference].kind)) {
-                in.flags |= RefWrite;
-            }
-        }
+        if ((appends || removed != 0) && appends_reference(image_, exit.arguments[0].type)) in.flags |= RefWrite;
         in.state = commit_state(op.block, charged);
-        in.type = (allocates || fast_spec != 0) ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
+        const bool has_result = allocates || (fast_spec != 0 && removed == 0);
+        in.type = removed != 0 ? integer(64) : has_result ? slot_type_or(exit.result_slot, ValueType{Type::Ref, 64}) : ValueType{};
         set_extras(in, arguments);
         const auto id = emit(std::move(in));
         if (op.dst != none) {
-            write(op.dst, (allocates || fast_spec != 0) ? id : constant(0, slot_type_or(exit.result_slot, integer(64))),
+            write(op.dst, has_result ? id : constant(0, slot_type_or(exit.result_slot, integer(64))),
                   true);
         }
         terminate(Op::Jump);
@@ -2105,6 +2324,12 @@ private:
                     def_[cur_][k_var()] = k_next;
                     if (op.dst != none) write(op.dst, id, true);
                     terminate(Op::Jump);
+                    return true;
+                }
+            }
+            if (!call) {
+                if (const auto kernel = direct_kernel(exit)) {
+                    pure_kernel(op, exit, *kernel, arguments);
                     return true;
                 }
             }
@@ -2519,7 +2744,7 @@ private:
             mark(in.guard);
             if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call ||
                 in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::FastOp ||
-                in.op == Op::TextRun || in.op == Op::Return) {
+                in.op == Op::TextRun || in.op == Op::PureKernel || in.op == Op::Return) {
                 for (std::uint32_t i = 0; i < in.count; ++i) mark(f_->extras[in.extra + i]);
             } else if (in.op == Op::Gather) {
                 for (std::uint32_t i = 0; i < in.count; i += 2) mark(f_->extras[in.extra + i]);
@@ -2641,7 +2866,8 @@ private:
         for (std::uint32_t b = 0; b < n; ++b) {
             for (const auto id : f_->blocks[b].insts) {
                 if (f_->insts[id].op == Op::Budget) f_->insts[id].imm = longest[b];
-                else if (f_->insts[id].op == Op::TextKernel || f_->insts[id].op == Op::TextRun) {
+                else if (f_->insts[id].op == Op::TextKernel || f_->insts[id].op == Op::PureKernel ||
+                         f_->insts[id].op == Op::TextRun) {
                     f_->insts[id].aux = static_cast<std::uint32_t>(longest[b]);
                 }
             }
@@ -2773,6 +2999,8 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
     return entries;
 }
 
+constexpr const char* budgets_do_not_fit = "a run of blocks between checkpoints is too long to count its polls";
+
 static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
                                                  std::uint32_t index, bool verify,
                                                  std::span<const LoopSite> checked_loops) {
@@ -2802,26 +3030,46 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     return entry;
 }
 
-Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes,
-                                  std::string& failure) const {
-    bytes = 0;
+const Program& Program::make_generic(const nvr::Image& image) const {
+    if (!function_entry) return *this;
+    if (generic_program) return *generic_program;
+    auto generic = std::make_unique<Program>();
+    generic->ir = ir;
+    optimize(image, generic->ir, verify, checked_loops);
+    place_canons(image, generic->ir, verify);
+    generic->machine = machine;
+    generic->trampoline = trampoline;
+    generic->verify = verify;
+    generic->generic_of = this;
+    generic_program = std::move(generic);
+    return *generic_program;
+}
+
+const Program& Program::generic(const nvr::Image& image) const {
+    if (!function_entry) return *this;
+    const std::lock_guard lock(lazy_mutex);
+    return make_generic(image);
+}
+
+Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const {
     if (index >= entry_code.size() || !machine) return {this, nullptr, index};
     if (entry_code[index] != jit::native::lazy) return {this, machine->address() + entry_code[index], index};
     auto& slot = lazy_entries[index];
     const auto cached = [&](const std::uint8_t* address) -> EntryCode {
         if (address == lazy_failed) return {this, nullptr, index};
-        return {slot.program, address, slot.program == this ? index : 0};
+        const bool osr = slot.program != this && slot.program->generic_of != this;
+        return {slot.program, address, osr ? 0 : index, osr};
     };
     if (const auto* better = slot.replacement.load(std::memory_order_acquire)) {
-        return {better, better->machine->address() + better->entry_code.front(), 0};
+        return {better, better->machine->address() + better->entry_code.front(), 0, true};
     }
     if (const auto* found = slot.address.load(std::memory_order_acquire)) {
         // One run makes the other code; the rest go on in this one.
         if (slot.waiting.load(std::memory_order_relaxed) &&
-            slot.ran.load(std::memory_order_relaxed) >= osr_blocks * ir.insts.size() &&
+            slot.ran.load(std::memory_order_relaxed) >= osr_blocks * slot.program->ir.insts.size() &&
             slot.waiting.exchange(false, std::memory_order_relaxed)) {
-            if (const auto* better = replace_entry(index, bytes)) {
-                return {better, better->machine->address() + better->entry_code.front(), 0};
+            if (const auto* better = replace_entry(index, work.bytes)) {
+                return {better, better->machine->address() + better->entry_code.front(), 0, true};
             }
         }
         return cached(found);
@@ -2830,20 +3078,13 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
     bool tried_osr = false;
-    if (osr_template && std::ranges::binary_search(osr_entries, index)) {
+    if (osr_attempts < max_osr_attempts && std::ranges::binary_search(osr_entries, index)) {
         CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
         tried_osr = true;
         ++osr_attempts;
         std::unique_ptr<Program> osr;
         try {
-            // Every requested entry is cached, including generic fallbacks.
-            // The last possible attempt takes ownership of the template's IR.
-            if (osr_attempts == max_osr_attempts || osr_attempts == osr_entries.size()) {
-                auto last = std::move(osr_template);
-                osr = specialize_entry(image, std::move(*last), index, verify, osr_checked_loops);
-            } else {
-                osr = specialize_entry(image, *osr_template, index, verify, osr_checked_loops);
-            }
+            osr = specialize_entry(image, osr_template ? *osr_template : ir, index, verify, checked_loops);
         } catch (const std::logic_error& error) {
             if (std::getenv("NEURA_TIER_DUMP")) {
                 std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
@@ -2860,11 +3101,11 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
             if (osr->machine) {
                 const auto* program = keep_osr(std::move(osr), index, generated.code);
                 const auto* address = program->machine->address() + program->entry_code.front();
-                bytes = generated.code.bytes.size();
+                work.bytes = generated.code.bytes.size();
                 slot.program = program;
                 slot.address.store(address, std::memory_order_release);
                 attempt.finish("published");
-                return {program, address, 0};
+                return {program, address, 0, true};
             }
             osr.reset();
         }
@@ -2874,29 +3115,48 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     }
 
     CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
-    auto generated = jit::native::generate_entry(ir, index, verify);
+    const auto refuse = [&](std::string reason) -> EntryCode {
+        work.failure = std::move(reason);
+        slot.candidate.reset();
+        slot.share.release();
+        slot.address.store(lazy_failed, std::memory_order_release);
+        return {this, nullptr, index};
+    };
+    const bool made = function_entry && !generic_program;
+    const Program* generic = nullptr;
+    try {
+        generic = &make_generic(image);
+    } catch (const std::logic_error& error) {
+        return refuse(std::string("internal error: ") + error.what());
+    }
+    if (made) work.pass_counts = &generic->ir.pass_counts;
+    if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit));
+    auto generated = jit::native::generate_entry(generic->ir, index, verify);
     std::unique_ptr<jit::Program> code;
     if (generated.failure.empty()) {
         code = jit::Program::load(generated.code.bytes, generated.failure);
         if (!code) generated.failure = "no executable memory: " + generated.failure;
     }
-    if (!code) {
-        failure = generated.failure;
-        slot.candidate.reset();
-        slot.share.release();
-        slot.address.store(lazy_failed, std::memory_order_release);
-        return {this, nullptr, index};
-    }
+    if (!code) return refuse(std::move(generated.failure));
     const auto* address = code->address() + generated.code.entries.at(index);
-    jit::native::profile(ir, index, "lazy", code->address(), generated.code);
+    jit::native::profile(generic->ir, index, "lazy", code->address(), generated.code);
     lazy_code.push_back(std::move(code));
-    bytes = generated.code.bytes.size();
-    slot.program = this;
+    work.bytes = generated.code.bytes.size();
+    slot.program = generic;
     slot.generic_cost = generated.code.cost;
     if (slot.candidate) slot.waiting.store(true, std::memory_order_relaxed);
     slot.address.store(address, std::memory_order_release);
     lazy.finish("published");
-    return {this, address, index};
+    return {generic, address, index};
+}
+
+bool Program::count_arrival(std::uint32_t index, std::uint64_t run) const {
+    auto& slot = lazy_entries[index];
+    std::uint64_t paid = 1;
+    if (slot.last_run.load(std::memory_order_relaxed) != run && slot.last_run.exchange(run, std::memory_order_relaxed) != 0) {
+        paid = std::max<std::uint64_t>(entry_arrivals / 4, 1);
+    }
+    return slot.arrivals.fetch_add(paid, std::memory_order_relaxed) >= entry_arrivals;
 }
 
 const Program* Program::keep_osr(std::unique_ptr<Program> osr, std::uint32_t index, jit::native::Code& code) const {
@@ -2937,7 +3197,7 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
 #if defined(__clang__)
 [[clang::no_sanitize("function")]]
 #endif
-void Program::enter(Context& context, const std::uint8_t* address) const {
+void Program::enter(Context& context, const std::uint8_t* address, std::uint64_t stack_floor) const {
     using Trampoline = void (*)(Context*, const void*);
     const auto* base = machine->address();
     const auto trampoline_code = reinterpret_cast<Trampoline>(const_cast<std::uint8_t*>(base + trampoline));
@@ -2946,8 +3206,8 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     // Anonymous pages are zero on first touch. A narrow working set need
     // touch only its own pages. A failed reservation disables this fast path.
     constexpr auto bytes = Context::trip_capacity * sizeof(std::uint16_t);
-    context.reserve_trips = [](Context* c) -> std::uint16_t* {
-        if (c->trips || c->native_depth > 1 || c->native_frames) return nullptr;
+    context.reserve_trips = [](Context* c, std::uint64_t outer) -> std::uint16_t* {
+        if (c->trips || outer < c->native_base) return nullptr;
         void* data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
         if (data == MAP_FAILED) return nullptr;
         if (!data) {
@@ -2959,6 +3219,10 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     };
 #endif
     context.probe_failed = 0;
+    context.stack_floor = stack_floor;
+    // (This frame is above the trampoline's.)
+    const auto room = call_room(context.max_frames, context.frames ? context.frames->size : 0);
+    context.call_floor = std::max<std::uint64_t>(context.stack_floor, util::stack_bounds::here() - room);
     trampoline_code(&context, address);
 #if defined(__linux__) && defined(__x86_64__)
     if (context.trips) {
@@ -2999,6 +3263,9 @@ const char* verify_setting() {
 
 bool verify_enabled() { return *verify_setting() != '\0'; }
 
+static std::atomic<EntryFailure> function_entry_failure{EntryFailure::None};
+void set_function_entry_failure_for_testing(EntryFailure failure) { function_entry_failure.store(failure); }
+
 bool verify_heap_enabled() { return std::strcmp(verify_setting(), "1") == 0; }
 
 } // namespace neura::nvm::tier3
@@ -3016,6 +3283,18 @@ const tier3::Program* const native_failed = reinterpret_cast<const tier3::Progra
 std::uint64_t TierCache::count_native(std::uint32_t program_id) {
     if (program_id >= native_capacity_) return 0;
     return native_arrivals_[program_id].fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+void TierCache::credit_native(std::uint32_t program_id, std::uint64_t arrivals) {
+    if (program_id >= native_capacity_) return;
+    const std::uint64_t after = options_.native_after;
+    const std::uint64_t period = std::max<std::uint64_t>(1, after / 8);
+    auto& count = native_arrivals_[program_id];
+    const auto now = count.load(std::memory_order_relaxed);
+    // The count before the next one native_ready looks at: a sum past it
+    // would be looked at a period later.
+    const auto next = (now < after ? after : now + period - (now - after) % period) - 1;
+    if (next > now) count.fetch_add(std::min(arrivals, next - now), std::memory_order_relaxed);
 }
 
 bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrivals) {
@@ -3095,6 +3374,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::vector<std::uint32_t> pending;
     std::map<std::string, std::uint64_t> inline_refusals;
     std::uint64_t bytes = 0;
+    std::optional<jit::native::Generated> generated;
     try {
         built = tier3::build(image_, program, tier3::verify_enabled(), variant);
         // Profile and Checkable retain every call and return.
@@ -3133,70 +3413,86 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             const bool verify = tier3::verify_enabled();
             original.check_heap = tier3::verify_heap_enabled();
             original.check_peak = verify;
+            if (machine_code_) original.count_native = options_.record_statistics;
             tier3::detail::drop_call_cells(original);
             // A bound counts turns against a room of steps alone.
             original.loop_bounds = !tier3::task_variant(variant) && (options_.loop_bounds || tier3::loop_bounds_enabled());
+            // The graph with every entry, optimized in place.
+            const auto finish_original = [&] {
+                if (!built.program->osr_entries.empty()) {
+                    built.program->osr_template = std::make_unique<tier3::Function>(original);
+                }
+                if (options_.native_passes && tier3::passes_enabled()) {
+                    if (original.entries.size() == 1 &&
+                        !tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
+                        tier3::detail::prune_dead_frame_slots(image_, original);
+                    }
+                    tier3::optimize(image_, original, verify, checked_loops);
+                }
+                tier3::place_canons(image_, original, verify);
+            };
             if (options_.native_passes && tier3::passes_enabled()) {
                 if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {
                     built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
                     built.program->osr_entries = tier3::osr_candidate_entries(original);
-                    if (!built.program->osr_entries.empty()) {
-                        built.program->osr_template = std::make_unique<tier3::Function>(original);
-                        built.program->osr_checked_loops.assign(checked_loops.begin(), checked_loops.end());
-                        built.program->osr_blocks = std::uint64_t{4} * options_.native_after;
-                    }
+                    built.program->checked_loops.assign(checked_loops.begin(), checked_loops.end());
+                    built.program->osr_blocks = std::uint64_t{4} * options_.native_after;
                 }
-                if (original.entries.size() == 1 &&
-                    !tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
-                    tier3::detail::prune_dead_frame_slots(image_, original);
-                }
-                tier3::optimize(image_, original, verify, checked_loops);
             }
-            tier3::place_canons(image_, original, verify);
+            // Beside the code of a function entry the graph with every entry
+            // is optimized when an entry first needs it (Program::generic).
+            auto& entry = built.program->function_entry;
+            const auto refusal = tier3::function_entry_failure.load(std::memory_order_relaxed);
+            if (entry && (refusal == tier3::EntryFailure::Size ||
+                          !(tier3::detail::budgets_fit(entry->ir) && tier3::detail::budgets_fit(original)))) entry.reset();
+            if (entry) {
+                generated = jit::native::generate(entry->ir, verify);
+                if (refusal == tier3::EntryFailure::Code) generated->failure = "refused for a test";
+                if (!generated->failure.empty()) {
+                    CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);
+                    entry.reset();
+                    finish_original();
+                    generated = jit::native::generate(original, verify);
+                    fallback.finish(generated->failure.empty() ? "generated" : "rejected");
+                }
+            } else {
+                finish_original();
+                if (machine_code_ && tier3::detail::budgets_fit(original)) generated = jit::native::generate(original, verify);
+            }
             if (!tier3::detail::budgets_fit(original)) {
-                built.reason = "a run of blocks between checkpoints is too long to count its polls";
+                built.reason = tier3::budgets_do_not_fit;
                 built.program.reset();
-            } else if (auto& entry = built.program->function_entry; entry && !tier3::detail::budgets_fit(entry->ir)) {
-                entry.reset();
             }
         }
         if (built.program && machine_code_) {
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
             native.waiting_graphs = waiting_graphs_;
+            // None where a program turns native at once.
+            native.entry_arrivals = (std::max<std::uint64_t>(options_.native_after, 1) - 1) * native.ir.insts.size() / 1024;
             auto* entry = native.function_entry.get();
-            native.ir.count_native = options_.record_statistics;
-            if (entry) entry->ir.count_native = options_.record_statistics;
-            auto generated = jit::native::generate(entry ? entry->ir : native.ir, tier3::verify_enabled());
-            if (entry && !generated.failure.empty()) {
-                CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);
-                native.function_entry.reset();
-                entry = nullptr;
-                generated = jit::native::generate(native.ir, tier3::verify_enabled());
-                fallback.finish(generated.failure.empty() ? "generated" : "rejected");
+            if (generated->failure.empty()) {
+                built.program->machine = jit::Program::load(generated->code.bytes, generated->failure);
+                if (!built.program->machine) generated->failure = "no executable memory: " + generated->failure;
             }
-            if (generated.failure.empty()) {
-                built.program->machine = jit::Program::load(generated.code.bytes, generated.failure);
-                if (!built.program->machine) generated.failure = "no executable memory: " + generated.failure;
-            }
-            if (!generated.failure.empty()) {
-                built.reason = generated.failure;
+            if (!generated->failure.empty()) {
+                built.reason = generated->failure;
                 built.program.reset();
             } else {
-                jit::native::profile(entry ? entry->ir : native.ir, 0, "entry", native.machine->address(), generated.code);
-                native.trampoline = generated.code.trampoline;
+                jit::native::profile(entry ? entry->ir : native.ir, 0, "entry", native.machine->address(), generated->code);
+                native.trampoline = generated->code.trampoline;
                 native.verify = tier3::verify_enabled();
                 if (entry) {
                     entry->machine = native.machine;
                     entry->trampoline = native.trampoline;
                     entry->verify = native.verify;
-                    entry->entry_code = std::move(generated.code.entries);
+                    entry->entry_code = std::move(generated->code.entries);
                     native.entry_code.assign(native.ir.entries.size(), jit::native::lazy);
                 } else {
-                    native.entry_code = std::move(generated.code.entries);
+                    native.entry_code = std::move(generated->code.entries);
                 }
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
-                bytes = generated.code.bytes.size();
+                bytes = generated->code.bytes.size();
             }
         }
     } catch (const std::exception& error) {
@@ -3207,8 +3503,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     if (std::getenv("NEURA_TIER_DUMP")) {
         std::string text = "no native program: " + built.reason + "\n";
         if (built.program) {
-            text = tier3::describe(built.program->ir);
-            for (const auto& [name, count] : built.program->ir.pass_counts) {
+            const auto& ir = built.program->generic(image_).ir;
+            text = tier3::describe(ir);
+            for (const auto& [name, count] : ir.pass_counts) {
                 text += "pass " + name + " " + std::to_string(count) + "\n";
             }
             if (const auto& entry = built.program->function_entry) {
@@ -3241,21 +3538,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             if (const auto& entry = built.program->function_entry) {
                 for (const auto& [name, count] : entry->ir.pass_counts) pass_counts[name] += count;
             }
-            for (const auto& [name, count] : pass_counts) {
-                constexpr std::string_view skip = "licm.skip.";
-                if (name == "chunk.loop") statistics_.native_loop_bounds += count;
-                if (name.starts_with(skip)) {
-                    statistics_.native_loop_refusals[name.substr(skip.size())] += count;
-                    continue;
-                }
-                for (const char* kind : {"nil", "lookup", "kind", "init", "bounds", "global"}) {
-                    if (name == std::string("gvn.") + kind || name == std::string("elim.") + kind) {
-                        statistics_.native_heap_checks[kind] += count;
-                    } else if (name == std::string("licm.") + kind) {
-                        statistics_.native_heap_hoisted += count;
-                    }
-                }
-            }
+            note_passes(pass_counts);
             statistics_.native_inlined += built.program->ir.inlined_calls;
             statistics_.native_class_tests += built.program->ir.class_tested_dispatches;
             if (replacement) *replacement = std::move(built.program);
@@ -3296,18 +3579,45 @@ void TierCache::note_native(bool machine, const std::string& off) {
     if (machine && off.empty()) native_noted_.store(true, std::memory_order_release);
 }
 
-void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr) {
+// Under mutex_: adds what the passes of a graph did to the statistics.
+void TierCache::note_passes(const std::map<std::string, std::uint64_t>& pass_counts) {
+    for (const auto& [name, count] : pass_counts) {
+        constexpr std::string_view skip = "licm.skip.";
+        if (name == "chunk.loop") statistics_.native_loop_bounds += count;
+        if (name.starts_with(skip)) {
+            if (count != 0) statistics_.native_loop_refusals[name.substr(skip.size())] += count;
+            continue;
+        }
+        for (const char* kind : {"nil", "lookup", "kind", "init", "bounds", "global"}) {
+            if (name == std::string("gvn.") + kind || name == std::string("elim.") + kind) {
+                statistics_.native_heap_checks[kind] += count;
+            } else if (name == std::string("licm.") + kind) {
+                statistics_.native_heap_hoisted += count;
+            }
+        }
+    }
+}
+
+void TierCache::note_native_entry(const tier3::EntryWork& work, bool osr) {
     const std::lock_guard lock(mutex_);
-    statistics_.native_bytes += bytes;
+    statistics_.native_bytes += work.bytes;
+    if (work.pass_counts != nullptr) note_passes(*work.pass_counts);
     ++native_lazy_entries_;
     if (osr) ++statistics_.native_osr_programs;
-    if (!failure.empty()) ++statistics_.native_rejections["an entry: " + failure];
+    if (!work.failure.empty()) ++statistics_.native_rejections["an entry: " + work.failure];
 }
 
 void TierCache::add_native_events(const NativeCounts& counts,
-                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts) {
-    if (!options_.record_statistics) return;
+                                  const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
+                                  const NativeExits& exits) {
+    if (!options_.record_statistics && exits.empty()) return;
     const std::lock_guard lock(mutex_);
+    for (const auto& [key, value] : exits) {
+        auto& exit = statistics_.native_exits[key];
+        exit.times += value.times;
+        exit.callers += value.callers;
+    }
+    if (!options_.record_statistics) return;
     auto& total = statistics_.native;
     total.entered += counts.entered;
     total.left += counts.left;
@@ -3328,6 +3638,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.fast_appends += counts.fast_appends;
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
+    total.fast_regions += counts.fast_regions;
     total.helper_entries += counts.helper_entries;
     total.helper_returns += counts.helper_returns;
     total.cell_entries += counts.cell_entries;

@@ -22,7 +22,7 @@ def check(condition, detail):
 # Heap limits and whether the run completes: ample room, room for what is
 # reachable but not for what generational collections leave between major
 # ones, and two that trap.
-LIMITS = ((200000, True), (52000, True), (51000, False), (4000, False))
+LIMITS = ((200000, True), (51000, True), (50500, False), (4000, False))
 EXPECTED = b"generations 30171357 1500\n"
 
 verified = re.compile(rb"neura: generational collections (\d+), each checked by a whole trace; "
@@ -41,6 +41,30 @@ def outcome(result):
 
 def statistics(result):
     return [s for s in result.stderr.splitlines() if s.startswith(b"stats:") and b"tier" not in s]
+
+
+def check_moves(compiler, runner, env, temp):
+    """Old elements that move into lists which a major collection marked while
+    they were empty, for a few seeds of the moves; at tier 2 also with the
+    consistency checks of NEURA_TIER3_VERIFY."""
+    image = Path(temp) / "moves.nvr"
+    subprocess.run([compiler, "build", str(Path(__file__).with_name("moves.nra")), "-o", str(image)],
+                   env=env, timeout=60, check=True)
+
+    def run(tier, seed, extra):
+        return subprocess.run([runner, "--gc=serial", "--tier=" + str(tier), str(image), "--", "12000", str(seed)],
+                              env=dict(env, **extra), capture_output=True, timeout=300)
+
+    generations = {"NEURA_EXPERIMENT_GENERATIONS": "1", "NEURA_GC_VERIFY_MINOR": "1"}
+    for seed in (1, 2, 3):
+        whole = run(2, seed, {"NEURA_EXPERIMENT_OLD_GEN": "0"})
+        check(whole.returncode == 0 and whole.stdout.startswith(b"moves "), (seed, whole.stdout, whole.stderr))
+        for tier, extra in ((0, {}), (2, {}), (2, {"NEURA_TIER3": "interp"}), (2, {"NEURA_TIER3_VERIFY": "1"})):
+            moved = run(tier, seed, dict(generations, **extra))
+            check(moved.returncode == 0 and moved.stdout == whole.stdout, (tier, extra, seed, moved.stdout, moved.stderr))
+            counts = verified.search(moved.stderr)
+            check(counts and int(counts.group(2)) >= 2, (tier, extra, seed, moved.stderr))
+    print("moved elements stay: output agrees with whole collections")
 
 
 def main(compiler, runner):
@@ -83,6 +107,7 @@ def main(compiler, runner):
             for tier, mode, lines in runs[1:]:
                 check(lines == runs[0][2], (cells, tier, mode, lines, runs[0][2]))
         print("statistics agree between tiers")
+        check_moves(compiler, runner, env, temp)
 
 
 if __name__ == "__main__":

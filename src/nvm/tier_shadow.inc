@@ -255,6 +255,18 @@
 
     // --- Sync points ---------------------------------------------------------
 
+    // An append run that a request's clock stops leaves its loop at another
+    // turn than one that goes on, and the slot of the loop's last index holds
+    // another value. The shadow has no request, so it is told the step.
+    NEURA_SHADOW_PATH void shadow_run_stopped() { shadow_->state->shadow_run_stops_.push_back(steps_); }
+
+    // The steps that an append run of the shadow may charge from here.
+    NEURA_SHADOW_PATH std::uint64_t shadow_run_steps() {
+        auto& stops = shadow_run_stops_;
+        while (!stops.empty() && stops.front() < steps_) stops.pop_front();
+        return stops.empty() ? UINT64_MAX : stops.front() - steps_;
+    }
+
     void shadow_entering() { shadow_->entering = shadow_place(); }
 
     // Compiled code ran at least one block and returned to the dispatcher.
@@ -552,7 +564,7 @@
             d.differs(live_stack_cells_, other.live_stack_cells_, [] { return std::string("live stack cells"); }) ||
             d.differs(peak_stack_cells_, other.peak_stack_cells_, [] { return std::string("peak stack cells"); }) ||
             d.differs(region_serial_, other.region_serial_, [] { return std::string("regions entered"); }) ||
-            d.differs(released_handles_.size(), other.released_handles_.size(),
+            d.differs(released_handles_.ranges().size(), other.released_handles_.ranges().size(),
                       [] { return std::string("released handle intervals"); })) {
             return d.text;
         }
@@ -1358,7 +1370,7 @@
             done = true;
             break;
         case Perturb::ReleasedHandles:
-            note_released(heap_.last_handle() + 1);
+            released_handles_.add(heap_.last_handle() + 1);
             done = true;
             break;
         case Perturb::Steps:

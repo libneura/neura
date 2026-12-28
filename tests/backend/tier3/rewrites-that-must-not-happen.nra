@@ -86,12 +86,65 @@ let Tier3RewritesThatMustNotHappen = module:program.Entry (
         return total;
     };
 
+    // A right shift of a signed value brings its sign in, not the bits that a
+    // rotate would.
+    let signed32 = func(x: int32) -> int32 {
+        return (x >> 7) | (x << 25);
+    };
+
+    let signed64 = func(x: int64) -> int64 {
+        return (x >> 7) | (x << 57);
+    };
+
+    let others = func(size: int32) -> uint64 {
+        let a: int32 = -1581033813;
+        let b: int64 = -7046029254386353131;
+        let total: uint64 = 0;
+        for (let i = 0; i < size; i = i + 1) {
+            a = signed32(a) ^ (i * 7) ^ -1640531527;
+            b = signed64(b) ^ (i as int64) ^ -7046029254386353131;
+            let c = (a & 2147483647) as uint32;
+            let d = (b & 9223372036854775807) as uint64;
+            total = total ^ d ^ (c as uint64);
+            // Two shifts of different values.
+            let e = c + (i as uint32) + 5;
+            let g = (d >> 2) + (total >> 2) + 9;
+            total = ((total >> 1) + (((c >> 7) | (e << 25)) as uint64)) ^ ((d >> 7) | (g << 57));
+        }
+        return total;
+    };
+
+    // The complement of a byte has eight bits, whatever reads it.
+    let without = func(x: uint8, y: uint32) -> uint32 {
+        return (~x as uint32) & y;
+    };
+
+    let without64 = func(x: uint16, y: uint64) -> uint64 {
+        return (~x as uint64) & y;
+    };
+
+    let complements = func(size: int32) -> uint64 {
+        let y: uint32 = 2654435769;
+        let z: uint64 = 11400714819323198485;
+        let total: uint64 = 0;
+        for (let i = 0; i < size; i = i + 1) {
+            total = total + (without((i & 255) as uint8, y) as uint64) + without64((i & 65535) as uint16, z);
+            y = y ^ ((i * 65599) as uint32);
+            z = z ^ (y as uint64);
+        }
+        return total;
+    };
+
     export let main = func(args: string[]) -> program.ExitCode {
         let size = result.value_or<int32>(int32s.parse(args[1]), 0);
         if (args[0] == "shifts") {
             console.print_line(shifts(size).to_string());
         } else if (args[0] == "zeros") {
             console.print_line(zeros(size).to_string());
+        } else if (args[0] == "others") {
+            console.print_line(others(size).to_string());
+        } else if (args[0] == "complements") {
+            console.print_line(complements(size).to_string());
         } else {
             console.print_line(met(size).to_string());
         }

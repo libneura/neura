@@ -12,21 +12,21 @@ error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which 
 ...
  52 |         result.expect<string>(try_vformat(pattern, args), "invalid format");
     |                               -------------------------- calls 'try_vformat'
-   ::: $ROOT/stdlib/std/io/internal/formatting.nra:442:16
+   ::: $ROOT/stdlib/std/io/internal/formatting.nra:573:16
     |
- 74 |                     last field = replacement(values);
-    |                                  ------------------- calls 'replacement'
+103 |                     replacement(values);
+    |                     ------------------- calls 'replacement'
 ...
-119 |             last text = render_value(values[index], spec);
-    |                         --------------------------------- calls 'render_value'
+151 |             render_value(values[index]);
+    |             --------------------------- calls 'render_value'
 ...
-288 |             Argument.Object(object) => render_text(object_text(object), spec),
-    |                                                    ------------------- calls 'object_text'
+367 |                     render_text(object_text(object));
+    |                                 ------------------- calls 'object_text'
 ...
-442 |         return cursor.render(args);
+573 |         return cursor.render(args);
     |                ------------------- calls 'render'
 ...
-465 |         return if (value == nil) "nil" else (value as class).to_string();
+596 |         return if (value == nil) "nil" else (value as class).to_string();
     |                                             ---------------------------- calls 'to_string'
    ::: <class>:1:1
     = <class>:1:1: uses an object's identity here

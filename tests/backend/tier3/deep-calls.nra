@@ -1,0 +1,250 @@
+// Calls thousands deep, whose native activations end where the machine stack
+// they run on does (docs/runtime/NVM.md, "Recursive calls"): two functions
+// that call each other, a method, a function value, calls that allocate on the
+// way back, a loop in each call, a call with many values live across it, a
+// read-only recursion, a trap on the way back, an overflow that only the
+// innermost call meets, from the fourth round on, large frames of which some
+// call a chain of small ones on the way back, and floating-point arguments. The first argument picks the
+// case, the second the depth, the third the rounds.
+// tests/backend/tier3_return_tests.cpp runs it at every tier.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let DeepCalls = module:program.Entry (
+    let Node = class (
+        export last value: int64;
+        export last next: Node?;
+        export let init = func(start: int64, after: Node?) {
+            value = start;
+            next = after;
+        };
+    );
+
+    let Walker = class (
+        let calls: int64 = 0;
+        export let init = func {
+            calls = 0;
+        };
+
+        export let walk = func(depth: int32, by: int64) -> int64 {
+            calls = calls + 1;
+            if (depth == 0) {
+                return by + calls % 7;
+            }
+            return (walk(depth - 1, by + 1) * 3 + (depth as int64)) & 1048575;
+        };
+    );
+
+    let left = func(depth: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        return (right(depth - 1, by + 1) * 3 + (depth as int64)) & 1048575;
+    };
+
+    let right = func(depth: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return by * 2;
+        }
+        return (left(depth - 1, by + 2) * 5 + (depth as int64)) & 1048575;
+    };
+
+    let apply = func(depth: int32, by: int64, step: func(int64) -> int64) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        return step(apply(depth - 1, by + 1, step) + (depth as int64));
+    };
+
+    let build = func(depth: int32) -> Node? {
+        if (depth == 0) {
+            return nil;
+        }
+        let rest = build(depth - 1);
+        return new Node(depth as int64, rest);
+    };
+
+    let looping = func(depth: int32, items: int32[], by: int64) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        let sum = by;
+        for (let i = 0; i < items.length; i = i + 1) {
+            sum = sum + (items[i] as int64);
+        }
+        return (looping(depth - 1, items, sum) + (depth as int64)) & 1048575;
+    };
+
+    // More values live across the call than there are registers.
+    let wide = func(depth: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        let a = by + 1;
+        let b = a + by;
+        let c = b + a;
+        let d = c + b;
+        let e = d + c;
+        let f = e + d;
+        let g = f + e;
+        let h = g + f;
+        let i = h + g;
+        let j = i + h;
+        let k = j + i;
+        let l = k + j;
+        let m = l + k;
+        let n = m + l;
+        let o = n + m;
+        let p = o + n;
+        let below = wide(depth - 1, a);
+        return (below + a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p) & 1048575;
+    };
+
+    // Small functions that call each other, which one activation can hold at
+    // once: its frames are more than itself.
+    let small_1 = func(a: int64, b: int64) -> int64 => (a ^ b) + b & 1048575;
+    let small_2 = func(a: int64, b: int64) -> int64 => small_1(a + 1, b) + b & 1048575;
+    let small_3 = func(a: int64, b: int64) -> int64 => small_2(a + 1, b) + b & 1048575;
+    let small_4 = func(a: int64, b: int64) -> int64 => small_3(a + 1, b) + b & 1048575;
+    let small_5 = func(a: int64, b: int64) -> int64 => small_4(a + 1, b) + b & 1048575;
+    let small_6 = func(a: int64, b: int64) -> int64 => small_5(a + 1, b) + b & 1048575;
+    let small_7 = func(a: int64, b: int64) -> int64 => small_6(a + 1, b) + b & 1048575;
+    let small_8 = func(a: int64, b: int64) -> int64 => small_7(a + 1, b) + b & 1048575;
+
+    let nested = func(depth: int32, a: int64) -> int64 {
+        if (depth == 0) {
+            return small_8(a, 5);
+        }
+        let x = small_8(a, depth as int64);
+        let y = nested(depth - 1, x);
+        return small_8(y, a) + nested(0, y) & 1048575;
+    };
+
+    // No argument and nothing kept over the call: the smallest activation.
+    let remaining: int32 = 0;
+
+    let bare = func -> int64 {
+        if (remaining == 0) {
+            return 0;
+        }
+        remaining = remaining - 1;
+        return bare() + 1;
+    };
+
+    // Called by the innermost call of `ended` and nowhere else.
+    let ending = func(by: int64, more: bool) -> int64 {
+        if (more) {
+            return ending(by * 7 & 1048575, false) + 1;
+        }
+        return by;
+    };
+
+    let ended = func(depth: int32, by: int64) -> int64 {
+        if (depth == 0) {
+            return ending(by, true);
+        }
+        return (ended(depth - 1, by + 1) * 3 + (depth as int64)) & 1048575;
+    };
+
+    let accumulate = func(depth: int32, term: int64) -> int64 {
+        if (depth <= 0) {
+            return term;
+        }
+        return (depth as int64) + accumulate(depth - 1, term);
+    };
+
+    // An index out of range six calls from the outermost one.
+    let fall = func(items: int32[], depth: int32) -> int32 {
+        if (depth == 0) {
+            return 0;
+        }
+        return items[depth % items.length] + fall(items, depth - 1) + items[if (depth == 6) 6 else 0];
+    };
+
+    // The innermost call alone overflows, and only in a late round.
+    let grow = func(depth: int32, by: int32) -> int32 {
+        if (depth == 0) {
+            return by * 2147483;
+        }
+        return grow(depth - 1, by) % 1009 + 1;
+    };
+
+    let real = func(depth: int32, by: float64, a: int64, b: float64) -> float64 {
+        if (depth == 0) {
+            return by + b;
+        }
+        // Every sum is exact, so a wrong argument at any depth shows.
+        let c = by + 1.0;
+        let d = b - 0.25;
+        return real(depth - 1, c, a + 1, d) + by * 3.0 + b + c + d + (a as float64);
+    };
+
+    // On the way back every 2,048th call starts a chain of smaller ones, which
+    // goes deeper than any before it: by `more` frames than this one, and two
+    // for each such call.
+    let sway = func(depth: int32, by: int64, a: int64, b: int64, more: int32) -> int64 {
+        if (depth == 0) {
+            return by;
+        }
+        let c = a + b;
+        let d = b + c;
+        let e = c + d;
+        let f = d + e;
+        let below = sway(depth - 1, by + 1, b & 1023, a + 1, more);
+        if (depth % 2048 == 0) {
+            below = below + left(depth + depth / 1024 + more, a);
+        }
+        return (below + c + d + e + f) & 1048575;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last depth = result.value_or<int32>(int32s.parse(args[1]), 1);
+        last rounds = result.value_or<int32>(int32s.parse(args[2]), 1);
+        last walker = new Walker();
+        last items: int32[] = [1, 2, 3, 4, 5, 6];
+        last factor: int64 = 3;
+        last step = func(value: int64) -> int64 => value * factor & 1048575;
+        let total: int64 = 0;
+        console.print_line("before");
+        for (let i = 0; i < rounds; i = i + 1) {
+            if (kind == "mutual") {
+                total = total + left(depth, i as int64);
+            } else if (kind == "method") {
+                total = total + walker.walk(depth, i as int64);
+            } else if (kind == "value") {
+                total = total + apply(depth, i as int64, step);
+            } else if (kind == "build") {
+                last list = build(depth);
+                if (list != nil) {
+                    total = total + list.value;
+                }
+            } else if (kind == "loop") {
+                total = total + looping(depth, items, i as int64);
+            } else if (kind == "wide") {
+                total = total + wide(depth, i as int64);
+            } else if (kind == "read") {
+                total = total + accumulate(depth, i as int64);
+            } else if (kind == "bare") {
+                remaining = depth;
+                total = total + bare();
+            } else if (kind == "nested") {
+                total = total + nested(depth, i as int64);
+            } else if (kind == "ended") {
+                total = total + ended(depth, i as int64);
+            } else if (kind == "real") {
+                total = total + (real(depth, i as float64, 1, 2.5) as int64);
+            } else if (kind == "sway") {
+                total = total + sway(depth, i as int64, 1, 2, 300 + i * 8);
+            } else if (kind == "fall") {
+                total = total + (fall(items, depth) as int64);
+            } else {
+                total = total + (grow(depth, i * 400) as int64);
+            }
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

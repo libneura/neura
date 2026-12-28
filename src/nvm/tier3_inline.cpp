@@ -597,8 +597,11 @@ private:
         return returns;
     }
 
+    // A kernel called directly needs none, but takes most of the time of the
+    // function around it: copies of that function would cost more to compile
+    // than the frames they save.
     static bool needs_frame(Op op) {
-        return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack;
+        return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack || op == Op::PureKernel;
     }
 
     // The leaf path of a function that calls itself: from the entry the code
@@ -695,8 +698,8 @@ private:
         });
     }
 
-    // The callee's code from entry 0 never writes a frame, never calls, and
-    // reads only the counters at entry.
+    // The callee's code from entry 0 never writes a frame, never calls, also
+    // no kernel (needs_frame), and reads only the counters at entry.
     static bool inlinable(const Function& g) {
         std::vector<std::uint8_t> seen(g.blocks.size(), 0);
         std::vector<std::uint32_t> work{g.entries.front().ir_block};
@@ -710,7 +713,8 @@ private:
                 case Op::Call:
                 case Op::Helper:
                 case Op::Leave:
-                case Op::WriteBack: return false;
+                case Op::WriteBack:
+                case Op::PureKernel: return false;
                 case Op::EntryCounter:
                     if (b != g.entries.front().ir_block || in.imm > 1) return false;
                     break;
@@ -991,6 +995,7 @@ private:
             f.insts.push_back(std::move(in));
         }
         f.exits.insert(f.exits.end(), g.exits.begin(), g.exits.end());
+        f.own_exits.insert(f.own_exits.end(), g.own_exits.begin(), g.own_exits.end());
         f.dispatch_tables.insert(f.dispatch_tables.end(), g.dispatch_tables.begin(), g.dispatch_tables.end());
         for (const auto& [program, table] : g.dispatch_origins) f.dispatch_origins.emplace_back(program + op, table);
         f.programs.insert(f.programs.end(), g.programs.begin(), g.programs.end());

@@ -6,6 +6,7 @@
 #include "nvm/tier3.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -36,6 +37,7 @@ enum class Kind : std::uint8_t {
     Budget,          // deoptimizes when C + imm > room
     SwitchCheck,     // deoptimizes when uses[0] >= imm
     Guard,           // deoptimizes when uses[0] & 1 is 0
+    GuardCompare,    // deoptimizes when the integer compare Lift `inst` does not hold
     StateCall,       // inline state operation exits[index] of the uses
     CheckReference,  // reference check of uses[0] against type `index`
     WriteBack,       // writes the physical frame from frame state `state`
@@ -80,13 +82,15 @@ enum class Kind : std::uint8_t {
     Convert,         // defs[0] = uses[0] moved to the other register file (`width` 32: the low 32 bits)
     KernelLoad,      // defs[0] = the context's K
     KernelAdd,       // defs[0] = uses[0] + imm (K, in a function with inline kernels)
-    Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN
+    Canon,           // defs[0] = uses[0] with a NaN of `width` bits replaced by the canonical NaN; `settles`:
+                     // the store of uses[1] at uses[2] (and uses[3]) again if that is a NaN
     Sqrt,            // defs[0] = the binary64 square root of uses[0]; canonical unless `checked` is false
     Abs,             // defs[0] = uses[0] with the sign bit of `width` bits cleared
     RotateRight,     // defs[0] = ror(uses[0], imm) at `width` bits (32 or 64)
     AndNot,          // defs[0] = ~uses[0] & uses[1] (Features::bmi)
     ResultWord,      // defs[0] = the context's result word imm (a word after the first of a multi-word result)
     TextEqual,       // defs[0] = 1 iff checked Text entries uses[0] and uses[1] have identical bytes
+    PureKernel,      // defs[0] = kernel imm of the kernel table on uses[1..] (budget uses[0] = K, P=index)
     TextKernel,      // defs[0] = inline pure text kernel imm on checked Text entry uses[0] (budget uses[1], P=index)
     FastOp,          // defs[0] = fast non-throwing allocating helper imm, falling back to exits[index] slow path
     // defs[0] (in the register of uses[0], the counter) = the counter plus the lesser of its distance to
@@ -108,6 +112,9 @@ struct Step {
     Kind kind = Kind::Const;
     // The IR instruction it comes from.
     std::uint32_t inst = nvm::tier3::none;
+    // TextRun: the bytes of the text constant it appends (the function's
+    // literals), when the text is one; its uses are the index, the list and K.
+    const std::string* literal = nullptr;
     // The frame state a stub materializes or a write-back writes.
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).
@@ -137,6 +144,10 @@ struct Step {
     // AllocObject, Append: the uses that are the helper's arguments (the
     // write-back's values follow them).
     std::uint32_t arguments = 0;
+    // Canon: the IR's Unsettled store it settles, or none.
+    std::uint32_t settles = nvm::tier3::none;
+    // Append of an aggregate element: its words, the arguments after the list.
+    std::uint32_t words = 0;
     // AllocObject, Append inside inlined code: the slow path stores the
     // values of every level of `state` (its state uses) and materializes the
     // frames instead of writing the physical frame back.
@@ -145,6 +156,12 @@ struct Step {
     // use (mir::Inst::state_uses) that holds it: several values can be one
     // virtual register.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> state_values;
+    // Lift: the values of the frame state that are the first operand, whose
+    // register the result has taken (undo_on_overflow). The stub makes the
+    // operand again from the result and the second operand, which is state
+    // use `undo_with`, or b_value.
+    std::vector<std::uint32_t> undone;
+    std::uint32_t undo_with = nvm::tier3::none;
     // The values of the frame state (a check's or a write-back's) whose bits
     // are known: (SSA value, bits). They have no state use.
     std::vector<std::pair<std::uint32_t, std::uint64_t>> state_constants;
@@ -173,11 +190,22 @@ struct Lowered {
 // at those entries.
 Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries);
 
+// `x = x + y` in place. The state of a checked add or subtract names the old
+// x, so that the result would need a register of its own and a move, in a loop
+// often one on its back edge. The wrapped result and y still determine x: the
+// state gives it up, and the overflow's stub computes it (Emitter::stub). An x
+// that is read later is live without the state. Runs before the allocator.
+void undo_on_overflow(const nvm::tier3::Function& function, Lowered& lowered);
+
 // The entries of a function, in units each of whose code the allocator can
 // take: every entry is a unit of its own (the first is entry 0), so that the
 // code of entry 0 knows the initialized flags of a fresh frame, and the
 // allocator takes no loop entered other than at its header.
 std::vector<std::vector<std::uint32_t>> entry_units(const nvm::tier3::Function& function);
+
+// Whether one conversion instruction makes the float of an integer from its own
+// register: no sign to extend, and no unsigned value of 2^63 or more.
+bool converts_in_place(const lift::Instruction& in, const Step& step);
 
 // How a Lift (or the compare of a CompareBranch) is compiled: where its
 // operands are, where its result goes, and what it needs besides.
@@ -216,6 +244,18 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step);
 // a divide instruction: by zero (it always fails), and unsigned by a power of
 // two, or signed by 1, -1 or a positive power of two (of its width).
 bool constant_divisor(const lift::Instruction& in, std::uint64_t value);
+
+// A divisor d that is no power of two, of a dividend x of at most 32 bits:
+// the quotient is x * multiplier >> shift, in 64 bits, and one more for a
+// negative x. The multiplier is 2^shift / d rounded up, (2^shift + excess) / d.
+// The quotient is right while |x| * excess < 2^shift: the product, over
+// 2^shift, is then off from x / d by less than 1 / d.
+struct ShortReciprocal {
+    std::uint64_t divisor;
+    std::uint64_t multiplier;
+    unsigned shift;
+};
+std::optional<ShortReciprocal> short_reciprocal(const lift::Instruction& in, const Step& step);
 
 // The arity of a lifted instruction (0, 1 or 2).
 unsigned lift_arity(const lift::Instruction& in);

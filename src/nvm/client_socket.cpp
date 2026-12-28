@@ -306,26 +306,38 @@ std::shared_ptr<Resolution> resolve(const std::string& host, std::int32_t port, 
 #endif
 }
 
-struct Candidates::Numeric {
+struct NumericHost::Addresses {
+    Addresses(const std::string& of_host, std::int32_t of_port) : host(of_host), port(of_port) {}
+    const std::string host;
+    const std::int32_t port;
     NumericAddress address, local_v6;
 };
 
-Candidates::Candidates(AddressFilter allowed_address) : allowed_address_(std::move(allowed_address)) {}
-Candidates::~Candidates() { close(); }
+NumericHost::NumericHost() noexcept = default;
+NumericHost::NumericHost(NumericHost&&) noexcept = default;
+NumericHost& NumericHost::operator=(NumericHost&&) noexcept = default;
+NumericHost::~NumericHost() = default;
 
-bool Candidates::numeric(const std::string& host, std::int32_t port) {
-    auto found = std::make_unique<Numeric>();
+NumericHost::NumericHost(const std::string& host, std::int32_t port) {
+    auto found = std::make_unique<Addresses>(host, port);
     if (host == "localhost") {
         numeric_address(found->address, "127.0.0.1", port);
         numeric_address(found->local_v6, "::1", port);
         found->address.info.ai_next = &found->local_v6.info;
     } else if (!numeric_address(found->address, host.c_str(), port)) {
-        return false;
+        return;
     }
-    numeric_ = std::move(found);
-    next_ = &numeric_->address.info;
-    return true;
+    addresses_ = std::move(found);
 }
+
+bool NumericHost::is_of(const std::string& host, std::int32_t port) const {
+    return addresses_ && addresses_->host == host && addresses_->port == port;
+}
+
+Candidates::Candidates(AddressFilter allowed_address, NumericHost numeric)
+    : allowed_address_(std::move(allowed_address)), numeric_(std::move(numeric)),
+      next_(numeric_ ? &numeric_.addresses_->address.info : nullptr) {}
+Candidates::~Candidates() { close(); }
 
 void Candidates::resolved(const addrinfo* addresses) { next_ = addresses; }
 
@@ -418,11 +430,11 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         error = host_error::not_found;
         return invalid_native_socket;
     }
-    Candidates candidates(allowed_address);
+    NumericHost numeric(host, port);
 #ifndef NEURA_NUMERIC_ADDRESSES_ONLY
     std::shared_ptr<Resolution> resolution;
 #endif
-    if (!candidates.numeric(host, port)) {
+    if (!numeric) {
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
         // The fully static launcher must avoid libc NSS dependencies.
         error = host_error::unsupported;
@@ -436,9 +448,12 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         }
         resolution = resolve(host, port, deadline, error, cancellation);
         if (!resolution) return invalid_native_socket;
-        candidates.resolved(resolution->addresses);
 #endif
     }
+    Candidates candidates(allowed_address, std::move(numeric));
+#ifndef NEURA_NUMERIC_ADDRESSES_ONLY
+    if (resolution) candidates.resolved(resolution->addresses);
+#endif
     while (candidates.more()) {
         if (cancellation && cancellation->requested()) {
             error = host_error::cancelled;

@@ -1,0 +1,22 @@
+// Every call of a program that uses tasks is a poll, so format-fields leaves
+// its patterns to the general formatter: the tasks have to run in the same
+// order with and without optimization (tests/ir-optimization/cli.cmake).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let App = module:program.Entry (
+    let row = func(name: string, count: int) {
+        for (let i = 0; i < count; i++) {
+            console.print_line($"{name:<6}|{i:>4}|{i * 4096:0>8x}");
+            console.println("{} {:>3}", name, i);
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            spawn row("left", 40);
+            spawn row("right", 40);
+        }
+        return program.ExitCode.Ok;
+    };
+);

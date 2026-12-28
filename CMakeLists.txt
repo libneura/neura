@@ -243,16 +243,19 @@ else()
 endif()
 neura_target_defaults(neura_lift)
 
+# The runtime's sources in the browser. The native test wasm-runtime-compiles reads them too.
+set(neura_wasm_nvm_sources
+    src/nvm/host.cpp
+    src/nvm/layered.cpp
+    src/nvm/machine.cpp
+    src/nvm/scalar_text.cpp
+    src/nvm/scheduler_config.cpp
+    src/nvm/tier1.cpp
+    src/nvm/block_plan.cpp
+    src/nvm/tier2.cpp
+)
 if(NEURA_WASM_RUNTIME)
-    add_library(neura_nvm STATIC
-        src/nvm/host.cpp
-        src/nvm/layered.cpp
-        src/nvm/machine.cpp
-        src/nvm/scalar_text.cpp
-        src/nvm/scheduler_config.cpp
-        src/nvm/tier1.cpp
-        src/nvm/block_plan.cpp
-        src/nvm/tier2.cpp)
+    add_library(neura_nvm STATIC ${neura_wasm_nvm_sources})
     target_compile_definitions(neura_nvm PUBLIC NEURA_WASM_RUNTIME)
     target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift)
     target_link_options(neura_nvm INTERFACE -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0)
@@ -369,6 +372,7 @@ set(neura_nvm_common_sources
     src/nvm/tier1.cpp
     src/nvm/block_plan.cpp
     src/nvm/tier2.cpp
+    src/nvm/tier2_unset_check.cpp
     src/nvm/tier3_build.cpp
     src/nvm/tier3_float.cpp
     src/nvm/tier3_inline.cpp
@@ -636,6 +640,7 @@ add_library(neura_compiler STATIC
     src/ir-optimization/effects.cpp
     src/ir-optimization/nil_proof.cpp
     src/ir-optimization/analysis_cache.cpp
+    src/ir-optimization/format_fields.cpp
     src/ir-optimization/inlining.cpp
     src/ir-optimization/integer_folding.cpp
     src/ir-optimization/locals.cpp
@@ -1376,11 +1381,16 @@ endif()
 
 include(CTest)
 
+option(NEURA_TEST_HEAP_TRACE "Trace the whole heap before the sweep of every collection, for tests" OFF)
+if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_HEAP_TRACE)
+    set_property(SOURCE src/nvm/machine.cpp APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_HEAP_TRACE=1)
+endif()
+
 option(NEURA_TEST_FRAME_HOOKS "Build Tier 3 frame replay and liveness audit hooks for tests" OFF)
 if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_FRAME_HOOKS)
     set_property(SOURCE
-        src/nvm/machine.cpp src/nvm/tier3_build.cpp src/jit/tier3_emit.cpp
-        tests/backend/tier3_native_tests.cpp
+        src/nvm/machine.cpp src/nvm/tier3_build.cpp src/nvm/tier3_range.cpp src/jit/tier3_emit.cpp
+        tests/backend/tier3_native_tests.cpp tests/backend/tier3_host_tests.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_FRAME_HOOKS=1)
 endif()
 
@@ -1411,7 +1421,7 @@ endif()
 if(BUILD_TESTING)
     # Published vectors and boundary cases for each kernel family, plus the
     # math vectors of tests/stdlib/math/support/math-vectors.nra.
-    add_executable(neura_kernel_tests tests/kernels/kernel_tests.cpp)
+    add_executable(neura_kernel_tests tests/kernels/kernel_tests.cpp tests/kernels/encoding_portable.c)
     target_link_libraries(neura_kernel_tests PRIVATE neura_kernels)
     neura_target_defaults(neura_kernel_tests)
     foreach(suite IN ITEMS abi digest encoding text integer hash sort math table)
@@ -1434,7 +1444,7 @@ if(BUILD_TESTING)
     add_executable(neura_platform_tests tests/platform/platform_tests.cpp)
     target_link_libraries(neura_platform_tests PRIVATE neura_platform)
     neura_target_defaults(neura_platform_tests)
-    foreach(suite IN ITEMS text process file console socket dynlib environment dirs)
+    foreach(suite IN ITEMS text process file console socket dynlib environment dirs pages)
         add_test(NAME platform-${suite} COMMAND neura_platform_tests ${suite})
         set_tests_properties(platform-${suite} PROPERTIES TIMEOUT 120)
     endforeach()
@@ -1573,6 +1583,10 @@ if(UNIX AND NOT EMSCRIPTEN)
         target_link_libraries(neura-private-credited-isolated PRIVATE neura_server_worker neura_server_listeners
             neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
         neura_target_defaults(neura-private-credited-isolated)
+        if(NEURA_CONFINED_SANITIZER)
+            neura_confined_sanitizer(neura-private-staged-service)
+            neura_confined_sanitizer(neura-private-credited-isolated)
+        endif()
     endif()
 elseif(WIN32)
     neura_windows_hook(server_tools)
@@ -1615,7 +1629,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     add_executable(neura_host_completion_bridge_tests
         src/nvm/reactor_wakeup.cpp src/nvm/host_completion_bridge.cpp
-        src/nvm/pending_requests.cpp tests/backend/host_completion_bridge_tests.cpp)
+        src/nvm/environment.cpp src/nvm/pending_requests.cpp tests/backend/host_completion_bridge_tests.cpp)
     target_include_directories(neura_host_completion_bridge_tests PRIVATE src)
     target_link_libraries(neura_host_completion_bridge_tests PRIVATE Threads::Threads)
     neura_target_defaults(neura_host_completion_bridge_tests)
@@ -2372,6 +2386,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
     add_executable(neura_blocking_pool_tests
         src/nvm/blocking_pool.cpp
+        src/nvm/environment.cpp
         src/nvm/pending_requests.cpp
         tests/backend/blocking_pool_tests.cpp)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -2401,6 +2416,7 @@ endif()
 
 if(BUILD_TESTING AND NEURA_SDK)
     add_executable(neura_wait_source_tests
+        src/nvm/environment.cpp
         src/nvm/pending_requests.cpp
         tests/backend/wait_source_tests.cpp)
     target_include_directories(neura_wait_source_tests PRIVATE src)
@@ -2602,6 +2618,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_include_directories(neura_prepared_scoped_replay PRIVATE src)
             target_link_libraries(neura_prepared_scoped_replay PRIVATE neura_server_worker neura_nvm neura_hash Threads::Threads)
             neura_target_defaults(neura_prepared_scoped_replay)
+
+            if(NEURA_CONFINED_SANITIZER)
+                neura_confined_sanitizer(neura_prepared_scoped_app_host)
+                neura_confined_sanitizer(neura_prepared_scoped_stream)
+                neura_confined_sanitizer(neura_prepared_outbound_stream)
+                neura_confined_sanitizer(neura_prepared_scoped_embedding)
+                neura_confined_sanitizer(neura_prepared_scoped_replay)
+            endif()
         endif()
 
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
@@ -2970,7 +2994,39 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     # Compare execution tiers at each quantum, including recorded scheduler
     # inputs and choices. Keep the fixture groups independently bounded.
-    foreach(section IN ITEMS programs monitors io parallel special schedules)
+    # These two programs take almost half the time of theirs, so each is an
+    # entry of its own. The others are divided: part i of n runs every n-th
+    # of them from the i-th one on, so a new program falls into a part.
+    set(neura_tier_program_parts 3)
+    set(tier_programs_arguments)
+    set(tier_programs_entries)
+    foreach(program IN ITEMS detached tasks-helpers)
+        add_test(NAME concurrency-tiers-programs-${program} COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-programs-${program}-tests"
+            -DSECTION=programs "-DONLY=${program}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
+        set_tests_properties(concurrency-tiers-programs-${program} PROPERTIES TIMEOUT 600)
+        list(APPEND tier_programs_arguments "-DWITHOUT_${program}=ON")
+        list(APPEND tier_programs_entries "-DONLY=${program}")
+    endforeach()
+    foreach(part RANGE 1 ${neura_tier_program_parts})
+        add_test(NAME concurrency-tiers-programs-${part} COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-tiers-programs-${part}-tests"
+            -DSECTION=programs "-DPART=${part}/${neura_tier_program_parts}" ${tier_programs_arguments}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
+        set_tests_properties(concurrency-tiers-programs-${part} PROPERTIES TIMEOUT 600)
+        string(JOIN " " arguments "-DPART=${part}/${neura_tier_program_parts}" ${tier_programs_arguments})
+        list(APPEND tier_programs_entries "${arguments}")
+    endforeach()
+    # The entries above hold each program of the section once.
+    add_test(NAME concurrency-tiers-programs-parts COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tier-parts.py" "${CMAKE_COMMAND}"
+        "${CMAKE_CURRENT_SOURCE_DIR}" programs ${tier_programs_entries})
+    foreach(section IN ITEMS monitors io parallel special schedules)
         add_test(NAME concurrency-tiers-${section} COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
@@ -4049,6 +4105,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
+    # The order of a sequence's callbacks and of the trap for a changed list
+    # source, against a model (docs/lang/Stdlib.md, section 9.12).
+    add_test(NAME stdlib-sequence-order COMMAND "${Python3_EXECUTABLE}" -I
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/sequence/order/order.py" --neura "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-sequence-order PROPERTIES TIMEOUT 300)
     # Std.Reflect (docs/design/Reflect030.md) in every build, from .nir, without
     # names, deterministically, and across a .nir module.
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
@@ -4439,6 +4500,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
     set_tests_properties(backend-generational-gc PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
 
+    if(NEURA_TEST_HEAP_TRACE)
+        add_test(NAME backend-heap-trace COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/heap-trace/check.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
+        set_tests_properties(backend-heap-trace PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
+    endif()
+
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp
         tests/backend/assembler.cpp
@@ -4468,7 +4537,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier2_tests.cpp
         tests/backend/tier_programs_tests.cpp
         tests/backend/tier_shadow_tests.cpp
+        tests/backend/tier_unset_tests.cpp
         tests/backend/tier3_float_tests.cpp
+        tests/backend/tier3_kernel_tests.cpp
         tests/backend/tier3_heap_tests.cpp
         tests/backend/tier3_host_tests.cpp
         tests/backend/tier3_inline_tests.cpp
@@ -4477,6 +4548,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier3_pass_tests.cpp
         tests/backend/tier3_return_tests.cpp
         tests/backend/tier3_task_tests.cpp
+        $<$<PLATFORM_ID:Linux>:src/server/request_stack.cpp>
         tests/backend/vm_tests.cpp
         tests/jit/jit_tests.cpp
         tests/jit/tier3_native_tests.cpp
@@ -4540,16 +4612,28 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(gpu-device gpu-cli PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu TIMEOUT 1800)
     endif()
 
-    set(backend_suites circuits floats format vm heap reuse host nir boundary conversion generics layered fleet placement concurrency tier tier3 jit)
+    set(backend_suites circuits floats format vm heap reuse host boundary conversion generics layered fleet placement concurrency jit)
     if(WIN32)
         # tests/backend/host_tests.cpp drives the host with POSIX sockets,
         # processes and files and holds no case on Windows; see "Tests that
         # run on fewer targets" in docs/ContinuousIntegration.md.
         list(REMOVE_ITEM backend_suites host)
     endif()
+    # These tests of the heap suite search for the smallest heap a program completes in and take most of the
+    # suite's time, so each is an entry of its own and backend-heap runs every other test.
+    set(heap_soft_window_test the_soft_window_changes_how_often_the_collector_runs_and_nothing_else)
+    set(heap_semantic_limit_test semantic_heap_limit_holds_with_soft_eviction)
+    set(heap_atomic_pointer_test atomic_pointer_sequences_survive_collections)
+    set(backend_heap_arguments)
+    foreach(entry IN ITEMS soft_window semantic_limit atomic_pointer)
+        string(REPLACE "_" "-" entry_name "${entry}")
+        add_test(NAME backend-heap-${entry_name} COMMAND neura_backend_tests heap
+            "${CMAKE_CURRENT_SOURCE_DIR}" ${heap_${entry}_test})
+        list(APPEND backend_heap_arguments "-${heap_${entry}_test}")
+    endforeach()
     foreach(suite IN LISTS backend_suites)
         add_test(NAME backend-${suite}
-            COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
+            COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}" ${backend_${suite}_arguments})
     endforeach()
     # Every command that accepts NeuraIR refuses a forged body (docs/Project.md,
     # NeuraIR and optimization); the forges come from neura_backend_tests.
@@ -4561,11 +4645,42 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nir-absent-reference-forges COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/absent-reference-forges.py" "$<TARGET_FILE:neura>"
         "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
-    # The sanitizer jobs raise it: backend-tier3 took 5,419 s of its 9,000 there (Tier 2 run 46275845565)
-    # and reached the limit when it shared a shard with pointer-qualification (run 46302333378).
+    # Suites in parts: a long suite outgrows its time limit, and AddressSanitizer keeps the call stack of every
+    # allocation until a process ends, so it outgrows the sanitizer jobs' runners too. `name` becomes the entries
+    # name-1 to name-<parts>, and each test of the suite is in exactly one of them. backend-<suite>-parts checks that.
+    # Without --part the program runs the suite whole.
+    function(neura_divide_suite name suite parts)
+        foreach(part RANGE 1 ${parts})
+            add_test(NAME ${name}-${part} COMMAND neura_backend_tests ${suite}
+                "${CMAKE_CURRENT_SOURCE_DIR}" --part=${part}/${parts})
+            if(ARGN)
+                set_tests_properties(${name}-${part} PROPERTIES ${ARGN})
+            endif()
+        endforeach()
+    endfunction()
+    function(neura_check_parts suite parts)
+        set(arguments)
+        foreach(part RANGE 1 ${parts})
+            list(APPEND arguments --part=${part}/${parts})
+        endforeach()
+        add_test(NAME backend-${suite}-parts COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/suite-parts.py" "$<TARGET_FILE:neura_backend_tests>"
+            "${CMAKE_CURRENT_SOURCE_DIR}" ${suite} ${arguments})
+    endfunction()
+    # The sanitizer jobs raise the limit, which is the one the whole suite had: it took 5,419 s there as one
+    # entry (Tier 2 run 46275845565).
     set(NEURA_BACKEND_TIER3_TEST_TIMEOUT 1500 CACHE STRING
-        "Time limit in seconds of the backend-tier3 test, before NEURA_TEST_TIMEOUT_SCALE")
-    set_tests_properties(backend-tier3 PROPERTIES TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
+        "Time limit in seconds of each part of the tier3 suite, before NEURA_TEST_TIMEOUT_SCALE")
+    set(tier3_parts 12)
+    neura_divide_suite(backend-tier3 tier3 ${tier3_parts} TIMEOUT "${NEURA_BACKEND_TIER3_TEST_TIMEOUT}")
+    neura_check_parts(tier3 ${tier3_parts})
+    # These two suites are far from their time limits and are divided for their memory under AddressSanitizer.
+    set(nir_parts 12)
+    neura_divide_suite(backend-nir nir ${nir_parts})
+    neura_check_parts(nir ${nir_parts})
+    set(tier_parts 4)
+    neura_divide_suite(backend-tier tier ${tier_parts})
+    neura_check_parts(tier ${tier_parts})
     # The sanitizer jobs raise them. Under ThreadSanitizer backend-fleet and backend-placement took 2,976 s and
     # 3,872 s of their 9,000 in Tier 2 run 46932915132; in run 47451310522 backend-fleet took 7,460 s and
     # backend-placement reached the limit, and under the address sanitizer backend-placement took 8,369 s. Both
@@ -4580,15 +4695,19 @@ if(BUILD_TESTING AND NEURA_SDK)
     # backend-tier compares tier 2 with tier 0 with the default native code
     # (docs/runtime/NVM.md, "Native compilation"); this runs it again with
     # every region on the region interpreter.
-    add_test(NAME backend-tier-interpreter COMMAND neura_backend_tests tier "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(backend-tier-interpreter PROPERTIES ENVIRONMENT NEURA_JIT=off)
+    neura_divide_suite(backend-tier-interpreter tier ${tier_parts} ENVIRONMENT NEURA_JIT=off)
     # Native tier 3 is the default (docs/runtime/NVM.md, "Execution tiers"), so
     # the suites above exercise function programs; these run the tier 2
     # region suites with tier 3 off, so that a plain ctest covers regions too.
-    foreach(suite IN ITEMS tier jit)
-        add_test(NAME backend-${suite}-off COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
-        set_tests_properties(backend-${suite}-off PROPERTIES ENVIRONMENT NEURA_TIER3=off)
-    endforeach()
+    neura_divide_suite(backend-tier-off tier ${tier_parts} ENVIRONMENT NEURA_TIER3=off)
+    add_test(NAME backend-jit-off COMMAND neura_backend_tests jit "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(backend-jit-off PROPERTIES ENVIRONMENT NEURA_TIER3=off)
+    # Entries of programs that find a slot unset, without and with the checks of
+    # NEURA_TIER3_VERIFY on what the entry analysis found.
+    add_test(NAME backend-tier-unset COMMAND neura_backend_tests tier_unset "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME backend-tier-unset-verify COMMAND neura_backend_tests tier_unset "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(backend-tier-unset backend-tier-unset-verify PROPERTIES TIMEOUT 300)
+    set_tests_properties(backend-tier-unset-verify PROPERTIES ENVIRONMENT NEURA_TIER3_VERIFY=1)
     # Tier 3's checkable variant under the region check of NEURA_TIER_CHECK=1.
     add_test(NAME backend-tier3-check COMMAND neura_backend_tests tier3_check "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(backend-tier3-check PROPERTIES ENVIRONMENT "NEURA_TIER_CHECK=1;NEURA_TIER3=interp")
@@ -4627,6 +4746,17 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-flag-facts COMMAND neura_backend_tests tier3_flag_facts
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-tier3-flag-facts PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        # Under the check a fast operation's helper leaves no vector register as it was.
+        add_test(NAME backend-tier3-float-text COMMAND neura_backend_tests tier3
+            "${CMAKE_CURRENT_SOURCE_DIR}" the_text_of_a_floats_bits_is_read_from_its_vector_register)
+        set_tests_properties(backend-tier3-float-text PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        add_test(NAME backend-tier3-refused-entry COMMAND neura_backend_tests tier3
+            "${CMAKE_CURRENT_SOURCE_DIR}" a_refused_function_entry_leaves_the_specializations_as_they_are)
+        set_tests_properties(backend-tier3-refused-entry PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        # Under the check the bits that a kernel leaves open above its result are set.
+        add_test(NAME backend-tier3-kernel-results COMMAND neura_backend_tests tier3
+            "${CMAKE_CURRENT_SOURCE_DIR}" every_kernel_native_code_calls_directly_gives_what_its_helper_does)
+        set_tests_properties(backend-tier3-kernel-results PROPERTIES TIMEOUT 240 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # Without native frames a return to native code pops its frame in
         # place. Native frames hide some errors of that pop, so two of the
         # return tests run again without them.
@@ -4647,11 +4777,33 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             ${neura_path_check})
         set_tests_properties(backend-tier3-fast-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-removed-elements COMMAND neura_backend_tests tier3_removals
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(backend-tier3-removed-elements PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-removals COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/removals.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(backend-tier3-removals PROPERTIES TIMEOUT 300)
         if(NEURA_TEST_FRAME_HOOKS)
             add_test(NAME backend-tier3-sparse-verify COMMAND neura_backend_tests tier3_sparse
                 "${CMAKE_CURRENT_SOURCE_DIR}")
             set_tests_properties(backend-tier3-sparse-verify PROPERTIES TIMEOUT 120
                 ENVIRONMENT "NEURA_TIER3_VERIFY=1;NEURA_TIER3_TEST_SPARSE_FRAMES=1")
+            add_test(NAME backend-tier3-kept-checks COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/kept-checks.py" "$<TARGET_FILE:neura>")
+            set_tests_properties(backend-tier3-kept-checks PROPERTIES TIMEOUT 600)
+            # What a sparse frame leaves out is overwritten around every host
+            # request: a reader the liveness does not know changes the run.
+            add_test(NAME backend-tier3-poisoned-requests COMMAND neura_backend_tests tier3
+                "${CMAKE_CURRENT_SOURCE_DIR}" a_request_needs_only_the_slots_its_ways_on_read)
+            add_test(NAME backend-tier3-poisoned-callbacks COMMAND neura_backend_tests tier3
+                "${CMAKE_CURRENT_SOURCE_DIR}" a_callback_runs_over_frames_that_wait_at_a_request)
+            set_tests_properties(backend-tier3-poisoned-requests backend-tier3-poisoned-callbacks PROPERTIES
+                TIMEOUT 120 ENVIRONMENT NEURA_TIER3_TEST_POISON_REQUESTS=1)
+            # Plain code, with every vector register overwritten after a fast operation's helper.
+            add_test(NAME backend-tier3-waiting-registers COMMAND neura_backend_tests tier3_waiting
+                "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(backend-tier3-waiting-registers PROPERTIES TIMEOUT 300
+                ENVIRONMENT NEURA_TIER3_TEST_WAITING=1)
             # With assertions enabled, Tier 3 verification requires full frames.
             get_property(neura_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
             string(TOLOWER "${CMAKE_BUILD_TYPE}" neura_frame_build_type)
@@ -4763,6 +4915,20 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/lift-portable"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/lift/portable.cmake")
+
+    # What a change to the shared runtime sources breaks in the browser's runtime, without the Emscripten SDK: the
+    # C++ sources of that target, compiled here with its definitions and checked for errors only. The real build is
+    # the browser runtime job's (docs/ContinuousIntegration.md).
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+        add_test(NAME wasm-runtime-compiles COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/wasm/check-compiles.py" --compiler "${CMAKE_CXX_COMPILER}"
+            --include "$<TARGET_PROPERTY:neura_lift,INCLUDE_DIRECTORIES>"
+            --source-dir "${CMAKE_CURRENT_SOURCE_DIR}" ${neura_wasm_nvm_sources}
+            $<TARGET_PROPERTY:neura_nvr,SOURCES> $<TARGET_PROPERTY:neura_lift,SOURCES>
+            $<TARGET_PROPERTY:neura_circuit,SOURCES>
+            COMMAND_EXPAND_LISTS)
+        set_tests_properties(wasm-runtime-compiles PROPERTIES TIMEOUT 600 PROCESSORS 2)
+    endif()
 
     add_test(NAME backend-cli COMMAND ${CMAKE_COMMAND}
         "-DNEURA=$<TARGET_FILE:neura>"
@@ -5427,9 +5593,13 @@ if(BUILD_TESTING)
     # The longest tests start first under ctest --parallel, so they overlap
     # the many short ones instead of running alone at the end. The costs are
     # their seconds on the x86_64 Linux CI runner (release trial 16); a
-    # split area's parts share its cost by their step counts, and the three
+    # split area's parts share its cost by their step counts, those of the
+    # tier3 suite by the times of their tests in a Release build, and the three
     # parts of the former stdlib-crypto-pqc-slh-dsa-sign-shake-small by
     # SHAKE-128s's measured share of its steps and an estimate for the others.
+    # pointer-qualification to backend-heap-semantic-limit are the long tests
+    # of Tier 1's sanitizer core: their seconds are from a Release build on
+    # another machine, and only their order matters.
     set(neura_test_costs
         stdlib-crypto-pqc 300 stdlib-crypto-pqc-slh-dsa-sign-shake-192s 170
         stdlib-crypto-pqc-slh-dsa-sign-shake-256s 155 stdlib-crypto-pqc-slh-dsa-sign-shake-128s 75
@@ -5437,7 +5607,12 @@ if(BUILD_TESTING)
         decompiler-behavior-trace-replay 290 decompiler-behavior-scalar-equivalence 112
         stdlib-crypto-asymmetric-rsa 150 stdlib-crypto-asymmetric-ecdsa 130 stdlib-crypto-asymmetric-hpke-p 110
         stdlib-crypto-asymmetric 70 app-ui-reconcile 450 stdlib-character-names 230 stdlib-character-exhaustive 160
-        backend-tier3 380
+        backend-tier3-1 27 backend-tier3-2 28 backend-tier3-3 21 backend-tier3-4 49 backend-tier3-5 9
+        backend-tier3-6 30 backend-tier3-7 57 backend-tier3-8 43 backend-tier3-9 37 backend-tier3-10 11
+        backend-tier3-11 44 backend-tier3-12 22
+        pointer-qualification 100 backend-heap-atomic-pointer 45 backend-concurrency 44
+        backend-heap-soft-window 43 concurrency-tiers-monitors 41
+        backend-heap-semantic-limit 30
         program-fuzz 370 lifecycle-update 360 decompiler-lift 350 stdlib-crypto-pki 330
         expressions-equivalence 300 stdlib-crypto-advanced-oprf-suites 110 stdlib-crypto-advanced 90
         lift-corpus 260 stdlib-crypto-token 250

@@ -342,17 +342,24 @@ struct KernelPlan {
         // The bytes of one element of a view; 0 for a scalar.
         std::uint8_t width;
         kernels::Kind kind;
+        // Whether the kernel writes the elements.
+        bool written;
     };
     static constexpr std::uint8_t none = 0xff;
 
     // Null before the first call.
     const kernels::Binding* binding = nullptr;
     // Whether call_kernel can make the call: every argument is a scalar or a
-    // read-only view, and no parameter is scratch space.
+    // view, none a state, and at most one parameter is scratch space.
     bool direct = false;
+    bool writes = false;
     std::uint8_t argument_count = 0;
     std::uint8_t value_param = none;
     std::uint8_t error_param = none;
+    std::uint8_t scratch_param = none;
+    std::uint8_t scratch_width = 0;
+    // The elements of the scratch space.
+    std::uint64_t (*scratch_size)(const std::uint64_t* args) = nullptr;
     // The value is a text or a byte list, written to a buffer.
     bool buffered_value = false;
     // The capacity of that buffer; null when the kernel table has none.
@@ -369,19 +376,27 @@ inline KernelPlan plan_kernel(const nvr::Image& image, const nvr::KernelEntry& e
     const auto& info = *binding.info;
     KernelPlan plan;
     plan.binding = &binding;
-    if (std::ranges::find(binding.roles, kernels::Role::Scratch) != binding.roles.end()) return plan;
+    for (std::size_t p = 0; p < info.param_count; ++p) {
+        if (binding.roles[p] != kernels::Role::Scratch) continue;
+        if (plan.scratch_param != KernelPlan::none) return plan;
+        plan.scratch_param = static_cast<std::uint8_t>(p);
+        plan.scratch_width = static_cast<std::uint8_t>(element_bytes(kernels::element_kind(info.params[p])));
+    }
     for (const auto p : binding.arguments) {
         const auto kind = info.params[p];
         const bool text = kind == kernels::Kind::Text || kind == kernels::Kind::Bytes;
-        if (!text && !kernels::scalar_kind(kind) && !kernels::view_kind(kind)) return plan;
+        const bool written = kernels::mut_kind(kind);
+        if (!text && !written && !kernels::scalar_kind(kind) && !kernels::view_kind(kind)) return plan;
+        plan.writes |= written;
         const auto width = text ? 1 : kernels::scalar_kind(kind) ? 0 : element_bytes(kernels::element_kind(kind));
-        plan.arguments[plan.argument_count++] = {static_cast<std::uint8_t>(p), static_cast<std::uint8_t>(width), kind};
+        plan.arguments[plan.argument_count++] = {static_cast<std::uint8_t>(p), static_cast<std::uint8_t>(width), kind, written};
     }
     if (binding.value_param != kernels::Binding::none) plan.value_param = static_cast<std::uint8_t>(binding.value_param);
     if (binding.error_param != kernels::Binding::none) plan.error_param = static_cast<std::uint8_t>(binding.error_param);
     plan.buffered_value = binding.value_kind == kernels::Kind::OutText || binding.value_kind == kernels::Kind::OutBytes;
     for (std::size_t i = 0; i < info.buffer_count; ++i) {
         if (info.buffers[i].param == binding.value_param) plan.capacity = info.buffers[i].size.compute;
+        if (info.buffers[i].param == plan.scratch_param) plan.scratch_size = info.buffers[i].size.compute;
     }
     plan.value_type = entry.result_type;
     if (binding.result == kernels::ResultShape::Outcome) {
@@ -413,6 +428,16 @@ inline std::uint64_t call_kernel(const nvr::Image& image, Heap& heap, const Kern
     };
     if (!plan.direct || scratch.general_only) return general();
     const auto& info = *plan.binding->info;
+    if (plan.writes) {
+        // A list that the kernel writes and is given twice needs its copies:
+        // the kernel may read the one after it has written the other.
+        for (std::size_t a = 0; a < plan.argument_count; ++a) {
+            if (!plan.arguments[a].written) continue;
+            for (std::size_t b = 0; b < plan.argument_count; ++b) {
+                if (b != a && plan.arguments[b].width != 0 && args[b] == args[a]) return general();
+            }
+        }
+    }
 
     struct alignas(8) Cell {
         unsigned char bytes[sizeof(neura_bytes)];
@@ -423,7 +448,7 @@ inline std::uint64_t call_kernel(const nvr::Image& image, Heap& heap, const Kern
     std::array<std::uint64_t, max_kernel_params> values;
     std::uint64_t views = 0;
     for (std::size_t a = 0; a < plan.argument_count; ++a) {
-        const auto [p, width, kind] = plan.arguments[a];
+        const auto [p, width, kind, written] = plan.arguments[a];
         auto& cell = cells[p];
         pointers[p] = cell.bytes;
         if (width == 0) {
@@ -453,9 +478,17 @@ inline std::uint64_t call_kernel(const nvr::Image& image, Heap& heap, const Kern
         values[plan.error_param] = 0;
         pointers[plan.error_param] = &error_pointer;
     }
+    if (plan.scratch_param != KernelPlan::none) values[plan.scratch_param] = 0;
     charge_kernel_steps(info.cost.compute(values.data()));
     scratch.views_in_place += views;
     ++scratch.direct_calls;
+    // A kernel that returns a trap has written nothing (neura_kernel.h), so
+    // the lists it writes are its own storage, not copies.
+    if (plan.writes) {
+        for (std::size_t a = 0; a < plan.argument_count; ++a) {
+            if (plan.arguments[a].written) heap.note_elements_written(heap.find(args[a]));
+        }
+    }
 
     const auto room = [&](std::uint64_t bytes) {
         if (bytes > addressable_bytes) throw std::bad_array_new_length();
@@ -467,6 +500,16 @@ inline std::uint64_t call_kernel(const nvr::Image& image, Heap& heap, const Kern
         out = {buffer.data(), 0, bytes};
     };
     if (plan.buffered_value) room(plan.capacity ? plan.capacity(values.data()) : 0);
+    if (plan.scratch_param != KernelPlan::none) {
+        const auto elements = plan.scratch_size ? plan.scratch_size(values.data()) : 0;
+        if (elements > addressable_bytes) throw std::bad_array_new_length();
+        if (scratch.buffers.size() <= plan.scratch_param) scratch.buffers.resize(plan.scratch_param + std::size_t{1});
+        auto& buffer = scratch.buffers[plan.scratch_param];
+        buffer.assign(allocation_bytes(static_cast<std::size_t>(elements), plan.scratch_width), 0);
+        auto& cell = cells[plan.scratch_param];
+        ::new (static_cast<void*>(cell.bytes)) neura_bytes{buffer.data(), elements};
+        pointers[plan.scratch_param] = cell.bytes;
+    }
 
     alignas(8) unsigned char returned[8]{};
     neura_status status = NEURA_OK;

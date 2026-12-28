@@ -2,7 +2,9 @@
 #include "heap.hpp"
 #include "tier3_frame_liveness.hpp"
 
+#include "lift/evaluate.hpp"
 #include "tier3_bounds.hpp"
+#include "tier3_kernels.hpp"
 #include "tier3_passes.hpp"
 
 #include <algorithm>
@@ -10,6 +12,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <tuple>
@@ -143,6 +146,7 @@ bool has_value(Op op) {
     case Op::AllocObject:
     case Op::TextEqual:
     case Op::TextKernel:
+    case Op::PureKernel:
     case Op::TextRun:
     case Op::RunCounter:
     case Op::RunByte:
@@ -176,7 +180,9 @@ public:
         return exit.kind != nvr::ExitKind::Call || callee_observes(exit.target);
     }
 
-    // Whether `function` or anything it calls can stop where a frame is read.
+    // Whether `function` or anything it calls can stop where a frame is read:
+    // at a poll or a scheduler step. A host request reads no frame in a run
+    // that has sparse frames.
     bool callee_observes(std::uint32_t function) {
         if (function >= image_.functions.size()) return true;
         auto& known = observes_[function];
@@ -194,7 +200,7 @@ public:
             if (std::exchange(seen[callee], std::uint8_t{1}) != 0) continue;
             for (const auto& block : image_.functions[callee].blocks) {
                 for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Scheduler) {
                         known = Known::Observes;
                     }
                     if (exit.kind == nvr::ExitKind::Call) work.push_back(exit.target);
@@ -241,6 +247,12 @@ private:
                 }
                 if (exit.kind == nvr::ExitKind::Continue && !exit.poll) {
                     work.push_back(exit.resume);
+                    continue;
+                }
+                if (exit.kind == nvr::ExitKind::Host && !exit.poll) {
+                    // Each way on writes its own word: the answer or the error.
+                    if (slot != exit.result_slot) work.push_back(exit.resume);
+                    if (slot != exit.error_slot) work.push_back(exit.error_resume);
                     continue;
                 }
                 if (observed(exit)) return true;
@@ -300,6 +312,7 @@ bool needs_state(const Inst& in) {
     switch (in.op) {
     case Op::Budget:
     case Op::TextKernel:
+    case Op::PureKernel:
     case Op::SwitchCheck:
     case Op::Guard:
     case Op::StateCall:
@@ -360,7 +373,7 @@ const char* name_of(Op op) {
                                   "testkind",  "loadtag",  "loadfield", "loadlength", "loaddata",   "loadstorage",
                                   "loadelement", "loadversion", "loadglobal", "select", "storefield", "storeelement",
                                   "storeglobal", "widen", "allocobject", "append", "canon",     "sqrt",
-                                  "resultword", "textequal", "textkernel", "fastop", "loopbound", "budgetheld",
+                                  "resultword", "textequal", "textkernel", "purekernel", "fastop", "loopbound", "budgetheld",
                                   "hostready", "frameenter", "frameleave", "textrun", "runcounter", "runbyte"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<std::size_t>(Op::RunByte) + 1);
     return names[static_cast<int>(op)];
@@ -416,6 +429,7 @@ public:
         entries();
         frame_cells();
         text_runs();
+        pure_kernels();
         return violations_;
     }
 
@@ -437,7 +451,7 @@ private:
         if (in.op == Op::Gather) {
             for (std::uint32_t i = 0; i < in.count; i += 2) visit(f_.extras[in.extra + i]);
         } else if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call || fast_path(in.op) ||
-                   in.op == Op::Select || in.op == Op::TextRun || in.op == Op::Return) {
+                   in.op == Op::Select || in.op == Op::TextRun || in.op == Op::PureKernel || in.op == Op::Return) {
             for (std::uint32_t i = 0; i < in.count; ++i) visit(f_.extras[in.extra + i]);
         }
     }
@@ -695,6 +709,32 @@ private:
         return in.op == Op::Helper && in.aux < f_.exits.size() && f_.exits[in.aux]->kind == nvr::ExitKind::Host;
     }
 
+    // An object allocated with its fields: all of them, in order, scalars of
+    // the layout's types, for it marks every field as initialized and tells
+    // the collector of no reference.
+    void object_fields(std::uint32_t id, const Inst& in) {
+        if (f_.exits[in.aux]->immediate >= image_.layouts.size()) return;
+        const auto& fields = image_.layouts[f_.exits[in.aux]->immediate].fields;
+        if (in.count != in.imm || in.count != fields.size() || in.count > 31) {
+            fail("V2", at(id) + " does not give every field a value");
+            return;
+        }
+        for (std::uint32_t i = 0; i < in.count; ++i) {
+            const auto v = f_.extras[in.extra + i];
+            const auto& type = image_.types[fields[i]];
+            if (type.kind != nvr::TypeKind::Signed && type.kind != nvr::TypeKind::Unsigned) {
+                fail("V2", at(id) + " gives field " + std::to_string(i) + ", which is no integer, a value");
+            } else if (v != none && (f_.insts[v].type.type != Type::Int || f_.insts[v].type.width > type.width)) {
+                fail("V2", at(id) + " gives field " + std::to_string(i) + " a " + type_name(f_.insts[v].type));
+            }
+        }
+    }
+
+    // A direct kernel call that leaves words for ResultWord.
+    static bool outcome_call(const Inst& in) {
+        return in.op == Op::PureKernel && in.imm < kernels::kKernelCount && detail::kernel_outcome(kernels::kKernels[in.imm]);
+    }
+
     // The first op with an effect between two ops of one block, or none; `to`
     // itself when it does not follow `from`.
     std::uint32_t effect_between(std::uint32_t from, std::uint32_t to) const {
@@ -702,7 +742,7 @@ private:
         if (block_of_[to] != block_of_[from] || position_[to] < position_[from]) return to;
         const auto& insts = f_.blocks[block_of_[from]].insts;
         for (auto k = position_[from] + 1; k < position_[to]; ++k) {
-            if (effect(f_.insts[insts[k]])) return insts[k];
+            if (effect(f_.insts[insts[k]]) || outcome_call(f_.insts[insts[k]])) return insts[k];
         }
         return none;
     }
@@ -762,7 +802,8 @@ private:
                 // Word `imm` of the call it follows: the Call is its operand,
                 // or the Helper of a host request.
                 if (in.operands[0] >= f_.insts.size() ||
-                    (f_.insts[in.operands[0]].op != Op::Call && !host_request(f_.insts[in.operands[0]]))) {
+                    (f_.insts[in.operands[0]].op != Op::Call && !host_request(f_.insts[in.operands[0]]) &&
+                     !outcome_call(f_.insts[in.operands[0]]))) {
                     fail("V2", at(id) + " is not the word of a call");
                 } else if (block_of_[in.operands[0]] != block_of_[id]) {
                     fail("V2", at(id) + " is not in the block of its call");
@@ -771,6 +812,8 @@ private:
                     fail("V2", at(id) + " is behind " + at(between) + ", which may write the words of its call");
                 } else if (host_request(f_.insts[in.operands[0]]) && (in.imm == 0 || in.imm > 2)) {
                     fail("V2", at(id) + " names word " + std::to_string(in.imm) + " of a host request");
+                } else if (outcome_call(f_.insts[in.operands[0]]) && (in.imm == 0 || in.imm > detail::outcome_words)) {
+                    fail("V2", at(id) + " names word " + std::to_string(in.imm) + " of a kernel's outcome");
                 } else if (in.imm == 0 || in.imm >= Context::max_result_words) {
                     fail("V2", at(id) + " names word " + std::to_string(in.imm));
                 }
@@ -857,10 +900,19 @@ private:
                 }
                 if (in.op == Op::Append) {
                     pointer(in.operands[1], "its list");
-                    operand_bits(in.operands[2], "the value");
+                    if (in.operands[2] != none) operand_bits(in.operands[2], "the value");
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
-                if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                if (in.aux >= f_.exits.size()) {
+                    fail("V2", at(id) + " names an exit that does not exist");
+                } else if (in.op == Op::Append) {
+                    append(id, in);
+                } else if (in.op == Op::FastOp && removes_last(in.imm)) {
+                    pointer(in.operands[1], "its list");
+                    removal(id, in);
+                } else if (in.op == Op::AllocObject && in.count != 0) {
+                    object_fields(id, in);
+                }
                 break;
             case Op::TextEqual:
                 pointer(in.operands[0], "its left text");
@@ -875,6 +927,40 @@ private:
                     fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
                 }
                 break;
+            case Op::PureKernel: {
+                if (in.operands[0] == none || f_.insts[in.operands[0]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
+                }
+                if (in.operands[2] == none || f_.insts[in.operands[2]].type != ValueType{Type::Int, 64}) {
+                    fail("V2", at(id) + " takes a kernel counter that is not a 64-bit integer");
+                }
+                if (!pure_kernel_shape(in)) break;  // V17
+                const auto& info = kernels::kKernels[in.imm];
+                auto next = in.extra;
+                for (std::size_t p = 0; p < detail::pure_kernel_arguments(info); ++p) {
+                    if (info.params[p] == kernels::Kind::Text) {
+                        pointer(f_.extras[next++], "a text entry");
+                        ++next;  // the length: V17
+                        continue;
+                    }
+                    const auto v = f_.extras[next++];
+                    const auto type = v == none ? ValueType{} : f_.insts[v].type;
+                    const auto width = kernels::scalar_width(info.params[p]);
+                    // A float may be a constant of its bits, as one of any operation may.
+                    const bool constant = v != none && f_.insts[v].op == Op::Const && type.type == Type::Int;
+                    if (kernels::float_kind(info.params[p]) ? type != ValueType{Type::F64, 64} && !constant
+                                                            : type.type != Type::Int || type.width > width) {
+                        fail("V2", at(id) + " passes a " + type_name(type) + " as a " +
+                                       std::string(kernels::neura_scalar_name(info.params[p])));
+                    }
+                }
+                const auto result = detail::pure_kernel_result(info);
+                const auto expected = result == kernels::Kind::F64    ? ValueType{Type::F64, 64}
+                                      : result == kernels::Kind::Bool ? ValueType{Type::Int, 1}
+                                                                      : ValueType{Type::Int, static_cast<std::uint8_t>(kernels::scalar_width(result))};
+                if (in.type != expected) fail("V2", at(id) + " has the type " + type_name(in.type) + ", not its kernel's");
+                break;
+            }
             case Op::TextRun: {
                 if (!inline_insertions(f_.variant)) fail("V2", at(id) + " bypasses the variant's required state helper");
                 // A narrower value, as a folded constant is, stands for itself
@@ -891,7 +977,14 @@ private:
                     fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
                 }
                 if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
-                for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");
+                for (std::uint32_t j = 0; j < in.count; ++j) {
+                    const auto entry = f_.extras[in.extra + j];
+                    if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) {
+                        literal_run(id, in);
+                    } else {
+                        pointer(entry, "an entry");
+                    }
+                }
                 const auto charge = run_charge(in.imm);
                 const auto steps = task_variant(f_.variant) ? packed::steps(charge) : charge;
                 const auto group = run_group(in.imm);
@@ -919,7 +1012,7 @@ private:
                 }
                 if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
                     byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
-                    byte_batch(in.imm) != run_batch(made.imm)) {
+                    byte_batch(in.imm) != run_batch(made.imm) || f_.insts[in.operands[2]].op == Op::RunConst) {
                     fail("V2", at(id) + " does not read its run's text");
                 }
                 operand_bits(in.operands[3], "the byte before");
@@ -944,6 +1037,34 @@ private:
     }
 
     // --- What may have been written into the frame, by op -------------------------
+
+    // A TextRun over a text constant itself: the image's bytes, all of them,
+    // one a turn.
+    void literal_run(std::uint32_t id, const Inst& in) {
+        const auto constant = f_.insts[f_.extras[in.extra + 1]].imm;
+        if (constant >= image_.constants.size()) {
+            fail("V2", at(id) + " appends a constant the image does not have");
+            return;
+        }
+        const auto& made = image_.constants[constant];
+        const auto kind = image_.types[made.type].kind;
+        const auto known = f_.literals.find(static_cast<std::uint32_t>(constant));
+        if ((kind != nvr::TypeKind::Text && kind != nvr::TypeKind::Bytes) || known == f_.literals.end() ||
+            !std::equal(known->second.begin(), known->second.end(), made.payload.begin(), made.payload.end(),
+                        [](char a, std::uint8_t b) { return static_cast<std::uint8_t>(a) == b; })) {
+            fail("V2", at(id) + " does not append the image's constant");
+            return;
+        }
+        const auto size = made.payload.size();
+        const auto end = in.operands[3];
+        if (size == 0 || size > literal_bytes || run_group(in.imm) != 1 || end == none || f_.insts[end].op != Op::Const ||
+            f_.insts[end].imm != size) {
+            fail("V2", at(id) + " does not append a short constant whole, one byte a turn");
+        }
+        if (task_variant(f_.variant) && size * packed::steps(run_charge(in.imm)) > packed::kernel_steps) {
+            fail("V2", at(id) + " has more steps than a run with tasks counts");
+        }
+    }
 
     // The physical frame's level of a frame state: the last of its chain.
     std::uint32_t physical_level(std::uint32_t s) const {
@@ -1802,14 +1923,20 @@ private:
                     }
                     continue;
                 }
-                // The values the state writes into the frames.
+                // The values the state writes into the frames. The collector
+                // reads a slot only where its flag is set. A phi or an entry
+                // load can hold no more than its slot does where a flag that
+                // is not known is clear; any other value is a reference all
+                // the same, and such a slot does not keep it.
                 std::vector<std::uint32_t> named;
                 for (std::uint32_t s = in.state, depth = 0; s < f_.states.size() && depth < 64; s = f_.states[s].caller, ++depth) {
                     const auto& state = f_.states[s];
                     for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
-                        if (state.slots[r].kind == StateSlot::Kind::Value && state.slots[r].value < f_.insts.size()) {
-                            named.push_back(static_cast<std::uint32_t>(state.slots[r].value));
-                        }
+                        if (state.slots[r].kind != StateSlot::Kind::Value || state.slots[r].value >= f_.insts.size()) continue;
+                        const auto v = static_cast<std::uint32_t>(state.slots[r].value);
+                        const bool sometimes = r < state.flags.size() && state.flags[r].kind == StateFlag::Kind::Value;
+                        if (sometimes && f_.insts[v].op != Op::Phi && f_.insts[v].op != Op::EntryLoad) continue;
+                        named.push_back(v);
                     }
                 }
                 // The physical frame's level (the last of the chain: a slow
@@ -1911,6 +2038,7 @@ private:
         case Op::TextRun:
         case Op::RunCounter:
         case Op::TextKernel:
+        case Op::PureKernel:
         case Op::FastOp: return true;
         default: return false;
         }
@@ -2151,7 +2279,7 @@ private:
                 const auto short_of = [&](std::uint64_t p) {
                     return tasks ? packed::larger(p, longest[b]) != p : p < longest[b];
                 };
-                if (((tasks && in.op == Op::TextKernel) || in.op == Op::TextRun) && short_of(in.aux)) {
+                if (((tasks && in.op == Op::TextKernel) || in.op == Op::PureKernel || in.op == Op::TextRun) && short_of(in.aux)) {
                     fail("V8", at(id) + " covers less than the longest run to the next Budget");
                 }
                 if ((in.op == Op::Budget || in.op == Op::BudgetHeld) && short_of(in.imm)) {
@@ -2226,6 +2354,7 @@ private:
     // reference's NaN, and a frame state names only values whose frame write
     // gives the reference's bits, canonicalizing exactly the deferred ones.
     void floats() {
+        unsettled_stores();
         // Only a Deferred op makes a value of a class but the exact ones
         // (tier3_float.cpp, transfer). Without one every use may read every
         // value, no entry has a slot to check, and only a frame write that
@@ -2294,6 +2423,66 @@ private:
                 for (const auto& flag : state.flags) {
                     if (flag.kind == StateFlag::Kind::Value) check(flag.value);
                 }
+            }
+        }
+    }
+
+    // An Unsettled store leaves a NaN that is not the reference's in its cell
+    // until the one Canon that names it. On the only way from the store to it
+    // nothing leaves the code, writes a cell or reads one but as a float whose
+    // bits no use sees.
+    void unsettled_stores() {
+        std::map<std::uint32_t, std::uint32_t> settled_by;
+        std::vector<std::uint32_t> open;
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if (block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if ((in.flags & Unsettled) != 0) open.push_back(id);
+            if (in.op == Op::Canon && in.aux != none) {
+                if (in.aux >= f_.insts.size() || (f_.insts[in.aux].flags & Unsettled) == 0) {
+                    fail("V9", at(id) + " settles %" + std::to_string(in.aux) + ", which is no Unsettled store");
+                } else if (!settled_by.emplace(in.aux, id).second) {
+                    fail("V9", at(id) + " settles %" + std::to_string(in.aux) + " again");
+                }
+            }
+        }
+        if (open.empty()) return;
+        const auto seen = detail::seen_nans(f_);
+        for (const auto id : open) {
+            const auto& in = f_.insts[id];
+            if (!detail::joins_stores(f_.variant) || !detail::may_be_unsettled(f_, in)) {
+                fail("V9", at(id) + " is Unsettled but cannot be made again");
+                continue;
+            }
+            const auto found = settled_by.find(id);
+            if (found == settled_by.end()) {
+                fail("V9", at(id) + " is Unsettled and no Canon settles it");
+                continue;
+            }
+            const auto canon = found->second;
+            if (f_.insts[canon].type != f_.insts[in.operands[detail::stored_position(in)]].type) {
+                fail("V9", at(canon) + " settles a store of another format");
+            }
+            auto block = block_of_[id];
+            const auto& insts = f_.blocks[block].insts;
+            auto j = static_cast<std::size_t>(std::find(insts.begin(), insts.end(), id) - insts.begin()) + 1;
+            for (std::size_t walked = 0;; ++j) {
+                if (j == f_.blocks[block].insts.size()) {
+                    const auto& succs = f_.blocks[block].succs;
+                    if (succs.size() != 1 || f_.blocks[succs[0]].preds.size() != 1 || f_.blocks[succs[0]].entry != none ||
+                        ++walked > f_.blocks.size()) {
+                        fail("V9", at(id) + " is Unsettled where its Canon does not follow on the only way");
+                        break;
+                    }
+                    block = succs[0];
+                    j = 0;
+                }
+                const auto next = f_.blocks[block].insts[j];
+                if (next == canon) break;
+                const auto kind = detail::between_stores(f_.insts[next]);
+                if (kind == detail::Between::Keeps || (kind == detail::Between::Reads && seen[next] == 0)) continue;
+                fail("V9", at(next) + " stands between the Unsettled store %" + std::to_string(id) + " and its Canon");
+                break;
             }
         }
     }
@@ -2584,12 +2773,59 @@ private:
         return none;
     }
 
+    // An append writes what its exit appends: one word of the width the list
+    // declares, or every word of an aggregate element at eight bytes each. A
+    // list that can hold references names the write as one.
+    void append(std::uint32_t id, const Inst& in) {
+        const auto& exit = *f_.exits[in.aux];
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+            exit.arguments[0].type >= image_.types.size() ||
+            image_.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+            return fail("V2", at(id) + " is an append whose exit appends to no list");
+        }
+        const auto list = exit.arguments[0].type;
+        const auto* components = nvr::collection_components(image_, list);
+        if (in.operands[2] != none) {
+            if (components != nullptr) fail("V2", at(id) + " appends one word to a list of aggregates");
+        } else if (components == nullptr || components->empty() || components->size() > max_append_words) {
+            fail("V2", at(id) + " appends words to a list without such aggregates");
+        } else {
+            if (in.count != 1 + components->size()) fail("V2", at(id) + " does not append every word of its element");
+            if (in.imm != 8) fail("V2", at(id) + " appends the words of an aggregate at another width than eight bytes");
+        }
+        if (appends_reference(image_, list) && (in.flags & RefWrite) == 0) {
+            fail("V2", at(id) + " appends a reference without a barrier");
+        }
+    }
+
+    void removal(std::uint32_t id, const Inst& in) {
+        const auto& exit = *f_.exits[in.aux];
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RemoveElement ||
+            exit.arguments.size() != 2 || exit.arguments[0].type >= image_.types.size() ||
+            image_.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+            return fail("V2", at(id) + " is a removal whose exit removes from no list");
+        }
+        const auto list = exit.arguments[0].type;
+        const auto* components = nvr::collection_components(image_, list);
+        if (in.count != 2) fail("V2", at(id) + " does not take a list and an index");
+        if (removed_words(in.imm) != (components != nullptr ? components->size() : 1)) {
+            fail("V2", at(id) + " removes another number of words than its element has");
+        }
+        if (appends_reference(image_, list)) {
+            if ((in.flags & RefWrite) == 0) fail("V2", at(id) + " removes a reference without a barrier");
+            if (!inline_overwrites(f_.variant)) {
+                fail("V2", at(id) + " removes a reference that the variant's helper has to record");
+            }
+        }
+    }
+
     // --- V11: storage regions (NVR 1.7) ------------------------------------------------------
     //
     // A storage region operation runs as a Helper of the program's own frame, through the
     // reference state that keeps the task's regions: never as a state call or a fast path, and
     // never inside an inlined callee, whose frame a region would outlive. A program that enters
-    // one is marked, so that its Return goes through the return helper, which releases it.
+    // one is marked, and also marked as returning with one open unless its blocks show that no
+    // return does: native code pops the frame of an unmarked one in place, which releases nothing.
 
     void regions() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
@@ -2609,6 +2845,89 @@ private:
                 fail("V11", at(id) + " enters a storage region in a program not marked as entering one");
             }
         }
+        if (!f_.returns_open && f_.function < image_.functions.size()) {
+            const auto problem = open_at_return(image_.functions[f_.function]);
+            if (!problem.empty()) fail("V11", "a program marked as returning with nothing open " + problem);
+        }
+    }
+
+    // Why a return of `function` might find a region, a class hook event or a task scope of its
+    // frame open; empty when none can. It follows every path from the first block with the slots
+    // that hold the open regions' tokens, each path to a block with the slots it had there, and
+    // gives up on what it cannot follow. tier2::returns_in_region decides the mark; this shares
+    // nothing with it.
+    std::string open_at_return(const nvr::Function& function) const {
+        struct Path {
+            std::uint32_t block;
+            std::vector<std::uint32_t> tokens;
+            auto operator<=>(const Path&) const = default;
+        };
+        if (function.blocks.empty()) return {}; // Nothing in it returns; a valid image has none.
+        std::set<Path> seen;
+        std::vector<Path> paths{{0, {}}};
+        while (!paths.empty()) {
+            auto path = std::move(paths.back());
+            paths.pop_back();
+            if (path.block >= function.blocks.size()) return "names a block it does not have";
+            if (!seen.insert(path).second) continue;
+            const auto here = "at image block " + std::to_string(path.block);
+            if (seen.size() > 4 * function.blocks.size() + 16) return "has too many states of its regions " + here;
+            for (const auto& exit : function.blocks[path.block].exits) {
+                auto tokens = path.tokens;
+                std::set<std::uint32_t> written;
+                for (const auto& assignment : exit.assignments) written.insert(assignment.slot);
+                std::vector<std::uint32_t> next{exit.resume};
+                switch (exit.kind) {
+                case nvr::ExitKind::Trap:
+                case nvr::ExitKind::MessageTrap: continue;
+                case nvr::ExitKind::Return:
+                    if (!tokens.empty()) return "returns with a region open " + here;
+                    continue;
+                case nvr::ExitKind::Continue: break;
+                case nvr::ExitKind::Call: {
+                    if (exit.target >= image_.functions.size()) return "calls no function " + here;
+                    const auto words = 1 + image_.functions[exit.target].more_results.size();
+                    for (std::uint32_t word = 0; exit.result_slot != nvr::absent && word < words; ++word) {
+                        written.insert(exit.result_slot + word);
+                    }
+                    break;
+                }
+                case nvr::ExitKind::Host:
+                    written.insert({exit.result_slot, exit.error_slot});
+                    next.push_back(exit.error_resume);
+                    break;
+                case nvr::ExitKind::Scheduler:
+                    if (exit.scheduler == nvr::SchedulerOp::ScopeEnter && task_variant(f_.variant)) {
+                        return "enters a task scope " + here;
+                    }
+                    written.insert(exit.result_slot);
+                    break;
+                case nvr::ExitKind::State:
+                    if (exit.operation == nvr::StateOp::HookEnter) return "opens a class hook event " + here;
+                    if (exit.operation == nvr::StateOp::ReleaseRegion) {
+                        // With none of the frame's open there is only the trap.
+                        if (tokens.empty()) continue;
+                        if (exit.arguments.empty() || exit.arguments[0].kind != nvr::ValueKind::Slot) {
+                            return "releases an unknown region " + here;
+                        }
+                        while (!tokens.empty() && tokens.back() != exit.arguments[0].index) tokens.pop_back();
+                        if (tokens.empty()) return "releases an unknown region " + here;
+                        tokens.pop_back();
+                    }
+                    written.insert(exit.result_slot);
+                    break;
+                }
+                for (const auto token : tokens) {
+                    if (written.contains(token)) return "writes the slot of an open region's token " + here;
+                }
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::EnterRegion) {
+                    if (exit.result_slot == nvr::absent) return "drops a region's token " + here;
+                    tokens.push_back(exit.result_slot);
+                }
+                for (const auto block : next) paths.push_back({block, tokens});
+            }
+        }
+        return {};
     }
 
     // --- V12: heap reads and writes go through a checked entry ---------------------------------
@@ -2643,7 +2962,8 @@ private:
             return field == 0 ? kind == EntryKind::List : kind == EntryKind::Text || kind == EntryKind::Bytes;
         case Op::LoadVersion: return kind == EntryKind::List;
         case Op::TextEqual:
-        case Op::TextKernel: return kind == EntryKind::Text;
+        case Op::TextKernel:
+        case Op::PureKernel: return kind == EntryKind::Text;
         default: return true;
         }
     }
@@ -2691,8 +3011,18 @@ private:
                 check_entry(id, in, in.operands[1], in.imm);
                 continue;
             }
+            if (in.op == Op::PureKernel) {
+                if (!pure_kernel_shape(in)) continue;  // V17
+                each_kernel_text(in, [&](std::uint32_t entry, std::uint32_t) { check_entry(id, in, entry, 0); });
+                continue;
+            }
             if (in.op == Op::TextRun) {
-                for (std::uint32_t j = 0; j < in.count; ++j) check_entry(id, in, f_.extras[in.extra + j], j);
+                for (std::uint32_t j = 0; j < in.count; ++j) {
+                    const auto entry = f_.extras[in.extra + j];
+                    // A text constant itself is no entry (V2 has its rule).
+                    if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) continue;
+                    check_entry(id, in, entry, j);
+                }
                 continue;
             }
             switch (in.op) {
@@ -2707,6 +3037,130 @@ private:
             default: continue;
             }
             check_entry(id, in, in.operands[0], in.imm);
+        }
+    }
+
+    // --- V17: a direct kernel call is one the kernel table allows, charged as it says ----------
+    //
+    // The kernel is one that detail::pure_kernel admits, so it neither allocates, waits nor sees
+    // anything but its operands, which are as many as it takes. A text's length is the LoadLength of
+    // the same entry: the kernel reads as far as it says. C and K at the call are those of its state,
+    // but for the charge: K has the kernel's formula of the operands added. Passes rewrite that
+    // arithmetic, so what is compared is not its shape but what it gives, for the lengths and scalars
+    // at which the formulas of the table bend (0, the multiples of their divisors and the values beside
+    // them, equal and unequal ones, negative ones) and for others, with every value the arithmetic
+    // starts from set to the same bits on both sides. That is a test, not a proof, of the charge.
+
+    bool pure_kernel_shape(const Inst& in) const {
+        return in.imm < kernels::kKernelCount && detail::pure_kernel(kernels::kKernels[in.imm]) &&
+               in.count == detail::pure_kernel_operands(kernels::kKernels[in.imm]);
+    }
+
+    // Calls `visit` with the entry and the length of each text the kernel takes.
+    template <typename Visit>
+    void each_kernel_text(const Inst& in, Visit&& visit) const {
+        const auto& info = kernels::kKernels[in.imm];
+        auto next = in.extra;
+        for (std::size_t p = 0; p < detail::pure_kernel_arguments(info); ++p) {
+            if (info.params[p] == kernels::Kind::Text) {
+                visit(f_.extras[next], f_.extras[next + 1]);
+                next += 2;
+            } else {
+                ++next;
+            }
+        }
+    }
+
+    // What arithmetic gives when each value it starts from has the bits `leaf` gives it.
+    template <typename Leaf>
+    std::uint64_t sample(std::uint32_t v, std::map<std::uint32_t, std::uint64_t>& known, const Leaf& leaf) const {
+        if (v == none || v >= f_.insts.size()) return 0;
+        if (const auto found = known.find(v); found != known.end()) return found->second;
+        const auto& in = f_.insts[v];
+        std::uint64_t bits = 0;
+        const auto operand = [&](int k) { return sample(in.operands[k], known, leaf); };
+        if (in.op == Op::Const) {
+            bits = in.imm;
+        } else if (in.op == Op::CounterAdd) {
+            bits = operand(0) + in.imm;
+        } else if (in.op == Op::Select && in.count != 0) {
+            const auto chosen = operand(0);
+            bits = chosen < in.count ? sample(f_.extras[in.extra + chosen], known, leaf) : 0;
+        } else if (in.op == Op::Lift && (in.flags & Checked) == 0 && !lift::float_opcode(in.lifted.op)) {
+            const auto a = operand(0);
+            const auto b = in.operands[1] == none ? 0 : operand(1);
+            bool failed = false;
+            const auto value = lift::evaluate(in.lifted, a, b, failed);
+            bits = failed ? 0 : value;
+        } else {
+            bits = leaf(v);
+        }
+        known.emplace(v, bits);
+        return bits;
+    }
+
+    void pure_kernels() {
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if (in.op != Op::PureKernel || block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if (!pure_kernel_shape(in)) {
+                fail("V17", at(id) + " calls a kernel, or passes operands, that the table does not allow");
+                continue;
+            }
+            each_kernel_text(in, [&](std::uint32_t entry, std::uint32_t length) {
+                if (length == none || f_.insts[length].op != Op::LoadLength || f_.insts[length].operands[0] != entry) {
+                    fail("V17", at(id) + " passes a length that is not the one of its text");
+                }
+            });
+            if (in.state == none || in.state >= f_.states.size()) continue;  // V3
+            const auto& state = f_.states[in.state];
+            if (state.kernel_steps == none || state.blocks == none || in.operands[0] == none || in.operands[2] == none) {
+                fail("V17", at(id) + " has no kernel steps to add its charge to");
+                continue;
+            }
+            const auto& info = kernels::kKernels[in.imm];
+            static constexpr std::uint64_t bends[] = {0, 1, 15, 16, 17, 31, 32, 33, 47, 48, 63, 64, 65, 127, 128, 129, 1000, 4096};
+            std::uint64_t random = 0x9E3779B97F4A7C15ULL;
+            const auto next_random = [&] {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                return random;
+            };
+            for (std::uint32_t round = 0; round < 256; ++round) {
+                // A leaf's bits: a length is one, any other value of its width.
+                const auto leaf = [&](std::uint32_t v) -> std::uint64_t {
+                    const auto r = next_random();
+                    const bool length = f_.insts[v].op == Op::LoadLength;
+                    const auto width = f_.insts[v].type.type == Type::Int ? f_.insts[v].type.width : 64;
+                    auto bits = (r & 7U) != 0 ? bends[(r >> 3) % std::size(bends)] : r >> 17;
+                    if (length) return bits;
+                    if ((r & 0x700U) == 0) bits = r >> 1;
+                    if ((r & 0x1800U) == 0) bits = ~bits;
+                    return width >= 64 ? bits : bits & ((std::uint64_t{1} << width) - 1);
+                };
+                std::map<std::uint32_t, std::uint64_t> known;
+                const auto value = [&](std::uint32_t v) { return sample(v, known, leaf); };
+                std::vector<std::uint64_t> seen;
+                auto next = in.extra;
+                for (std::size_t p = 0; p < detail::pure_kernel_arguments(info); ++p) {
+                    if (info.params[p] == kernels::Kind::Text) {
+                        seen.push_back(value(f_.extras[next + 1]));
+                        next += 2;
+                    } else {
+                        seen.push_back(nvm::detail::formula_scalar(info.params[p], value(f_.extras[next++])));
+                    }
+                }
+                seen.resize(info.param_count);  // the places of the results
+                if (value(in.operands[2]) - value(state.kernel_steps) != info.cost.compute(seen.data())) {
+                    fail("V17", at(id) + " does not charge what " + info.name + " costs");
+                    break;
+                }
+                if (value(in.operands[0]) != value(state.blocks)) {
+                    fail("V17", at(id) + " counts other blocks than its frame state");
+                    break;
+                }
+            }
         }
     }
 
@@ -2841,6 +3295,8 @@ std::string describe(const Function& f) {
             if ((in.op == Op::LoadField || in.op == Op::StoreField) && in.aux != none) out << " words " << in.aux;
             if (in.op == Op::Lift) out << " op" << static_cast<int>(in.lifted.op);
             if ((in.flags & Deferred) != 0) out << " deferred";
+            if ((in.flags & Unsettled) != 0) out << " unsettled";
+            if (in.op == Op::Canon && in.aux != none) out << " settles %" << in.aux;
             if ((in.flags & BoundsProven) != 0) out << " bounds proved";
             if (in.state != none) out << " state " << in.state;
             if (in.guard != none) out << " guard %" << in.guard;

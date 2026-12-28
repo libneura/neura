@@ -1,10 +1,15 @@
 #include "support.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <set>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -19,23 +24,80 @@
 
 namespace {
 
+// One of `count` parts of a suite: every count-th of its tests, from the index-th one on (`index` counts from 1).
+// Each test is in exactly one part, and one part of one is the whole suite.
+struct Part {
+    std::size_t index = 1;
+    std::size_t count = 1;
+};
+
+// Reads "i/n" with 1 <= i <= n.
+bool read_part(std::string_view text, Part& part) {
+    const auto slash = text.find('/');
+    if (slash == std::string_view::npos) return false;
+    const auto number = [](std::string_view digits, std::size_t& value) {
+        const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+        return !digits.empty() && error == std::errc{} && end == digits.data() + digits.size();
+    };
+    return number(text.substr(0, slash), part.index) && number(text.substr(slash + 1), part.count) &&
+           part.index >= 1 && part.index <= part.count;
+}
+
 // Runs every test registered for the suite and reports each failure.
 int run_suite(int argc, char** argv) {
     using namespace neura::testing;
-    if (argc != 3 && argc != 4) {
-        std::cerr << "usage: neura_ir_tests <structure|verifier|behavior|concurrency> <source-dir> [test-name]\n";
+    // "--part=i/n" runs one part of what the other arguments choose, and "--list" names the tests instead of
+    // running them.
+    Part part;
+    bool divided = false;
+    bool listing = false;
+    while (argc > 3 && std::string_view(argv[argc - 1]).starts_with("--")) {
+        const std::string_view option = argv[--argc];
+        constexpr std::string_view part_option = "--part=";
+        if (option == "--list" && !listing) {
+            listing = true;
+        } else if (option.starts_with(part_option) && !divided && read_part(option.substr(part_option.size()), part)) {
+            divided = true;
+        } else {
+            std::cerr << "'" << option << "' is neither --list nor --part=i/n with i from 1 to n, or is repeated\n";
+            return 2;
+        }
+    }
+    // "-name" arguments leave tests out, for an entry whose suite has tests in entries of their own.
+    const bool excluding = argc > 3 && argv[3][0] == '-';
+    if (argc < 3 || (argc > 4 && !excluding)) {
+        std::cerr << "usage: neura_ir_tests <structure|verifier|behavior|concurrency> <source-dir> "
+                     "[test-name | -test-name...] [--part=i/n] [--list]\n";
         return 2;
     }
     const std::string suite = argv[1];
+    std::set<std::string> excluded;
+    for (int i = 3; excluding && i < argc; ++i) {
+        const std::string name = argv[i][0] == '-' ? argv[i] + 1 : "";
+        const auto known = std::any_of(registry().begin(), registry().end(), [&](const TestCase& test) {
+            return test.suite == suite && test.name == name;
+        });
+        if (!known || !excluded.insert(name).second) {
+            std::cerr << "'" << argv[i] << "' does not leave out one test of suite '" << suite << "'\n";
+            return 2;
+        }
+    }
     const Environment environment{fs::canonical(argv[2])};
     library_root() = environment.source_dir / "stdlib";
+    std::size_t chosen = 0;
     std::size_t run = 0;
     std::size_t failed = 0;
     for (const auto& test : registry()) {
-        if (test.suite != suite || (argc == 4 && test.name != argv[3])) {
+        if (test.suite != suite || (argc == 4 && !excluding && test.name != argv[3]) ||
+            excluded.contains(test.name)) {
             continue;
         }
+        if (chosen++ % part.count != part.index - 1) continue;
         ++run;
+        if (listing) {
+            std::cout << test.name << '\n';
+            continue;
+        }
         const auto start = std::chrono::steady_clock::now();
         try {
             test.run(environment);
@@ -48,9 +110,10 @@ int run_suite(int argc, char** argv) {
         }
     }
     if (run == 0) {
-        std::cerr << "no tests registered for suite '" << suite << "'\n";
+        std::cerr << "no tests registered for suite '" << suite << "'" << (divided ? " in this part" : "") << '\n';
         return 2;
     }
+    if (listing) return 0;
     std::cout << run - failed << " of " << run << " " << suite << " tests passed\n";
     return failed == 0 ? 0 : 1;
 }
@@ -109,7 +172,7 @@ void neura::testing::on_deep_stacks(std::size_t count, const std::function<void(
     if (started == 0) work();
 }
 
-// Usage: neura_ir_tests <suite> <source-dir> [test-name]
+// Usage: neura_ir_tests <suite> <source-dir> [test-name | -test-name...] [--part=i/n] [--list]
 int main(int argc, char** argv) {
     int status = 2;
     neura::testing::on_deep_stacks(1, [&] {

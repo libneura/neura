@@ -14,6 +14,7 @@
 #include "nvr/image.hpp"
 #include "util/sha256.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -1661,6 +1662,285 @@ void test_track_b_fs_pool() {
 #endif
 }
 
+// ---------------------------------------------------------------------------
+// 16. Objects whose class extends one with fields. A layout lists its inherited
+// fields before its own, so field n of an object is entry n of its layout.
+
+// Layouts: 1 leaf {i32}, 2 a leaf that is not marked, 3 base {i32},
+// 4 middle : base {i32, leaf}, 5 deep : middle {i32, leaf, i32, leaf}.
+// Object types: 9 to 13 for layouts 1 to 5.
+// Constants: 0: i32 0, 1 to 4: i32 5, 21, 22, 23, 5: i64 1, 6: i64 10000,
+//            7: u32 1 (the send arm), 8: u64 0
+nvr::Image subclass_image() {
+    auto image = base_concurrent_image();
+    image.layouts.push_back({nvr::absent, {2}, {}});
+    image.layouts.push_back({1, {2}, {}});
+    image.layouts.push_back({nvr::absent, {2}, {}});
+    image.layouts.push_back({3, {2, 9}, {}});
+    image.layouts.push_back({4, {2, 9, 2, 9}, {}});
+    for (std::uint32_t layout = 1; layout <= 5; ++layout) {
+        image.types.push_back({nvr::TypeKind::Object, 0, layout});
+    }
+    image.constants = {{2, le32(0)},  {2, le32(5)},      {2, le32(21)}, {2, le32(22)}, {2, le32(23)},
+                       {7, le64(1)},  {7, le64(10'000)}, {5, le32(1)},  {6, le64(0)}};
+    image.transferable_layouts = std::vector<std::uint32_t>{0, 1, 3, 4, 5};
+    image.entry = 0;
+    return image;
+}
+
+struct FunctionBuilder {
+    nvr::Function function;
+
+    std::uint32_t add_slot(std::uint32_t type) {
+        function.frame_types.push_back(type);
+        return static_cast<std::uint32_t>(function.frame_types.size() - 1);
+    }
+    std::uint32_t next() const { return static_cast<std::uint32_t>(function.blocks.size() + 1); }
+    void state(nvr::StateOp op, std::uint32_t immediate, std::vector<nvr::Value> args,
+               std::uint32_t result = nvr::absent) {
+        function.blocks.push_back(state_block(op, immediate, std::move(args), result, next()));
+    }
+    void sched(nvr::SchedulerOp op, std::uint32_t target, std::vector<nvr::Value> args,
+               std::uint32_t result = nvr::absent) {
+        function.blocks.push_back(sched_block(op, target, std::move(args), result, next()));
+    }
+    // An object of a layout, whose slot has the object type of the layout.
+    std::uint32_t object(std::uint32_t layout) {
+        const auto index = add_slot(8 + layout);
+        state(nvr::StateOp::AllocateObject, layout, {}, index);
+        return index;
+    }
+    // Puts a new leaf with the number of the given constant into a field, and
+    // leaves no other reference to it in the frame.
+    void link(std::uint32_t container_type, std::uint32_t container, std::uint32_t field, std::uint32_t number,
+              std::uint32_t leaf_layout = 1) {
+        const auto leaf = object(leaf_layout);
+        state(nvr::StateOp::WriteField, 0, {slot(8 + leaf_layout, leaf), constant(2, number)});
+        state(nvr::StateOp::WriteField, field, {slot(container_type, container), slot(8 + leaf_layout, leaf)});
+        state(nvr::StateOp::AllocateObject, leaf_layout, {}, leaf);
+    }
+    // The same with the number before that field, in one write of two fields
+    // (NVR 1.8): the first of them holds no reference.
+    void link_with_number(std::uint32_t container_type, std::uint32_t container, std::uint32_t field, std::uint32_t number) {
+        const auto leaf = object(1);
+        state(nvr::StateOp::WriteField, 0, {slot(9, leaf), constant(2, number)});
+        state(nvr::StateOp::WriteField, field - 1,
+              {slot(container_type, container), constant(2, number), slot(9, leaf)});
+        state(nvr::StateOp::AllocateObject, 1, {}, leaf);
+    }
+    // A container with every field set; `hidden` gets the unmarked leaf.
+    std::uint32_t container(std::uint32_t layout, std::uint32_t hidden = nvr::absent) {
+        const auto type = 8 + layout;
+        const auto index = object(layout);
+        state(nvr::StateOp::WriteField, 0, {slot(type, index), constant(2, 1)});
+        link(type, index, 1, 2, hidden == 1 ? 2 : 1);
+        if (layout == 5) {
+            state(nvr::StateOp::WriteField, 2, {slot(type, index), constant(2, 1)});
+            link(type, index, 3, 3, hidden == 3 ? 2 : 1);
+        }
+        return index;
+    }
+    // Returns the number of the leaf in a field.
+    void return_leaf(std::uint32_t container_type, std::uint32_t container, std::uint32_t field) {
+        const auto leaf = add_slot(9);
+        const auto number = add_slot(2);
+        state(nvr::StateOp::ReadField, field, {slot(container_type, container)}, leaf);
+        state(nvr::StateOp::ReadField, 0, {slot(9, leaf)}, number);
+        function.blocks.push_back(return_block(slot(2, number)));
+    }
+};
+
+FunctionBuilder root_builder() {
+    FunctionBuilder root;
+    root.function.parameter_count = 1;
+    root.function.result_type = 2;
+    root.function.frame_types = {4};
+    return root;
+}
+
+struct SubclassRun {
+    nvm::RunResult result;
+    nvm::SchedulerMetricsSnapshot metrics;
+};
+
+SubclassRun run_subclass_image(const nvr::Image& image, nvm::SchedulerMode mode, std::uint64_t cells = 0) {
+    StandardHostFixture host;
+    nvm::SchedulerMetrics metrics(2);
+    nvm::RunLimits limits;
+    limits.scheduler_mode = mode;
+    limits.parallel_config.workers = 2;
+    limits.max_steps = 100'000;
+    if (cells != 0) limits.max_heap_cells = cells;
+    limits.scheduler_metrics = &metrics;
+    auto result = nvm::run(image, host.bind(image), {}, limits);
+    return {std::move(result), metrics.snapshot()};
+}
+
+void check_subclass_result(const nvr::Image& unchecked, std::int32_t expected, const std::string& what) {
+    const auto image = validate_roundtrip(unchecked);
+    check_result(run_subclass_image(image, nvm::SchedulerMode::Reference).result, expected,
+                 ("reference: " + what).c_str());
+    check_result(run_subclass_image(image, nvm::SchedulerMode::Parallel).result, expected,
+                 ("parallel: " + what).c_str());
+}
+
+// Hands a container over and returns the number of the leaf in a field, as
+// the receiver sees it. Sets the block of the hand-over.
+nvr::Image subclass_transfer_image(nvr::SchedulerOp op, std::uint32_t layout, std::uint32_t field, bool forbidden,
+                                   std::uint32_t& place) {
+    auto image = subclass_image();
+    const auto type = 8 + layout;
+    auto root = root_builder();
+    const auto given = root.container(layout, forbidden ? field : nvr::absent);
+    if (op == nvr::SchedulerOp::Spawn) {
+        const auto child = root.add_slot(6);
+        const auto number = root.add_slot(2);
+        root.sched(nvr::SchedulerOp::ScopeEnter, 0, {});
+        place = root.next() - 1;
+        root.sched(op, 1, {slot(type, given)}, child);
+        root.sched(nvr::SchedulerOp::Join, 0, {slot(6, child)}, number);
+        root.sched(nvr::SchedulerOp::ScopeExit, 0, {});
+        root.function.blocks.push_back(return_block(slot(2, number)));
+    } else if (op == nvr::SchedulerOp::ParallelStart) {
+        image.types.push_back({nvr::TypeKind::List, 0, 6});
+        image.types.push_back({nvr::TypeKind::Array, 0, 2});
+        const auto item = root.add_slot(6);
+        const auto items = root.add_slot(14);
+        const auto results = root.add_slot(15);
+        const auto number = root.add_slot(2);
+        place = root.next() - 1;
+        root.sched(op, 1, {slot(type, given), constant(7, 6), constant(7, 6)}, item);
+        root.state(nvr::StateOp::AllocateCollection, 14, {slot(6, item)}, items);
+        root.sched(nvr::SchedulerOp::ParallelFinish, 0, {slot(14, items)}, results);
+        root.state(nvr::StateOp::ReadElement, 0, {slot(15, results), constant(6, 8)}, number);
+        root.function.blocks.push_back(return_block(slot(2, number)));
+    } else {
+        const auto channel = root.add_slot(8);
+        const auto outcome = root.add_slot(5);
+        const auto arm = root.add_slot(6);
+        const auto received = root.add_slot(type);
+        root.state(nvr::StateOp::AllocateObject, 0, {}, channel);
+        root.sched(nvr::SchedulerOp::ChannelOpen, type, {slot(8, channel), constant(7, 5)});
+        place = root.next() - 1;
+        if (op == nvr::SchedulerOp::Select) {
+            root.sched(op, 0, {constant(5, 7), slot(8, channel), slot(type, given)}, arm);
+        } else {
+            root.sched(op, 0, {slot(8, channel), slot(type, given)}, outcome);
+        }
+        root.sched(nvr::SchedulerOp::ChannelReceive, 0, {slot(8, channel)}, outcome);
+        root.sched(nvr::SchedulerOp::Take, 0, {}, received);
+        root.return_leaf(type, received, field);
+    }
+    image.functions.push_back(std::move(root.function));
+    FunctionBuilder reader;
+    reader.function.parameter_count = 1;
+    reader.function.result_type = 2;
+    reader.function.frame_types = {type};
+    reader.return_leaf(type, 0, field);
+    image.functions.push_back(std::move(reader.function));
+    return image;
+}
+
+void test_scheduler_subclass_fields() {
+    // Middle has a reference in field 1, deep in the fields 1 and 3.
+    constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 3> references{{{4, 1}, {5, 1}, {5, 3}}};
+    for (const auto& [layout, field] : references) {
+        const auto type = 8 + layout;
+        const auto expected = field == 1 ? 21 : 22;
+        const auto name = "layout " + std::to_string(layout) + " field " + std::to_string(field);
+
+        // A collection keeps what only the field reaches.
+        {
+            auto image = subclass_image();
+            auto root = root_builder();
+            const auto container = root.container(layout);
+            const auto trash = root.add_slot(13);
+            for (int i = 0; i < 64; ++i) root.state(nvr::StateOp::AllocateObject, 5, {}, trash);
+            root.return_leaf(type, container, field);
+            image.functions.push_back(std::move(root.function));
+            const auto valid = validate_roundtrip(image);
+            const auto run = run_subclass_image(valid, nvm::SchedulerMode::Parallel, 96);
+            check(run.metrics.gc_collections > 0, "the collection test must collect");
+            check_result(run.result, expected, ("an object survives a collection: " + name).c_str());
+            check_result(run_subclass_image(valid, nvm::SchedulerMode::Reference, 96).result, expected,
+                         ("reference collection: " + name).c_str());
+        }
+
+        // A task writes a new object into a container that it was given,
+        // alone or with the field before it.
+        for (const bool together : {false, true}) {
+            auto image = subclass_image();
+            auto root = root_builder();
+            const auto container = root.object(layout);
+            const auto child = root.add_slot(6);
+            const auto done = root.add_slot(2);
+            root.sched(nvr::SchedulerOp::ScopeEnter, 0, {});
+            root.sched(nvr::SchedulerOp::Spawn, 1, {slot(type, container)}, child);
+            root.sched(nvr::SchedulerOp::Join, 0, {slot(6, child)}, done);
+            root.sched(nvr::SchedulerOp::ScopeExit, 0, {});
+            root.return_leaf(type, container, field);
+            image.functions.push_back(std::move(root.function));
+            FunctionBuilder writer;
+            writer.function.parameter_count = 1;
+            writer.function.result_type = 2;
+            writer.function.frame_types = {type};
+            // Only images before class hooks were removed write several fields at once.
+            if (together) image.minor_version = nvr::hooks_minor_version;
+            if (together) writer.link_with_number(type, 0, field, 4);
+            else writer.link(type, 0, field, 4);
+            writer.function.blocks.push_back(return_block(constant(2, 0)));
+            image.functions.push_back(std::move(writer.function));
+            check_subclass_result(image, 23, (together ? "a write of two fields outlives its task: "
+                                                       : "a field write outlives its task: ") + name);
+        }
+
+        // A task returns a container that it built.
+        {
+            auto image = subclass_image();
+            auto root = root_builder();
+            const auto child = root.add_slot(6);
+            const auto container = root.add_slot(type);
+            root.sched(nvr::SchedulerOp::ScopeEnter, 0, {});
+            root.sched(nvr::SchedulerOp::Spawn, 1, {}, child);
+            root.sched(nvr::SchedulerOp::Join, 0, {slot(6, child)}, container);
+            root.sched(nvr::SchedulerOp::ScopeExit, 0, {});
+            root.return_leaf(type, container, field);
+            image.functions.push_back(std::move(root.function));
+            FunctionBuilder maker;
+            maker.function.result_type = type;
+            const auto made = maker.container(layout);
+            maker.function.blocks.push_back(return_block(slot(type, made)));
+            image.functions.push_back(std::move(maker.function));
+            check_subclass_result(image, expected, "a result outlives its task: " + name);
+        }
+
+        for (const auto op : {nvr::SchedulerOp::Spawn, nvr::SchedulerOp::ChannelSend, nvr::SchedulerOp::ChannelTrySend,
+                              nvr::SchedulerOp::Select, nvr::SchedulerOp::ParallelStart}) {
+            const auto what = std::string(nvr::scheduler_op_names[static_cast<std::size_t>(op)]) + ", " + name;
+            std::uint32_t place = 0;
+            check_subclass_result(subclass_transfer_image(op, layout, field, false, place), expected,
+                                  "allowed: " + what);
+
+            const auto image = validate_roundtrip(subclass_transfer_image(op, layout, field, true, place));
+            const auto reference = run_subclass_image(image, nvm::SchedulerMode::Reference).result;
+            const auto parallel = run_subclass_image(image, nvm::SchedulerMode::Parallel).result;
+            check(!reference.completed && reference.trap.kind == nvm::TrapKind::InvalidTaskOperation,
+                  ("reference, forbidden: " + what + ": " + reference.trap.detail).c_str());
+            // The engines word this trap differently, and the reference
+            // engine names the block after a send; the parallel engine names
+            // the block of the operation.
+            const std::string_view text = op == nvr::SchedulerOp::ParallelStart
+                ? "a value that enters or leaves a parallel item is not transferable"
+                : "object layout 2 is not transferable";
+            check(!parallel.completed && parallel.trap.kind == reference.trap.kind && parallel.trap.function == 0 &&
+                      parallel.trap.block == place && parallel.trap.detail == text,
+                  ("parallel, forbidden: " + what + ": " + std::to_string(static_cast<int>(parallel.trap.kind)) +
+                   " at " + std::to_string(parallel.trap.function) + ":" + std::to_string(parallel.trap.block) + " " +
+                   parallel.trap.detail).c_str());
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1685,7 +1965,8 @@ int main() {
         run_step("13. limits_budget_and_invalid_options", test_scheduler_limits_budget_and_invalid_options);
         run_step("14. trace_v5_record_replay_and_diagnostics", test_trace_v5_record_replay_and_diagnostics);
         run_step("15. track_b_fs_pool", test_track_b_fs_pool);
-        std::cout << "neura_parallel_scheduler_tests: all 15 test groups passed\n";
+        run_step("16. subclass_fields", test_scheduler_subclass_fields);
+        std::cout << "neura_parallel_scheduler_tests: all 16 test groups passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "neura_parallel_scheduler_tests FAILED: " << error.what() << '\n';

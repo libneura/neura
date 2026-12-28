@@ -167,13 +167,13 @@ export let BFloat16 = module implements Additive<bfloat16>, Multiplicative<bfloa
     /// even. Other digit counts trap.
     .[Pure, ThreadSafe]
     export let to_fixed = func(v: bfloat16, digits: int) -> string =>
-        float_text.to_fixed(v.to_bits() as uint64, 7, 8, digits);
+        float_text.to_fixed((v as float64).to_bits(), digits);
 
     /// @brief `d.ddd` with `digits` fraction digits (0 through 100), `e`, and the decimal exponent; correctly
     /// rounded, ties to even.
     .[Pure, ThreadSafe]
     export let to_exponential = func(v: bfloat16, digits: int) -> string =>
-        float_text.to_exponential(v.to_bits() as uint64, 7, 8, digits);
+        float_text.to_exponential((v as float64).to_bits(), digits);
 
     /// @brief The grammar of section 7.5, converted exactly and rounded once, ties to even. Too large becomes
     /// an infinity and too small a signed zero.

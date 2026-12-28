@@ -36,6 +36,11 @@ def compare(image, args, options=(), trap=None):
     return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
 
 
+def address_sanitizer():
+    programs = (NEURA, NEURA.with_name("neura-run" + NEURA.suffix))
+    return any(b"__asan_init" in program.read_bytes() for program in programs if program.exists())
+
+
 with tempfile.TemporaryDirectory() as directory:
     def build(name):
         image = Path(directory) / (Path(name).name + ".nvr")
@@ -99,3 +104,26 @@ with tempfile.TemporaryDirectory() as directory:
     compare(image, ["utf8", "1200"])
     for cells in (304, 307, 308, 309, 311, 312, 400, 4095, 4096):
         compare(image, ["utf8", "1200"], ["--max-heap-cells", str(cells)])
+
+    # Storage regions in native code: every way they are entered, made and
+    # released, then a trap with some open, and each limit in the middle.
+    image = build("region-paths")
+    for depth in ("8", "9", "60"):
+        steps = compare(image, ["100", depth, "-1"])
+    compare(image, ["100", "9", "99"], trap=b"bounds")
+    for limit in range(steps // 2, steps // 2 + 80, 11):
+        compare(image, ["100", "60", "-1"], ["--max-steps", str(limit)])
+    for cells in (3, 4, 9, 20, 38, 39, 182, 183):
+        compare(image, ["100", "60", "-1"], ["--max-stack-cells", str(cells)])
+    for frames in (14, 61, 62):
+        compare(image, ["100", "60", "-1"], ["--max-frames", str(frames)])
+    if "--check-paths" in sys.argv:
+        compare(image, ["3000", "9", "-1"])
+        stats = run(image, ["3000", "9", "-1"], 2, ["--tier-stats"])[2]
+        made = int(re.search(rb"region operations (\d+)", stats)[1])
+        # About sixty operations a turn, less those before the code is
+        # native. An AddressSanitizer build has no native allocation
+        # (Heap::native_allocation) and none of them. The program file says
+        # which it is, not the heap: a heap that lost it by mistake fails.
+        if made if address_sanitizer() else made < 50000:
+            raise AssertionError(("region-paths", "region operations in native code", stats))

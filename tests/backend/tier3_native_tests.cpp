@@ -791,6 +791,7 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     check(reference.result.completed, "tier 0 completes");
+    std::size_t refused = 0;
     for (const bool soon : {false, true}) {
         const std::string label = soon ? "soon" : "late";
         // The wait before a replacement grows with native_after. Both are
@@ -813,7 +814,9 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
         }
         std::size_t replaced = 0;
         std::size_t waiting = 0;
+        std::vector<const t3::Program*> seen;
         visit([&](const t3::Program& code) {
+            seen.push_back(&code);
             for (std::size_t e = 0; e < code.entry_code.size(); ++e) {
                 const auto& slot = code.lazy_entries[e];
                 const auto* better = slot.replacement.load();
@@ -830,7 +833,23 @@ NEURA_TEST(tier3, a_loop_without_a_preflight_is_replaced_once_its_code_has_run_f
         });
         check(soon ? replaced > 0 : replaced == 0, label + ": replaced only after a long run");
         check(soon || waiting > 0, label + ": an entry waits in its generic code");
+        if (soon) continue;
+        // A replacement that is estimated to cost as much as the generic code
+        // is dropped. Asking the cache for its programs again could form them
+        // again, without the entries.
+        for (const auto* code : seen) {
+            for (std::uint32_t e = 0; e < code->entry_code.size(); ++e) {
+                auto& slot = code->lazy_entries[e];
+                if (!slot.waiting || !slot.candidate) continue;
+                slot.generic_cost = jit::native::generate(slot.candidate->ir, false).code.cost;
+                std::uint64_t bytes = 0;
+                check(code->replace_entry(e, bytes) == nullptr && slot.replacement == nullptr && bytes == 0,
+                      "a replacement that costs the same is not taken");
+                ++refused;
+            }
+        }
     }
+    check(refused > 0, "a replacement was refused for its cost");
 }
 
 // The graphs that wait hold no more than the cache's limit, give back what

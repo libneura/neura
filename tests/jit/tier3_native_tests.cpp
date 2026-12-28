@@ -2765,11 +2765,12 @@ NEURA_TEST(jit, tier_3_puts_a_way_out_of_two_loops_behind_both) {
         const auto zero = b.value(0, t3::Op::Const, 64, 0);
         const auto one = b.value(0, t3::Op::Const, 64, 1);
         const auto fifty = b.value(0, t3::Op::Const, 64, 50);
-        const auto sixty = b.value(0, t3::Op::Const, 64, 60);
         b.jump(0);
         const auto o = b.phi(1, {zero, t3::none});
         b.branch(1, b.lift(1, Opcode::Equal, 1, o, n));
         const auto i = b.phi(2, {zero, t3::none});
+        // A constant of the loop is no value it carries out.
+        const auto sixty = b.value(2, t3::Op::Const, 64, 60);
         b.branch(2, b.lift(2, Opcode::Equal, 1, i, m));
         const auto next = b.lift(3, Opcode::AddWrapping, 64, i, one);
         b.set_input(i, 1, next);

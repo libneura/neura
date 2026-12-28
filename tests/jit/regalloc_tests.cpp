@@ -587,6 +587,46 @@ void state_only_phis_take_registers_left_over_test(RegClass cls) {
     expect(exit_stores == kState, name + "the exit stores each value once, not " + std::to_string(exit_stores) + " values");
 }
 
+// Phis that only the state at the loop's head and the exit read, with values
+// for the next turn that the body computes once the phis are dead. The head's
+// own temporaries are dead then, too, so the body can use their registers,
+// which the phis cannot have. Each phi and its next value still share one:
+// the back edge moves nothing.
+void state_only_phis_share_the_register_of_their_next_value_test(RegClass cls) {
+    Builder b;
+    const auto entry = b.block(), header = b.block(1), body = b.block(1), exit = b.block();
+    b.edge(entry, header);
+    b.edge(header, body);
+    b.edge(header, exit);
+    b.edge(body, header);
+    constexpr std::size_t kState = 3;
+    std::vector<VReg> initial, phis, next;
+    std::vector<Operand> states;
+    for (std::size_t i = 0; i < kState; ++i) {
+        initial.push_back(b.value(cls));
+        phis.push_back(b.value(cls, static_cast<std::int32_t>(i)));
+        next.push_back(b.value(cls));
+        b.inst(entry, {reg(initial[i])}, {});
+        states.push_back(any(phis[i]));
+    }
+    const auto n0 = b.gpr(), n = b.gpr(), n1 = b.gpr();
+    b.inst(entry, {reg(n0)}, {});
+    for (std::size_t i = 0; i < kState; ++i) b.phi(header, phis[i], {initial[i], next[i]});
+    b.phi(header, n, {n0, n1});
+    const auto t0 = b.value(cls), t1 = b.value(cls);
+    b.inst(header, {reg(t0)}, {reg(n)});
+    b.inst(header, {reg(t1)}, {reg(n)});
+    b.inst(header, {}, {reg(t0), reg(t1)}, states);
+    for (std::size_t i = 0; i < kState; ++i) b.inst(body, {reg(next[i])}, {reg(n)});
+    b.inst(body, {reg(n1)}, {reg(n)});
+    b.inst(exit, {}, states);
+    const std::string name = cls == RegClass::Gpr ? "shared with the next value, gpr: " : "shared with the next value, xmm: ";
+    const auto a = verified(b.f, name + "allocation");
+    if (a.blocks.size() != 4) return;
+    const auto moves = a.blocks[body].edges[0].size();
+    expect(moves == 0, name + "the back edge has " + std::to_string(moves) + " moves");
+}
+
 // Values that a loop with a call keeps in memory, each redefined on one side
 // of a branch and passed on by the other: the merge's phi, the loop's phi and
 // their inputs never live at once, so they share a native slot and neither
@@ -2482,6 +2522,8 @@ int main(int argc, char** argv) {
     phis_leave_the_loop_registers_for_arithmetic_test(true);
     phis_in_memory_share_a_slot_test(RegClass::Gpr);
     phis_in_memory_share_a_slot_test(RegClass::Xmm);
+    state_only_phis_share_the_register_of_their_next_value_test(RegClass::Gpr);
+    state_only_phis_share_the_register_of_their_next_value_test(RegClass::Xmm);
     state_only_phis_take_registers_left_over_test(RegClass::Gpr);
     state_only_phis_take_registers_left_over_test(RegClass::Xmm);
     cycle_test(RegClass::Gpr, 2);

@@ -38,7 +38,7 @@ let HashTableTests = module (
         last first = core.claim(5, First);
         core.enter(Second);
         core.enter(Third);
-        core.reindex(8);
+        core.reindex(8, true);
         core.validate();
         test.assert_equal_int32(3, core.count);
         test.assert_equal_int32(first, core.index[5]);
@@ -52,7 +52,7 @@ let HashTableTests = module (
         last core = hash_core.create();
         last first = core.claim(5, First);
         core.enter(Second);
-        core.reindex(16);
+        core.reindex(16, true);
         core.validate();
         test.assert_equal_int32(first, core.index[5]);
         test.assert_equal_int32(1, core.index[13]);
@@ -64,7 +64,7 @@ let HashTableTests = module (
         core.claim(6, 6);
         core.release(0);
         test.assert_equal_int32(Tombstone, core.index[5]);
-        core.rebuild(core.live_entries(), 8);
+        core.rebuild(core.live_entries(), 8, true);
         core.validate();
         test.assert_equal_int32(Empty, core.index[5]);
         test.assert_equal_int32(0, core.index[6]);
@@ -75,9 +75,9 @@ let HashTableTests = module (
     export let test_a_replaced_index_is_discarded = func() -> void {
         last core = hash_core.with_capacity(16);
         last before = core.index;
-        core.reset();
+        core.reset(true);
         last between = core.index;
-        core.reindex(64);
+        core.reindex(64, true);
         test.assert_equal_int32(32, before.length);
         test.assert_equal_int32(32, between.length);
         for (let slot in 0 .. 32) {
@@ -88,5 +88,23 @@ let HashTableTests = module (
             test.assert_equal_int32(Empty, core.index[slot]);
         }
         core.validate();
+    };
+
+    // Without a search the same index serves again, with nothing left in it.
+    export let test_an_index_is_filled_again = func() -> void {
+        last core = hash_core.create();
+        core.claim(5, First);
+        core.claim(6, 6);
+        core.release(0);
+        last before = core.index;
+        core.rebuild(core.live_entries(), 8, false);
+        core.validate();
+        test.assert_equal_int32(Empty, core.index[5]);
+        test.assert_equal_int32(0, core.index[6]);
+        test.assert_equal_int32(0, before[6]);
+        core.reindex(16, false);
+        core.validate();
+        test.assert_equal_int32(16, core.index.length);
+        test.assert_equal_int32(8, before.length);
     };
 );

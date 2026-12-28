@@ -12,9 +12,10 @@ import Std.Collections.Lists as lists;
 /// Owner protocol:
 /// - Lookup: start at the home slot, the low bits of the hash, so consecutive
 ///   integers never share a home slot. When that slot does not end the
-///   search, mix the hash: two products and three shifts spread every bit
+///   search, look at its neighbour, home ^ 1. When that does not end it
+///   either, mix the hash: two products and three shifts spread every bit
 ///   over all others, and different hashes stay different. Go on at the low
-///   bits of the mixed hash, and from there in steps of (mixed >> 17) | 1
+///   bits of the mixed hash, and from there in steps of (mixed >> 17) | 3
 ///   slots, wrapping at the end. The step is odd and the table's size a
 ///   power of two, so the walk reaches every slot. The mixing is fixed and
 ///   gives no protection against chosen keys. The owners' lookups write
@@ -196,24 +197,37 @@ export let HashCore = module (
         /// @brief Rebuilds the dense lists and the index from `order` (from
         /// live_entries) for a table of `table_size` slots, by probing from
         /// each cached hash for the first Empty slot.
-        export let rebuild = func(order: List<int>, table_size: int) {
+        export let rebuild = func(order: List<int>, table_size: int, searched: bool) {
             hashes = reordered_hashes(hashes, order);
             live = lists.filled<bool>(order.length, true);
-            reindex(table_size);
+            reindex(table_size, searched);
         };
 
         /// @brief Rebuilds only the index when every dense entry is live.
-        export let reindex = func(table_size: int) {
-            discard(index);
-            index = filled_index(hashes, table_size);
+        /// `searched` tells that a search may be under way, in a key
+        /// comparison written by the program: the old index is then
+        /// Discarded. Otherwise it is filled again when its size stays.
+        export let reindex = func(table_size: int, searched: bool) {
+            last replaced = index;
+            if (!searched && table_size == replaced.length) {
+                refill(replaced, Empty);
+            } else {
+                index = lists.filled<int>(table_size, Empty);
+                if (searched) {
+                    refill(replaced, Discarded);
+                }
+            }
+            enter_all(index, hashes);
             mask = table_size - 1;
             tombstones = 0;
             modifications += 1;
         };
 
-        /// @brief Empties the core at its initial table size.
-        export let reset = func {
-            discard(index);
+        /// @brief Empties the core at its initial table size. `searched` as for reindex.
+        export let reset = func(searched: bool) {
+            if (searched) {
+                refill(index, Discarded);
+            }
             index = lists.filled<int>(initial_size, Empty);
             hashes = new;
             live = new;
@@ -278,14 +292,18 @@ export let HashCore = module (
                         if (index[probe] == Empty) {
                             trap_with_message("invalid state: hash table probe chain");
                         }
-                        if (step == 0) {
+                        if (step > 1) {
+                            probe = (probe + step) & mask;
+                        } else if (step == 0) {
+                            // The neighbour lies in the same cache line.
+                            step = 1;
+                            probe = probe ^ 1;
+                        } else {
                             last first = ((((hashes[held] ^ (hashes[held] >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
                             last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
                             last mixed = second ^ (second >> 16);
-                            step = ((mixed >> 17) | 1) as int;
+                            step = ((mixed >> 17) | 3) as int;
                             probe = (mixed & (mask as uint32)) as int;
-                        } else {
-                            probe = (probe + step) & mask;
                         }
                     }
                 }
@@ -322,25 +340,29 @@ export let HashCore = module (
         let slot = (hash & (mask as uint32)) as int;
         let step = 0;
         while (slots[slot] != entry) {
-            if (step == 0) {
+            if (step > 1) {
+                slot = (slot + step) & mask;
+            } else if (step == 0) {
+                // The neighbour lies in the same cache line.
+                step = 1;
+                slot = slot ^ 1;
+            } else {
                 last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
                 last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
                 last mixed = second ^ (second >> 16);
-                step = ((mixed >> 17) | 1) as int;
+                step = ((mixed >> 17) | 3) as int;
                 slot = (mixed & (mask as uint32)) as int;
-            } else {
-                slot = (slot + step) & mask;
             }
         }
         return slot;
     };
 
-    /// @brief Makes every slot of a replaced index Discarded.
-    let discard = func(slots: List<int>) {
+    /// @brief Gives every slot of an index the same value.
+    export let refill = func(slots: List<int>, value: int) {
         last size = slots.length;
         let slot = 0;
         while (slot < size) {
-            slots[slot] = Discarded;
+            slots[slot] = value;
             slot += 1;
         }
     };
@@ -366,30 +388,32 @@ export let HashCore = module (
         return result;
     };
 
-    /// @brief Enters every cached hash into a fresh index, each at the first Empty slot on its walk.
-    let filled_index = func(entry_hashes: List<uint32>, size: int) -> List<int> {
-        last slots = lists.filled<int>(size, Empty);
+    /// @brief Enters every cached hash into an empty index, each at the first Empty slot on its walk.
+    let enter_all = func(slots: List<int>, entry_hashes: List<uint32>) {
         last count = entry_hashes.length;
-        last mask = size - 1;
+        last mask = slots.length - 1;
         let entry = 0;
         while (entry < count) {
             last hash = entry_hashes[entry];
             let slot = (hash & (mask as uint32)) as int;
             let step = 0;
             while (slots[slot] >= 0) {
-                if (step == 0) {
+                if (step > 1) {
+                    slot = (slot + step) & mask;
+                } else if (step == 0) {
+                    // The neighbour lies in the same cache line.
+                    step = 1;
+                    slot = slot ^ 1;
+                } else {
                     last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
                     last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
                     last mixed = second ^ (second >> 16);
-                    step = ((mixed >> 17) | 1) as int;
+                    step = ((mixed >> 17) | 3) as int;
                     slot = (mixed & (mask as uint32)) as int;
-                } else {
-                    slot = (slot + step) & mask;
                 }
             }
             slots[slot] = entry;
             entry += 1;
         }
-        return slots;
     };
 );

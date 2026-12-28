@@ -7,6 +7,7 @@
 #include "nvr/format.hpp"
 #include "nvr/image.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -466,6 +467,16 @@ public:
     // function's blocks get regions. Settled and pending as for region().
     // Only when TierOptions::programs is set.
     RegionResolution program(std::uint32_t function, std::uint64_t arrivals);
+    // The program of a function that has not run often enough for one, for a
+    // caller that is compiled now (`form_open`), and whether it can have one:
+    // each of its blocks is proved or has a hint, so that the program is
+    // whole, and there are at most `max_open_blocks`. Tried once. The
+    // function stays open until its own code is compiled: callers that kept
+    // a call of it are compiled again then, as they are when a function
+    // settles by running.
+    static constexpr std::size_t max_open_blocks = 32;
+    bool can_form_open(std::uint32_t function);
+    const tier2::Region* form_open(std::uint32_t function);
     bool programs() const { return options_.programs == TierOptions::Programs::On; }
     // The program of `function` once it will not be formed again; null
     // before that, and for a function that has none. Takes no lock.
@@ -660,7 +671,33 @@ private:
         // Deferred proofs: settled_proofs_ of the function when this
         // program was formed.
         std::uint64_t formed_after = 0;
+        // Formed by form_open, and the function's own code was not compiled
+        // since; and whether form_open was tried.
+        bool open = false;
+        bool open_tried = false;
+        // The functions whose own code has this one inlined, while it is open.
+        std::vector<std::uint32_t> inlined_in;
     };
+    RegionResolution program(std::uint32_t function, std::uint64_t arrivals, bool open);
+    // The programs that wait for `function`, or for a callee of it, and now
+    // have all they wait for.
+    // Under the mutex.
+    std::vector<std::pair<const tier2::Region*, tier3::Variant>> waiting_callers(std::uint32_t function) const;
+    // Whether the program of `callee` is settled for a call in the body of
+    // `within`, in code of `root`: the callee ran often enough, or the own
+    // code of `within` has it inlined, so that it may never run by itself.
+    // (A call that `root` itself keeps does run it.) Under the mutex.
+    bool settled_for(std::uint32_t callee, std::uint32_t within, std::uint32_t root) const {
+        const auto& found = programs_[callee];
+        return found.state == RegionEntry::State::Settled &&
+               (!found.open || (within != root && std::find(found.inlined_in.begin(), found.inlined_in.end(), within) !=
+                                                      found.inlined_in.end()));
+    }
+    bool nothing_to_wait_for(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending, std::uint32_t root) const {
+        return !pending.empty() && std::all_of(pending.begin(), pending.end(), [&](const auto& call) {
+            return settled_for(call.first, call.second, root);
+        });
+    }
     std::vector<RegionEntry> regions_;
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.

@@ -774,10 +774,11 @@ struct Program {
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 
-    // Unsettled Tier 2 callee programs seen by the first inlining pass.
+    // Calls the first inlining pass left because the callee's Tier 2 program
+    // was not settled: the callee, and the function whose body has the call.
     // Only the cache's publication path reads or writes this metadata,
     // under its mutex. The IR and machine code of both versions stay live.
-    std::vector<std::uint32_t> pending_callees;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
     mutable bool rebuild_attempted = false;
 };
 
@@ -801,12 +802,21 @@ struct DispatchRecord {
 // What the inliner reads from the cache: each function's Tier 2 program and
 // readiness, and the speculation record of a dispatch table (if any).
 struct InlineSource {
+    // Not settled with a region: an open callee, whose program was formed for
+    // a caller before the callee had run often enough for one.
     struct CalleeProgram {
         const tier2::Region* region = nullptr;
         bool settled = true;
     };
 
-    std::function<CalleeProgram(std::uint32_t function)> program;
+    // The program of `function` for a call in the body of `within`.
+    std::function<CalleeProgram(std::uint32_t function, std::uint32_t within)> program;
+    // The inlining left a call in the body of `within` of a callee that is
+    // not settled.
+    std::function<void(std::uint32_t function, std::uint32_t within)> left;
+    // Whether an open callee can have a program now, and that program.
+    std::function<bool(std::uint32_t function)> can_form;
+    std::function<const tier2::Region*(std::uint32_t function)> form;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
     std::map<std::string, std::uint64_t>& refusals;
 };

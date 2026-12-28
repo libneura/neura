@@ -948,8 +948,17 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         check(cache.statistics().jit_failures.empty(), mode + ": every program has machine code");
         if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
         auto runs = append_runs(image, cache);
+        // By themselves: with inlining they may have code only in their callers.
+        auto options = heap_options();
+        options.native_inlining = false;
+        nvm::TierCache apart(image, options);
+        for (const auto* kind : {"widths", "lists"}) same_as_tier_0(image, apart, mode + ", not inlined: " + kind, {kind, "12"});
+        auto runs_apart = append_runs(image, apart);
         for (const auto* name : {"two", "four", "pair16", "pair32", "pair64", "turns"}) {
-            check(runs[name] > 0, std::string(name) + " appends in a run");
+            check(runs_apart[name] > 0, std::string(name) + " appends in a run");
+        }
+        for (const auto* name : {"widths", "lists"}) {
+            check(runs[name] > runs_apart[name], std::string(name) + " has the runs of what it inlines");
         }
         // Small runs have it only as code of its caller.
         check(runs["many"] + runs["long"] >= 2, "nineteen appends are two runs");

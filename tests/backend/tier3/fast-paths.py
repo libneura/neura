@@ -153,6 +153,21 @@ with tempfile.TemporaryDirectory() as directory:
             if b"append room " not in dump:
                 raise AssertionError((args, gc, "append room"))
 
+    # Filtering with a scalar field update, then appending from a
+    # snapshot of the same list's length. Growth can relocate its data.
+    image = build("append-references")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        args = ["256"]
+        steps = compare(image, args, [gc])
+        compare(image, args, [gc, "--max-steps", str(steps // 2)], trap=b"step limit")
+        compare(image, args, [gc, "--max-heap-cells", "1800"], trap=b"heap limit")
+        if compare(image, args, [gc, "--max-heap-cells", "2100"]) != steps:
+            raise AssertionError((args, gc, "reference append changed steps"))
+        if "--check-paths" in sys.argv:
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+            if b"append room " not in dump:
+                raise AssertionError((args, gc, "reference append room"))
+
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.
     image = build("guard-facts")

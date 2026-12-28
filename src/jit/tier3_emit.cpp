@@ -887,9 +887,9 @@ private:
     }
 
     // Allow one append or one whole run, to the same invariant entry,
-    // and otherwise just reads, control and arithmetic. This excludes any
-    // other grow, change of storage, charge against the threshold or call
-    // that could collect and then continue in the middle of the loop.
+    // and otherwise just reads, control, arithmetic and scalar field
+    // writes. None can change list storage, spend the cell allowance
+    // or collect. A single append still logs its reference write.
     std::uint32_t append_site(std::uint32_t head, std::uint32_t back) const {
         const auto& blocks = l_.function.blocks;
         auto first = t3::none;
@@ -909,6 +909,9 @@ private:
                 case Kind::CheckKind: case Kind::CheckInit: case Kind::CheckIndex: case Kind::CheckNotNil:
                 case Kind::LoadLength: case Kind::LoadElement: case Kind::LoadData: case Kind::LoadField:
                 case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather: break;
+                case Kind::StoreField:
+                    if (step.ref_write) return t3::none;
+                    break;
                 case Kind::Append: {
                     auto start = inst.opcode;
                     if (const auto run = run_of_.find(start); run != run_of_.end()) {
@@ -916,7 +919,7 @@ private:
                         const auto [opening, at] = members.front();
                         if (opening < head || members.back().first > back) return t3::none;
                         start = blocks[opening].insts[at].opcode;
-                    } else if (step.arguments > 2 || step.checked || step.ref_write || f_.insts[step.inst].imm != 8) {
+                    } else if (step.arguments > 2 || step.checked || f_.insts[step.inst].imm != 8) {
                         return t3::none;
                     }
                     if (first != t3::none && first != start) return t3::none;

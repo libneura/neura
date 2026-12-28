@@ -352,6 +352,47 @@ NEURA_TEST(heap, a_heap_may_outlive_the_caches_of_its_thread) {
 }
 #endif
 
+// The end of a heap cannot report a failure, so it asks for no memory: not to
+// keep the handle tables of more heaps than the pool holds, either. A heap
+// that grows past its first page without memory says so.
+NEURA_TEST(heap, a_heap_ends_without_asking_for_memory) {
+    std::vector<std::unique_ptr<Heap>> heaps;
+    for (int i = 0; i < 70; ++i) {
+        auto& heap = *heaps.emplace_back(std::make_unique<Heap>());
+        while (heap.last_handle() < 1'000) heap.create_object(0, 2);
+    }
+    {
+        AllocationFault count;
+        for (auto& heap : heaps) heap.reset();
+        check_equal(count.allocations(), std::size_t{0}, "allocations at the end of 70 heaps");
+    }
+    std::size_t failures = 0;
+    for (std::size_t nth = 1;; ++nth) {
+        AllocationFault fault(nth);
+        try {
+            Heap heap;
+            while (heap.last_handle() < 1'000) heap.create_object(0, 2);
+        } catch (const std::bad_alloc&) {
+            ++failures;
+        }
+        if (!fault.fired()) break;
+    }
+    check(failures > 0, "each failed allocation of a growing heap is reported");
+    // Nor does freeing an entry report one: the pages it empties are only
+    // kept for later.
+    Heap emptied;
+    while (emptied.last_handle() < 4'000) emptied.create_object(0, 2);
+    {
+        AllocationFault fault(1);
+        for (std::uint64_t handle = 1; handle <= 4'000; ++handle) emptied.free(handle);
+#ifndef NEURA_HEAP_ADDRESS_SANITIZER // Which keeps no pages.
+        check(fault.fired(), "a list of emptied pages asks for memory");
+#endif
+    }
+    check_equal(emptied.check(), std::string{}, "the heap after it");
+    check(emptied.create_object(0, 2) == 4'001, "which goes on");
+}
+
 NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     // A free that empties a page releases it, and the page list drops its
     // index only later. After a reset the same page is made again: it must

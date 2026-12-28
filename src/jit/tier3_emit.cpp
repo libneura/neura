@@ -3661,7 +3661,9 @@ private:
         slow_path(inst, ia, step, 0, slow, done, &d, t);
         // The call keeps no vector register, and when it makes nothing the slow
         // path reads the arguments and the frame's values again: those that are
-        // in vector registers wait on the stack.
+        // in vector registers wait on the stack. The slow path does not leave
+        // native code before it has made its result, so nothing reads the
+        // frame's values there today; an early exit in it would.
         std::vector<Xmm> waiting;
 #ifdef NEURA_TEST_FRAME_HOOKS
         // For tests: two registers that need not wait do too, before the

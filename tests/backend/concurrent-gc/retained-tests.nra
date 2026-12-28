@@ -30,6 +30,6 @@ let RetainedTests = module (
             head.extra = cursor;
         }
         test.assert_equal_int32(28 * 12288, total);
-        test.assert_true(cursor === head);
+        test.assert_equal_int32(0, cursor.id);
     };
 );

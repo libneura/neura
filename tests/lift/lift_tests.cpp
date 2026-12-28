@@ -2001,6 +2001,12 @@ NEURA_TEST(overflow, rounds_are_shared_only_between_identical_computations) {
     std::vector<lift::Interval> expected;
     for (const auto& v : variants) expected.push_back(alone(v));
     lift::OverflowScratch scratch;
+    // Limits that one of these graphs exceeds: what does not fit is not kept,
+    // and changes neither a proof nor the work it is charged.
+    constexpr std::size_t enumerated = 150;
+    constexpr std::size_t carried = 60;
+    lift::OverflowScratch small(enumerated, carried);
+    std::size_t exceeded = 0;
     std::vector<std::size_t> order(variants.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::mt19937_64 random(0x5ca1ab1e);
@@ -2015,7 +2021,22 @@ NEURA_TEST(overflow, rounds_are_shared_only_between_identical_computations) {
             wires.push_back(add_gadget(graph, variants[order[i]], static_cast<std::uint32_t>(6 * i)));
         }
         graph.outputs = wires;
-        for (auto* lent : {static_cast<lift::OverflowScratch*>(nullptr), &scratch}) {
+        lift::OverflowScratch roomy;
+        (void)lift::prove_no_overflow(graph, true, nullptr, nullptr, nullptr, lift::AdviceUse::none, nullptr, &roomy);
+        if (roomy.kept_words() > carried + 2 * enumerated) ++exceeded;
+        std::array<std::uint64_t, 2> left{};
+        for (const bool shared : {false, true}) {
+            lift::OverflowScratch fresh(enumerated, carried);
+            auto& lent = shared ? small : fresh;
+            left[shared] = std::uint64_t{1} << 40;
+            const auto proof = lift::prove_no_overflow(graph, true, &left[shared], nullptr, nullptr, lift::AdviceUse::none,
+                                                       nullptr, &lent);
+            check(proof.safe, "the gadgets cannot overflow, with little kept");
+            check(lent.kept_words() <= carried + 2 * enumerated, "the kept enumerations stay within their limits");
+        }
+        check(left[0] < std::uint64_t{1} << 40, "the proof was charged its work");
+        check_equal(left[1], left[0], "the work does not depend on what earlier proofs left");
+        for (auto* lent : {static_cast<lift::OverflowScratch*>(nullptr), &scratch, &small}) {
             const auto proof = lift::prove_no_overflow(graph, true, nullptr, nullptr, nullptr, lift::AdviceUse::none,
                                                        nullptr, lent);
             check(proof.safe, "the gadgets cannot overflow");
@@ -2029,6 +2050,7 @@ NEURA_TEST(overflow, rounds_are_shared_only_between_identical_computations) {
             }
         }
     }
+    check(exceeded > 0, "a graph enumerates more than the limits hold");
 }
 
 // ---------------------------------------------------------------------------

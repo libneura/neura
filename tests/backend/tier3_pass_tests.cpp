@@ -560,6 +560,104 @@ NEURA_TEST(tier3, a_remainder_by_a_power_of_two_that_only_zero_tests_read_become
     check_equal(ir.count_of("fold.remainder-test"), std::uint64_t{2}, "the two rewrites are counted");
 }
 
+// 2 * x as x + x and x / 2^k as x * 2^-k: the new op gives the bits of the old
+// one for every kind of x, and other constants keep theirs.
+NEURA_TEST(tier3, a_float_scaled_by_a_power_of_two_keeps_its_bits) {
+    struct Case {
+        Opcode op;
+        std::uint64_t constant;
+        Opcode becomes;
+        bool constant_first = false;
+    };
+    const auto run = [](lift::FloatType format, unsigned width, const std::vector<Case>& cases,
+                        const std::vector<std::uint64_t>& values) {
+        for (const auto& c : cases) {
+            Ir ir(2, width);
+            const auto head = ir.block(1);
+            const auto entry = ir.entry(1, head);
+            const auto constant = ir.konst(head, c.constant);
+            ir.f.insts[constant].type = {width == 64 ? t3::Type::F64 : t3::Type::F32, static_cast<std::uint8_t>(width)};
+            lift::Instruction l;
+            l.op = c.op;
+            l.width = static_cast<std::uint8_t>(width);
+            l.format = format;
+            const auto id = ir.lifted(head, l, c.constant_first ? constant : entry.slot[0],
+                                      c.constant_first ? entry.slot[0] : constant, width);
+            const auto state = ir.state(1, entry.counter, {{1, id}});
+            ir.deopt(head, entry.counter, state);
+            ir.finish();
+            const auto label = "op " + std::to_string(static_cast<int>(c.op)) + " width " + std::to_string(width) + " constant " +
+                               std::to_string(c.constant);
+            const bool changes = c.op != c.becomes;
+            check_equal(d3::simplify_float_scales(ir.f, ir.counts), changes, label + ": whether it changes");
+            ir.expect_valid(label);
+            const auto& now = ir.f.insts[id];
+            check(now.lifted.op == c.becomes, label + ": the op it becomes");
+            const auto operand = [&](unsigned i, std::uint64_t x) {
+                const auto& in = ir.f.insts[now.operands[i]];
+                return in.op == t3::Op::Const ? in.imm : x;
+            };
+            for (const auto x : values) {
+                bool failed = false;
+                const auto before = lift::evaluate(l, c.constant_first ? c.constant : x, c.constant_first ? x : c.constant, failed);
+                const auto after = lift::evaluate(now.lifted, operand(0, x), operand(1, x), failed);
+                check_equal(after, before, label + " of " + std::to_string(x));
+            }
+        }
+    };
+    std::vector<std::uint64_t> wide;
+    std::vector<std::uint64_t> narrow;
+    for (const std::uint64_t sign : {0, 1}) {
+        for (const std::uint64_t exponent : {0, 1, 2, 53, 1021, 1022, 1023, 1024, 2045, 2046, 2047}) {
+            for (const std::uint64_t fraction : {0ULL, 1ULL, 0x8000000000000ULL, 0x5555555555555ULL, 0xFFFFFFFFFFFFFULL}) {
+                wide.push_back(sign << 63 | exponent << 52 | fraction);
+            }
+        }
+        for (const std::uint64_t exponent : {0, 1, 2, 24, 126, 127, 128, 253, 254, 255}) {
+            for (const std::uint64_t fraction : {0, 1, 0x400000, 0x2AAAAA, 0x7FFFFF}) {
+                narrow.push_back(sign << 31 | exponent << 23 | fraction);
+            }
+        }
+    }
+    const auto multiply = Opcode::FloatMultiply;
+    const auto divide = Opcode::FloatDivide;
+    const auto exponent64 = [](std::uint64_t e) { return e << 52; };
+    run(lift::FloatType::Binary64, 64,
+        {
+            {multiply, exponent64(1024), Opcode::FloatAdd},
+            {multiply, exponent64(1024), Opcode::FloatAdd, true},
+            {multiply, exponent64(1025), multiply},
+            {multiply, exponent64(1023), multiply},
+            {multiply, exponent64(3072), multiply},              // -2
+            {multiply, exponent64(1024) | 1, multiply},          // the next after 2
+            {divide, exponent64(1024), multiply},
+            {divide, exponent64(1), multiply},                   // the smallest normal number
+            {divide, exponent64(2045), multiply},                // whose inverse is that
+            {divide, exponent64(2046), divide},                  // whose inverse is subnormal
+            {divide, exponent64(2047), divide},                  // an infinity
+            {divide, 0, divide},
+            {divide, 1ULL << 51, divide},                        // a subnormal power of two
+            {divide, exponent64(3072), divide},
+            {divide, exponent64(1024) | 1ULL << 51, divide},     // 3
+            {divide, exponent64(1024), divide, true},            // 2 / x
+        },
+        wide);
+    const auto exponent32 = [](std::uint64_t e) { return e << 23; };
+    run(lift::FloatType::Binary32, 32,
+        {
+            {multiply, exponent32(128), Opcode::FloatAdd},
+            {multiply, exponent32(128), Opcode::FloatAdd, true},
+            {multiply, exponent32(384), multiply},
+            {divide, exponent32(130), multiply},
+            {divide, exponent32(253), multiply},
+            {divide, exponent32(254), divide},
+            {divide, exponent32(255), divide},
+            {divide, 0, divide},
+            {divide, exponent32(128) | 1ULL << 22, divide},
+        },
+        narrow);
+}
+
 NEURA_TEST(tier3, an_op_with_the_constant_that_changes_nothing_is_its_operand) {
     struct Case {
         Opcode op;

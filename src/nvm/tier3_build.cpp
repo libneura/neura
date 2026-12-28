@@ -2938,7 +2938,7 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
 #if defined(__clang__)
 [[clang::no_sanitize("function")]]
 #endif
-void Program::enter(Context& context, const std::uint8_t* address) const {
+void Program::enter(Context& context, const std::uint8_t* address, std::uint64_t stack_floor) const {
     using Trampoline = void (*)(Context*, const void*);
     const auto* base = machine->address();
     const auto trampoline_code = reinterpret_cast<Trampoline>(const_cast<std::uint8_t*>(base + trampoline));
@@ -2960,7 +2960,7 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     };
 #endif
     context.probe_failed = 0;
-    context.stack_floor = util::stack_bounds::chain_floor();
+    context.stack_floor = stack_floor;
     // (This frame is above the trampoline's.)
     const auto room = call_room(context.max_frames, context.frames ? context.frames->size : 0);
     context.call_floor = std::max<std::uint64_t>(context.stack_floor, util::stack_bounds::here() - room);
@@ -3023,16 +3023,16 @@ std::uint64_t TierCache::count_native(std::uint32_t program_id) {
     return native_arrivals_[program_id].fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
-void TierCache::credit_native(std::uint32_t program_id, std::uint64_t lost) {
+void TierCache::credit_native(std::uint32_t program_id, std::uint64_t arrivals) {
     if (program_id >= native_capacity_) return;
     const std::uint64_t after = options_.native_after;
     const std::uint64_t period = std::max<std::uint64_t>(1, after / 8);
-    auto& arrivals = native_arrivals_[program_id];
-    const auto now = arrivals.load(std::memory_order_relaxed);
+    auto& count = native_arrivals_[program_id];
+    const auto now = count.load(std::memory_order_relaxed);
     // The count before the next one native_ready looks at: a sum past it
     // would be looked at a period later.
     const auto next = (now < after ? after : now + period - (now - after) % period) - 1;
-    if (next > now) arrivals.fetch_add(std::min(lost, next - now), std::memory_order_relaxed);
+    if (next > now) count.fetch_add(std::min(arrivals, next - now), std::memory_order_relaxed);
 }
 
 bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrivals) {

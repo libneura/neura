@@ -274,6 +274,10 @@ void RequestStack::suspend() noexcept { Switch::out(*this, false); }
 // leaves a whole page untouched can hide from this: its memory then stays
 // until a later call is seen.) Reading a page that was never written takes no
 // memory of its own.
+//
+// The price: a request that went deep pays for giving the memory back and for
+// taking it again, page by page, when the next one goes as deep. Idle stacks
+// stay small for it.
 NEURA_NOT_SANITIZED void RequestStack::trim() noexcept {
     const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
     if (size_ - guard_ < kept_bytes + page || kept_bytes % page != 0) return;

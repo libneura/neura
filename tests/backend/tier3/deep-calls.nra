@@ -122,6 +122,17 @@ let DeepCalls = module:program.Entry (
         return small_8(y, a) + nested(0, y) & 1048575;
     };
 
+    // No argument and nothing kept over the call: the smallest activation.
+    let remaining: int32 = 0;
+
+    let bare = func -> int64 {
+        if (remaining == 0) {
+            return 0;
+        }
+        remaining = remaining - 1;
+        return bare() + 1;
+    };
+
     // Called by the innermost call of `ended` and nowhere else.
     let ending = func(by: int64, more: bool) -> int64 {
         if (more) {
@@ -216,6 +227,9 @@ let DeepCalls = module:program.Entry (
                 total = total + wide(depth, i as int64);
             } else if (kind == "read") {
                 total = total + accumulate(depth, i as int64);
+            } else if (kind == "bare") {
+                remaining = depth;
+                total = total + bare();
             } else if (kind == "nested") {
                 total = total + nested(depth, i as int64);
             } else if (kind == "ended") {

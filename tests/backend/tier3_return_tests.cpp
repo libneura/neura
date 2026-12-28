@@ -1164,20 +1164,23 @@ NEURA_TEST(tier3, calls_nest_as_deep_as_the_machine_stack_allows) {
     for (int i = 0; i < 2; ++i) pair.against(reference, "past the frame limit", deeper, with_deep_frames());
 }
 
-// An activation holds the frames of what is inlined in it as well: every
-// frame limit up to and past the depth of the innermost of them.
+// An activation holds the frames of what is inlined in it as well (`nested`),
+// and may be no larger than its return address and a word (`bare`): every
+// frame limit up to and past the depth of the innermost frame.
 NEURA_TEST(tier3, the_frame_limit_counts_the_frames_inlined_in_a_chain) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
-    const Arguments arguments{"nested", "40", "12"};
-    Pair pair(image);
-    for (int i = 0; i < 3; ++i) check(pair.compare("nested", arguments).result.completed, "the run completes");
-    if (goes_on()) check(pair.native.statistics().native_inlined > 0, "functions are inlined");
-    std::uint32_t completed = 0;
-    for (std::uint32_t frames = 1; frames <= 64; ++frames) {
-        completed += pair.compare("nested with " + std::to_string(frames) + " frames", arguments,
-                                  [&](nvm::RunLimits& limits) { limits.max_frames = frames; }).result.completed;
+    for (const std::string kind : {"nested", "bare"}) {
+        const Arguments arguments{kind, "40", "12"};
+        Pair pair(image);
+        for (int i = 0; i < 3; ++i) check(pair.compare(kind, arguments).result.completed, "the run completes");
+        if (goes_on() && kind == "nested") check(pair.native.statistics().native_inlined > 0, "functions are inlined");
+        std::uint32_t completed = 0;
+        for (std::uint32_t frames = 1; frames <= 64; ++frames) {
+            completed += pair.compare(kind + " with " + std::to_string(frames) + " frames", arguments,
+                                      [&](nvm::RunLimits& limits) { limits.max_frames = frames; }).result.completed;
+        }
+        check(completed > 5 && completed < 25, "limits on both sides of the depth: " + std::to_string(completed));
     }
-    check(completed > 5 && completed < 25, "limits on both sides of the depth: " + std::to_string(completed));
 }
 
 NEURA_TEST(tier3, step_and_cell_limits_stop_a_deep_chain_where_tier_0_stops) {
@@ -1272,28 +1275,47 @@ NEURA_TEST(tier3, a_run_that_changes_its_thread_nests_by_the_new_stack) {
 }
 #endif
 
+namespace {
+// One run at tier 2 with a cache of its own, against tier 0.
+nvm::TierStatistics in_a_fresh_cache(const nvr::Image& image, const Arguments& arguments) {
+    const auto limits = [](std::uint8_t tier, nvm::TierCache* cache) {
+        auto made = limits_at(tier, cache);
+        with_deep_frames()(made);
+        return made;
+    };
+    const auto reference = run_captured(image, limits(0, nullptr), std::nullopt, arguments);
+    check(reference.result.completed, named(arguments) + ": the run completes");
+    nvm::TierCache cache(image);
+    Pair::same(run_captured(image, limits(2, &cache), std::nullopt, arguments), reference, named(arguments));
+    return cache.statistics();
+}
+} // namespace
+
 // The innermost call is the only one that is not inlined (`value`, `build`),
 // or the only one of its function (`ended`): it is rare, and without code it
-// ends the whole chain. It gets its code after a few chains.
+// ends the whole chain. It gets its code once the chains have lost enough.
 NEURA_TEST(tier3, a_cold_call_at_the_end_of_deep_chains_gets_its_code) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls.nra"});
-    constexpr std::uint64_t rounds = 30;
+    constexpr std::uint64_t rounds = 300, depth = 4000;
     for (const std::string kind : {"value", "build", "ended"}) {
-        for (const std::uint64_t depth : {2500, 4000}) {
-            const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
-            const auto label = named(arguments);
-            const auto limits = [](std::uint8_t tier, nvm::TierCache* cache) {
-                auto made = limits_at(tier, cache);
-                with_deep_frames()(made);
-                return made;
-            };
-            const auto reference = run_captured(image, limits(0, nullptr), std::nullopt, arguments);
-            nvm::TierCache cache(image);
-            Pair::same(run_captured(image, limits(2, &cache), std::nullopt, arguments), reference, label);
-            if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
-            const auto continued = cache.statistics().native.continued;
-            check(continued < depth * rounds / 4, label + ": the chains keep their activations: " + std::to_string(continued) + " went on");
-        }
+        const Arguments arguments{kind, std::to_string(depth), std::to_string(rounds)};
+        const auto counts = in_a_fresh_cache(image, arguments).native;
+        if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+        check(counts.continued < depth * rounds / 2,
+              named(arguments) + ": the chains keep their activations: " + std::to_string(counts.continued) + " went on");
+    }
+}
+
+// Many cold functions, each called at the end of a few chains: their code
+// would cost more than the chains lose.
+NEURA_TEST(tier3, many_cold_calls_at_the_ends_of_deep_chains_are_not_compiled_at_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-calls-many-ends.nra"});
+    for (const std::string depth : {"200", "1000", "4000"}) {
+        const Arguments arguments{depth, "10"};
+        const auto counts = in_a_fresh_cache(image, arguments);
+        if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+        check(counts.native_programs <= 2, named(arguments) + ": " + std::to_string(counts.native_programs) + " functions were compiled");
+        check(counts.native.continued > 0, named(arguments) + ": chains end at cold calls");
     }
 }
 

@@ -3,9 +3,12 @@
 #include "ir.hpp"
 #include "purity.hpp"
 
+#include <compare>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,7 +75,36 @@ enum class Region : std::uint8_t { Function, Operands, Body, Alternative };
 struct OwnerStep {
     Region region = Region::Function;
     std::size_t index = 0;
-    bool operator==(const OwnerStep&) const = default;
+    auto operator<=>(const OwnerStep&) const = default;
+};
+
+// The steps from a body to a node. A path keeps the steps that follow the
+// path it extends and shares the others with it, so nested scopes hold each
+// step once.
+class OwnerPath {
+public:
+    OwnerPath() = default;
+    // This path and then `steps`.
+    OwnerPath then(std::span<const OwnerStep> steps) const;
+
+    std::size_t size() const { return last_ ? last_->size : 0; }
+    bool empty() const { return size() == 0; }
+    // The region that `longer` enters where this path ends, when it begins
+    // with this path and goes on.
+    std::optional<Region> leads_into(const OwnerPath& longer) const;
+    bool operator==(const OwnerPath& other) const;
+    // The order of the steps from the first one on, a path before its
+    // extensions.
+    std::strong_ordering operator<=>(const OwnerPath& other) const;
+
+private:
+    struct Part {
+        std::shared_ptr<const Part> before;
+        std::vector<OwnerStep> steps;
+        std::size_t size = 0; // with the parts before this one
+    };
+    class Backwards;
+    std::shared_ptr<const Part> last_;
 };
 
 // A lexical scope of a body, identified by the tree alone. `path` leads to
@@ -84,7 +116,7 @@ struct OwnerStep {
 // contains them. A task scope's body is a scope.
 struct StorageOwner {
     SymbolId function = no_symbol;
-    std::vector<OwnerStep> path;
+    OwnerPath path;
     Region arm = Region::Function;
     bool iteration = false;
 

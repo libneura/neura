@@ -1113,7 +1113,7 @@ struct ParallelScheduler::Impl {
         if (kind == EntryKind::Object) {
             const std::uint32_t lid = heap_.type(ref);
             if (lid < image_.layouts.size()) {
-                const auto ftypes = RegionTracker::collect_layout_fields(image_, lid);
+                const auto& ftypes = image_.layouts[lid].fields;
                 for (std::uint32_t fi = 0; fi < ftypes.size() && fi < heap_.field_count(ref); ++fi) {
                     if (!heap_.initialized(ref, fi)) continue;
                     if (nvr::is_reference(image_.types[ftypes[fi]].kind)) {
@@ -1477,7 +1477,7 @@ struct ParallelScheduler::Impl {
             std::lock_guard<std::mutex> hlock(heap_mutex_);
             const auto ref = resolve_object_ref_locked(args[0], "write-field");
             const auto lid = heap_.type(ref);
-            const auto ftypes = RegionTracker::collect_layout_fields(image_, lid);
+            const auto& ftypes = image_.layouts[lid].fields;
             for (std::size_t i = 1; i < args.size(); ++i) {
                 const std::uint32_t fidx = exit.immediate + static_cast<std::uint32_t>(i - 1);
                 if (fidx >= heap_.field_count(ref)) {
@@ -2536,7 +2536,7 @@ struct ParallelScheduler::Impl {
                 raise_fault(TrapKind::InvalidTaskOperation,
                             "object layout " + std::to_string(lid) + " is not transferable");
             }
-            const auto ftypes = RegionTracker::collect_layout_fields(image_, lid);
+            const auto& ftypes = image_.layouts[lid].fields;
             for (std::uint32_t fi = 0; fi < ftypes.size() && fi < heap_.field_count(ref); ++fi) {
                 if (!heap_.initialized(ref, fi)) continue;
                 const auto& ft = image_.types[ftypes[fi]];

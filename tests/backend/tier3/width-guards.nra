@@ -1,0 +1,58 @@
+// Loops in a loop over lists whose elements are stored at four bytes. The
+// test of the storage width goes before the furthest loop that holds nothing
+// that could widen a list. The test makes a list wide from the start by giving
+// the constant 1234567 a value of eight bytes, in an image that no compiler
+// makes. The loops never read that element: its value is no int32.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+
+// Nothing in either loop can widen a list: one guard before both.
+const nested = func(values: List<int32>, rounds: int32) -> int64 {
+    let total: int64 = 0;
+    for (let round = 0; round < rounds; round = round + 1) {
+        for (let i = 1; i < values.length; i = i + 1) {
+            values[i] = values[i] ^ round;
+        }
+        for (let i = 1; i < values.length; i = i + 2) {
+            total = total + (values[i] as int64);
+        }
+    }
+    return total;
+};
+
+// The outer loop appends: each inner loop has a guard of its own.
+const logged = func(values: List<int32>, log: List<int32>, rounds: int32) -> int64 {
+    let total: int64 = 0;
+    for (let round = 0; round < rounds; round = round + 1) {
+        for (let i = 1; i < values.length; i = i + 1) {
+            values[i] = values[i] ^ round;
+        }
+        log.append(round);
+        for (let i = 1; i < values.length; i = i + 2) {
+            total = total + (values[i] as int64);
+        }
+    }
+    return total + (log.length as int64);
+};
+
+let P = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let values: List<int32> = new;
+        let log: List<int32> = new;
+        for (let i = 0; i < 9; i = i + 1) {
+            values.append(i * 1000003);
+        }
+        if (args[0] == "wide") {
+            values[0] = 1234567;
+        }
+        let total: int64 = 0;
+        for (let k = 0; k < 12; k = k + 1) {
+            total = total + nested(values, rounds) + logged(values, log, rounds);
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

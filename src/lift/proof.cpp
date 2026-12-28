@@ -22,10 +22,11 @@ using backend::Word;
 constexpr std::uint32_t missing = 0xfffffffeU;
 
 // The image tables seen by a replayed block: types and constants are looked
-// up, never added, and the produced graph is captured for comparison.
+// up, never added. The produced graph is compared with the graph `expected`,
+// or without one captured for the caller.
 class ImageTables final : public backend::BlockTables {
 public:
-    explicit ImageTables(const nvr::Image& image) : image_(image) {}
+    ImageTables(const nvr::Image& image, const nvr::Graph* expected) : image_(image), expected_(expected) {}
 
     const nvr::Type& type(std::uint32_t index) const override { return image_.types.at(index); }
 
@@ -43,10 +44,19 @@ public:
         return missing;
     }
 
+    std::uint32_t finished(const Circuit& circuit) override {
+        if (!expected_) return graph(circuit.finish());
+        matches_ = circuit.finishes_as(*expected_);
+        return missing;
+    }
+
     nvr::Graph graph_;
+    // Whether the produced graph is exactly the expected one.
+    bool matches_ = false;
 
 private:
     const nvr::Image& image_;
+    const nvr::Graph* expected_;
 };
 
 FloatFormat float_of(const nvr::Type& type) {
@@ -260,14 +270,12 @@ private:
     std::map<const Expression*, Word> built_;
 };
 
-} // namespace
-
-std::optional<nvr::Block> replay(const nvr::Image& image, const nvr::Block& original,
-                                 const std::vector<std::pair<std::uint32_t, ExpressionPtr>>& values,
-                                 const ExpressionPtr& condition, std::optional<std::size_t> exit_when_true,
-                                 nvr::Graph& graph, Checks* checks, const std::vector<ExpressionPtr>* schedule,
-                                 backend::GadgetAdvice* advice) {
-    ImageTables tables(image);
+// replay(), with the regenerated graph left in `tables`.
+std::optional<nvr::Block> replay_into(ImageTables& tables, const nvr::Image& image, const nvr::Block& original,
+                                      const std::vector<std::pair<std::uint32_t, ExpressionPtr>>& values,
+                                      const ExpressionPtr& condition, std::optional<std::size_t> exit_when_true,
+                                      Checks* checks, const std::vector<ExpressionPtr>* schedule,
+                                      backend::GadgetAdvice* advice) {
     BlockSynthesizer synth(tables);
     if (advice) synth.circuit().record_gadgets();
     std::vector<Word> inputs;
@@ -375,8 +383,20 @@ std::optional<nvr::Block> replay(const nvr::Image& image, const nvr::Block& orig
         return std::nullopt;
     }
     block.graph = original.graph;
-    graph = std::move(tables.graph_);
-    if (advice) *advice = synth.circuit().gadget_advice();
+    if (advice) *advice = synth.circuit().gadget_lists();
+    return block;
+}
+
+} // namespace
+
+std::optional<nvr::Block> replay(const nvr::Image& image, const nvr::Block& original,
+                                 const std::vector<std::pair<std::uint32_t, ExpressionPtr>>& values,
+                                 const ExpressionPtr& condition, std::optional<std::size_t> exit_when_true,
+                                 nvr::Graph& graph, Checks* checks, const std::vector<ExpressionPtr>* schedule,
+                                 backend::GadgetAdvice* advice) {
+    ImageTables tables(image, nullptr);
+    auto block = replay_into(tables, image, original, values, condition, exit_when_true, checks, schedule, advice);
+    if (block) graph = std::move(tables.graph_);
     return block;
 }
 
@@ -384,11 +404,11 @@ bool replay_matches(const nvr::Image& image, const nvr::Block& original, const n
                     const std::vector<std::pair<std::uint32_t, ExpressionPtr>>& values, const ExpressionPtr& condition,
                     std::optional<std::size_t> exit_when_true, Checks* checks,
                     const std::vector<ExpressionPtr>* schedule, backend::GadgetAdvice* advice) {
-    nvr::Graph regenerated;
+    ImageTables tables(image, &graph);
     Checks found;
     const auto block =
-        replay(image, original, values, condition, exit_when_true, regenerated, &found, schedule, advice);
-    if (!block || !(*block == original) || !(regenerated == graph)) {
+        replay_into(tables, image, original, values, condition, exit_when_true, &found, schedule, advice);
+    if (!block || !tables.matches_ || !(*block == original)) {
         return false;
     }
     if (checks) {

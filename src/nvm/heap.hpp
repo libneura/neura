@@ -216,8 +216,7 @@ public:
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
         auto* tls = detail::thread_cache<TlsPageCache>();
         for (auto* page : free_pages_) {
-            if (tls && tls->pages.size() < max_tls_pages) tls->pages.push_back(page);
-            else delete page;
+            if (!tls || !tls->put(page)) delete page;
         }
 #else
         for (auto* page : free_pages_) delete page;
@@ -982,6 +981,25 @@ public:
             for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * w, width);
         }
         return store_new(&item->head);
+    }
+
+    // create_object and create_collection of an array when the handle's page
+    // and a block for the entry are at hand, so that they cannot fail; 0, and
+    // nothing changed, when not.
+    std::uint64_t try_fast_create_object(std::uint32_t layout, std::size_t fields) noexcept {
+        if (!next_page_exists() || fields > allocator_largest() / 8 || !blocks_.can_allocate_fast(object_bytes(fields)))
+            return 0;
+        return create_object(layout, fields);
+    }
+    std::uint64_t try_fast_create_array(std::uint32_t type, ElementWidth width,
+                                        std::span<const std::uint64_t> elements) noexcept {
+        // Of the widest storage: a value may need it.
+        if (!next_page_exists() || elements.size() > allocator_largest() / 8 ||
+            !blocks_.can_allocate_fast(inline_bytes(elements.size(), ElementWidth::W8)) ||
+            !blocks_.can_allocate_fast(inline_bytes(elements.size(), width))) {
+            return 0;
+        }
+        return create_collection(EntryKind::Array, type, width, elements);
     }
 
     // Test-only counts of the text and bytes entries the heap has created
@@ -1830,6 +1848,9 @@ private:
         return cells;
     }
 
+    // How many dead entries sweep_page_unread() frees at once where they lie
+    // one after another.
+    static constexpr std::size_t dead_row = 8;
 #ifndef NEURA_WASM_RUNTIME
     template <typename Visit>
     static void for_each_mark(const Page& page, const Visit& visit) {
@@ -1860,9 +1881,6 @@ private:
         return cells;
     }
 
-    // How many dead entries sweep_page_unread() frees at once where they lie
-    // one after another.
-    static constexpr std::size_t dead_row = 8;
     static constexpr std::uint64_t dead_row_mask = (std::uint64_t{1} << dead_row) - 1;
 
     // This one reads the dead lists alone, on a page where every other
@@ -2566,12 +2584,20 @@ private:
         // block that holds nothing, so that no element pointer is null.
         void* allocate(std::size_t bytes) {
             if (bytes == 0) return empty_;
-            if (!pooled || bytes > largest) {
+            if (unpooled(bytes)) {
                 auto* block = detail::allocate_unpooled(bytes);
-                if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
+                note_unpooled(bytes);
                 return block;
             }
             return allocate_in(class_of(bytes));
+        }
+
+        // Whether a block of `bytes` bytes comes from no size class, so that
+        // detail::allocate_unpooled() can make it before the heap takes it.
+        static constexpr bool unpooled(std::size_t bytes) { return !pooled || bytes > largest; }
+        // Counts such a block, made outside, as allocate() would.
+        void note_unpooled(std::size_t bytes) {
+            if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
         }
 
         // The block of a list's entry.
@@ -2744,6 +2770,11 @@ private:
         // Whether try_allocate_in(c) gives a block.
         bool can_allocate_in(std::size_t c) const noexcept {
             return native_pool && (native.next[c] != native.end[c] || native.free[c] != nullptr);
+        }
+
+        // Whether allocate(`bytes`) has a free block of the class at hand.
+        bool can_allocate_fast(std::size_t bytes) const noexcept {
+            return bytes != 0 && bytes <= largest && can_allocate_in(class_of(bytes));
         }
 
         void* try_allocate_fast(std::size_t bytes) noexcept {
@@ -3138,28 +3169,42 @@ private:
     // page-table teardown and, in a threaded process, a TLB shootdown on
     // every CPU that runs one of its threads. A table whose written prefix
     // is small is zeroed and kept instead. The pool is bounded and shared by
-    // every heap of the process.
+    // every heap of the process. It takes no memory of its own: a heap that
+    // ends, or that starts without memory left, has no way to report that.
+    static constexpr std::size_t max_pooled_flat_tables = 64;
     struct FlatTablePool {
         std::mutex lock;
-        std::vector<void*> tables;
+        std::size_t count = 0;
+        std::array<void*, max_pooled_flat_tables> tables{};
+
+        void* take() noexcept {
+            std::lock_guard guard(lock);
+            return count == 0 ? nullptr : tables[--count];
+        }
+        bool full() noexcept {
+            std::lock_guard guard(lock);
+            return count == tables.size();
+        }
+        // False when the pool is full: the table is still the caller's.
+        bool put(void* table) noexcept {
+            std::lock_guard guard(lock);
+            if (count == tables.size()) return false;
+            tables[count++] = table;
+            return true;
+        }
     };
-    static constexpr std::size_t max_pooled_flat_tables = 64;
     static constexpr std::uint64_t max_pooled_flat_bytes = std::uint64_t{4} << 20;
     static FlatTablePool& flat_table_pool() noexcept {
-        static auto* pool = new FlatTablePool(); // Never destroyed: heaps may outlive static destruction.
-        return *pool;
+        // Heaps may outlive static destruction.
+        static_assert(std::is_trivially_destructible_v<FlatTablePool>);
+        static constinit FlatTablePool pool;
+        return pool;
     }
     struct TlsFlatCache {
         void* table = nullptr;
         ~TlsFlatCache() {
             if (!table) return;
-            auto& pool = flat_table_pool();
-            std::lock_guard guard(pool.lock);
-            if (pool.tables.size() < max_pooled_flat_tables) {
-                pool.tables.push_back(table);
-            } else {
-                ::munmap(table, flat_capacity * sizeof(Entry*));
-            }
+            if (!flat_table_pool().put(table)) ::munmap(table, flat_capacity * sizeof(Entry*));
             table = nullptr;
         }
     };
@@ -3167,15 +3212,7 @@ private:
         if (auto* tls = detail::thread_cache<TlsFlatCache>(); tls && tls->table != nullptr) {
             return std::exchange(tls->table, nullptr);
         }
-        {
-            auto& pool = flat_table_pool();
-            std::lock_guard guard(pool.lock);
-            if (!pool.tables.empty()) {
-                auto* table = pool.tables.back();
-                pool.tables.pop_back();
-                return table;
-            }
-        }
+        if (auto* table = flat_table_pool().take()) return table;
         void* mapped = ::mmap(nullptr, flat_capacity * sizeof(Entry*), PROT_READ | PROT_WRITE,
                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (mapped == MAP_FAILED) return mapped;
@@ -3202,17 +3239,10 @@ private:
                 tls->table = table;
                 return;
             }
-            auto& pool = flat_table_pool();
-            std::unique_lock guard(pool.lock);
-            if (pool.tables.size() < max_pooled_flat_tables) {
-                guard.unlock();
+            if (auto& pool = flat_table_pool(); !pool.full()) {
                 // A pooled table is all null, as a fresh mapping is.
                 std::memset(table, 0, static_cast<std::size_t>(bytes));
-                guard.lock();
-                if (pool.tables.size() < max_pooled_flat_tables) {
-                    pool.tables.push_back(table);
-                    return;
-                }
+                if (pool.put(table)) return;
             }
         }
         ::munmap(table, flat_capacity * sizeof(Entry*));
@@ -3222,9 +3252,15 @@ private:
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
     static constexpr std::size_t max_tls_pages = 32;
     struct TlsPageCache {
-        std::vector<Page*> pages;
+        std::array<Page*, max_tls_pages> pages{};
+        std::size_t count = 0;
         ~TlsPageCache() {
-            for (auto* page : pages) delete page;
+            while (count != 0) delete pages[--count];
+        }
+        bool put(Page* page) noexcept {
+            if (count == pages.size()) return false;
+            pages[count++] = page;
+            return true;
         }
     };
 #endif
@@ -3237,9 +3273,8 @@ private:
             page.reset(free_pages_.back());
             free_pages_.pop_back();
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-        } else if (auto* tls = detail::thread_cache<TlsPageCache>(); tls && !tls->pages.empty()) {
-            page.reset(tls->pages.back());
-            tls->pages.pop_back();
+        } else if (auto* tls = detail::thread_cache<TlsPageCache>(); tls && tls->count != 0) {
+            page.reset(tls->pages[--tls->count]);
 #endif
         } else {
             page = std::make_unique<Page>();
@@ -3265,8 +3300,13 @@ private:
             page->marked = 0;
             page->charge = 0;
 #endif
-            free_pages_.push_back(page);
-            return;
+            try {
+                free_pages_.push_back(page);
+                return;
+            } catch (const std::bad_alloc&) {
+                // Kept only to be used again: without memory for the list
+                // the page goes too.
+            }
         }
 #endif
         delete page;
@@ -3316,6 +3356,11 @@ private:
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
+    bool next_page_exists() const noexcept {
+        const auto page = (blocks_.native.last + 1) >> page_bits;
+        return page < pages_.size() && pages_[page] != nullptr;
+    }
+
     void reserve_handle() {
         const auto page = (blocks_.native.last + 1) >> page_bits;
         if (page != 0) ensure_flat();
@@ -3499,10 +3544,7 @@ private:
 #endif
             }
 #if !defined(NEURA_HEAP_ADDRESS_SANITIZER) && !defined(NEURA_WASM_RUNTIME)
-            if (tls && tls->pages.size() < max_tls_pages) {
-                tls->pages.push_back(stored);
-                continue;
-            }
+            if (tls && tls->put(stored)) continue;
 #endif
             delete stored;
         }
@@ -3791,11 +3833,31 @@ public:
         return b;
     }
 
+    // A text or bytes entry of the low byte of every element of array or
+    // list `source` of `heap`, to which nothing is appended. The bytes of a
+    // large one are written into the block its entry will use, so that
+    // Heap::create() copies nothing.
+    static Builder text_of_elements(EntryKind kind, std::uint32_t type, const Heap& heap, Ref source) {
+        auto b = text(kind, type);
+        const auto view = heap.elements(source);
+        if (view.width == ElementWidth::W1) {
+            const auto bytes = inline_bytes(view.length, ElementWidth::W1);
+            if (Blocks::unpooled(bytes)) {
+                b.block_.reset(static_cast<unsigned char*>(detail::allocate_unpooled(bytes)));
+                b.block_length_ = view.length;
+                if (view.length != 0) std::memcpy(b.block_.get() + sizeof(ArrayEntry), view.data, view.length);
+                return b;
+            }
+        }
+        b.append_elements(heap, source);
+        return b;
+    }
+
     EntryKind kind() const { return kind_; }
     std::uint32_t type() const { return type_; }
 
     // The cells the entry will count for (Heap::cells()).
-    std::uint64_t cells() const { return 1 + cells_.size() + bytes_.size(); }
+    std::uint64_t cells() const { return 1 + cells_.size() + size(); }
 
     // Objects: stores a field and marks it initialized.
     void set_field(std::uint32_t field, std::uint64_t bits) {
@@ -3815,7 +3877,7 @@ public:
     std::span<const std::uint64_t> references() const { return cells_; }
 
     // Text and bytes.
-    std::size_t size() const { return bytes_.size(); }
+    std::size_t size() const { return block_ ? block_length_ : bytes_.size(); }
     void reserve_bytes(std::size_t bytes) { bytes_.reserve(bytes); }
     void append(std::string_view bytes) { bytes_.append(bytes); }
     void push_byte(unsigned char byte) { bytes_.push_back(static_cast<char>(byte)); }
@@ -3835,9 +3897,15 @@ public:
         }
     }
     // Empties the bytes and releases their storage.
-    void clear_bytes() { std::string{}.swap(bytes_); }
+    void clear_bytes() {
+        std::string{}.swap(bytes_);
+        block_.reset();
+    }
     // The bytes so far, valid until the builder changes.
-    std::string_view bytes() const { return bytes_; }
+    std::string_view bytes() const {
+        if (block_) return {reinterpret_cast<const char*>(block_.get()) + sizeof(ArrayEntry), block_length_};
+        return bytes_;
+    }
 
     // As Heap::visit_fields() and Heap::visit_elements(), for the entry
     // being built: what a collection marks through the allocation in flight.
@@ -3880,6 +3948,13 @@ private:
     std::vector<std::uint64_t> cells_;
     std::vector<std::uint8_t> initialized_;
     std::string bytes_;
+    // The block of the entry of text_of_elements(), if it is made already:
+    // its bytes are in place, its header is not written.
+    struct FreeBlock {
+        void operator()(unsigned char* block) const { std::free(block); }
+    };
+    std::unique_ptr<unsigned char, FreeBlock> block_;
+    std::size_t block_length_ = 0;
 };
 
 inline std::uint64_t Heap::create(Builder&& built) {
@@ -3901,6 +3976,17 @@ inline std::uint64_t Heap::create(Builder&& built) {
     case EntryKind::Text:
     case EntryKind::Bytes:
         break;
+    }
+    if (built.block_) {
+        reserve_handle();
+        const auto length = built.block_length_;
+        blocks_.note_unpooled(inline_bytes(length, ElementWidth::W1));
+        auto* item = new (built.block_.release()) ArrayEntry{};
+        item->head = {built.kind_, inline_flag, ElementWidth::W1, ElementWidth::W1, built.type_, length};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        ++text_counters_.allocations;
+        text_counters_.bytes_copied += length;
+        return store_new(&item->head);
     }
     return create_text(built.kind_, built.type_, built.bytes_);
 }

@@ -132,17 +132,35 @@ export let FloatText = module (
 
     // Fixed and exponential text. ------------------------------------------
 
+    // These take the bits of a float64. The smaller formats convert to it exactly, and one format needs no shift
+    // by a distance that depends on the value's format, which is a large circuit.
+    const Exponent64: uint64 = 9218868437227405312;
+    const Fraction64: uint64 = 4503599627370495;
+    // The low bits of a float64's significand that a float16 and a bfloat16 lack, and those that a float32 lacks. A
+    // significand without them goes on as the shorter one, whose arithmetic takes fewer steps.
+    const Beyond16: uint64 = 4398046511103;
+    const Beyond32: uint64 = 536870911;
+
     /// @brief `digits` fraction digits, correctly rounded, ties to even. NaN and the infinities print as in
     /// to_string; a negative value keeps its `-` even when it rounds to zero.
     .Pure
-    export let to_fixed = func(bits: uint64, f: int, w: int, digits: int) -> string {
+    export let to_fixed = func(bits: uint64, digits: int) -> string {
         check_digits(digits);
-        last special = special_text(bits, f, w);
-        if (special != "") {
-            return special;
+        if ((bits & Exponent64) == Exponent64) {
+            return special_text(bits);
         }
-        last significand = significand_of(bits, f, w);
-        last exponent = exponent_of(bits, f, w);
+        let significand = significand_of(bits);
+        let exponent = exponent_of(bits);
+        if ((significand & Beyond16) == 0) {
+            significand >>= 42;
+            exponent += 42;
+        } else if ((significand & Beyond32) == 0) {
+            significand >>= 29;
+            exponent += 29;
+        }
+        if (digits <= 18 && exponent >= -60 && exponent <= 0) {
+            return sign_text(bits) + fixed_text(significand, -exponent, digits);
+        }
         last scaled = wide.of(significand);
         scaled.multiply_pow10(digits);
         if (exponent >= 0) {
@@ -158,24 +176,81 @@ export let FloatText = module (
             last split = text.byte_length - digits;
             text = text.slice(0, split) + "." + text.slice(split, text.byte_length);
         }
-        return sign_text(bits, f, w) + text;
+        return sign_text(bits) + text;
+    };
+
+    // One whole is 2^60 in fixed_text.
+    const Fraction: uint64 = 1152921504606846975;
+    const Half: uint64 = 576460752303423488;
+
+    /// @brief `significand` / 2^`places` with `digits` fraction digits, ties to even, for `places` up to 60 and
+    /// `digits` up to 18.
+    ///
+    /// Each decimal digit is what ten times the remaining fraction has above the point. The fraction is below
+    /// 2^60, so ten times it is a uint64, and so are 18 digits with a leading 1.
+    .Pure
+    let fixed_text = func(significand: uint64, places: int, digits: int) -> string {
+        // Halved by constant distances, whose circuits are small.
+        let whole = significand;
+        let rest: uint64 = 0;
+        let distance = places;
+        while (distance >= 4) {
+            rest = (rest >> 4) | ((whole & 15) << 56);
+            whole >>= 4;
+            distance -= 4;
+        }
+        while (distance > 0) {
+            rest = (rest >> 1) | ((whole & 1) << 59);
+            whole >>= 1;
+            distance -= 1;
+        }
+        // The digits after a leading 1, which keeps their leading zeros.
+        let fraction: uint64 = 1;
+        for (let i = 0; i < digits; i++) {
+            rest *= 10;
+            fraction = fraction * 10 + (rest >> 60);
+            rest &= Fraction;
+        }
+        // Up from more than half, and from half to the even digit. An odd last digit is the bit that decides then.
+        if (rest + ((if (digits == 0) whole else fraction) & 1) > Half) {
+            if (digits == 0) {
+                whole += 1;
+            } else {
+                fraction += 1;
+            }
+        }
+        if (digits == 0) {
+            return whole.to_string();
+        }
+        last text = fraction.to_string();
+        // All nines round to 2 and zeros: a whole more.
+        if (text.byte_at(0) == 50) {
+            whole += 1;
+        }
+        return whole.to_string() + "." + text.slice(1, text.byte_length);
     };
 
     /// @brief One digit, a point and `digits` more digits (no point when `digits` is 0), `e`, and the decimal
     /// exponent with `-` when negative. Correctly rounded, ties to even.
     .Pure
-    export let to_exponential = func(bits: uint64, f: int, w: int, digits: int) -> string {
+    export let to_exponential = func(bits: uint64, digits: int) -> string {
         check_digits(digits);
-        last special = special_text(bits, f, w);
-        if (special != "") {
-            return special;
+        if ((bits & Exponent64) == Exponent64) {
+            return special_text(bits);
         }
-        last significand = significand_of(bits, f, w);
-        last sign = sign_text(bits, f, w);
+        let significand = significand_of(bits);
+        last sign = sign_text(bits);
         if (significand == 0) {
             return sign + with_point("0" + zeros(digits)) + "e0";
         }
-        last exponent = exponent_of(bits, f, w);
+        let exponent = exponent_of(bits);
+        if ((significand & Beyond16) == 0) {
+            significand >>= 42;
+            exponent += 42;
+        } else if ((significand & Beyond32) == 0) {
+            significand >>= 29;
+            exponent += 29;
+        }
         last length = wide.of(significand).bit_length();
         // 10^k <= v < 10^(k+1). The estimate from the leading bit is within
         // one of k; the loop below corrects it with exact comparisons.
@@ -498,35 +573,23 @@ export let FloatText = module (
         }
     };
 
-    /// @brief "NaN", "Infinity", "-Infinity", or "" for a finite value.
-    let special_text = func(bits: uint64, f: int, w: int) -> string {
-        last exponent = exponent_mask(f, w);
-        if ((bits & exponent) != exponent) {
-            return "";
-        }
-        return if ((bits & fraction_mask(f)) != 0) "NaN" else sign_text(bits, f, w) + "Infinity";
-    };
+    /// @brief The text of a value whose exponent field is all ones.
+    let special_text = func(bits: uint64) -> string =>
+        if ((bits & Fraction64) != 0) "NaN" else sign_text(bits) + "Infinity";
 
     /// @brief Returns a minus sign when the bit pattern has its sign bit set.
-    let sign_text = func(bits: uint64, f: int, w: int) -> string {
-        return if ((bits & sign_mask(f, w)) != 0) "-" else "";
-    };
+    let sign_text = func(bits: uint64) -> string => if ((bits >> 63) != 0) "-" else "";
 
     /// @brief The integer significand of a finite value: value = significand * 2^exponent_of.
-    let significand_of = func(bits: uint64, f: int, w: int) -> uint64 {
-        last fraction = bits & fraction_mask(f);
-        if ((bits & exponent_mask(f, w)) == 0) {
-            return fraction;
-        }
-        last one: uint64 = 1;
-        return fraction | (one << f);
+    let significand_of = func(bits: uint64) -> uint64 {
+        last fraction = bits & Fraction64;
+        return if ((bits & Exponent64) == 0) fraction else fraction | (Fraction64 + 1);
     };
 
     /// @brief Returns the base-two exponent that scales the integer significand.
-    let exponent_of = func(bits: uint64, f: int, w: int) -> int {
-        last field = ((bits & exponent_mask(f, w)) >> f) as int;
-        last bias = (1 << (w - 1)) - 1;
-        return if (field == 0) 1 - bias - f else field - bias - f;
+    let exponent_of = func(bits: uint64) -> int {
+        last field = ((bits & Exponent64) >> 52) as int;
+        return if (field == 0) -1074 else field - 1075;
     };
 
     /// @brief floor(2 * significand * 2^exponent * 10^power) and whether it is exact.

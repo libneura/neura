@@ -8,29 +8,59 @@ namespace neura::backend {
 
 namespace {
 
+// fa * a + fb * b, for nonzero factors.
 Signal combine(const Signal& a, std::int64_t fa, const Signal& b, std::int64_t fb) {
     Signal result;
     result.constant = fa * a.constant + fb * b.constant;
     result.terms.reserve(a.terms.size() + b.terms.size());
-    std::size_t i = 0;
-    std::size_t j = 0;
-    while (i < a.terms.size() || j < b.terms.size()) {
-        if (j == b.terms.size() || (i < a.terms.size() && a.terms[i].first < b.terms[j].first)) {
-            result.terms.emplace_back(a.terms[i].first, fa * a.terms[i].second);
+    const auto* i = a.terms.begin();
+    const auto* j = b.terms.begin();
+    const auto* const a_end = a.terms.end();
+    const auto* const b_end = b.terms.end();
+    while (i != a_end && j != b_end) {
+        if (i->first < j->first) {
+            result.terms.push_back({i->first, fa * i->second});
             ++i;
-        } else if (i == a.terms.size() || b.terms[j].first < a.terms[i].first) {
-            result.terms.emplace_back(b.terms[j].first, fb * b.terms[j].second);
+        } else if (j->first < i->first) {
+            result.terms.push_back({j->first, fb * j->second});
             ++j;
         } else {
-            const auto weight = fa * a.terms[i].second + fb * b.terms[j].second;
-            if (weight != 0) {
-                result.terms.emplace_back(a.terms[i].first, weight);
-            }
+            const auto weight = fa * i->second + fb * j->second;
+            if (weight != 0) result.terms.push_back({i->first, weight});
             ++i;
             ++j;
         }
     }
-    std::erase_if(result.terms, [](const auto& term) { return term.second == 0; });
+    for (; i != a_end; ++i) result.terms.push_back({i->first, fa * i->second});
+    for (; j != b_end; ++j) result.terms.push_back({j->first, fb * j->second});
+    return result;
+}
+
+// The sum of the signals `at(0)` to `at(count - 1)`, as adding them one by
+// one gives it, without copying the terms so far for each.
+template <typename At>
+Signal sum_of(std::size_t count, const At& at) {
+    Signal result;
+    std::size_t terms = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Signal& signal = at(i);
+        result.constant += signal.constant;
+        terms += signal.terms.size();
+    }
+    std::vector<Terms::value_type> all;
+    all.reserve(terms);
+    for (std::size_t i = 0; i < count; ++i) {
+        const Signal& signal = at(i);
+        all.insert(all.end(), signal.terms.begin(), signal.terms.end());
+    }
+    const auto by_wire = [](const auto& x, const auto& y) { return x.first < y.first; };
+    if (!std::is_sorted(all.begin(), all.end(), by_wire)) std::sort(all.begin(), all.end(), by_wire);
+    result.terms.reserve(terms);
+    for (std::size_t i = 0; i < all.size();) {
+        auto term = all[i];
+        for (++i; i < all.size() && all[i].first == term.first; ++i) term.second += all[i].second;
+        if (term.second != 0) result.terms.push_back(term);
+    }
     return result;
 }
 
@@ -38,28 +68,34 @@ Signal combine(const Signal& a, std::int64_t fa, const Signal& b, std::int64_t f
 
 Signal operator+(const Signal& left, const Signal& right) { return combine(left, 1, right, 1); }
 Signal operator-(const Signal& left, const Signal& right) { return combine(left, 1, right, -1); }
-Signal operator*(std::int64_t factor, const Signal& signal) { return combine(signal, factor, Signal{}, 0); }
-Signal operator+(const Signal& left, std::int64_t right) { return left + Signal::of(right); }
-Signal operator-(std::int64_t left, const Signal& right) { return Signal::of(left) - right; }
+Signal operator*(std::int64_t factor, const Signal& signal) {
+    if (factor == 0) return Signal::of(0);
+    return combine(signal, factor, Signal{}, 1);
+}
+Signal operator+(const Signal& left, std::int64_t right) {
+    auto result = left;
+    result.constant += right;
+    return result;
+}
+Signal operator-(std::int64_t left, const Signal& right) { return combine(Signal::of(left), 1, right, -1); }
 
 Circuit::Gadget::Gadget(Circuit& circuit, std::initializer_list<const Signal*> inputs, bool opaque)
     : circuit_(&circuit) {
     if (!circuit.record_instance()) return;
-    std::vector<Signal> signals;
-    signals.reserve(inputs.size());
-    for (const auto* input : inputs) signals.push_back(*input);
-    open(std::move(signals), opaque);
+    open(opaque);
+    for (const auto* input : inputs) circuit.record_input(*input);
 }
 
 Circuit::Gadget::Gadget(Circuit& circuit, const std::vector<Signal>& inputs, bool opaque) : circuit_(&circuit) {
     if (!circuit.record_instance()) return;
-    open(inputs, opaque);
+    open(opaque);
+    for (const auto& input : inputs) circuit.record_input(input);
 }
 
-void Circuit::Gadget::open(std::vector<Signal> inputs, bool opaque) {
+void Circuit::Gadget::open(bool opaque) {
     auto& c = *circuit_;
-    c.open_.emplace_back(static_cast<std::uint32_t>(c.instances_.size()), opaque);
-    c.instances_.push_back(std::move(inputs));
+    c.open_.emplace_back(static_cast<std::uint32_t>(c.recorded_.instances()), opaque);
+    c.recorded_.add_instance();
     open_ = true;
 }
 
@@ -67,46 +103,70 @@ Circuit::Gadget::~Gadget() {
     if (open_) circuit_->open_.pop_back();
 }
 
-void Circuit::created() {
+WireId Circuit::add_neuron(nvr::Activation activation, const Signal& input) {
+    neurons_.push_back({activation, terms_.size(), input.constant});
+    terms_.insert(terms_.end(), input.terms.begin(), input.terms.end());
     if (recording_) neuron_instance_.push_back(open_.empty() ? nvr::absent : open_.back().first);
+    return neuron_wire | static_cast<WireId>(neurons_.size() - 1);
+}
+
+std::vector<std::uint32_t> Circuit::final_wires(std::uint32_t& kept) const {
+    // First 0 for a neuron some output depends on, then its wire.
+    std::vector<std::uint32_t> wires(neurons_.size(), nvr::absent);
+    for (auto wire : outputs_) {
+        if ((wire & neuron_wire) != 0) wires[wire & ~neuron_wire] = 0;
+    }
+    for (std::size_t i = neurons_.size(); i-- > 0;) {
+        if (wires[i] == nvr::absent) continue;
+        for (const auto& [wire, weight] : terms_of(i)) {
+            if ((wire & neuron_wire) != 0) wires[wire & ~neuron_wire] = 0;
+        }
+    }
+    kept = 0;
+    for (auto& wire : wires) {
+        if (wire != nvr::absent) wire = inputs_ + kept++;
+    }
+    return wires;
+}
+
+GadgetLists::GadgetLists(const std::vector<std::vector<std::vector<std::uint32_t>>>& inputs) {
+    for (const auto& instance : inputs) {
+        add_instance();
+        for (const auto& signal : instance) {
+            add_signal();
+            for (const auto wire : signal) add_wire(wire);
+        }
+    }
+}
+
+GadgetAdvice Circuit::gadget_lists() const {
+    GadgetAdvice advice;
+    if (!recording_ || neuron_instance_.size() != neurons_.size()) return advice;
+    // The neurons and wires of finish().
+    std::uint32_t kept = 0;
+    const auto position = final_wires(kept);
+    advice.instance.reserve(kept);
+    for (std::size_t i = 0; i < neurons_.size(); ++i) {
+        if (position[i] != nvr::absent) advice.instance.push_back(neuron_instance_[i]);
+    }
+    // The recorded lists with each wire renumbered.
+    advice.lists.assign_mapped(recorded_, [&](std::uint32_t wire) {
+        return (wire & neuron_wire) == 0 ? wire : position[wire & ~neuron_wire];
+    });
+    return advice;
 }
 
 GadgetAdvice Circuit::gadget_advice() const {
-    // The neurons and wires of finish().
-    std::vector<std::uint8_t> needed(neurons_.size(), 0);
-    for (auto wire : outputs_) {
-        if ((wire & neuron_wire) != 0) needed[wire & ~neuron_wire] = 1;
-    }
-    for (std::size_t i = neurons_.size(); i-- > 0;) {
-        if (!needed[i]) continue;
-        for (const auto& [wire, weight] : neurons_[i].input.terms) {
-            if ((wire & neuron_wire) != 0) needed[wire & ~neuron_wire] = 1;
+    auto advice = gadget_lists();
+    const auto& lists = advice.lists;
+    advice.inputs.resize(lists.instances());
+    for (std::size_t i = 0; i < lists.instances(); ++i) {
+        for (auto s = lists.first_signal(i); s < lists.first_signal(i + 1); ++s) {
+            const auto signal = lists.signal(s);
+            advice.inputs[i].emplace_back(signal.begin(), signal.end());
         }
     }
-    std::vector<std::uint32_t> position(neurons_.size(), nvr::absent);
-    std::uint32_t kept = 0;
-    for (std::size_t i = 0; i < neurons_.size(); ++i) {
-        if (needed[i]) position[i] = inputs_ + kept++;
-    }
-    GadgetAdvice advice;
-    if (!recording_ || neuron_instance_.size() != neurons_.size()) return advice;
-    advice.instance.reserve(kept);
-    for (std::size_t i = 0; i < neurons_.size(); ++i) {
-        if (needed[i]) advice.instance.push_back(neuron_instance_[i]);
-    }
-    advice.inputs.reserve(instances_.size());
-    for (const auto& inputs : instances_) {
-        auto& mapped = advice.inputs.emplace_back();
-        mapped.reserve(inputs.size());
-        for (const auto& signal : inputs) {
-            auto& wires = mapped.emplace_back();
-            wires.reserve(signal.terms.size());
-            for (const auto& [wire, weight] : signal.terms) {
-                const auto final = (wire & neuron_wire) == 0 ? wire : position[wire & ~neuron_wire];
-                if (final != nvr::absent) wires.push_back(final);
-            }
-        }
-    }
+    advice.lists = {};
     return advice;
 }
 
@@ -118,18 +178,14 @@ Signal Circuit::relu(const Signal& value) {
     if (value.is_constant()) {
         return Signal::of(std::max<std::int64_t>(0, value.constant));
     }
-    neurons_.push_back({nvr::Activation::Relu, value});
-    created();
-    return Signal::wire(neuron_wire | static_cast<WireId>(neurons_.size() - 1));
+    return Signal::wire(add_neuron(nvr::Activation::Relu, value));
 }
 
 WireId Circuit::materialize(const Signal& value) {
     if (value.constant == 0 && value.terms.size() == 1 && value.terms.front().second == 1) {
         return value.terms.front().first;
     }
-    neurons_.push_back({nvr::Activation::Identity, value});
-    created();
-    return neuron_wire | static_cast<WireId>(neurons_.size() - 1);
+    return add_neuron(nvr::Activation::Identity, value);
 }
 
 Signal Circuit::compact(const Signal& value) {
@@ -220,10 +276,7 @@ Signal Circuit::all(const std::vector<Signal>& bits) {
     if (open.size() == 1) {
         return *open.front();
     }
-    Signal sum;
-    for (const auto* bit : open) {
-        sum = sum + *bit;
-    }
+    const auto sum = sum_of(open.size(), [&](std::size_t i) -> const Signal& { return *open[i]; });
     return relu(sum - Signal::of(static_cast<std::int64_t>(open.size()) - 1));
 }
 
@@ -245,10 +298,7 @@ Signal Circuit::any(const std::vector<Signal>& bits) {
     if (open.size() == 1) {
         return *open.front();
     }
-    Signal sum;
-    for (const auto* bit : open) {
-        sum = sum + *bit;
-    }
+    const auto sum = sum_of(open.size(), [&](std::size_t i) -> const Signal& { return *open[i]; });
     return 1 - relu(1 - sum);
 }
 
@@ -269,30 +319,9 @@ std::uint32_t Circuit::output(const Signal& value) {
 }
 
 nvr::Graph Circuit::finish() const {
-    std::vector<std::uint8_t> needed(neurons_.size(), 0);
-    for (auto wire : outputs_) {
-        if ((wire & neuron_wire) != 0) {
-            needed[wire & ~neuron_wire] = 1;
-        }
-    }
-    for (std::size_t i = neurons_.size(); i-- > 0;) {
-        if (!needed[i]) {
-            continue;
-        }
-        for (const auto& [wire, weight] : neurons_[i].input.terms) {
-            if ((wire & neuron_wire) != 0) {
-                needed[wire & ~neuron_wire] = 1;
-            }
-        }
-    }
-    std::vector<std::uint32_t> position(neurons_.size(), 0);
     std::uint32_t kept = 0;
-    for (std::size_t i = 0; i < neurons_.size(); ++i) {
-        if (needed[i]) {
-            position[i] = inputs_ + kept++;
-        }
-    }
-    auto final_wire = [&](WireId wire) {
+    const auto position = final_wires(kept);
+    const auto final_wire = [&](WireId wire) {
         return (wire & neuron_wire) == 0 ? wire : position[wire & ~neuron_wire];
     };
 
@@ -300,15 +329,16 @@ nvr::Graph Circuit::finish() const {
     graph.input_lanes = inputs_;
     graph.nodes.reserve(kept);
     for (std::size_t i = 0; i < neurons_.size(); ++i) {
-        if (!needed[i]) {
+        if (position[i] == nvr::absent) {
             continue;
         }
         nvr::Node node;
         node.activation = neurons_[i].activation;
-        node.bias = neurons_[i].input.constant;
-        node.edges.reserve(neurons_[i].input.terms.size());
+        node.bias = neurons_[i].constant;
+        const auto terms = terms_of(i);
+        node.edges.reserve(terms.size());
         // Renumbering preserves order, so edges stay sorted by source.
-        for (const auto& [wire, weight] : neurons_[i].input.terms) {
+        for (const auto& [wire, weight] : terms) {
             node.edges.push_back({final_wire(wire), weight});
         }
         graph.nodes.push_back(std::move(node));
@@ -318,6 +348,30 @@ nvr::Graph Circuit::finish() const {
         graph.outputs.push_back(final_wire(wire));
     }
     return graph;
+}
+
+bool Circuit::finishes_as(const nvr::Graph& graph) const {
+    if (graph.input_lanes != inputs_ || graph.outputs.size() != outputs_.size()) return false;
+    std::uint32_t kept = 0;
+    const auto position = final_wires(kept);
+    if (graph.nodes.size() != kept) return false;
+    const auto final_wire = [&](WireId wire) {
+        return (wire & neuron_wire) == 0 ? wire : position[wire & ~neuron_wire];
+    };
+    for (std::size_t i = 0; i < neurons_.size(); ++i) {
+        if (position[i] == nvr::absent) continue;
+        const auto& node = graph.nodes[position[i] - inputs_];
+        const auto terms = terms_of(i);
+        if (node.activation != neurons_[i].activation || node.bias != neurons_[i].constant ||
+            !std::equal(terms.begin(), terms.end(), node.edges.begin(), node.edges.end(),
+                        [&](const Term& term, const nvr::Edge& edge) {
+                            return final_wire(term.first) == edge.source && term.second == edge.weight;
+                        })) {
+            return false;
+        }
+    }
+    return std::equal(outputs_.begin(), outputs_.end(), graph.outputs.begin(),
+                      [&](WireId wire, std::uint32_t output) { return final_wire(wire) == output; });
 }
 
 Word constant_word(std::uint64_t bits, unsigned width) {
@@ -353,21 +407,22 @@ struct BitSum {
 BitSum full_add(Circuit& circuit, const Signal& a, const Signal& b, const Signal& c) {
     const Circuit::Gadget gadget(circuit, {&a, &b, &c}, true);
     std::int64_t known = 0;
-    std::vector<const Signal*> open;
+    const Signal* open[3] = {};
+    std::size_t unknown = 0;
     for (const auto* bit : {&a, &b, &c}) {
         if (bit->is_constant()) {
             known += bit->constant;
         } else {
-            open.push_back(bit);
+            open[unknown++] = bit;
         }
     }
     const Signal total = a + b + c;
     Signal carry;
-    if (open.empty()) {
+    if (unknown == 0) {
         carry = Signal::of(known >= 2 ? 1 : 0);
-    } else if (open.size() == 1) {
+    } else if (unknown == 1) {
         carry = known >= 2 ? Signal::of(1) : known == 1 ? *open[0] : Signal::of(0);
-    } else if (open.size() == 2) {
+    } else if (unknown == 2) {
         carry = known == 0 ? circuit.logical_and(*open[0], *open[1]) : circuit.logical_or(*open[0], *open[1]);
     } else {
         carry = circuit.at_least(total, 2);
@@ -383,6 +438,8 @@ struct Addition {
 
 Addition ripple(Circuit& circuit, const Word& a, const Word& b, Signal carry) {
     Addition result;
+    result.sum.reserve(a.size());
+    result.carries.reserve(a.size() + 1);
     result.carries.push_back(carry);
     for (std::size_t i = 0; i < a.size(); ++i) {
         auto column = full_add(circuit, a[i], b[i], carry);
@@ -474,18 +531,18 @@ Checked unsigned_multiply(Circuit& circuit, const Word& a, const Word& b) {
     std::vector<Signal> carry_bits;
     std::vector<Signal> parts;
     for (std::size_t k = 0; k < width; ++k) {
-        Signal column = carry;
+        // The column's parts: the carry, then its partial products.
         std::int64_t maximum = carry_max;
-        parts.assign(circuit.recording() ? 1 : 0, carry);
+        parts.assign(1, carry);
         for (std::size_t i = 0; i <= k; ++i) {
             const auto product = circuit.logical_and(a[k - i], b[i]);
             if (!product.is_constant(0)) {
-                column = column + product;
                 maximum += 1;
-                if (circuit.recording()) parts.push_back(product);
+                parts.push_back(product);
             }
         }
-        auto split_column = split(circuit, column, maximum, circuit.recording() ? &parts : nullptr);
+        const auto column = sum_of(parts.size(), [&](std::size_t i) -> const Signal& { return parts[i]; });
+        auto split_column = split(circuit, column, maximum, &parts);
         result.value.push_back(split_column.bit);
         carry = split_column.carry;
         carry_max = split_column.carry_max;
@@ -552,21 +609,21 @@ Word multiply_full(Circuit& circuit, const Word& a, const Word& b) {
     std::int64_t carry_max = 0;
     std::vector<Signal> parts;
     for (std::size_t k = 0; k < width; ++k) {
-        Signal column = carry;
+        // The column's parts: the carry, then its partial products.
         std::int64_t maximum = carry_max;
-        parts.assign(circuit.recording() ? 1 : 0, carry);
+        parts.assign(1, carry);
         for (std::size_t i = 0; i < b.size(); ++i) {
             if (k < i || k - i >= a.size()) {
                 continue;
             }
             const auto product = circuit.logical_and(a[k - i], b[i]);
             if (!product.is_constant(0)) {
-                column = column + product;
                 maximum += 1;
-                if (circuit.recording()) parts.push_back(product);
+                parts.push_back(product);
             }
         }
-        auto split_column = split(circuit, column, maximum, circuit.recording() ? &parts : nullptr);
+        const auto column = sum_of(parts.size(), [&](std::size_t i) -> const Signal& { return parts[i]; });
+        auto split_column = split(circuit, column, maximum, &parts);
         result.push_back(split_column.bit);
         carry = split_column.carry;
         carry_max = split_column.carry_max;

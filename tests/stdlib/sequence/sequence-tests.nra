@@ -6,6 +6,7 @@ import Std.Core.Ordering as ordering;
 import Std.Collections.Sequence as sequence;
 import Std.Test as test;
 import Std.Collections.TreeMap as tree_map;
+import * from Std.Collections.Iterator;
 
 let SequenceTests = module (
     let list = func(items: List<int>) -> sequence.Sequence<int> {
@@ -145,6 +146,274 @@ let SequenceTests = module (
             log.value = log.value + ";";
         });
         test.assert_equal_string("a0m0b0;a1m1b10;a2m2b20;", log.value);
+    };
+
+    // zip asks both sources for has_next and then both for next. A callback
+    // that runs between a source's has_next and its next, and takes elements
+    // from the zip's own iterator, leaves that next without the element that
+    // has_next announced, so next must look for another one.
+    let taken_between = func(source: sequence.Sequence<int>) -> string {
+        return taken_between_with(source, new);
+    };
+
+    // The same, for a source with a callback that uses the zip's iterator
+    // itself: it finds it in `holder`.
+    let taken_between_with = func(source: sequence.Sequence<int>, holder: List<Iterator<(int, int)>>) -> string {
+        let asked = cell.of<int>(0);
+        let given = cell.of<int>(100);
+        let other = new sequence.Sequence<int>(new func() -> bool {
+            asked.value = asked.value + 1;
+            if (asked.value == 2) {
+                holder[0].next();
+            }
+            return true;
+        }, new func() -> int {
+            given.value = given.value + 1;
+            return given.value;
+        });
+        let items = source.zip<int>(other).iterator();
+        holder.append(items);
+        let result: List<string> = new;
+        while (items.has_next()) {
+            let pair = items.next();
+            result.append($"{pair[0]}:{pair[1]}");
+        }
+        return result.to_string();
+    };
+
+    export let test_next_after_has_next_was_used = func() -> void {
+        let expected = "[2:102, 3:103, 4:104, 5:105]";
+        test.assert_equal_string(expected, taken_between(list(new([1, 2, 3, 4, 5]))));
+        test.assert_equal_string(expected, taken_between(sequence.range(0, 6).filter(func(v) => v > 0)));
+        test.assert_equal_string(expected, taken_between(list(new([1, 2, 3, 4, 5])).sorted(int32.compare)));
+        test.assert_equal_string(expected, taken_between(list(new([1, 1, 2, 3, 3, 4, 5])).distinct()));
+        test.assert_equal_string(expected, taken_between(list(new([1, 3, 5])).flat_map<int>(func(v: int) -> List<int> {
+            return if (v == 5) new([5]) else new([v, v + 1]);
+        })));
+    };
+
+    // A keep callback that asks the filter's own iterator for elements. What
+    // the inner search accepts is given out before the outer one's element.
+    export let test_filter_asks_itself = func() -> void {
+        let run = func(inner_has_next: int, inner_next: int) -> string {
+            let holder: List<Iterator<int>> = new;
+            let result: List<string> = new;
+            let items = sequence.range(1, 9).filter(new func(v: int) -> bool {
+                if (v == 3) {
+                    for (let i = 0; i < inner_has_next; i++) {
+                        result.append($"has {holder[0].has_next()}");
+                    }
+                    for (let i = 0; i < inner_next; i++) {
+                        result.append($"inner {holder[0].next()}");
+                    }
+                }
+                return v != 6;
+            }).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        test.assert_equal_string("[1, 2, 3, 4, 5, 7, 8]", run(0, 0));
+        test.assert_equal_string("[1, 2, has true, 4, 3, 5, 7, 8]", run(1, 0));
+        test.assert_equal_string("[1, 2, has true, has true, 4, 3, 5, 7, 8]", run(2, 0));
+        test.assert_equal_string("[1, 2, inner 4, 3, 5, 7, 8]", run(0, 1));
+        test.assert_equal_string("[1, 2, has true, inner 4, inner 5, 3, 7, 8]", run(1, 2));
+        test.assert_equal_string("[1, 2, inner 4, inner 5, inner 7, inner 8, 3]", run(0, 4));
+    };
+
+    // The same for the operations that also hold one element at a time. The
+    // callback in front of them asks for elements while they look for one.
+    export let test_single_elements_ask_themselves = func() -> void {
+        let run = func(make: func(sequence.Sequence<int>) -> sequence.Sequence<int>, inner_next: int) -> string {
+            let holder: List<Iterator<int>> = new;
+            let result: List<string> = new;
+            let items = make(sequence.range(1, 8).peek(new func(v: int) {
+                if (v == 3) {
+                    result.append($"has {holder[0].has_next()}");
+                    for (let i = 0; i < inner_next; i++) {
+                        result.append($"inner {holder[0].next()}");
+                    }
+                }
+            })).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        let makes: List<func(sequence.Sequence<int>) -> sequence.Sequence<int>> = new([
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.take_while(func(v) => v < 9),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.skip_while(func(v) => v < 1),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.distinct()
+        ]);
+        for (let i = 0; i < makes.length; i++) {
+            test.assert_equal_string("[1, 2, has true, 4, 3, 5, 6, 7]", run(makes[i], 0));
+            test.assert_equal_string("[1, 2, has true, inner 4, 3, 5, 6, 7]", run(makes[i], 1));
+            test.assert_equal_string("[1, 2, has true, inner 4, inner 5, 3, 6, 7]", run(makes[i], 2));
+        }
+    };
+
+    // A callback asks the iterator behind an operation while that operation
+    // looks for an element, and the operation finds none of its own after it:
+    // what the callback's question found is still given out, whether the loop
+    // asks has_next or only next. What the callback took is not given twice.
+    export let test_what_a_callback_found_is_not_lost = func() -> void {
+        let run = func(make: func(sequence.Sequence<int>) -> sequence.Sequence<int>, takes: bool, asks: bool, count: int) -> string {
+            let holder: List<Iterator<int>> = new;
+            let result: List<string> = new;
+            let items = make(sequence.range(1, 5).peek(new func(v: int) {
+                if (v == 3 && holder[0].has_next() && takes) {
+                    result.append($"inner {holder[0].next()}");
+                }
+            })).iterator();
+            holder.append(items);
+            for (let i = 0; i < count; i++) {
+                if (asks && !items.has_next()) {
+                    result.append("end");
+                    break;
+                }
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        let makes: List<func(sequence.Sequence<int>) -> sequence.Sequence<int>> = new([
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.filter(func(v) => v != 3),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.take_while(func(v) => v != 3),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.map<int>(func(v) => if (v == 3) 2 else v).distinct(),
+            func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.flat_map<int>(func(v) => if (v == 3) new List<int>() else new([v]))
+        ]);
+        for (let i = 0; i < makes.length; i++) {
+            test.assert_equal_string("[1, 2, 4, end]", run(makes[i], false, true, 9));
+            test.assert_equal_string("[1, 2, 4]", run(makes[i], false, false, 3));
+            test.assert_equal_string("[1, 2, inner 4, end]", run(makes[i], true, true, 9));
+        }
+        // next searches by itself here: the 1 that has_next announced is
+        // taken, 2 is refused, and its callback's question found 3.
+        let asking = func(holder: List<Iterator<(int, int)>>) -> sequence.Sequence<int> {
+            return sequence.range(1, 4).peek(new func(v: int) {
+                if (v == 2) {
+                    holder[0].has_next();
+                }
+            });
+        };
+        let first: List<Iterator<(int, int)>> = new;
+        test.assert_equal_string("[3:102]", taken_between_with(asking(first).filter(func(v) => v != 2), first));
+        let second: List<Iterator<(int, int)>> = new;
+        test.assert_equal_string("[3:102]", taken_between_with(asking(second).take_while(func(v) => v != 2), second));
+        let third: List<Iterator<(int, int)>> = new;
+        test.assert_equal_string("[3:102]", taken_between_with(asking(third).flat_map<int>(func(v) => if (v == 2) new List<int>() else new([v])), third));
+        let skipping = func(s: sequence.Sequence<int>) -> sequence.Sequence<int> => s.skip_while(func(v) => v < 4);
+        // The question at 3 finds 4, which ends the skipping. Then 3 arrives,
+        // after its end, and is given out: elements count in their order of
+        // arrival, as for windowed.
+        test.assert_equal_string("[4, 3, end]", run(skipping, false, true, 9));
+        test.assert_equal_string("[inner 4, 3, end]", run(skipping, true, true, 9));
+    };
+
+    // skip_while with a callback in front of it that asks its iterator, at each
+    // element with a bit in `asking`: what is given out is skip_while of the
+    // elements in the order in which they arrive. So none is lost or given
+    // twice, and while the skipping goes on the predicate sees each.
+    export let test_skip_while_asked_from_in_front = func() -> void {
+        let run = func(size: int, asking: int, kept: int) -> void {
+            let holder: List<Iterator<int>> = new;
+            let arrived: List<int> = new;
+            let result: List<int> = new;
+            let items = sequence.range(0, size).peek(new func(v: int) {
+                if (((asking >> v) & 1) == 1) {
+                    holder[0].has_next();
+                }
+                arrived.append(v);
+            }).skip_while(new func(v: int) -> bool => ((kept >> v) & 1) == 0).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next());
+            }
+            let expected: List<int> = new;
+            for (let v in arrived) {
+                if (expected.length > 0 || ((kept >> v) & 1) == 1) {
+                    expected.append(v);
+                }
+            }
+            test.assert_equal_string(expected.to_string(), result.to_string());
+        };
+        for (let asking = 0; asking < 32; asking++) {
+            for (let kept = 0; kept < 32; kept++) {
+                run(5, asking, kept);
+            }
+        }
+    };
+
+    // The same questions from the predicate itself. An element it is deciding
+    // on comes after those that its question found, so only which elements are
+    // given out is compared: those that the predicate refused, and those that
+    // it was not asked about because it had refused one before.
+    export let test_skip_while_asked_from_its_predicate = func() -> void {
+        let run = func(size: int, asking: int, kept: int) -> void {
+            let holder: List<Iterator<int>> = new;
+            let result: List<int> = new;
+            let tested = cell.of<int>(0);
+            let items = sequence.range(0, size).skip_while(new func(v: int) -> bool {
+                tested.value = tested.value | (1 << v);
+                if (((asking >> v) & 1) == 1) {
+                    holder[0].has_next();
+                }
+                return ((kept >> v) & 1) == 0;
+            }).iterator();
+            holder.append(items);
+            while (items.has_next()) {
+                result.append(items.next());
+            }
+            let given = 0;
+            for (let v in result) {
+                given += 1 << v;
+            }
+            let all = (1 << size) - 1;
+            let refused = tested.value & kept;
+            test.assert_equal(if (refused == 0) 0 else refused | (all & ~tested.value), given);
+        };
+        for (let asking = 0; asking < 32; asking++) {
+            for (let kept = 0; kept < 32; kept++) {
+                run(5, asking, kept);
+            }
+        }
+    };
+
+    // A callback in front of windowed asks its iterator for elements while a
+    // window is being filled or moved on. Each window still has its size and
+    // brings a new element, and the sequence ends.
+    export let test_windowed_asks_itself = func() -> void {
+        let run = func(at: int, size: int, inner_next: int) -> string {
+            let holder: List<Iterator<List<int>>> = new;
+            let result: List<string> = new;
+            let items = sequence.range(1, 7).peek(new func(v: int) {
+                if (v == at && holder[0].has_next()) {
+                    for (let i = 0; i < inner_next; i++) {
+                        result.append($"inner {holder[0].next()}");
+                    }
+                }
+            }).windowed(size).iterator();
+            holder.append(items);
+            while (items.has_next() && result.length < 20) {
+                result.append(items.next().to_string());
+            }
+            return result.to_string();
+        };
+        test.assert_equal_string("[[1, 2, 3], [2, 3, 4], [3, 4, 5], [4, 5, 6]]", run(0, 3, 0));
+        // While the window moves on: 4 is taken, and the inner call takes 5.
+        test.assert_equal_string("[[1, 2, 3], [2, 3, 5], [3, 5, 4], [5, 4, 6]]", run(4, 3, 0));
+        test.assert_equal_string("[[1, 2, 3], inner [2, 3, 5], [3, 5, 4], [5, 4, 6]]", run(4, 3, 1));
+        // While the first window is filled: the inner call takes 3, 4, and 5.
+        test.assert_equal_string("[[1, 3, 4], [3, 4, 2], [4, 2, 5], [2, 5, 6]]", run(2, 3, 0));
+        test.assert_equal_string("[[1], [3], [2], [4], [5], [6]]", run(2, 1, 0));
+    };
+
+    // Each list keeps its own content: filter uses its storage again.
+    export let test_filter_of_lists = func() -> void {
+        let kept = sequence.range(0, 12).chunked(2).filter(func(c) => c[0] % 4 == 0).to_list();
+        test.assert_equal_string("[[0, 1], [4, 5], [8, 9]]", kept.to_string());
     };
 
     export let test_terminals = func() -> void {

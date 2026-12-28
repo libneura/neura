@@ -30,6 +30,7 @@
 
 #ifndef _WIN32
 #include <pthread.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -37,6 +38,12 @@
 extern "C" {
 void neura_digest_blocks_portable(std::uint32_t h[8], std::uint32_t w[64], const std::uint8_t* bytes, std::uint64_t blocks);
 int neura_digest_blocks_accelerated(std::uint32_t h[8], const std::uint8_t* bytes, std::uint64_t blocks);
+}
+
+// The hex kernels without SSE2 (encoding_portable.c).
+extern "C" {
+neura_status portable_hex_encode(neura_bytes bytes, neura_out_text* out);
+neura_status portable_hex_decode(neura_text text, neura_out_bytes* out, neura_i64* error_offset);
 }
 
 namespace {
@@ -550,6 +557,164 @@ Decoded hex_decode(const std::string& in) {
     return {status, out.str(), offset};
 }
 
+// Bytes with a page before and a page after them that no access is allowed to.
+class Guarded {
+public:
+    Guarded() {
+#ifdef _WIN32
+        storage_.resize(room_);
+        first_ = storage_.data();
+#else
+        page_ = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+        base_ = mmap(nullptr, 3 * page_, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        first_ = base_ == MAP_FAILED ? nullptr : static_cast<std::uint8_t*>(base_) + page_;
+        if (!first_ || mprotect(first_, page_, PROT_READ | PROT_WRITE) != 0) {
+            std::cerr << "cannot map guard pages\n";
+            std::exit(1);
+        }
+#endif
+    }
+    Guarded(const Guarded&) = delete;
+    Guarded& operator=(const Guarded&) = delete;
+    ~Guarded() {
+#ifndef _WIN32
+        munmap(base_, 3 * page_);
+#endif
+    }
+
+    // Where `length` bytes begin: `gap` bytes after the first page, or as many before the last one.
+    std::uint8_t* place(std::size_t length, std::size_t gap, bool at_end) {
+#ifdef _WIN32
+        const std::size_t room = room_;
+#else
+        const std::size_t room = page_;
+#endif
+        return at_end ? first_ + room - length - gap : first_ + gap;
+    }
+
+private:
+    std::uint8_t* first_ = nullptr;
+#ifdef _WIN32
+    static constexpr std::size_t room_ = 256;
+    std::vector<std::uint8_t> storage_;
+#else
+    void* base_ = nullptr;
+    std::size_t page_ = 0;
+#endif
+};
+
+// The hex kernels, with and without SSE2, against the definition of the digits.
+void hex_kernels() {
+    using Encode = neura_status (*)(neura_bytes, neura_out_text*);
+    using Decode = neura_status (*)(neura_text, neura_out_bytes*, neura_i64*);
+    const Encode encoders[] = {neura_k_encoding_hex_encode, portable_hex_encode};
+    const Decode decoders[] = {neura_k_encoding_hex_decode, portable_hex_decode};
+    const auto value_of = [](std::uint8_t c) {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    };
+    Guarded input;
+    Guarded output;
+    constexpr std::uint8_t fill = 0xa5;
+    constexpr std::size_t longest = 80;
+
+    // Both encoders, the text placed like the bytes, with the bytes around it kept.
+    const auto encodes = [&](const std::vector<std::uint8_t>& in, std::size_t gap, bool at_end) {
+        std::uint8_t* const from = input.place(in.size(), gap, at_end);
+        if (!in.empty()) std::memcpy(from, in.data(), in.size());
+        for (const auto encode : encoders) {
+            std::uint8_t* const to = output.place(2 * in.size(), gap, at_end);
+            std::uint8_t* const around = at_end ? to - 16 : to;
+            const std::size_t kept = 2 * in.size() + 16;
+            std::memset(around, fill, kept);
+            neura_out_text out{to, 0, 2 * in.size()};
+            bool right = encode({from, in.size()}, &out) == NEURA_OK && out.len == 2 * in.size();
+            for (std::size_t i = 0; right && i < in.size(); ++i) {
+                right = to[2 * i] == "0123456789abcdef"[in[i] >> 4] && to[2 * i + 1] == "0123456789abcdef"[in[i] & 15];
+            }
+            for (std::size_t i = 0; i < 16; ++i) right = right && around[at_end ? i : 2 * in.size() + i] == fill;
+            if (!right) CHECK(!"hex_encode");
+            // One byte of room too few: only the length is reported.
+            if (in.empty()) continue;
+            out = {to, 0, 2 * in.size() - 1};
+            if (encode({from, in.size()}, &out) != NEURA_NEED_CAPACITY || out.len != 2 * in.size()) CHECK(!"hex_encode's capacity");
+        }
+    };
+    // Both decoders: the first byte that is no digit, then an odd count, then the room, then the value.
+    const auto decodes = [&](const std::vector<std::uint8_t>& in, std::size_t gap, bool at_end, std::size_t room) {
+        std::uint8_t* const from = input.place(in.size(), gap, at_end);
+        if (!in.empty()) std::memcpy(from, in.data(), in.size());
+        neura_status status = NEURA_OK;
+        std::int64_t offset = -7;
+        const auto wrong = std::find_if(in.begin(), in.end(), [&](std::uint8_t c) { return value_of(c) < 0; });
+        if (wrong != in.end()) {
+            status = NEURA_ERR_INVALID_HEX_DIGIT;
+            offset = wrong - in.begin();
+        } else if (in.size() % 2 != 0) {
+            status = NEURA_ERR_ODD_HEX_DIGITS;
+            offset = static_cast<std::int64_t>(in.size());
+        } else if (room < in.size() / 2) {
+            status = NEURA_NEED_CAPACITY;
+        }
+        for (const auto decode : decoders) {
+            std::uint8_t* const to = output.place(room, gap, at_end);
+            std::uint8_t* const around = at_end ? to - 16 : to;
+            std::memset(around, fill, room + 16);
+            neura_out_bytes out{to, 0, room};
+            neura_i64 at = -7;
+            bool right = decode({from, in.size()}, &out, &at) == status && at == offset;
+            if (status == NEURA_OK || status == NEURA_NEED_CAPACITY) right = right && out.len == in.size() / 2;
+            for (std::size_t i = 0; right && status == NEURA_OK && i < in.size() / 2; ++i) {
+                right = to[i] == value_of(in[2 * i]) * 16 + value_of(in[2 * i + 1]);
+            }
+            for (std::size_t i = 0; i < 16; ++i) right = right && around[at_end ? i : room + i] == fill;
+            if (!right) CHECK(!"hex_decode");
+        }
+    };
+
+    const auto digit_at = [](std::size_t i) { return static_cast<std::uint8_t>("0123456789abcdefFEDCBA"[(i * 7 + i / 22) % 22]); };
+    for (std::size_t length = 0; length <= longest; ++length) {
+        std::vector<std::uint8_t> plain(length);
+        std::vector<std::uint8_t> digits(length);
+        for (std::size_t i = 0; i < length; ++i) {
+            plain[i] = static_cast<std::uint8_t>(i * 37 + length * 11);
+            digits[i] = digit_at(i + length);
+        }
+        for (std::size_t gap = 0; gap < 16; ++gap) {
+            for (const bool at_end : {false, true}) {
+                encodes(plain, gap, at_end);
+                decodes(digits, gap, at_end, length / 2);
+                decodes(digits, gap, at_end, length / 2 + 16);  // room does not make it read further
+                if (length >= 2) decodes(digits, gap, at_end, length / 2 - 1);
+                for (std::size_t position = 0; position < length; ++position) {
+                    auto broken = digits;
+                    broken[position] = "/:@G`g\x00\x80\xb0\xff"[(position + gap) % 10];
+                    decodes(broken, gap, at_end, length / 2);
+                    // A second wrong digit later on is not the one reported.
+                    broken[length - 1] = 'x';
+                    decodes(broken, gap, at_end, length / 2);
+                }
+            }
+        }
+    }
+    // Every byte in every place of a block and of the rest.
+    for (std::size_t position = 0; position < 24; ++position) {
+        for (int value = 0; value < 256; ++value) {
+            std::vector<std::uint8_t> plain(24, 0x9a);
+            plain[position] = static_cast<std::uint8_t>(value);
+            encodes(plain, 0, true);
+        }
+    }
+    // Every pair of characters in every place of a block of 16 digits.
+    for (std::size_t position = 0; position < 16; ++position) {
+        std::vector<std::uint8_t> digits(18, '7');
+        for (int pair = 0; pair < 65536; ++pair) {
+            digits[position] = static_cast<std::uint8_t>(pair >> 8);
+            digits[position + 1] = static_cast<std::uint8_t>(pair);
+            decodes(digits, 0, true, 9);
+        }
+    }
+}
+
 void expect_decoded(const Decoded& d, neura_status status, const std::string& value, std::int64_t offset, int line) {
     check(d.status == status, "status " + std::to_string(d.status) + " expected " + std::to_string(status), line);
     if (status == NEURA_OK) {
@@ -678,6 +843,8 @@ int encoding_suite() {
         if (out.str() != expected) CHECK_EQ(out.str(), expected);
         EXPECT_DECODED(hex_decode(expected), NEURA_OK, in, 0);
     }
+
+    hex_kernels();
 
     // UTF-8: Unicode Table 3-7 boundaries and the three error kinds.
     EXPECT_DECODED(utf8(""), NEURA_OK, "", 0);

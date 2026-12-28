@@ -1,0 +1,103 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.Lists as lists;
+
+// Methods whose loops read the lists of an object again and again. The slots
+// that hold those lists are not written before the first turn, and hold the
+// same list after it: a frame that leaves native code in the first turn, in a
+// later one, or after an inner loop that ran no turn says which.
+let WrittenSlots = module:program.Entry (
+    let Grid = class (
+        export let left: List<int64>;
+        export let right: List<int64>;
+        export let rows: List<List<int64>>;
+        export let count: int32 = 0;
+
+        export let init = func(size: int32) {
+            count = size;
+            left = lists.filled<int64>(count, 0);
+            right = lists.filled<int64>(count, 0);
+            rows = new;
+            for (let i = 0; i < count; i++) {
+                left[i] = (i * 7 % 11) as int64;
+                right[i] = (i * 5 % 13) as int64;
+                rows.append(lists.filled<int64>(count, 0));
+            }
+        };
+
+        // The lists stay the same: the frame's slots hold them or nothing.
+        export let mix = func(turns: int32, bound: int32) {
+            for (let turn = 0; turn < turns; turn++) {
+                for (let i = 0; i < count; i++) {
+                    for (let j = i + 1; j < bound; j++) {
+                        left[i] = left[i] + right[j] * 3;
+                        right[j] = (right[j] ^ left[i]) & 1023;
+                    }
+                }
+                for (let i = 0; i < count; i++) {
+                    left[i] = left[i] % 100003;
+                }
+            }
+        };
+
+        // Another row each turn: a slot holds the row of the turn before.
+        export let fill = func(turns: int32, bound: int32) {
+            for (let turn = 0; turn < turns; turn++) {
+                for (let i = 0; i < count; i++) {
+                    for (let j = 0; j < bound; j++) {
+                        rows[i][j] = rows[i][j] + left[j] + (turn as int64);
+                    }
+                }
+            }
+        };
+
+        // A list of another object each turn, and one that lives no longer.
+        export let replace = func(turns: int32, bound: int32) {
+            for (let turn = 0; turn < turns; turn++) {
+                let fresh = lists.filled<int64>(count, 0);
+                for (let i = 0; i < bound; i++) {
+                    fresh[i] = left[i] + (turn as int64);
+                }
+                for (let i = 0; i < count; i++) {
+                    right[i] = fresh[i] % 1009 + right[i] % 3;
+                }
+                left = fresh;
+            }
+        };
+
+        export let sum = func -> int64 {
+            let total: int64 = 0;
+            for (let i = 0; i < count; i++) {
+                total = total * 31 % 1000003 + left[i] % 1009 + right[i];
+                for (let j = 0; j < count; j++) {
+                    total = total + rows[i][j] % 1013;
+                }
+            }
+            return total;
+        };
+    );
+
+    // `past` is added to the inner bounds of the last round: 1 leaves a list.
+    export let main = func(args: string[]) -> program.ExitCode {
+        let past = args.length;
+        let grid = new Grid(9);
+        for (let round = 0; round < 12; round++) {
+            grid.mix(3, round % 4 * 3);
+            grid.fill(2, 9);
+            grid.replace(3, 9);
+        }
+        console.println("{}", grid.sum());
+        if (past > 0) {
+            if (args[0] == "mix") {
+                grid.mix(3, 10);
+            }
+            if (args[0] == "fill") {
+                grid.fill(2, 10);
+            }
+            if (args[0] == "replace") {
+                grid.replace(3, 10);
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

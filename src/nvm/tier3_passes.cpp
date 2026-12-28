@@ -867,6 +867,131 @@ bool simplify(Function& f, Counts& counts) {
     return any;
 }
 
+// --- Text constants ----------------------------------------------------------------------------------
+
+namespace {
+
+// The image constant whose entry `entry` is, when it is a text or bytes
+// constant; none otherwise. The run made its entry with the image's bytes,
+// which never change.
+std::uint32_t literal_of(const nvr::Image& image, const Function& f, std::uint32_t entry) {
+    if (entry == none || f.insts[entry].op != Op::Lookup) return none;
+    const auto handle = f.insts[entry].operands[0];
+    if (handle == none || f.insts[handle].op != Op::RunConst || f.insts[handle].imm >= image.constants.size()) return none;
+    const auto constant = static_cast<std::uint32_t>(f.insts[handle].imm);
+    const auto kind = image.types[image.constants[constant].type].kind;
+    return kind == nvr::TypeKind::Text || kind == nvr::TypeKind::Bytes ? constant : none;
+}
+
+// Whether `v` is the length of the text constant `constant`, which is at most
+// literal_bytes, or that length converted to a type that holds it.
+bool is_literal_length(const nvr::Image& image, const Function& f, std::uint32_t v, std::uint32_t constant) {
+    if (v == none) return false;
+    if (is_const(f, v)) return f.insts[v].imm == image.constants[constant].payload.size();
+    while (f.insts[v].op == Op::Lift && f.insts[v].lifted.op == lift::Opcode::ConvertInteger) {
+        if (f.insts[v].type.type != Type::Int || f.insts[v].type.width < 8 || f.insts[v].operands[0] == none) return false;
+        v = f.insts[v].operands[0];
+    }
+    return f.insts[v].op == Op::LoadLength && literal_of(image, f, f.insts[v].operands[0]) == constant;
+}
+
+// Whether a loop whose index at its head is `v` starts at 0 as far as the IR
+// tells: the index is 0, or a phi with 0 and no other constant.
+bool starts_at_zero(const Function& f, std::uint32_t v) {
+    if (is_const(f, v)) return f.insts[v].imm == 0;
+    if (v == none || f.insts[v].op != Op::Phi) return false;
+    bool zero = false;
+    for (std::uint32_t i = 0; i < f.insts[v].count; ++i) {
+        const auto operand = f.extras[f.insts[v].extra + i];
+        if (!is_const(f, operand)) continue;
+        if (f.insts[operand].imm != 0) return false;
+        zero = true;
+    }
+    return zero;
+}
+
+} // namespace
+
+bool spell_literals(const nvr::Image& image, Function& f, Counts& counts) {
+    bool any = false;
+    for (auto& block : f.blocks) {
+        for (std::size_t k = 0; k < block.insts.size(); ++k) {
+            const auto id = block.insts[k];
+            if (f.insts[id].op != Op::TextRun || f.insts[id].count != 2) continue;
+            const auto text = f.insts[id].extra + 1;
+            const auto entry = f.extras[text];
+            const auto constant = literal_of(image, f, entry);
+            if (constant == none) continue;
+            const auto& bytes = image.constants[constant].payload;
+            const auto spec = f.insts[id].imm;
+            // A run of one byte a turn over the whole text: from another
+            // index the run of the entry makes the turns, and this one would
+            // not. Its turns fit the steps of a run with tasks
+            // (packed::kernel_steps).
+            if (bytes.empty() || bytes.size() > literal_bytes || run_group(spec) != 1 ||
+                !starts_at_zero(f, f.insts[id].operands[2]) ||
+                !is_literal_length(image, f, f.insts[id].operands[3], constant) ||
+                (task_variant(f.variant) && bytes.size() > packed::kernel_steps / packed::steps(run_charge(spec)))) {
+                continue;
+            }
+            Inst end = f.insts[id];
+            make_constant(end, bytes.size());
+            end.operands[3] = none;
+            end.type = {Type::Int, 32};
+            const auto made = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(end));
+            f.insts[id].operands[3] = made;
+            f.extras[text] = f.insts[entry].operands[0];
+            f.literals.try_emplace(constant, bytes.begin(), bytes.end());
+            block.insts.insert(block.insts.begin() + static_cast<std::ptrdiff_t>(k), made);
+            ++k;
+            ++counts["literal.runs"];
+            any = true;
+        }
+    }
+    if (!any) return false;
+    // The byte that the turns leave in a slot is one of the constant's.
+    for (auto& block : f.blocks) {
+        for (std::size_t k = 0; k < block.insts.size(); ++k) {
+            const auto id = block.insts[k];
+            if (f.insts[id].op != Op::RunByte) continue;
+            const auto run = f.insts[id].operands[0];
+            const auto text = f.extras[f.insts[run].extra + 1];
+            if (f.insts[text].op != Op::RunConst) continue;
+            const auto& bytes = f.literals.at(static_cast<std::uint32_t>(f.insts[text].imm));
+            const auto batch = byte_batch(f.insts[id].imm);
+            const auto turn = batch != 0 && bytes.size() >= batch ? 0 : bytes.size() - 1;
+            Inst made = f.insts[id];
+            make_constant(made, static_cast<std::uint8_t>(bytes[turn]));
+            made.operands[3] = none;
+            Inst ran = made;
+            make_constant(ran, 0);
+            ran.op = Op::Lift;
+            ran.type = {Type::Int, 1};
+            ran.lifted.op = lift::Opcode::NotEqual;
+            ran.lifted.width = 32;
+            ran.operands[0] = run;
+            ran.operands[1] = f.insts[id].operands[1];
+            const auto first = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(ran));
+            f.insts.push_back(std::move(made));
+            auto& in = f.insts[id];
+            const auto old = in.operands[3];
+            in.op = Op::Select;
+            in.operands[0] = first;
+            in.operands[1] = in.operands[2] = in.operands[3] = none;
+            in.imm = 0;
+            in.extra = static_cast<std::uint32_t>(f.extras.size());
+            in.count = 2;
+            f.extras.push_back(old);
+            f.extras.push_back(first + 1);
+            block.insts.insert(block.insts.begin() + static_cast<std::ptrdiff_t>(k), {first, first + 1});
+            k += 2;
+        }
+    }
+    return true;
+}
+
 // --- Value numbering ---------------------------------------------------------------------------------
 
 namespace {
@@ -1369,6 +1494,204 @@ bool image_uses_soft_cells(const nvr::Image& image) {
     return false;
 }
 
+// A frame slot that every turn of a loop writes with the same value X (the
+// handle a hoisted field read gives, say) and that nothing wrote before the
+// loop is a phi of X and what an unwritten slot has, beside a phi of its
+// initialized flag. Nothing reads the word of a slot whose flag is not set
+// (docs/runtime/NVM.md, "Tier 3's initialized flags at an entry"), so a frame
+// state can name X with that same flag, and the phi goes when only states
+// read it.
+//
+// X is the value the phis carry when its block strictly dominates the block
+// of each of them: whatever reads a phi is dominated by the phi's block, so a
+// way from another execution of X to the reader passes the phi again.
+//
+// A state names a reference on ways where the phi was not X, so X lives longer
+// than it did. Where the collector can run on such a way, X must be a root
+// there (V7), or the state keeps its phi.
+bool name_written_values(Function& f, Counts& counts) {
+    using Pair = std::pair<std::uint32_t, std::uint32_t>;
+    constexpr std::size_t web_limit = 64;
+    const auto candidate = [&](const FrameState& state, std::size_t r) {
+        return r < state.flags.size() && state.slots[r].kind == StateSlot::Kind::Value &&
+               state.flags[r].kind == StateFlag::Kind::Value && f.insts[state.slots[r].value].op == Op::Phi &&
+               f.insts[state.flags[r].value].op == Op::Phi;
+    };
+    bool any = false;
+    for (const auto& state : f.states) {
+        for (std::size_t r = 0; r < state.slots.size() && !any; ++r) any = candidate(state, r);
+        if (any) break;
+    }
+    if (!any) return false;
+
+    const Cfg cfg(f);
+    const Places places(f);
+    // Whether a flag is 0: a constant, or the flag that every frame has which
+    // arrives at the entry's block (Region::Entry::flags).
+    const auto unset = [&](std::uint32_t flag) {
+        const auto& in = f.insts[flag];
+        if (in.op == Op::Const) return (in.imm & 1U) == 0;
+        if (in.op != Op::EntryFlag || f.region == nullptr || places.block[flag] == none) return false;
+        const auto entry = f.blocks[places.block[flag]].entry;
+        if (entry == none) return false;
+        const auto* facts = f.region->entry_at(f.entries[entry].block);
+        return facts != nullptr && in.imm < facts->flags.size() && facts->flags[in.imm] == 0;
+    };
+    // The one value that `slot` has wherever `flag` is set, or none.
+    std::map<Pair, std::uint32_t> known;
+    const auto written_value = [&](std::uint32_t slot, std::uint32_t flag) {
+        const auto [found, fresh] = known.try_emplace({slot, flag}, none);
+        if (!fresh) return found->second;
+        std::vector<Pair> web{{slot, flag}};
+        auto value = none;
+        for (std::size_t next = 0; next < web.size(); ++next) {
+            const auto [v, on] = web[next];
+            const auto b = places.block[v];
+            if (b == none || places.block[on] != b || !cfg.reachable(b)) return none;
+            for (std::uint32_t k = 0; k < f.insts[v].count; ++k) {
+                const auto input = f.extras[f.insts[v].extra + k];
+                const auto set = f.extras[f.insts[on].extra + k];
+                if (unset(set)) continue;
+                if (f.insts[input].op == Op::Phi && f.insts[set].op == Op::Phi && places.block[input] == places.block[set]) {
+                    if (std::find(web.begin(), web.end(), Pair{input, set}) != web.end()) continue;
+                    if (web.size() == web_limit) return none;
+                    web.emplace_back(input, set);
+                } else if (value == none) {
+                    value = input;
+                } else if (input != value && !(is_const(f, input) && is_const(f, value) && f.insts[input].imm == f.insts[value].imm)) {
+                    return none;
+                }
+            }
+        }
+        if (value == none) return none;
+        if (!is_const(f, value)) {
+            const auto home = places.block[value];
+            if (home == none || !cfg.reachable(home)) return none;
+            for (const auto& [v, on] : web) {
+                if (places.block[v] == home || !cfg.dominates(home, places.block[v])) return none;
+            }
+        }
+        return known[{slot, flag}] = value;
+    };
+
+    // The blocks where each state is read.
+    std::vector<std::vector<std::uint32_t>> readers(f.states.size());
+    std::vector<std::uint32_t> safepoints;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            for (auto s = in.state; s != none; s = f.states[s].caller) {
+                if (readers[s].empty() || readers[s].back() != b) readers[s].push_back(b);
+            }
+            switch (in.op) {
+            case Op::Helper:
+            case Op::Call:
+            case Op::StateCall:
+            case Op::AllocObject:
+            case Op::Append:
+            case Op::FastOp: safepoints.push_back(id); break;
+            default: break;
+            }
+        }
+    }
+    const auto roots = [&](std::uint32_t safepoint, std::uint32_t v) {
+        for (auto s = f.insts[safepoint].state; s != none; s = f.states[s].caller) {
+            const auto& state = f.states[s];
+            for (std::size_t r = 0; r < state.slots.size() && r < state.flags.size(); ++r) {
+                if (state.slots[r].kind == StateSlot::Kind::Value && state.slots[r].value == v &&
+                    state.flags[r].kind == StateFlag::Kind::One) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    // The blocks that a way from X past a safepoint where X is no root reaches.
+    std::map<std::uint32_t, std::vector<std::uint8_t>> lost;
+    const auto lost_after = [&](std::uint32_t v) -> const std::vector<std::uint8_t>& {
+        const auto [found, fresh] = lost.try_emplace(v);
+        auto& marked = found->second;
+        if (!fresh) return marked;
+        marked.assign(f.blocks.size(), 0);
+        const auto home = places.block[v];
+        const auto spread = [&](std::vector<std::uint8_t>& seen, std::vector<std::uint32_t> work) {
+            while (!work.empty()) {
+                const auto b = work.back();
+                work.pop_back();
+                for (const auto next : f.blocks[b].succs) {
+                    if (next == home || seen[next]) continue;
+                    seen[next] = 1;
+                    work.push_back(next);
+                }
+            }
+        };
+        std::vector<std::uint8_t> after(f.blocks.size(), 0);
+        after[home] = 1;
+        spread(after, {home});
+        std::vector<std::uint32_t> work;
+        for (const auto id : safepoints) {
+            const auto b = places.block[id];
+            if (!after[b] || marked[b] || roots(id, v)) continue;
+            marked[b] = 1;
+            work.push_back(b);
+        }
+        spread(marked, std::move(work));
+        return marked;
+    };
+
+    struct Change {
+        std::uint32_t state;
+        std::size_t slot;
+        std::uint32_t value;
+    };
+    std::vector<Change> changes;
+    // A reference stays in the states that hold it wherever its phi is still
+    // read: by an op, or by a state that cannot name X.
+    std::vector<std::uint8_t> read(f.insts.size(), 0);
+    std::vector<std::uint32_t> work;
+    const auto reads = [&](std::uint32_t v) {
+        if (v == none || v >= read.size() || read[v]) return;
+        read[v] = 1;
+        if (f.insts[v].op == Op::Phi) work.push_back(v);
+    };
+    for (std::uint32_t s = 0; s < f.states.size(); ++s) {
+        const auto& state = f.states[s];
+        for (std::size_t r = 0; r < state.slots.size(); ++r) {
+            if (state.slots[r].kind != StateSlot::Kind::Value) continue;
+            const auto v = static_cast<std::uint32_t>(state.slots[r].value);
+            auto value = candidate(state, r) ? written_value(v, state.flags[r].value) : none;
+            if (value != none && !is_const(f, value) && f.insts[value].type.type == Type::Ref && !safepoints.empty()) {
+                const auto& marked = lost_after(value);
+                if (std::ranges::any_of(readers[s], [&](std::uint32_t b) { return marked[b] != 0; })) value = none;
+            }
+            if (value == none) reads(v);
+            else changes.push_back({s, r, value});
+        }
+    }
+    if (changes.empty()) return false;
+    for (const auto& block : f.blocks) {
+        for (const auto id : block.insts) {
+            const auto& in = f.insts[id];
+            if (in.op != Op::Phi) for_each_operand(f, in, reads);
+        }
+    }
+    while (!work.empty()) {
+        const auto v = work.back();
+        work.pop_back();
+        for_each_operand(f, f.insts[v], reads);
+    }
+    any = false;
+    for (const auto& [s, r, value] : changes) {
+        auto& slot = f.states[s].slots[r];
+        const auto v = static_cast<std::uint32_t>(slot.value);
+        if (f.insts[v].type.type == Type::Ref && read[v]) continue;
+        slot = is_const(f, value) ? StateSlot{StateSlot::Kind::Const, f.insts[value].imm} : StateSlot{StateSlot::Kind::Value, value};
+        ++counts["state.written_value"];
+        any = true;
+    }
+    return any;
+}
+
 bool elide_fresh_ref_writes(Function& f, Counts& counts) {
     const Cfg cfg(f);
     const auto is_safepoint = [](Op op) {
@@ -1434,6 +1757,55 @@ bool elide_fresh_ref_writes(Function& f, Counts& counts) {
 }
 
 // --- Dead code -------------------------------------------------------------------------------------------
+
+// 2 * x is x + x, and x / 2^k is x * 2^-k while 2^-k is a normal number: each
+// pair is one real value, rounded once, and a NaN or an infinity in x comes out
+// the same. An addition is done sooner than a product, a product than a
+// quotient.
+bool simplify_float_scales(Function& f, Counts& counts) {
+    bool any = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (std::size_t at = 0; at < f.blocks[b].insts.size(); ++at) {
+            const auto id = f.blocks[b].insts[at];
+            auto& in = f.insts[id];
+            if (in.op != Op::Lift || (in.flags & Checked) != 0) continue;
+            const bool product = in.lifted.op == lift::Opcode::FloatMultiply;
+            if (!product && in.lifted.op != lift::Opcode::FloatDivide) continue;
+            const bool wide = in.lifted.format == lift::FloatType::Binary64;
+            if (!wide && in.lifted.format != lift::FloatType::Binary32) continue;
+            const unsigned fraction = wide ? 52 : 23;
+            const std::uint64_t bias = wide ? 1023 : 127;
+            // The biased exponent of a constant that is a power of two, 0 for others.
+            const auto power = [&](std::uint32_t v) -> std::uint64_t {
+                if (!is_const(f, v)) return 0;
+                const auto bits = f.insts[v].imm & lift::mask_of(wide ? 64 : 32);
+                const auto exponent = bits >> fraction;
+                return (bits & lift::mask_of(fraction)) == 0 && exponent <= 2 * bias ? exponent : 0;
+            };
+            if (product) {
+                const unsigned side = power(in.operands[1]) == bias + 1 ? 0 : power(in.operands[0]) == bias + 1 ? 1 : 2;
+                if (side == 2) continue;
+                in.lifted.op = lift::Opcode::FloatAdd;
+                in.operands[1 - side] = in.operands[side];
+                ++counts["strength.float_double"];
+                any = true;
+                continue;
+            }
+            const auto exponent = power(in.operands[1]);
+            if (exponent == 0 || exponent == 2 * bias) continue;
+            Inst inverse = f.insts[in.operands[1]];
+            inverse.imm = (2 * bias - exponent) << fraction;
+            in.lifted.op = lift::Opcode::FloatMultiply;
+            in.operands[1] = static_cast<std::uint32_t>(f.insts.size());
+            f.insts.push_back(std::move(inverse));
+            f.blocks[b].insts.insert(f.blocks[b].insts.begin() + static_cast<std::ptrdiff_t>(at), f.insts[id].operands[1]);
+            ++at;
+            ++counts["strength.float_quotient"];
+            any = true;
+        }
+    }
+    return any;
+}
 
 void forget_lengths(Function& f) {
     for (auto& in : f.insts) {
@@ -1537,7 +1909,11 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         check(name);
     };
     const bool has_soft_cells = image_uses_soft_cells(image);
-    run("fold and propagate", [&] { simplify(f, counts); });
+    run("fold and propagate", [&] {
+        simplify(f, counts);
+        simplify_float_scales(f, counts);
+    });
+    if (spell_literals(image, f, counts)) run("text constants", [] {});
     run("value numbering", [&] { number_values(f, counts, has_soft_cells); });
     // Fewer blocks for the passes after this.
     if (merge_blocks(f, counts)) run("block merging", [] {});
@@ -1558,10 +1934,16 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         run("check elimination", [&] { eliminate_checks(image, f, counts); });
         run("fold and propagate", [&] { simplify(f, counts); });
     }
+    if (guard_value_ranges(f, counts, checked_loops)) {
+        run("guarded value ranges", [&] { simplify(f, counts); });
+    }
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     // No pass after this moves a read across what may change it.
     forget_lengths(f);
-    run("dead code removal", [&] { remove_dead(f, counts); });
+    run("dead code removal", [&] {
+        name_written_values(f, counts);
+        remove_dead(f, counts);
+    });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
     if (invert_loops(f, counts)) {

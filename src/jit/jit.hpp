@@ -180,4 +180,10 @@ void set_load_failure_for_testing(bool fail);
 // standard error, or to the file NEURA_JIT_DUMP names when it is not "1".
 void dump(const nvm::tier2::Region& region, const std::vector<std::uint8_t>& code);
 
+namespace native {
+// The entry offset (Code::entries, tier3_native.hpp) of an entry whose code another
+// generate_entry makes.
+inline constexpr std::uint32_t lazy = 0xFFFFFFFFU;
+} // namespace native
+
 } // namespace neura::jit

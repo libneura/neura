@@ -168,13 +168,13 @@ export let Float64 = module implements Additive<float64>, Multiplicative<float64
     /// even. Other digit counts trap.
     .[Pure, ThreadSafe]
     export let to_fixed = func(v: float64, digits: int) -> string =>
-        float_text.to_fixed(v.to_bits() as uint64, 52, 11, digits);
+        float_text.to_fixed(v.to_bits(), digits);
 
     /// @brief `d.ddd` with `digits` fraction digits (0 through 100), `e`, and the decimal exponent; correctly
     /// rounded, ties to even.
     .[Pure, ThreadSafe]
     export let to_exponential = func(v: float64, digits: int) -> string =>
-        float_text.to_exponential(v.to_bits() as uint64, 52, 11, digits);
+        float_text.to_exponential(v.to_bits(), digits);
 
     /// @brief The grammar of section 7.5, converted exactly and rounded once, ties to even. Too large becomes
     /// an infinity and too small a signed zero.

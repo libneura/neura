@@ -25,6 +25,7 @@ enum class Count : std::size_t {
     EditCharactersWritten,  // Characters of a file written or moved to apply edits.
     LineCharactersMeasured, // Characters of a line measured into display cells to print a diagnostic.
     TypeKeyCharacters,      // Characters of type keys the purity analysis built.
+    PurityNodes,            // Nodes of the bodies the purity analysis walked, again for each walk.
     SpecializedTypeNodes,   // Type nodes specialization built or copied while substituting.
     AnalysesRun,            // Programs the language server lowered for a file's analysis.
     DocumentsParsed,        // Documents the language server read the syntax of.

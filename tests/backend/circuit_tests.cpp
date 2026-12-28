@@ -12,6 +12,8 @@
 #include <array>
 #include <functional>
 #include <limits>
+#include <map>
+#include <random>
 
 namespace neura::testing {
 namespace {
@@ -539,6 +541,174 @@ NEURA_TEST(circuits, gadgets_fold_constant_operands) {
     const auto same = backend::equal(circuit, x, backend::constant_word(0x5a, 8));
     circuit.output(same);
     check_equal(circuit.finish().nodes.size(), std::size_t{1}, "neurons for x == 0x5a");
+}
+
+NEURA_TEST(circuits, signals_add_as_term_maps_do) {
+    // A signal keeps few terms in place and more on the heap. Sums,
+    // differences, multiples, copies and moves of signals of 0 to 12 terms
+    // equal the same operations on a map from wire to weight, with the terms
+    // in ascending order and none of weight 0.
+    using Map = std::map<backend::WireId, std::int64_t>;
+    std::mt19937_64 random(0x51674e41);
+    const auto make = [&](std::size_t terms) {
+        Map map;
+        while (map.size() < terms) {
+            const auto wire = static_cast<backend::WireId>(random() % 16);
+            map[wire] = static_cast<std::int64_t>(random() % 7) - 3;
+            if (map[wire] == 0) map.erase(wire);
+        }
+        Signal signal;
+        for (const auto& [wire, weight] : map) signal.terms.push_back({wire, weight});
+        signal.constant = static_cast<std::int64_t>(random() % 9) - 4;
+        return std::pair{signal, map};
+    };
+    const auto expect = [&](const Signal& signal, Map map, std::int64_t constant, const char* what) {
+        std::erase_if(map, [](const auto& term) { return term.second == 0; });
+        check(std::equal(signal.terms.begin(), signal.terms.end(), map.begin(), map.end(),
+                         [](const auto& a, const auto& b) { return a.first == b.first && a.second == b.second; }) &&
+                  signal.terms.size() == map.size() && signal.constant == constant,
+              what);
+    };
+    for (int round = 0; round < 4000; ++round) {
+        const auto [a, map_a] = make(random() % 13);
+        const auto [b, map_b] = make(random() % 13);
+        const auto weighted = [](Map to, const Map& from, std::int64_t factor) {
+            for (const auto& [wire, weight] : from) to[wire] += factor * weight;
+            return to;
+        };
+        expect(a + b, weighted(map_a, map_b, 1), a.constant + b.constant, "a sum of signals");
+        expect(a - b, weighted(map_a, map_b, -1), a.constant - b.constant, "a difference of signals");
+        const auto factor = static_cast<std::int64_t>(random() % 5) - 2;
+        expect(factor * a, weighted({}, map_a, factor), factor * a.constant, "a multiple of a signal");
+        expect(a + 5, map_a, a.constant + 5, "a signal and a constant");
+        expect(5 - a, weighted({}, map_a, -1), 5 - a.constant, "a constant less a signal");
+        // Assignment over a shorter and a longer list, and what a move leaves.
+        auto copy = b;
+        copy = a;
+        expect(copy, map_a, a.constant, "a copied signal");
+        check(copy == a && (map_a == map_b || !(a.terms == b.terms)), "signals are equal when their terms are");
+        auto moved = b;
+        moved = std::move(copy);
+        expect(moved, map_a, a.constant, "a moved signal");
+        copy = b;
+        expect(copy, map_b, b.constant, "a signal assigned after a move");
+    }
+    // Conjunctions and disjunctions add all their operands at once, in any
+    // wire order and with operands that share wires.
+    for (int round = 0; round < 200; ++round) {
+        Circuit circuit;
+        std::vector<Signal> lanes;
+        for (int i = 0; i < 6; ++i) lanes.push_back(circuit.input());
+        std::vector<Signal> bits;
+        Signal sum;
+        for (auto n = 2 + random() % 7; n > 0; --n) {
+            const auto& lane = lanes[random() % lanes.size()];
+            bits.push_back(random() % 3 == 0 ? Circuit::logical_not(lane) : lane);
+            sum = sum + bits.back();
+        }
+        circuit.output(circuit.all(bits));
+        circuit.output(circuit.any(bits));
+        Circuit expected;
+        for (int i = 0; i < 6; ++i) static_cast<void>(expected.input());
+        expected.output(expected.relu(sum - Signal::of(static_cast<std::int64_t>(bits.size()) - 1)));
+        expected.output(1 - expected.relu(1 - sum));
+        check(circuit.finish() == expected.finish(), "a conjunction and a disjunction of many bits");
+    }
+}
+
+NEURA_TEST(circuits, a_circuit_finishes_as_its_own_graph_only) {
+    // finishes_as() decides without building the graph what comparing
+    // finish() with it decides: true for that graph, false after any edit.
+    Circuit circuit;
+    circuit.record_gadgets();
+    Word a;
+    Word b;
+    for (int i = 0; i < 6; ++i) a.push_back(circuit.input());
+    for (int i = 0; i < 6; ++i) b.push_back(circuit.input());
+    // Neurons no output depends on are dropped, before and between others.
+    static_cast<void>(circuit.logical_and(a[0], b[1]));
+    const auto product = backend::multiply(circuit, a, b, true);
+    static_cast<void>(circuit.logical_or(product.failure, a[2]));
+    const auto sum = backend::add(circuit, product.value, b, true);
+    for (const auto& lane : sum.value) circuit.output(lane);
+    circuit.output(sum.failure);
+    // A neuron read only with a negative weight is kept too.
+    circuit.output(circuit.logical_or(circuit.logical_and(a[3], b[4]), b[5]));
+    const auto graph = circuit.finish();
+    for (std::size_t n = 0; n < graph.nodes.size(); ++n) {
+        for (const auto& edge : graph.nodes[n].edges) {
+            check(edge.source < graph.input_lanes + n, "every neuron read is kept");
+        }
+    }
+    check(circuit.finishes_as(graph), "a circuit finishes as its graph");
+    std::size_t edits = 0;
+    const auto refuse = [&](const nvr::Graph& changed, const char* what) {
+        ++edits;
+        check(!circuit.finishes_as(changed), what);
+    };
+    for (std::size_t n = 0; n < graph.nodes.size(); ++n) {
+        auto changed = graph;
+        changed.nodes[n].bias += 1;
+        refuse(changed, "an edited bias");
+        changed = graph;
+        auto& activation = changed.nodes[n].activation;
+        activation = activation == nvr::Activation::Relu ? nvr::Activation::Identity : nvr::Activation::Relu;
+        refuse(changed, "an edited activation");
+        for (std::size_t e = 0; e < graph.nodes[n].edges.size(); ++e) {
+            changed = graph;
+            changed.nodes[n].edges[e].weight += 1;
+            refuse(changed, "an edited weight");
+            changed = graph;
+            changed.nodes[n].edges[e].source += 1;
+            refuse(changed, "an edited source");
+        }
+        changed = graph;
+        changed.nodes[n].edges.pop_back();
+        refuse(changed, "a missing edge");
+        changed = graph;
+        changed.nodes[n].edges.push_back({changed.nodes[n].edges.back().source + 1, 1});
+        refuse(changed, "an added edge");
+    }
+    for (std::size_t o = 0; o < graph.outputs.size(); ++o) {
+        auto changed = graph;
+        changed.outputs[o] += 1;
+        refuse(changed, "an edited output");
+    }
+    auto changed = graph;
+    changed.nodes.push_back(graph.nodes.back());
+    refuse(changed, "an added node");
+    changed = graph;
+    changed.nodes.pop_back();
+    refuse(changed, "a missing node");
+    changed = graph;
+    changed.outputs.pop_back();
+    refuse(changed, "a missing output");
+    changed = graph;
+    changed.input_lanes += 1;
+    refuse(changed, "another input lane");
+    check(edits > 400, "every part of the graph was edited");
+
+    // The two forms of the gadget record state the same lists.
+    const auto nested = circuit.gadget_advice();
+    const auto flat = circuit.gadget_lists();
+    check(nested.instance == flat.instance && nested.instance.size() == graph.nodes.size() && flat.inputs.empty(),
+          "both records name every neuron's instance");
+    std::size_t wires = 0;
+    check_equal(flat.lists.instances(), nested.inputs.size(), "instances recorded");
+    for (std::size_t i = 0; i < nested.inputs.size(); ++i) {
+        const auto first = flat.lists.first_signal(i);
+        check_equal(std::size_t{flat.lists.first_signal(i + 1) - first}, nested.inputs[i].size(), "signals recorded");
+        for (std::size_t s = 0; s < nested.inputs[i].size(); ++s) {
+            const auto signal = flat.lists.signal(first + s);
+            check(std::equal(signal.begin(), signal.end(), nested.inputs[i][s].begin(), nested.inputs[i][s].end()),
+                  "a signal's wires");
+            for (const auto wire : signal) {
+                check(wire < graph.input_lanes + graph.nodes.size(), "a recorded wire is one of the graph");
+                ++wires;
+            }
+        }
+    }
+    check(wires > graph.nodes.size(), "the record names the gadgets' inputs");
 }
 
 NEURA_TEST(circuits, profile_one_arithmetic_is_checked) {

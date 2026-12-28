@@ -7,8 +7,8 @@ set, so that the compiler reports exact counts of the units of work the
 cases below once did in time quadratic or worse (util/work_counts.hpp):
 expressions lowered, `import { ... }` names read, diagnostics compared to
 drop a repeat, edits tested for a conflict, characters written to apply
-edits, characters of a line measured to print a diagnostic, and type key
-characters and type nodes built. For each count, with c(n), c(2n) and c(4n),
+edits, characters of a line measured to print a diagnostic, type key
+characters and type nodes built, and nodes the purity analysis walked. For each count, with c(n), c(2n) and c(4n),
 the growth from 2n to 4n must be at most twice the growth from n to 2n,
 plus a small allowance: a linear count grows by exactly twice as much, one
 of n log n by twice as much and 2n more, and a quadratic one by four times
@@ -63,6 +63,9 @@ sites alone. The programs:
   * methods of one singleton declared 'let' (E0582 at each), which the fix
     declares 'const', and the fixed file checks clean;
   * file-level functions declared 'last' (E0582 at each, with no fix);
+  * one function that calls every other function and is declared before them:
+    a valid program. The purity analysis walks a caller after its callees; a
+    caller walked again for each callee does work quadratic in the calls;
   * `import { ... } from M;` listing 4,000, 8,000 and 16,000 exports of a
     module, with and without `as`, and a use of each listed name: a valid
     program.
@@ -460,6 +463,11 @@ def last_functions(n: int) -> str:
     return "".join(f"last f{i} = func -> int => {i};\n" for i in range(n))
 
 
+def one_caller(n: int) -> str:
+    return ("const all = func(x: int) -> int {\n    let sum = x;\n" + "".join(f"    sum += f{name(i)}(x);\n" for i in range(n)) +
+            "    return sum;\n};\n" + "".join(f"const f{name(i)} = func(x: int) -> int => x + {number(i)};\n" for i in range(n)))
+
+
 def listed_imports(directory: Path, n: int, alias: bool) -> str:
     """`import { f0, ... } from M;` (or `f0 as g0, ...`) listing n exports of
     a module written beside the program, and a use of each name: a valid
@@ -633,6 +641,7 @@ def main() -> int:
         if fixed.read_text(encoding="utf-8").count("export const m") != SMALL:
             problems.append("singleton-fix: the fix did not declare every method 'const'")
         compare(neura, directory, "last-functions", last_functions, False, problems, error="E0582")
+        compare(neura, directory, "one-caller", one_caller, False, problems, 1_000)
         compare(neura, directory, "listed-imports", lambda n: listed_imports(directory, n, False), False, problems,
                 4_000)
         compare(neura, directory, "listed-import-aliases", lambda n: listed_imports(directory, n, True), False,

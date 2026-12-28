@@ -559,4 +559,33 @@ std::vector<std::string> check(const Function& function, const Allocation& alloc
     return Checker(function, allocation).run();
 }
 
+void name_files(const Function& function, Allocation& allocation) {
+    const auto name = [](Location& l, RegClass file) {
+        if (l.kind == LocKind::Reg) l.file = file;
+    };
+    const auto moves = [&](std::vector<Move>& list) {
+        for (auto& move : list) {
+            name(move.from, move.cls);
+            name(move.to, move.cls);
+        }
+    };
+    for (std::size_t b = 0; b < allocation.blocks.size(); ++b) {
+        auto& block = allocation.blocks[b];
+        for (auto& [vreg, location] : block.entry) name(location, function.classes.at(vreg));
+        for (std::size_t n = 0; n < block.insts.size(); ++n) {
+            const auto& inst = function.blocks[b].insts[n];
+            auto& places = block.insts[n];
+            const auto operands = [&](std::vector<Location>& at, const std::vector<Operand>& of) {
+                for (std::size_t k = 0; k < at.size(); ++k) name(at[k], of.at(k).vreg.cls);
+            };
+            operands(places.uses, inst.uses);
+            operands(places.defs, inst.defs);
+            operands(places.state_uses, inst.state_uses);
+            moves(places.before);
+            moves(places.after);
+        }
+        for (auto& edge : block.edges) moves(edge);
+    }
+}
+
 }  // namespace neura::jit::mir

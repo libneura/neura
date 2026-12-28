@@ -397,6 +397,174 @@ NEURA_TEST(structure, summaries_reach_a_fixed_point_over_mutual_recursion) {
           "ping's allocation is attributed to pong's list literal");
 }
 
+NEURA_TEST(structure, summaries_of_a_function_that_calls_itself_use_its_own) {
+    const auto path = scratch_path("calls-itself.nra");
+    std::ofstream out(path);
+    out << "const swap = func(a: List<int>, b: List<int>, n: int) {\n    a[0] = n;\n    if (n > 0) { swap(b, a, n); }\n};\n";
+    out.close();
+    const auto program = prepared({path});
+    const PurityAnalysis purity(program);
+    const auto& item = summary_of(program, purity, "swap");
+    check(item.writes.contains(1) && item.writes.contains(2), "the call with the lists exchanged writes the second one");
+}
+
+NEURA_TEST(structure, summaries_follow_the_callback_of_a_unique_borrow) {
+    // with_mut runs the closure's body as part of its caller, so the caller's summary has what the body writes, in
+    // each order of the two declarations.
+    const std::string point = "import * from Std.Core.Pointer;\nlet Point = class (\n    export let x: int64 = 0;\n);\n";
+    const std::string change = "const change = func(p: Point, n: int64) {\n    p.x = n;\n};\n";
+    const std::string run = "const run = func(owner: UniquePointer<Point>, seen: Point) {\n"
+                            "    owner.with_mut(func(p: Point) {\n        change(seen, p.x);\n    });\n};\n";
+    for (const auto& [file, text] : {std::pair{"borrow-first.nra", point + run + change},
+                                     std::pair{"borrow-last.nra", point + change + run}}) {
+        const auto path = scratch_path(file);
+        std::ofstream out(path);
+        out << text;
+        out.close();
+        const auto program = prepared({path});
+        const PurityAnalysis purity(program);
+        const auto& item = summary_of(program, purity, "run");
+        check(item.writes.contains(2), std::string(file) + ": run writes the object its callback changes");
+    }
+}
+
+// A cause or a reason, with everything a diagnostic takes from it.
+template <class Why>
+std::string described(const std::optional<Why>& why) {
+    if (!why) return "none";
+    return why->operation + " at " + why->span.file + ":" + std::to_string(why->span.line) + ":" +
+           std::to_string(why->span.column) + " in " + std::to_string(why->callee);
+}
+
+NEURA_TEST(structure, summaries_have_one_fixed_point_and_name_what_they_read) {
+    // The walk of a function comes again only when a summary of one of its callees changes. So each summary the walk
+    // reads must be of a function that callees() names, and then the summaries and their causes are the same whatever
+    // order the functions are taken in.
+    const auto ui = environment.source_dir / "tests" / "ui" / "ownership";
+    const auto tags = environment.source_dir / "tests" / "ui" / "tags";
+    const std::vector<fs::path> files{summaries(environment) / "facts.nra", ui / "accepted.nra", ui / "read-only-reads.nra",
+                                      tags / "accepted-pure-interpolation-const-class.nra"};
+    const auto shuffled = [](std::uint32_t state) {
+        return [state](std::vector<SymbolId>& order) mutable {
+            for (auto i = order.size(); i > 1; --i) {
+                state = state * 1664525U + 1013904223U;
+                std::swap(order[i - 1], order[(state >> 8) % i]);
+            }
+        };
+    };
+    const std::vector<std::function<void(std::vector<SymbolId>&)>> arrangements{
+        {},
+        [](std::vector<SymbolId>& order) { std::ranges::sort(order); },
+        [](std::vector<SymbolId>& order) { std::ranges::reverse(order); },
+        shuffled(1),
+        shuffled(2),
+    };
+    for (const auto& file : files) {
+        for (const bool optimized : {false, true}) {
+            auto program = prepared({file});
+            if (optimized) optimize(program);
+            const auto where = file.filename().string() + (optimized ? ", optimized" : "");
+            std::set<SymbolId> classes;
+            for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+                if (program.symbols[id].kind == SymbolKind::Class) classes.insert(id);
+            }
+            for (const auto& tracked : {std::set<SymbolId>{}, classes}) {
+                const PurityAnalysis usual(program, {}, tracked);
+                for (std::size_t n = 0; n < arrangements.size(); ++n) {
+                    PurityAnalysis::Audit audit{arrangements[n], {}};
+                    const PurityAnalysis other(program, tracked, audit);
+                    for (const auto& [reader, read] : audit.unnamed) {
+                        fail(where + ": " + program.symbols[reader].name + " reads the summary of " +
+                             program.symbols[read].name + ", which is not among its callees");
+                    }
+                    for (const auto& body : program.bodies) {
+                        const auto* a = usual.summary(body.owner);
+                        const auto* b = other.summary(body.owner);
+                        const auto what = where + ", order " + std::to_string(n) + ": " + program.symbols[body.owner].name;
+                        check(a && b && a->same(*b), what + " has equal facts");
+                        for (const auto fact : {&Summary::allocates, &Summary::traps, &Summary::host, &Summary::scheduler,
+                                                &Summary::class_init, &Summary::ownership_cause})
+                            check_equal(described(a->*fact), described(b->*fact), what + " has the same cause");
+                        check_equal(described(a->reason), described(b->reason), what + " has the same reason");
+                        check_equal(described(a->render), described(b->render), what + " renders with the same reason");
+                        for (const auto& [slot, why] : a->writes) {
+                            check_equal(described(std::optional(why)), described(std::optional(b->writes.at(slot))),
+                                        what + " writes for the same reason");
+                        }
+                        check(a->retained_at.size() == b->retained_at.size(), what + " retains the same slots");
+                        for (const auto& [slot, why] : a->retained_at) {
+                            check_equal(described(std::optional(why)), described(std::optional(b->retained_at.at(slot))),
+                                        what + " retains for the same reason");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+NEURA_TEST(structure, summaries_do_not_depend_on_the_order_of_declarations) {
+    // Functions that call one another at random, some in groups, each beside an operation of its own. The same
+    // program with its functions in another order numbers them in another order.
+    constexpr std::size_t count = 60;
+    std::uint32_t state = 7;
+    const auto draw = [&](std::uint32_t bound) {
+        state = state * 1664525U + 1013904223U;
+        return (state >> 16) % bound;
+    };
+    const auto name = [](std::size_t i) { return "f" + std::to_string(i); };
+    const std::vector<std::string> operations{"", "", "", "    total = total + 1;\n", "    xs[0] = n;\n", "    kept = xs;\n",
+                                              "    console.println(\"\");\n", "    xs = new([n]);\n"};
+    std::vector<std::string> functions;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::string body = "const " + name(i) + " = func(list: List<int>, other: List<int>, n: int) {\n    let xs = list;\n";
+        const auto before = operations[draw(8)];
+        const auto after = operations[draw(8)];
+        body += before;
+        for (auto calls = draw(4); calls-- > 0;)
+            body += "    if (n > 0) { " + name(draw(count)) + (draw(2) == 0 ? "(xs, other, n); }\n" : "(other, xs, n); }\n");
+        functions.push_back(body + after + "};\n");
+    }
+    const auto summarized = [&](std::string_view file, const std::vector<std::string>& ordered) {
+        const auto path = scratch_path(file);
+        std::ofstream out(path);
+        out << "import Std.Io.Console as console;\nlet total = 0;\nlet kept: List<int> = new([0]);\n";
+        for (const auto& function : ordered) out << function;
+        out.close();
+        return prepared({path});
+    };
+    const auto first = summarized("declared-first.nra", functions);
+    auto reversed = functions;
+    std::ranges::reverse(reversed);
+    const auto last = summarized("declared-last.nra", reversed);
+    const PurityAnalysis left(first);
+    const PurityAnalysis right(last);
+    // A cause names its operation, or the callee that has the fact.
+    const auto cause = [](const IrProgram& program, const auto& why) {
+        if (!why) return std::string("none");
+        return why->operation + " in " + (why->callee < program.symbols.size() ? program.symbols[why->callee].name : "itself");
+    };
+    std::size_t impure = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto a_id = find_symbol(first, name(i));
+        const auto b_id = find_symbol(last, name(i));
+        const auto* a = left.summary(a_id);
+        const auto* b = right.summary(b_id);
+        check(a && b, name(i) + " has a summary");
+        check(a->same(*b), name(i) + " has equal facts");
+        for (const auto fact : {&Summary::allocates, &Summary::traps, &Summary::host, &Summary::scheduler, &Summary::class_init})
+            check_equal(cause(first, a->*fact), cause(last, b->*fact), name(i) + " has the same cause");
+        check_equal(cause(first, a->reason), cause(last, b->reason), name(i) + " is impure for the same reason");
+        const auto why = left.impure(a_id);
+        const auto too = right.impure(b_id);
+        check(why.has_value() == too.has_value() &&
+                  (!why || (why->operation == too->operation && why->calls.size() == too->calls.size())),
+              name(i) + " has the same chain to the operation");
+        impure += why.has_value();
+    }
+    check(impure > 10 && impure < count, "some functions are pure and some are not");
+}
+
 NEURA_TEST(structure, summaries_use_known_targets_of_virtual_calls_and_give_up_on_the_rest) {
     const auto program = facts_program(environment);
     const PurityAnalysis purity(program);

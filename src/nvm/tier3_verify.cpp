@@ -10,6 +10,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <tuple>
@@ -857,10 +858,14 @@ private:
                 }
                 if (in.op == Op::Append) {
                     pointer(in.operands[1], "its list");
-                    operand_bits(in.operands[2], "the value");
+                    if (in.operands[2] != none) operand_bits(in.operands[2], "the value");
                 }
                 for (std::uint32_t j = 0; j < in.count; ++j) operand_bits(f_.extras[in.extra + j], "an argument");
-                if (in.aux >= f_.exits.size()) fail("V2", at(id) + " names an exit that does not exist");
+                if (in.aux >= f_.exits.size()) {
+                    fail("V2", at(id) + " names an exit that does not exist");
+                } else if (in.op == Op::Append) {
+                    append(id, in);
+                }
                 break;
             case Op::TextEqual:
                 pointer(in.operands[0], "its left text");
@@ -891,7 +896,14 @@ private:
                     fail("V2", at(id) + " runs over indices that are not integers of at most 32 bits");
                 }
                 if (in.count != 2) fail("V2", at(id) + " does not take a list and a text");
-                for (std::uint32_t j = 0; j < in.count; ++j) pointer(f_.extras[in.extra + j], "an entry");
+                for (std::uint32_t j = 0; j < in.count; ++j) {
+                    const auto entry = f_.extras[in.extra + j];
+                    if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) {
+                        literal_run(id, in);
+                    } else {
+                        pointer(entry, "an entry");
+                    }
+                }
                 const auto charge = run_charge(in.imm);
                 const auto steps = task_variant(f_.variant) ? packed::steps(charge) : charge;
                 const auto group = run_group(in.imm);
@@ -919,7 +931,7 @@ private:
                 }
                 if (in.type != ValueType{Type::Int, 8} || made.count != 2 || in.operands[2] != f_.extras[made.extra + 1] ||
                     byte_group(in.imm) != run_group(made.imm) || byte_place(in.imm) >= byte_group(in.imm) ||
-                    byte_batch(in.imm) != run_batch(made.imm)) {
+                    byte_batch(in.imm) != run_batch(made.imm) || f_.insts[in.operands[2]].op == Op::RunConst) {
                     fail("V2", at(id) + " does not read its run's text");
                 }
                 operand_bits(in.operands[3], "the byte before");
@@ -944,6 +956,34 @@ private:
     }
 
     // --- What may have been written into the frame, by op -------------------------
+
+    // A TextRun over a text constant itself: the image's bytes, all of them,
+    // one a turn.
+    void literal_run(std::uint32_t id, const Inst& in) {
+        const auto constant = f_.insts[f_.extras[in.extra + 1]].imm;
+        if (constant >= image_.constants.size()) {
+            fail("V2", at(id) + " appends a constant the image does not have");
+            return;
+        }
+        const auto& made = image_.constants[constant];
+        const auto kind = image_.types[made.type].kind;
+        const auto known = f_.literals.find(static_cast<std::uint32_t>(constant));
+        if ((kind != nvr::TypeKind::Text && kind != nvr::TypeKind::Bytes) || known == f_.literals.end() ||
+            !std::equal(known->second.begin(), known->second.end(), made.payload.begin(), made.payload.end(),
+                        [](char a, std::uint8_t b) { return static_cast<std::uint8_t>(a) == b; })) {
+            fail("V2", at(id) + " does not append the image's constant");
+            return;
+        }
+        const auto size = made.payload.size();
+        const auto end = in.operands[3];
+        if (size == 0 || size > literal_bytes || run_group(in.imm) != 1 || end == none || f_.insts[end].op != Op::Const ||
+            f_.insts[end].imm != size) {
+            fail("V2", at(id) + " does not append a short constant whole, one byte a turn");
+        }
+        if (task_variant(f_.variant) && size * packed::steps(run_charge(in.imm)) > packed::kernel_steps) {
+            fail("V2", at(id) + " has more steps than a run with tasks counts");
+        }
+    }
 
     // The physical frame's level of a frame state: the last of its chain.
     std::uint32_t physical_level(std::uint32_t s) const {
@@ -1802,14 +1842,20 @@ private:
                     }
                     continue;
                 }
-                // The values the state writes into the frames.
+                // The values the state writes into the frames. The collector
+                // reads a slot only where its flag is set. A phi or an entry
+                // load can hold no more than its slot does where a flag that
+                // is not known is clear; any other value is a reference all
+                // the same, and such a slot does not keep it.
                 std::vector<std::uint32_t> named;
                 for (std::uint32_t s = in.state, depth = 0; s < f_.states.size() && depth < 64; s = f_.states[s].caller, ++depth) {
                     const auto& state = f_.states[s];
                     for (std::uint32_t r = 0; r < state.slots.size(); ++r) {
-                        if (state.slots[r].kind == StateSlot::Kind::Value && state.slots[r].value < f_.insts.size()) {
-                            named.push_back(static_cast<std::uint32_t>(state.slots[r].value));
-                        }
+                        if (state.slots[r].kind != StateSlot::Kind::Value || state.slots[r].value >= f_.insts.size()) continue;
+                        const auto v = static_cast<std::uint32_t>(state.slots[r].value);
+                        const bool sometimes = r < state.flags.size() && state.flags[r].kind == StateFlag::Kind::Value;
+                        if (sometimes && f_.insts[v].op != Op::Phi && f_.insts[v].op != Op::EntryLoad) continue;
+                        named.push_back(v);
                     }
                 }
                 // The physical frame's level (the last of the chain: a slow
@@ -2226,6 +2272,7 @@ private:
     // reference's NaN, and a frame state names only values whose frame write
     // gives the reference's bits, canonicalizing exactly the deferred ones.
     void floats() {
+        unsettled_stores();
         // Only a Deferred op makes a value of a class but the exact ones
         // (tier3_float.cpp, transfer). Without one every use may read every
         // value, no entry has a slot to check, and only a frame write that
@@ -2294,6 +2341,66 @@ private:
                 for (const auto& flag : state.flags) {
                     if (flag.kind == StateFlag::Kind::Value) check(flag.value);
                 }
+            }
+        }
+    }
+
+    // An Unsettled store leaves a NaN that is not the reference's in its cell
+    // until the one Canon that names it. On the only way from the store to it
+    // nothing leaves the code, writes a cell or reads one but as a float whose
+    // bits no use sees.
+    void unsettled_stores() {
+        std::map<std::uint32_t, std::uint32_t> settled_by;
+        std::vector<std::uint32_t> open;
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if (block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if ((in.flags & Unsettled) != 0) open.push_back(id);
+            if (in.op == Op::Canon && in.aux != none) {
+                if (in.aux >= f_.insts.size() || (f_.insts[in.aux].flags & Unsettled) == 0) {
+                    fail("V9", at(id) + " settles %" + std::to_string(in.aux) + ", which is no Unsettled store");
+                } else if (!settled_by.emplace(in.aux, id).second) {
+                    fail("V9", at(id) + " settles %" + std::to_string(in.aux) + " again");
+                }
+            }
+        }
+        if (open.empty()) return;
+        const auto seen = detail::seen_nans(f_);
+        for (const auto id : open) {
+            const auto& in = f_.insts[id];
+            if (!detail::joins_stores(f_.variant) || !detail::may_be_unsettled(f_, in)) {
+                fail("V9", at(id) + " is Unsettled but cannot be made again");
+                continue;
+            }
+            const auto found = settled_by.find(id);
+            if (found == settled_by.end()) {
+                fail("V9", at(id) + " is Unsettled and no Canon settles it");
+                continue;
+            }
+            const auto canon = found->second;
+            if (f_.insts[canon].type != f_.insts[in.operands[detail::stored_position(in)]].type) {
+                fail("V9", at(canon) + " settles a store of another format");
+            }
+            auto block = block_of_[id];
+            const auto& insts = f_.blocks[block].insts;
+            auto j = static_cast<std::size_t>(std::find(insts.begin(), insts.end(), id) - insts.begin()) + 1;
+            for (std::size_t walked = 0;; ++j) {
+                if (j == f_.blocks[block].insts.size()) {
+                    const auto& succs = f_.blocks[block].succs;
+                    if (succs.size() != 1 || f_.blocks[succs[0]].preds.size() != 1 || f_.blocks[succs[0]].entry != none ||
+                        ++walked > f_.blocks.size()) {
+                        fail("V9", at(id) + " is Unsettled where its Canon does not follow on the only way");
+                        break;
+                    }
+                    block = succs[0];
+                    j = 0;
+                }
+                const auto next = f_.blocks[block].insts[j];
+                if (next == canon) break;
+                const auto kind = detail::between_stores(f_.insts[next]);
+                if (kind == detail::Between::Keeps || (kind == detail::Between::Reads && seen[next] == 0)) continue;
+                fail("V9", at(next) + " stands between the Unsettled store %" + std::to_string(id) + " and its Canon");
+                break;
             }
         }
     }
@@ -2584,12 +2691,38 @@ private:
         return none;
     }
 
+    // An append writes what its exit appends: one word of the width the list
+    // declares, or every word of an aggregate element at eight bytes each. A
+    // list that can hold references names the write as one.
+    void append(std::uint32_t id, const Inst& in) {
+        const auto& exit = *f_.exits[in.aux];
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::AppendElement || exit.arguments.empty() ||
+            exit.arguments[0].type >= image_.types.size() ||
+            image_.types[exit.arguments[0].type].kind != nvr::TypeKind::List) {
+            return fail("V2", at(id) + " is an append whose exit appends to no list");
+        }
+        const auto list = exit.arguments[0].type;
+        const auto* components = nvr::collection_components(image_, list);
+        if (in.operands[2] != none) {
+            if (components != nullptr) fail("V2", at(id) + " appends one word to a list of aggregates");
+        } else if (components == nullptr || components->empty() || components->size() > max_append_words) {
+            fail("V2", at(id) + " appends words to a list without such aggregates");
+        } else {
+            if (in.count != 1 + components->size()) fail("V2", at(id) + " does not append every word of its element");
+            if (in.imm != 8) fail("V2", at(id) + " appends the words of an aggregate at another width than eight bytes");
+        }
+        if (appends_reference(image_, list) && (in.flags & RefWrite) == 0) {
+            fail("V2", at(id) + " appends a reference without a barrier");
+        }
+    }
+
     // --- V11: storage regions (NVR 1.7) ------------------------------------------------------
     //
     // A storage region operation runs as a Helper of the program's own frame, through the
     // reference state that keeps the task's regions: never as a state call or a fast path, and
     // never inside an inlined callee, whose frame a region would outlive. A program that enters
-    // one is marked, so that its Return goes through the return helper, which releases it.
+    // one is marked, and also marked as returning with one open unless its blocks show that no
+    // return does: native code pops the frame of an unmarked one in place, which releases nothing.
 
     void regions() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
@@ -2609,6 +2742,89 @@ private:
                 fail("V11", at(id) + " enters a storage region in a program not marked as entering one");
             }
         }
+        if (!f_.returns_open && f_.function < image_.functions.size()) {
+            const auto problem = open_at_return(image_.functions[f_.function]);
+            if (!problem.empty()) fail("V11", "a program marked as returning with nothing open " + problem);
+        }
+    }
+
+    // Why a return of `function` might find a region, a class hook event or a task scope of its
+    // frame open; empty when none can. It follows every path from the first block with the slots
+    // that hold the open regions' tokens, each path to a block with the slots it had there, and
+    // gives up on what it cannot follow. tier2::returns_in_region decides the mark; this shares
+    // nothing with it.
+    std::string open_at_return(const nvr::Function& function) const {
+        struct Path {
+            std::uint32_t block;
+            std::vector<std::uint32_t> tokens;
+            auto operator<=>(const Path&) const = default;
+        };
+        if (function.blocks.empty()) return {}; // Nothing in it returns; a valid image has none.
+        std::set<Path> seen;
+        std::vector<Path> paths{{0, {}}};
+        while (!paths.empty()) {
+            auto path = std::move(paths.back());
+            paths.pop_back();
+            if (path.block >= function.blocks.size()) return "names a block it does not have";
+            if (!seen.insert(path).second) continue;
+            const auto here = "at image block " + std::to_string(path.block);
+            if (seen.size() > 4 * function.blocks.size() + 16) return "has too many states of its regions " + here;
+            for (const auto& exit : function.blocks[path.block].exits) {
+                auto tokens = path.tokens;
+                std::set<std::uint32_t> written;
+                for (const auto& assignment : exit.assignments) written.insert(assignment.slot);
+                std::vector<std::uint32_t> next{exit.resume};
+                switch (exit.kind) {
+                case nvr::ExitKind::Trap:
+                case nvr::ExitKind::MessageTrap: continue;
+                case nvr::ExitKind::Return:
+                    if (!tokens.empty()) return "returns with a region open " + here;
+                    continue;
+                case nvr::ExitKind::Continue: break;
+                case nvr::ExitKind::Call: {
+                    if (exit.target >= image_.functions.size()) return "calls no function " + here;
+                    const auto words = 1 + image_.functions[exit.target].more_results.size();
+                    for (std::uint32_t word = 0; exit.result_slot != nvr::absent && word < words; ++word) {
+                        written.insert(exit.result_slot + word);
+                    }
+                    break;
+                }
+                case nvr::ExitKind::Host:
+                    written.insert({exit.result_slot, exit.error_slot});
+                    next.push_back(exit.error_resume);
+                    break;
+                case nvr::ExitKind::Scheduler:
+                    if (exit.scheduler == nvr::SchedulerOp::ScopeEnter && task_variant(f_.variant)) {
+                        return "enters a task scope " + here;
+                    }
+                    written.insert(exit.result_slot);
+                    break;
+                case nvr::ExitKind::State:
+                    if (exit.operation == nvr::StateOp::HookEnter) return "opens a class hook event " + here;
+                    if (exit.operation == nvr::StateOp::ReleaseRegion) {
+                        // With none of the frame's open there is only the trap.
+                        if (tokens.empty()) continue;
+                        if (exit.arguments.empty() || exit.arguments[0].kind != nvr::ValueKind::Slot) {
+                            return "releases an unknown region " + here;
+                        }
+                        while (!tokens.empty() && tokens.back() != exit.arguments[0].index) tokens.pop_back();
+                        if (tokens.empty()) return "releases an unknown region " + here;
+                        tokens.pop_back();
+                    }
+                    written.insert(exit.result_slot);
+                    break;
+                }
+                for (const auto token : tokens) {
+                    if (written.contains(token)) return "writes the slot of an open region's token " + here;
+                }
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::EnterRegion) {
+                    if (exit.result_slot == nvr::absent) return "drops a region's token " + here;
+                    tokens.push_back(exit.result_slot);
+                }
+                for (const auto block : next) paths.push_back({block, tokens});
+            }
+        }
+        return {};
     }
 
     // --- V12: heap reads and writes go through a checked entry ---------------------------------
@@ -2692,7 +2908,12 @@ private:
                 continue;
             }
             if (in.op == Op::TextRun) {
-                for (std::uint32_t j = 0; j < in.count; ++j) check_entry(id, in, f_.extras[in.extra + j], j);
+                for (std::uint32_t j = 0; j < in.count; ++j) {
+                    const auto entry = f_.extras[in.extra + j];
+                    // A text constant itself is no entry (V2 has its rule).
+                    if (j == 1 && entry != none && f_.insts[entry].op == Op::RunConst) continue;
+                    check_entry(id, in, entry, j);
+                }
                 continue;
             }
             switch (in.op) {
@@ -2841,6 +3062,8 @@ std::string describe(const Function& f) {
             if ((in.op == Op::LoadField || in.op == Op::StoreField) && in.aux != none) out << " words " << in.aux;
             if (in.op == Op::Lift) out << " op" << static_cast<int>(in.lifted.op);
             if ((in.flags & Deferred) != 0) out << " deferred";
+            if ((in.flags & Unsettled) != 0) out << " unsettled";
+            if (in.op == Op::Canon && in.aux != none) out << " settles %" << in.aux;
             if ((in.flags & BoundsProven) != 0) out << " bounds proved";
             if (in.state != none) out << " state " << in.state;
             if (in.guard != none) out << " guard %" << in.guard;

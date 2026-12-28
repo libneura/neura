@@ -14,7 +14,18 @@ backend-reference-library-5 879
 backend-reference-library-2 867
 stdlib-crypto-pki 847
 stdlib-net-rpc 832
-backend-tier3 758
+backend-tier3-1 54  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-2 56  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-3 43  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-4 98  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-5 17  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-6 61  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-7 114  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-8 86  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-9 74  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-10 22  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-11 88  # share: the whole suite took 758 s, divided by the Release times on Linux
+backend-tier3-12 45  # share: the whole suite took 758 s, divided by the Release times on Linux
 decompiler-lift 717
 decompiler-behavior-trace-replay 665
 ir-optimization-cli 665

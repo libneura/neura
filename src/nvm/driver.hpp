@@ -25,7 +25,8 @@ namespace neura::nvm {
 std::vector<std::uint8_t> host_modes_for(const nvr::Image& image, const Bindings& bindings);
 
 // How the driver asks the operating system which descriptors are ready.
-// Linux defaults to epoll. NEURA_IO_BACKEND can also select poll or io_uring.
+// Linux defaults to epoll. NEURA_IO_BACKEND can also select poll or io_uring;
+// the first call reads it for the life of the process.
 // A live driver can select a supported backend for one execution. Ready
 // operations are applied in request sequence regardless of the backend.
 enum class IoBackend { Poll, Epoll, IoUring, Kqueue, WaitForMultipleObjects };

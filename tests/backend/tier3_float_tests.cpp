@@ -113,6 +113,7 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
         const std::string on = std::string(" on ") + name_of(back);
         for (const auto& arguments : std::vector<std::vector<std::string>>{{"wide", "2"},
                                                                          {"narrow", "2"},
+                                                                         {"elements", "2"},
                                                                          {"integers", "2"},
                                                                          {"spilled", "8"},
                                                                          {"appends", "8"},

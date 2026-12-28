@@ -86,16 +86,6 @@ let Tier3Floats = module:program.Entry (
             for (let i = 0; i < values.length; i = i + 1) {
                 last x = values[i];
                 console.println("twice {:x} {:x}", (2.0 * x).to_bits(), (x * 2.0).to_bits());
-                // Each right operand here has one use. The next loop
-                // keeps b alive across several operations instead.
-                for (let k = 0; k + 3 < values.length; k = k + 1) {
-                    let sum = x + values[k];
-                    let difference = x - values[k + 1];
-                    let product = x * values[k + 2];
-                    let quotient = x / values[k + 3];
-                    console.println("elements {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
-                                    product.to_bits(), quotient.to_bits());
-                }
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];
@@ -160,6 +150,40 @@ let Tier3Floats = module:program.Entry (
         return total;
     };
 
+    // One use per right operand, unlike wide and narrow, which keep
+    // their second operand live. Keep these raw payloads out of the
+    // rounding-mode test, which requires every default-mode entry to
+    // be admitted. A noncanonical NaN can legitimately refuse entry.
+    let elements = func(rounds: int32) {
+        let doubles = lists.filled<float64>(wide_bits.length, 0.0);
+        let singles = lists.filled<float32>(narrow_bits.length, 0.0 as float32);
+        for (let k = 0; k < wide_bits.length; k = k + 1) {
+            doubles[k] = float64.from_bits(wide_bits[k]);
+            singles[k] = float32.from_bits(narrow_bits[k]);
+        }
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let i = 0; i < doubles.length; i = i + 1) {
+                last x = doubles[i];
+                last y = singles[i];
+                console.println("sum {:x}", accumulate_single(singles, y).to_bits());
+                for (let k = 0; k + 3 < doubles.length; k = k + 1) {
+                    let sum = x + doubles[k];
+                    let difference = x - doubles[k + 1];
+                    let product = x * doubles[k + 2];
+                    let quotient = x / doubles[k + 3];
+                    console.println("double {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    let add = y + singles[k];
+                    let sub = y - singles[k + 1];
+                    let mul = y * singles[k + 2];
+                    let div = y / singles[k + 3];
+                    console.println("single {:x} {:x} {:x} {:x}", add.to_bits(), sub.to_bits(),
+                                    mul.to_bits(), div.to_bits());
+                }
+            }
+        }
+    };
+
     // Every binary32 operation on every pair of values, and the conversions
     // both ways.
     let narrow = func(rounds: int32) {
@@ -173,16 +197,7 @@ let Tier3Floats = module:program.Entry (
             for (let i = 0; i < values.length; i = i + 1) {
                 last x = values[i];
                 last two = 2.0 as float32;
-                console.println("sum {:x}", accumulate_single(values, x).to_bits());
                 console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
-                for (let k = 0; k + 3 < values.length; k = k + 1) {
-                    let sum = x + values[k];
-                    let difference = x - values[k + 1];
-                    let product = x * values[k + 2];
-                    let quotient = x / values[k + 3];
-                    console.println("elements {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
-                                    product.to_bits(), quotient.to_bits());
-                }
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];
@@ -476,6 +491,8 @@ let Tier3Floats = module:program.Entry (
             wide(size);
         } else if (kind == "narrow") {
             narrow(size);
+        } else if (kind == "elements") {
+            elements(size);
         } else if (kind == "integers") {
             integers(size);
         } else if (kind == "outside") {

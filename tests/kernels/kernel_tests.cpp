@@ -1268,6 +1268,18 @@ int text_suite() {
             neura_status status = NEURA_OK;
             CHECK(separators(hay, needle, 2147483647, &status) == expected);
             CHECK_EQ(count_of(hay, needle), static_cast<std::int64_t>(expected.size()));
+            // Replacing up to a number of them, and every byte of one kind.
+            const std::size_t most = round % 3 == 0 ? random() % 200 : expected.size();
+            std::string rebuilt;
+            std::size_t done = 0;
+            for (std::size_t i = 0; i < expected.size() && i < most; ++i) {
+                rebuilt += hay.substr(done, static_cast<std::size_t>(expected[i]) - done) + "<>";
+                done = static_cast<std::size_t>(expected[i]) + needle.size();
+            }
+            CHECK_EQ(replaced(hay, needle, "<>", static_cast<std::int64_t>(most)), rebuilt + hay.substr(done));
+            std::string bytes;
+            for (const char c : hay) bytes += c == 'a' ? std::string("xyz") : std::string(1, c);
+            CHECK_EQ(replaced(hay, "a", "xyz"), bytes);
             // Texts equal up to a byte anywhere, and beginnings of each other.
             std::string other = hay.substr(0, random() % (hay.size() + 1));
             if (!other.empty() && round % 3 != 0) other[random() % other.size()] ^= static_cast<char>(1U << (random() % 8));

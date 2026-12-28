@@ -381,13 +381,120 @@ static bool compute_loop(const nvr::Function& fn) {
     return false;
 }
 
+// Marks the nodes of a directed graph that lie on a cycle (Tarjan's
+// algorithm with an explicit stack, so a deep graph cannot exhaust the
+// host's).
+static std::vector<char> on_cycle(const std::vector<std::vector<std::uint32_t>>& edges) {
+    struct Visit { std::uint32_t node; std::size_t edge; };
+    constexpr std::uint32_t none = UINT32_MAX;
+    const auto count = edges.size();
+    std::vector<char> cyclic(count, 0), open(count, 0);
+    std::vector<std::uint32_t> order(count, none), low(count, 0), component;
+    std::vector<Visit> visits;
+    std::uint32_t next = 0;
+    const auto enter = [&](std::uint32_t node) {
+        order[node] = low[node] = next++;
+        open[node] = 1;
+        component.push_back(node);
+        visits.push_back({node, 0});
+    };
+    for (std::uint32_t root = 0; root < count; ++root) {
+        if (order[root] != none) continue;
+        enter(root);
+        while (!visits.empty()) {
+            const auto node = visits.back().node;
+            if (visits.back().edge < edges[node].size()) {
+                const auto target = edges[node][visits.back().edge++];
+                if (target == node) cyclic[node] = 1;
+                if (order[target] == none) enter(target);
+                else if (open[target]) low[node] = std::min(low[node], order[target]);
+                continue;
+            }
+            visits.pop_back();
+            if (!visits.empty()) low[visits.back().node] = std::min(low[visits.back().node], low[node]);
+            if (low[node] != order[node]) continue;
+            const bool several = component.back() != node;
+            for (std::uint32_t member = none; member != node;) {
+                member = component.back();
+                component.pop_back();
+                open[member] = 0;
+                if (several) cyclic[member] = 1;
+            }
+        }
+    }
+    return cyclic;
+}
+
+// Whether code a task runs can repeat a state operation: one in a loop or a
+// recursion of the task, or in a function called from one. The parallel
+// engine takes the heap lock for each and runs none in native code, so such
+// a task is faster on the reference scheduler. An operation the task
+// performs once, as reading its captures, does not matter.
+static bool repeats_state_operations(const nvr::Image& image, const std::vector<unsigned char>& spawned) {
+    using Kind = nvr::ExitKind;
+    const auto count = image.functions.size();
+    std::vector<std::vector<std::uint32_t>> calls(count);
+    std::vector<char> reached(count, 0), repeated(count, 0), operates(count, 0);
+    std::vector<std::uint32_t> pending;
+    for (std::uint32_t f = 0; f < count; ++f) {
+        if (!spawned[f]) continue;
+        reached[f] = 1;
+        pending.push_back(f);
+    }
+    while (!pending.empty()) {
+        const auto f = pending.back();
+        pending.pop_back();
+        const auto& blocks = image.functions[f].blocks;
+        std::vector<std::vector<std::uint32_t>> flow(blocks.size());
+        for (std::size_t b = 0; b < blocks.size(); ++b) {
+            for (const auto& exit : blocks[b].exits) {
+                if (exit.kind == Kind::Return || exit.kind == Kind::Trap || exit.kind == Kind::MessageTrap) continue;
+                flow[b].push_back(exit.resume);
+                if (exit.kind == Kind::Host) flow[b].push_back(exit.error_resume);
+            }
+        }
+        const auto looped = on_cycle(flow);
+        for (std::size_t b = 0; b < blocks.size(); ++b) {
+            for (const auto& exit : blocks[b].exits) {
+                if (exit.kind == Kind::State) {
+                    if (looped[b]) return true;
+                    operates[f] = 1;
+                } else if (exit.kind == Kind::Call) {
+                    calls[f].push_back(exit.target);
+                    if (looped[b]) repeated[exit.target] = 1;
+                    if (!reached[exit.target]) {
+                        reached[exit.target] = 1;
+                        pending.push_back(exit.target);
+                    }
+                }
+            }
+        }
+    }
+    const auto recursive = on_cycle(calls);
+    for (std::uint32_t f = 0; f < count; ++f) {
+        if (recursive[f]) repeated[f] = 1;
+        if (repeated[f]) pending.push_back(f);
+    }
+    while (!pending.empty()) {
+        const auto f = pending.back();
+        pending.pop_back();
+        if (operates[f]) return true;
+        for (const auto target : calls[f]) {
+            if (repeated[target]) continue;
+            repeated[target] = 1;
+            pending.push_back(target);
+        }
+    }
+    return false;
+}
+
 // TRNS also occurs in timer-only and map-only images. Inspect spawn
 // targets and the functions called directly by their capture wrappers.
 // Repeated spawns or recursive calls do not repeat the analysis.
 static bool has_worker_loop(const nvr::Image& image) {
     using Kind = nvr::ExitKind;
     enum : unsigned char { Spawn = 1, Body = 2 };
-    std::vector<unsigned char> flags(image.functions.size());
+    std::vector<unsigned char> flags(image.functions.size()), spawned(image.functions.size());
     for (const auto& fn : image.functions) {
         for (const auto& block : fn.blocks) {
             for (const auto& exit : block.exits) {
@@ -398,7 +505,7 @@ static bool has_worker_loop(const nvr::Image& image) {
                 if (exit.scheduler == Op::ScopeCancel || exit.scheduler == Op::ScopeSetDeadline ||
                     exit.scheduler == Op::TimerOpen || exit.scheduler == Op::Select ||
                     nvr::is_request_operation(exit.scheduler)) return false;
-                if (exit.scheduler == Op::Spawn) flags[exit.target] |= Spawn;
+                if (exit.scheduler == Op::Spawn) flags[exit.target] |= Spawn, spawned[exit.target] = 1;
             }
         }
     }
@@ -411,7 +518,7 @@ static bool has_worker_loop(const nvr::Image& image) {
         }
     }
     for (std::size_t f = 0; f < flags.size(); ++f) {
-        if (flags[f] && compute_loop(image.functions[f])) return true;
+        if (flags[f] && compute_loop(image.functions[f])) return !repeats_state_operations(image, spawned);
     }
     return false;
 }

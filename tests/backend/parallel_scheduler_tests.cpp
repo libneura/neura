@@ -306,6 +306,117 @@ struct TempDirGuard {
 };
 
 // ---------------------------------------------------------------------------
+// The automatic choice looks at what a spawned task repeats
+void test_auto_scheduler_and_state_operations() {
+    using nvr::ExitKind;
+    using nvr::SchedulerOp;
+    using nvr::StateOp;
+    const auto go = [](std::uint32_t resume, bool poll = false, bool computes = false) {
+        nvr::Exit exit;
+        exit.resume = resume;
+        exit.poll = poll;
+        if (computes) {
+            nvr::Assignment assignment;
+            assignment.value.kind = nvr::ValueKind::Lanes;
+            exit.assignments.push_back(assignment);
+        }
+        return make_block(std::move(exit));
+    };
+    const auto call = [](std::uint32_t target, std::uint32_t resume) {
+        nvr::Exit exit;
+        exit.kind = ExitKind::Call;
+        exit.target = target;
+        exit.resume = resume;
+        return make_block(std::move(exit));
+    };
+    const auto state = [](StateOp op, std::uint32_t resume) { return state_block(op, 0, {}, nvr::absent, resume); };
+    const auto done = [] {
+        nvr::Exit exit;
+        exit.kind = ExitKind::Return;
+        return make_block(std::move(exit));
+    };
+    const auto branch = [&](std::uint32_t first, std::uint32_t second) {
+        auto block = go(first);
+        block.exits.push_back(go(second).exits.front());
+        return block;
+    };
+    const auto spawn = [](std::uint32_t target, std::uint32_t resume) {
+        return sched_block(SchedulerOp::Spawn, target, {}, nvr::absent, resume);
+    };
+    // Function 0 spawns function 1. The others are what the task calls.
+    using Blocks = std::vector<nvr::Block>;
+    const auto choice = [&](std::vector<Blocks> task, Blocks root = {},
+                            nvm::SchedulerMode mode = nvm::SchedulerMode::Auto) {
+        nvr::Image image;
+        image.transferable_layouts.emplace();
+        if (root.empty()) root = {spawn(1, 1), done()};
+        task.insert(task.begin(), std::move(root));
+        for (auto& blocks : task) {
+            nvr::Function function;
+            function.blocks = std::move(blocks);
+            image.functions.push_back(std::move(function));
+        }
+        nvm::RunLimits limits;
+        limits.scheduler_mode = mode;
+        limits.parallel_config.workers = 4;
+        nvm::resolve_auto_scheduler(image, limits);
+        return limits.scheduler_mode;
+    };
+    constexpr auto parallel = nvm::SchedulerMode::Parallel;
+    constexpr auto reference = nvm::SchedulerMode::Reference;
+    // Blocks 0 to 2: a loop that computes. Block 3 follows it.
+    const auto loop = [&](std::vector<nvr::Block> rest) {
+        Blocks blocks{branch(1, 3), go(2, false, true), go(0, true)};
+        blocks.insert(blocks.end(), rest.begin(), rest.end());
+        return blocks;
+    };
+
+    check(choice({loop({done()})}) == parallel, "a task of pure arithmetic runs on the parallel engine");
+    check(choice({{state(StateOp::ReadField, 1), state(StateOp::ReadField, 2), call(2, 3), done()}, loop({done()})}) ==
+              parallel, "reading captures once keeps the parallel engine");
+    check(choice({loop({state(StateOp::AllocateObject, 4), done()})}) == parallel,
+          "allocating a result once keeps the parallel engine");
+    check(choice({loop({call(2, 4), call(2, 5), done()}), {state(StateOp::ReadField, 1), done()}}) == parallel,
+          "two calls of one function in a row are not a loop");
+    check(choice({loop({done()}), {state(StateOp::AllocateObject, 0)}}) == parallel,
+          "a function no task reaches does not matter");
+    check(choice({loop({done()})}, {state(StateOp::AppendElement, 1), branch(0, 2), spawn(1, 3), done()}) == parallel,
+          "a loop of the root task does not matter");
+
+    for (const auto op : {StateOp::AllocateObject, StateOp::ReadField, StateOp::WriteField, StateOp::ReadElement,
+                          StateOp::AppendElement, StateOp::ReadGlobal, StateOp::ConcatText}) {
+        check(choice({loop({state(op, 4), branch(3, 5), done()})}) == reference,
+              "a state operation in a loop of the task keeps the reference engine");
+    }
+    check(choice({{branch(1, 4), go(2, false, true), state(StateOp::ReadField, 3), go(0, true), done()}, loop({done()})},
+                 {spawn(1, 1), spawn(2, 2), done()}) == reference,
+          "one task with repeated operations decides for the image");
+    check(choice({loop({call(2, 4), branch(3, 5), done()}), {state(StateOp::ReadField, 1), done()}}) == reference,
+          "a function called in a loop repeats its operations");
+    check(choice({loop({call(2, 4), branch(3, 5), done()}), {call(3, 1), done()},
+                  {state(StateOp::ReadField, 1), done()}}) == reference,
+          "so does what that function calls");
+    check(choice({loop({call(2, 4), done()}), {state(StateOp::ReadField, 1), call(2, 2), done()}}) == reference,
+          "a recursive function repeats its operations");
+    check(choice({loop({call(2, 4), done()}), {call(3, 1), done()},
+                  {state(StateOp::ReadField, 1), call(2, 2), done()}}) == reference,
+          "so do functions that call each other");
+    auto retried = host_block(0, {}, nvr::absent, 5, nvr::absent, 3);
+    check(choice({loop({state(StateOp::ReadField, 4), std::move(retried), done()})}) == reference,
+          "a loop through a host request's error block counts");
+
+    const auto objects = loop({state(StateOp::AllocateObject, 4), branch(3, 5), done()});
+    check(choice({objects}, {}, parallel) == parallel, "an explicit choice of the parallel engine stays");
+    check(choice({loop({done()})}, {}, reference) == reference, "an explicit choice of the reference engine stays");
+
+    // A long chain needs no host stack.
+    Blocks chain = loop({});
+    for (std::uint32_t block = 3; block < 200'000; ++block) chain.push_back(go(block + 1));
+    chain.push_back(done());
+    check(choice({std::move(chain)}) == parallel, "a long function is searched without recursion");
+}
+
+// ---------------------------------------------------------------------------
 // 1. Configuration, Linux cgroup/cpuset parsing & SchedulerMetrics
 void test_scheduler_config_and_metrics() {
     check(!nvm::parse_cgroup_v2_cpu_max("max 100000").has_value(), "cpu.max 'max' must yield nullopt");
@@ -1671,6 +1782,7 @@ int main() {
             std::cout << " ok\n" << std::flush;
         };
         run_step("1. config_and_metrics", test_scheduler_config_and_metrics);
+        run_step("1b. auto_scheduler_and_state_operations", test_auto_scheduler_and_state_operations);
         run_step("2. task_slab_and_logical_id", test_task_slab_and_logical_id);
         run_step("3. work_stealing_pool", test_work_stealing_pool);
         run_step("4. batched_step_budget", test_batched_step_budget);
@@ -1685,7 +1797,7 @@ int main() {
         run_step("13. limits_budget_and_invalid_options", test_scheduler_limits_budget_and_invalid_options);
         run_step("14. trace_v5_record_replay_and_diagnostics", test_trace_v5_record_replay_and_diagnostics);
         run_step("15. track_b_fs_pool", test_track_b_fs_pool);
-        std::cout << "neura_parallel_scheduler_tests: all 15 test groups passed\n";
+        std::cout << "neura_parallel_scheduler_tests: all 16 test groups passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "neura_parallel_scheduler_tests FAILED: " << error.what() << '\n';

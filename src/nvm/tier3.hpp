@@ -749,7 +749,9 @@ struct Program {
     EntryCode entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
-    void enter(Context& context, const std::uint8_t* address) const;
+    // The chain ends at `stack_floor` (Context::stack_floor), which has to
+    // be of the stack the caller runs on (util::stack_bounds::chain_floor).
+    void enter(Context& context, const std::uint8_t* address, std::uint64_t stack_floor) const;
 
     // Makes the code of an entry's candidate, and publishes it when it is
     // estimated to cost less than the generic code; otherwise null.

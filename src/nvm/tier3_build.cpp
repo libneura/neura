@@ -2972,7 +2972,7 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
 #if defined(__clang__)
 [[clang::no_sanitize("function")]]
 #endif
-void Program::enter(Context& context, const std::uint8_t* address) const {
+void Program::enter(Context& context, const std::uint8_t* address, std::uint64_t stack_floor) const {
     using Trampoline = void (*)(Context*, const void*);
     const auto* base = machine->address();
     const auto trampoline_code = reinterpret_cast<Trampoline>(const_cast<std::uint8_t*>(base + trampoline));
@@ -2994,7 +2994,7 @@ void Program::enter(Context& context, const std::uint8_t* address) const {
     };
 #endif
     context.probe_failed = 0;
-    context.stack_floor = util::stack_bounds::chain_floor();
+    context.stack_floor = stack_floor;
     // (This frame is above the trampoline's.)
     const auto room = call_room(context.max_frames, context.frames ? context.frames->size : 0);
     context.call_floor = std::max<std::uint64_t>(context.stack_floor, util::stack_bounds::here() - room);

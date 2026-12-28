@@ -1616,6 +1616,17 @@
         return published;
     }
 
+    // Where tier3_go_on went on last in this chain of activations. The frames
+    // of a recursion return into one block of one function, one by one: its
+    // code, once found, stays the code of a program that is not formed again.
+    struct WentOn {
+        std::uint32_t function = 0;
+        std::uint32_t block = 0;
+        std::uint32_t index = 0;
+        const tier2::Region* program = nullptr;
+        const tier3::Program* published = nullptr;
+    };
+
     // After an activation left native code: whether the run goes on in
     // machine code at the innermost frame's block without a round of the
     // dispatcher (run_regions), which would enter the same code. `selected`
@@ -1624,7 +1635,7 @@
     // no open call budget, native code made for this block, and the
     // entry's checks. The step limit is the entry's own checkpoint's, as it
     // is there.
-    bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected) {
+    bool tier3_go_on(tier3::Context& context, tier3::Program::EntryCode& selected, WentOn& last) {
         if (tier3_blocks(context) >= context.allowance || !tier3_shared_lookup() || finished_ || pending_ ||
             tier0_workspace_.block) {
             return false;
@@ -1636,9 +1647,15 @@
         // the dispatcher publishes the new one (tier3_publish).
         if (lift::float_environment_is_default() != context.float_default) return false;
         const auto frame = frames_.back();
-        std::uint32_t index = 0;
-        const auto* published = tier3_final_code(frame.function, frame.block, index);
-        return published && tier3_admit(*published, index, context.float_default, selected) && selected.program->machine;
+        if (last.published == nullptr || last.function != frame.function || last.block != frame.block ||
+            function_programs_[frame.function] != last.program) {
+            last.published = tier3_final_code(frame.function, frame.block, last.index);
+            if (last.published == nullptr) return false;
+            last.function = frame.function;
+            last.block = frame.block;
+            last.program = function_programs_[frame.function];
+        }
+        return tier3_admit(*last.published, last.index, context.float_default, selected) && selected.program->machine;
     }
 
     // Whether native code may be entered by tier3_final_code: function
@@ -1706,6 +1723,10 @@
             context.inline_returns = 0;
             context.sync_frames = &State::tier3_native_sync;
             context.count_frames = &State::tier3_native_count;
+            // This function's frame stays on its stack, whatever thread a
+            // request on that stack goes on on: one floor for all it enters.
+            const std::uint64_t stack_floor = util::stack_bounds::chain_floor();
+            WentOn last;
             for (;;) {
                 const auto& running = *selected.program;
                 context.native_depth = 1;
@@ -1716,11 +1737,11 @@
                 tier3_values(context, running);
                 tier3_native_frame(&context);
                 const auto before = context.C;
-                running.enter(context, selected.address);
+                running.enter(context, selected.address, stack_floor);
                 running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
-                if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected)) break;
+                if (result.outcome != tier3::Outcome::Leave || !tier3_go_on(context, selected, last)) break;
                 ++native_counts_.continued;
             }
             region_counts_.calls += context.inline_calls;

@@ -20,6 +20,7 @@
 #include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "util/stack_bounds.hpp"
 
 #include <algorithm>
 #include <array>
@@ -197,7 +198,7 @@ Fake run_with_context(t3::Context& c, const t3::Program& program, const std::vec
                    &fake_return, &fake_leave,          &fake_deoptimize, &fake_evaluate,
                    nullptr};
     t3::EntryWork work;
-    program.enter(c, program.entry(nvr::Image{}, 0, work).address);
+    program.enter(c, program.entry(nvr::Image{}, 0, work).address, util::stack_bounds::chain_floor());
     return fake;
 }
 

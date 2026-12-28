@@ -1802,4 +1802,77 @@ NEURA_TEST(vm, every_heap_limit_of_a_parallel_program_ends_as_the_free_run_did_o
     }
 }
 
+// Std.Text.Strings joins a few short pieces as texts and the others in one
+// list of bytes. tests/backend/joined-texts.nra has the join in the list
+// alone. The texts are the same. The library may take a few steps and cells
+// more, where a long piece comes after short ones, but by a constant that no
+// number and no length of the pieces raises.
+NEURA_TEST(vm, a_join_costs_at_most_a_constant_more_than_one_in_a_list) {
+    constexpr std::uint64_t more_steps = 20;
+    constexpr std::uint64_t more_cells = 4000;
+    const auto image = build_program({backend_dir(environment) / "joined-texts.nra"});
+    std::uint64_t steps = 0;
+    std::uint64_t cells = 0;
+    std::size_t fewer = 0;
+    const auto compare = [&](std::size_t separator, const std::vector<std::size_t>& lengths) {
+        std::vector<std::string> arguments{"library", std::to_string(separator)};
+        for (const auto length : lengths) arguments.push_back(std::to_string(length));
+        const auto library = run_captured(image, {}, std::nullopt, arguments);
+        arguments[0] = "list";
+        const auto list = run_captured(image, {}, std::nullopt, arguments);
+        std::string label;
+        for (std::size_t i = 1; i < arguments.size(); ++i) label += arguments[i] + " ";
+        check(library.result.completed && list.result.completed, label + "completed");
+        check_equal(library.output, list.output, label + "text");
+        check(library.result.steps <= list.result.steps + more_steps,
+              label + "steps " + std::to_string(library.result.steps) + " and " + std::to_string(list.result.steps));
+        check(library.result.peak_heap_cells <= list.result.peak_heap_cells + more_cells,
+              label + "cells " + std::to_string(library.result.peak_heap_cells) + " and " +
+                  std::to_string(list.result.peak_heap_cells));
+        if (library.result.steps > list.result.steps) steps = std::max(steps, library.result.steps - list.result.steps);
+        if (library.result.peak_heap_cells > list.result.peak_heap_cells)
+            cells = std::max(cells, library.result.peak_heap_cells - list.result.peak_heap_cells);
+        if (library.result.steps < list.result.steps) ++fewer;
+    };
+    // Numbers of pieces up to past the last that starts as texts, with
+    // lengths on both sides of each limit, and one long piece at each end.
+    for (const std::size_t count : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 16, 30, 42, 43}) {
+        for (const std::size_t separator : {0, 1, 5}) {
+            for (const std::size_t length : {0, 1, 7, 28, 127, 128}) {
+                compare(separator, std::vector<std::size_t>(count, length));
+            }
+        }
+        for (std::size_t place = 0; place < count; place = place < 7 ? place + 1 : place * 2) {
+            for (const std::size_t length : {127, 128, 300}) {
+                std::vector<std::size_t> lengths(count, 1);
+                lengths[place] = length;
+                compare(1, lengths);
+            }
+        }
+    }
+    // The most cells: a text of the greatest length at once, copied again for
+    // every three empty pieces, and long ones at the end.
+    for (const std::size_t count : {16, 28, 40, 42, 43, 400}) {
+        std::vector<std::size_t> lengths(count, 0);
+        lengths[1] = 127;
+        lengths[count - 1] = lengths[count - 2] = lengths[count - 3] = 127;
+        compare(0, lengths);
+    }
+    // The first piece decides on the way, and the others are long.
+    for (const std::size_t count : {3, 4, 5, 6, 7, 8, 9}) {
+        std::vector<std::size_t> lengths(count, 127);
+        lengths[0] = 1799 / count / count < 127 ? 1799 / count / count : 127;
+        lengths[1] = lengths[0];
+        compare(0, lengths);
+        compare(1, lengths);
+    }
+    compare(0, std::vector<std::size_t>(1000, 0));
+    compare(1, {0, 129, 5, 31, 0});
+    compare(1, {1, 1, 1, 100000});
+    // The bounds are not far from what the worst of these takes.
+    check(steps + 5 > more_steps, "steps: " + std::to_string(steps));
+    check(cells + 1000 > more_cells, "cells: " + std::to_string(cells));
+    check(fewer > 200, "fewer steps in " + std::to_string(fewer));
+}
+
 } // namespace neura::testing

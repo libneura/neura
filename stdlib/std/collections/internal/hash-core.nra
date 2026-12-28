@@ -117,39 +117,13 @@ export let HashCore = module (
         /// when the index has no tombstones.
         .Pure
         export let free_slot = func(hash: uint32) -> int {
-            let slot = (hash & (mask as uint32)) as int;
-            let step = 0;
-            while (index[slot] != Empty) {
-                if (step == 0) {
-                    last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                    last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                    last mixed = second ^ (second >> 16);
-                    step = ((mixed >> 17) | 1) as int;
-                    slot = (mixed & (mask as uint32)) as int;
-                } else {
-                    slot = (slot + step) & mask;
-                }
-            }
-            return slot;
+            return slot_with(index, hash, Empty);
         };
 
         /// @brief The slot that holds a live entry.
         .Pure
         export let slot_of = func(entry: int) -> int {
-            let slot = (hashes[entry] & (mask as uint32)) as int;
-            let step = 0;
-            while (index[slot] != entry) {
-                if (step == 0) {
-                    last first = ((((hashes[entry] ^ (hashes[entry] >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                    last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                    last mixed = second ^ (second >> 16);
-                    step = ((mixed >> 17) | 1) as int;
-                    slot = (mixed & (mask as uint32)) as int;
-                } else {
-                    slot = (slot + step) & mask;
-                }
-            }
-            return slot;
+            return slot_with(index, hashes[entry], entry);
         };
 
         /// @brief Stores a new entry in `slot`, a Tombstone or Empty slot that the
@@ -329,6 +303,26 @@ export let HashCore = module (
         return size;
     };
 
+    /// @brief The first slot on the hash's walk that holds `wanted`, an entry number or Empty.
+    .Pure
+    let slot_with = func(slots: List<int>, hash: uint32, wanted: int) -> int {
+        last mask = slots.length - 1;
+        let slot = (hash & (mask as uint32)) as int;
+        let step = 0;
+        while (slots[slot] != wanted) {
+            if (step == 0) {
+                last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
+                last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
+                last mixed = second ^ (second >> 16);
+                step = ((mixed >> 17) | 1) as int;
+                slot = (mixed & (mask as uint32)) as int;
+            } else {
+                slot = (slot + step) & mask;
+            }
+        }
+        return slot;
+    };
+
     /// @brief Creates an empty core at the minimum table size.
     .Pure
     export let create = func -> HashCore => new(MinimumSize);
@@ -353,24 +347,10 @@ export let HashCore = module (
     /// @brief Enters every cached hash into a fresh index, each at the first Empty slot on its walk.
     let filled_index = func(entry_hashes: List<uint32>, size: int) -> List<int> {
         last slots = lists.filled<int>(size, Empty);
-        last mask = size - 1;
         last count = entry_hashes.length;
         let entry = 0;
         while (entry < count) {
-            let slot = (entry_hashes[entry] & (mask as uint32)) as int;
-            let step = 0;
-            while (slots[slot] != Empty) {
-                if (step == 0) {
-                    last first = ((((entry_hashes[entry] ^ (entry_hashes[entry] >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                    last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                    last mixed = second ^ (second >> 16);
-                    step = ((mixed >> 17) | 1) as int;
-                    slot = (mixed & (mask as uint32)) as int;
-                } else {
-                    slot = (slot + step) & mask;
-                }
-            }
-            slots[slot] = entry;
+            slots[slot_with(slots, entry_hashes[entry], Empty)] = entry;
             entry += 1;
         }
         return slots;

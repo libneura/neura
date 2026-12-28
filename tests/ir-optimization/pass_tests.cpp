@@ -187,6 +187,76 @@ NEURA_TEST(structure, removes_dead_stores_to_value_locals) {
                  "Dataflow.keep_text_store"});
 }
 
+NEURA_TEST(structure, writes_constant_format_fields_without_the_general_formatter) {
+    const auto original = prepared(environment, "../programs/formatting.nra");
+    auto program = original;
+    const auto report = only(program, "format-fields");
+    check(report.rewrites("format-fields") > 0, "no pattern was rewritten");
+    const auto occurrences = [](const IrProgram& of, std::string_view function, std::string_view callee) {
+        const auto text = shape(of, body_of(of, function));
+        std::size_t count = 0;
+        for (auto at = text.find(callee); at != std::string::npos; at = text.find(callee, at + 1)) ++count;
+        return count;
+    };
+    const auto calls = [&](std::string_view function, std::string_view callee) {
+        return occurrences(program, function, callee);
+    };
+    // One argument is written in place of the call where that makes no text
+    // but the result.
+    check_equal(calls("App.name", "$fields"), std::size_t{0}, "App.name calls no added function");
+    check_equal(calls("App.name", "text_right"), std::size_t{1}, "App.name writes its field");
+    // Others are arguments of an added function, whose frame ends with the
+    // text: the caller gets no local and no field's text.
+    check_equal(calls("App.one", "$fields"), std::size_t{1}, "App.one calls its function");
+    check_equal(calls("App.one", "number_right"), std::size_t{0}, "App.one writes no field itself");
+    check_equal(calls("App.later", "$fields"), std::size_t{1}, "App.later calls its function");
+    check_equal(calls("App.later", "number_right"), std::size_t{0}, "App.later writes no field itself");
+    check_equal(calls("App.dropped", "(initialize "), occurrences(original, "App.dropped", "(initialize "),
+                "App.dropped has no new local");
+    // A pattern stays with the general formatter when a width is computed
+    // or over 1000, when it is invalid, and for a character.
+    check_equal(calls("App.widths", "(virtual_call vformat"), std::size_t{1}, "the nested width");
+    check_equal(calls("App.widths", "(virtual_call format"), std::size_t{1}, "the width over 1000");
+    check_equal(calls("App.main", "(virtual_call format"), std::size_t{4}, "the invalid patterns and the character");
+    // The added functions take each value once and only return the text.
+    std::size_t added = 0;
+    for (const auto& body : program.bodies) {
+        const auto& name = program.symbols[body.owner].name;
+        if (name != "$fields" && name != "$text") continue;
+        ++added;
+        check(body.instructions.size() == 1 && body.instructions.front().op == IrOp::Return, "the body of " + name);
+    }
+    check(added > 0 && program.bodies.size() == original.bodies.size() + added, "the added functions");
+    check_equal(only(program, "format-fields").rewrites("format-fields"), std::size_t{0}, "a second run");
+}
+
+NEURA_TEST(structure, writes_console_output_without_the_general_formatter) {
+    auto program = prepared(environment, "../programs/formatting-output.nra");
+    only(program, "format-fields");
+    const auto count = [&](std::string_view function, std::string_view callee) {
+        const auto text = shape(program, body_of(program, function));
+        std::size_t found = 0;
+        for (auto at = text.find(callee); at != std::string::npos; at = text.find(callee, at + 1)) ++found;
+        return found;
+    };
+    for (const auto* formatted : {"println", "print", "eprintln", "eprint"}) {
+        const auto call = std::string("(virtual_call ") + formatted + " ";
+        check_equal(count("App.plain", call), std::size_t{0}, "App.plain: " + call);
+        check_equal(count("App.fields", call), std::size_t{0}, "App.fields: " + call);
+    }
+    check_equal(count("App.plain", "(virtual_call check_written"), std::size_t{8}, "App.plain checks each write");
+    check_equal(count("App.plain", "(virtual_call try_print_line"), std::size_t{4}, "App.plain writes four lines");
+    // The try_ forms return the writer's result.
+    check_equal(count("App.results", "(virtual_call check_written"), std::size_t{0}, "App.results checks none");
+    check_equal(count("App.results", "(virtual_call try_println"), std::size_t{1}, "the invalid pattern");
+    check_equal(count("App.main", "(virtual_call println"), std::size_t{1}, "the pattern without a value");
+}
+
+NEURA_TEST(structure, constant_format_fields_leave_tasks_alone) {
+    auto program = prepared(environment, "../programs/formatting-tasks.nra");
+    check_equal(only(program, "format-fields").rewrites("format-fields"), std::size_t{0}, "rewrites with tasks");
+}
+
 NEURA_TEST(structure, inlines_calls_that_cannot_trap_call_or_allocate) {
     const auto original = prepared(environment, "inlining.nra");
     auto program = original;

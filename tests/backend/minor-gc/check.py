@@ -19,7 +19,7 @@ def check(condition, detail):
 
 # Heap limits and whether the run completes: ample room, a limit the churn
 # meets at every collection, and two that trap while the kept list is built.
-LIMITS = ((100000, True), (8000, True), (7000, False), (4000, False))
+LIMITS = ((100000, True), (7000, True), (6500, False), (4000, False))
 
 # pairs.nra keeps its young objects in elements of two words of an old list.
 PROGRAMS = (("churn", b"minor 60156684 2000 137\n", LIMITS),

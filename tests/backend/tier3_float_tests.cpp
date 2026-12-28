@@ -115,7 +115,7 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
         for (const auto& arguments : std::vector<std::vector<std::string>>{{"wide", "2"},
                                                                          {"narrow", "2"},
                                                                          {"integers", "2"},
-                                                                         {"spilled", "8"},
+                                                                         {"spilled", "32"},
                                                                          {"appends", "8"},
                                                                          {"kept", "16"}}) {
             nvm::TierCache cache(image, float_options(back));

@@ -221,6 +221,11 @@ NEURA_TEST(tier, a_program_entry_is_refused_for_a_slot_that_it_cannot_read) {
     auto unset = all;
     unset[4] = 0;
     check(holds(wide, all) && holds(wide, unset), "a slot that the entry does not read may hold anything");
+    // One that no run reads unset may be unset, whatever its word is, but
+    // must fit its width where it is set.
+    entry.unset = {4};
+    check(holds(fits, all) && holds(fits, unset) && holds(wide, unset), "a slot that may be unset is not asked for");
+    check(!holds(wide, all), "a slot that may be unset and is set has a bit beyond its width");
 }
 
 // The dispatcher makes that check: the entry at block 2 reads slot 2, which

@@ -1609,6 +1609,60 @@
         }
     }
 
+    // A frame the dispatcher enters a program with is one of the combinations
+    // the analysis of unset reads found to arrive there (Entry::arrivals): the
+    // flags of the slots in doubt, and the constants of the slots that decide
+    // exits. A frame that is none of them aborts the process, for
+    // NEURA_TIER3_VERIFY. A slot that counts as not written can be written (by
+    // a scheduler operation), and a dead slot can differ in a sparse frame. A
+    // slot of Entry::unset that is not set holds the word zero.
+    void tier3_check_arrivals(const tier2::Region& program, const tier2::Region::Entry& entry, const std::uint64_t* slots,
+                              const std::uint8_t* initialized) {
+        if (program.tracked.empty()) return;
+        const auto& written_later = tier3_scheduler_slots(program.function);
+        const auto same = [&](const std::vector<std::uint64_t>& arrival) {
+            for (std::size_t i = 0; i < program.tracked.size(); ++i) {
+                const auto [slot, flag] = program.tracked[i];
+                if (tier3_dead_slot(entry.block, slot)) continue;
+                const auto expected = arrival[i];
+                if (expected == tier2::Region::no_value) continue;
+                if (flag) {
+                    const bool set = initialized[slot] != 0;
+                    if (set != (expected != 0) && !(set && written_later.contains(slot))) return false;
+                } else if (initialized[slot] == 0 || slots[slot] != expected) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (const auto slot : entry.unset) {
+            if (initialized[slot] != 0 || slots[slot] == 0) continue;
+            std::fprintf(stderr, "neura: NEURA_TIER3_VERIFY: function %u is entered at block %u with a word in the unset slot %u\n",
+                         program.function, entry.block, slot);
+            std::abort();
+        }
+        if (std::ranges::any_of(entry.arrivals, same)) return;
+        std::fprintf(stderr,
+                     "neura: NEURA_TIER3_VERIFY: the frame at function %u block %u is none of the %zu the entry analysis found\n",
+                     program.function, entry.block, entry.arrivals.size());
+        std::abort();
+    }
+
+    // The slots the scheduler operations of `function` write, and those a host
+    // request does where both its continuations are one block.
+    const std::set<std::uint32_t>& tier3_scheduler_slots(std::uint32_t function) {
+        const auto [it, made] = tier3_scheduler_slots_.try_emplace(function);
+        if (!made) return it->second;
+        for (const auto& block : image_.functions[function].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler && exit.kind != nvr::ExitKind::Host) continue;
+                for (const auto& assignment : exit.assignments) it->second.insert(assignment.slot);
+                it->second.insert({exit.result_slot, exit.error_slot});
+            }
+        }
+        return it->second;
+    }
+
     // Whether the innermost frame passes the checks run_program makes before
     // it enters `published` at entries[entry_index]; `selected` is then the
     // code to run. The code of an entry is made now if it is made on first
@@ -1645,8 +1699,13 @@
         }
         // NEURA_TIER3_VERIFY=1 or =code: the flags the image proves at this block
         // (Region::Entry::flags) are the frame's.
-        if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
+        const bool verify = code.verify && tier3_native_ && code.machine;
+        if (verify) tier3_check_flag_facts(entered, entry, frame.initialized);
         refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
+        if (!refuse) tier2::clear_unset_slots(entry, frame.slots, frame.initialized);
+        // The same setting: the frame is one that the analysis behind
+        // Region::Entry::unset knows.
+        if (verify && !refuse) tier3_check_arrivals(entered, entry, frame.slots, frame.initialized);
         if (refuse || tier3_clean_entry(code.ir, selected.index, frame.slots, frame.initialized)) return !refuse;
         for (const auto slot : code.ir.clean_slots[selected.index]) {
             const auto word = frame.slots[slot];

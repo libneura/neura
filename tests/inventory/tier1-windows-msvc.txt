@@ -58,6 +58,8 @@ backend-stdlib
 backend-tier
 backend-tier-interpreter
 backend-tier-off
+backend-tier-unset
+backend-tier-unset-verify
 backend-tier2-portable-fallback
 backend-tier3
 backend-tier3-check

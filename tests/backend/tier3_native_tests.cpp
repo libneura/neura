@@ -1965,6 +1965,37 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
 }
 
 #if defined(__linux__)
+// Runs `body` in a child process: its wait status, and what it wrote to
+// standard error.
+std::pair<int, std::string> run_in_child(const std::function<int()>& body) {
+    std::array<int, 2> ends{};
+    check(::pipe(ends.data()) == 0, "pipe");
+    const auto pid = ::fork();
+    if (pid == 0) {
+        ::dup2(ends[1], STDERR_FILENO);
+        ::close(ends[0]);
+        ::close(ends[1]);
+        int status = 1;
+        try {
+            status = body();
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+        }
+        ::_exit(status);
+    }
+    ::close(ends[1]);
+    check(pid > 0, "fork");
+    std::string output;
+    std::array<char, 4096> buffer{};
+    for (ssize_t count; (count = ::read(ends[0], buffer.data(), buffer.size())) > 0;) {
+        output.append(buffer.data(), static_cast<std::size_t>(count));
+    }
+    ::close(ends[0]);
+    int status = 0;
+    check(::waitpid(pid, &status, 0) == pid, "the child ended");
+    return {status, output};
+}
+
 // NEURA_TIER3_VERIFY aborts the process when a frame the dispatcher enters
 // native code with has other initialized flags than the image analysis proved
 // (tier3_check_flag_facts). Nothing else notices when that check is gone, so
@@ -2012,31 +2043,7 @@ NEURA_TEST(tier3_flag_facts, a_frame_whose_flags_differ_from_the_proven_ones_abo
     };
     for (const auto kind : {Falsify::Nothing, Falsify::Known, Falsify::Equal}) {
         const auto label = "case " + std::to_string(static_cast<int>(kind));
-        std::array<int, 2> ends{};
-        check(::pipe(ends.data()) == 0, "pipe");
-        const auto pid = ::fork();
-        if (pid == 0) {
-            ::dup2(ends[1], STDERR_FILENO);
-            ::close(ends[0]);
-            ::close(ends[1]);
-            int status = 1;
-            try {
-                status = run(kind);
-            } catch (const std::exception& error) {
-                std::fprintf(stderr, "%s\n", error.what());
-            }
-            ::_exit(status);
-        }
-        ::close(ends[1]);
-        check(pid > 0, "fork");
-        std::string output;
-        std::array<char, 4096> buffer{};
-        for (ssize_t count; (count = ::read(ends[0], buffer.data(), buffer.size())) > 0;) {
-            output.append(buffer.data(), static_cast<std::size_t>(count));
-        }
-        ::close(ends[0]);
-        int status = 0;
-        check(::waitpid(pid, &status, 0) == pid, label + ": the child ended");
+        const auto [status, output] = run_in_child([&] { return run(kind); });
         check(output.starts_with("falsified\n"), label + ": the run with the proven facts completes: " + output);
         if (kind == Falsify::Nothing) {
             check(WIFEXITED(status) && WEXITSTATUS(status) == 0, label + ": the proven facts hold: " + output);
@@ -2046,6 +2053,58 @@ NEURA_TEST(tier3_flag_facts, a_frame_whose_flags_differ_from_the_proven_ones_abo
         check(output.find("NEURA_TIER3_VERIFY: the frame at function") != std::string::npos &&
                   output.find("against the fact") != std::string::npos,
               label + ": the abort names the flag: " + output);
+    }
+}
+
+// The same setting aborts the process when a frame is none of the
+// combinations the analysis of unset reads found to arrive at the entry
+// (tier3_check_arrivals). Each child runs a program with matches as they are,
+// takes something from what the analysis found, and runs it again.
+NEURA_TEST(tier3_flag_facts, a_frame_the_analysis_of_unset_reads_did_not_find_aborts_the_run) {
+    check(t3::verify_enabled() && !sparse_frames_run(), "the suite runs with NEURA_TIER3_VERIFY=1 and full frames");
+    if (!machine_code_runs()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "match-bindings.nra"});
+    enum class Falsify : std::uint8_t { Nothing, Flag, Value, Arrival };
+    const auto run = [&](Falsify kind) {
+        nvm::TierCache cache(image, machine_options());
+        const auto once = [&] {
+            return run_at(image, 2, &cache, {}, [](nvm::RunLimits& limits) { limits.profile = false; }).result.completed;
+        };
+        if (!once() || !once() || cache.statistics().native.entered == 0) return 2;
+        std::size_t falsified = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = cache.final_program(function);
+            if (program == nullptr || program->tracked.empty()) continue;
+            for (const auto& entry : program->entries) {
+                auto& arrivals = const_cast<std::vector<std::vector<std::uint64_t>>&>(entry.arrivals);
+                if (kind == Falsify::Arrival) arrivals.clear();
+                for (auto& arrival : arrivals) {
+                    for (std::size_t i = 0; i < program->tracked.size(); ++i) {
+                        const bool flag = program->tracked[i].flag;
+                        if (kind == Falsify::Flag && flag) arrival[i] ^= 1U;
+                        // The value of an arm is a small number: 77 is none.
+                        if (kind == Falsify::Value && !flag && arrival[i] != nvm::tier2::Region::no_value) arrival[i] = 77;
+                    }
+                }
+                ++falsified;
+            }
+        }
+        if (falsified == 0) return 3;
+        std::fputs("falsified\n", stderr);
+        return once() ? 0 : 4;
+    };
+    for (const auto kind : {Falsify::Nothing, Falsify::Flag, Falsify::Value, Falsify::Arrival}) {
+        const auto label = "case " + std::to_string(static_cast<int>(kind));
+        const auto [status, output] = run_in_child([&] { return run(kind); });
+        check(output.starts_with("falsified\n"), label + ": the run with what the analysis found completes: " + output);
+        if (kind == Falsify::Nothing) {
+            check(WIFEXITED(status) && WEXITSTATUS(status) == 0, label + ": the frames are those it found: " + output);
+            continue;
+        }
+        check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, label + ": the run aborts: " + output);
+        check(output.find("NEURA_TIER3_VERIFY: the frame at function") != std::string::npos &&
+                  output.find("the entry analysis found") != std::string::npos,
+              label + ": the abort names the entry: " + output);
     }
 }
 #endif

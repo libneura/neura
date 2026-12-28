@@ -372,6 +372,7 @@ set(neura_nvm_common_sources
     src/nvm/tier1.cpp
     src/nvm/block_plan.cpp
     src/nvm/tier2.cpp
+    src/nvm/tier2_unset_check.cpp
     src/nvm/tier3_build.cpp
     src/nvm/tier3_float.cpp
     src/nvm/tier3_inline.cpp
@@ -4505,6 +4506,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/backend/tier2_tests.cpp
         tests/backend/tier_programs_tests.cpp
         tests/backend/tier_shadow_tests.cpp
+        tests/backend/tier_unset_tests.cpp
         tests/backend/tier3_float_tests.cpp
         tests/backend/tier3_heap_tests.cpp
         tests/backend/tier3_host_tests.cpp
@@ -4639,6 +4641,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-${suite}-off COMMAND neura_backend_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-${suite}-off PROPERTIES ENVIRONMENT NEURA_TIER3=off)
     endforeach()
+    # Entries of programs that find a slot unset, without and with the checks of
+    # NEURA_TIER3_VERIFY on what the entry analysis found.
+    add_test(NAME backend-tier-unset COMMAND neura_backend_tests tier_unset "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME backend-tier-unset-verify COMMAND neura_backend_tests tier_unset "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(backend-tier-unset backend-tier-unset-verify PROPERTIES TIMEOUT 300)
+    set_tests_properties(backend-tier-unset-verify PROPERTIES ENVIRONMENT NEURA_TIER3_VERIFY=1)
     # Tier 3's checkable variant under the region check of NEURA_TIER_CHECK=1.
     add_test(NAME backend-tier3-check COMMAND neura_backend_tests tier3_check "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(backend-tier3-check PROPERTIES ENVIRONMENT "NEURA_TIER_CHECK=1;NEURA_TIER3=interp")

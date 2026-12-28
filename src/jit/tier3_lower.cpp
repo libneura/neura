@@ -760,6 +760,19 @@ private:
                         known_value_[id] = 0;
                     }
                 }
+                // A slot of Entry::unset is never read there, but its word
+                // may be carried along: it is zero, as clear_unset_slots makes
+                // it where the dispatcher enters, whatever the frame that a
+                // native call pushed holds (tier3_emit.cpp, inline_push).
+                const auto& unset = f_.region->entry_at(0)->unset;
+                for (const auto id : f_.blocks[e].insts) {
+                    const auto& in = f_.insts[id];
+                    if (in.op == Op::EntryLoad && (in.type.type == t3::Type::Int || in.type.type == t3::Type::Ref) &&
+                        std::ranges::binary_search(unset, in.imm)) {
+                        known_[id] = 1;
+                        known_value_[id] = 0;
+                    }
+                }
             }
         }
         // The flags the image proves at an entry's block (tier2.cpp,

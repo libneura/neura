@@ -1,0 +1,326 @@
+// Tasks that pass values through channels in loops that run as native code
+// (docs/runtime/NVM.md, "Tier 3 with tasks"): with room and without, with a
+// receiver or a sender that waits, closed and cancelled. The first argument
+// chooses the program, the number of the others how far one task counts first:
+// by one step at a time it puts each operation on every step of the others.
+// tests/backend/tier3_task_tests.cpp runs each against tier 0.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+
+const mix = func(value: int) -> int => (value * 31 + 7) % 1009;
+
+const spin = func(rounds: int) -> int {
+    let total = 1;
+    for (let i: int = 0; i < rounds; i++) { total = mix(total + i); }
+    return total;
+};
+
+const show = func(name: string, value: int) -> void {
+    console.print_line(name + " " + value.to_string());
+};
+
+const sent = func(outcome: channels.SendOutcome) -> int => match (outcome) {
+    channels.SendOutcome.Sent => 1,
+    channels.SendOutcome.Closed => 100,
+    channels.SendOutcome.Cancelled => 10000,
+};
+
+const received = func(outcome: channels.Received<int>) -> int => match (outcome) {
+    channels.Received.Value(value) => value + 1,
+    channels.Received.Closed => 100000,
+    channels.Received.Cancelled => 1000000,
+};
+
+const sends = func(out: channels.Sender<int>, count: int, work: int) -> int {
+    let told = 0;
+    for (let i: int = 0; i < count; i++) {
+        told += sent(out.send(i));
+        told += spin(work) - spin(work);
+    }
+    return told;
+};
+
+const receives = func(from: channels.Receiver<int>, count: int, work: int) -> int {
+    let told = 0;
+    for (let i: int = 0; i < count; i++) {
+        told += received(from.receive());
+        told += spin(work) - spin(work);
+    }
+    return told;
+};
+
+// The sender is the faster one, then the receiver.
+const passes = func(capacity: int, after: int) -> void {
+    let (out, from, closer) = channels.open<int>(capacity);
+    scope {
+        let a = spawn sends(out, 14, 0);
+        let b = spawn receives(from, 14, 2);
+        spin(after);
+        show("a", a.join());
+        show("b", b.join());
+        let c = spawn receives(from, 14, 0);
+        let d = spawn sends(out, 14, 3);
+        show("c", c.join());
+        show("d", d.join());
+    }
+};
+
+const tries_to_send = func(out: channels.Sender<int>, closer: channels.Closer<int>, count: int) -> int {
+    let full = 0;
+    let i: int = 0;
+    while (i < count) {
+        match (out.try_send(i)) {
+            channels.TrySendOutcome.Sent => { i++; },
+            channels.TrySendOutcome.Full => { full++; },
+            channels.TrySendOutcome.Closed => { i = count; },
+        }
+    }
+    closer.close();
+    return full + sent(out.send(1)) + (match (out.try_send(1)) { channels.TrySendOutcome.Closed => 7000, _ => 0 });
+};
+
+const tries_to_receive = func(from: channels.Receiver<int>) -> int {
+    let total = 0;
+    let empty = 0;
+    let open = true;
+    while (open) {
+        match (from.try_receive()) {
+            channels.TryReceived.Value(value) => { total += value; },
+            channels.TryReceived.Empty => { empty++; },
+            channels.TryReceived.Closed => { open = false; },
+        }
+    }
+    return total * 1000 + empty;
+};
+
+const tries = func(after: int) -> void {
+    let (out, from, closer) = channels.open<int>(2);
+    scope {
+        let a = spawn tries_to_send(out, closer, 16);
+        let b = spawn tries_to_receive(from);
+        spin(after);
+        show("a", a.join());
+        show("b", b.join());
+    }
+};
+
+// Objects travel, and both ends allocate: a collection finds what is in the
+// buffer, in a parked sender and in the hand of a receiver.
+.Immutable
+let Link = class (
+    export last value: int;
+    export last next: Link?;
+
+    export const init = func(number: int, rest: Link?) {
+        value = number;
+        next = rest;
+    };
+);
+
+const Parcel = record (number: int, name: string, links: Link?);
+
+const packs = func(out: channels.Sender<Parcel>, closer: channels.Closer<Parcel>, count: int) -> int {
+    for (let i: int = 0; i < count; i++) {
+        let links: Link? = nil;
+        for (let k: int = 0; k < 3; k++) { links = new Link(i + k, links); }
+        out.send(Parcel(i, "parcel " + i.to_string(), links));
+    }
+    closer.close();
+    return count;
+};
+
+const unpacks = func(from: channels.Receiver<Parcel>, work: int) -> int {
+    let total = 0;
+    let open = true;
+    while (open) {
+        match (from.receive()) {
+            channels.Received.Value(parcel) => {
+                let link = parcel.links;
+                while (link != nil) {
+                    last here = link as Link;
+                    total = mix(total + here.value);
+                    link = here.next;
+                }
+                total += (if (parcel.name == "parcel " + parcel.number.to_string()) 1 else 500) + spin(work) - spin(work);
+            },
+            _ => { open = false; },
+        }
+    }
+    return total;
+};
+
+const parcels = func(after: int) -> void {
+    let (out, from, closer) = channels.open<Parcel>(3);
+    scope {
+        let a = spawn packs(out, closer, 16);
+        let b = spawn unpacks(from, 1);
+        spin(after);
+        show("a", a.join());
+        show("b", b.join());
+    }
+};
+
+// Closed while one task sends and one receives, each on its own channel.
+const closed = func(after: int) -> void {
+    let (out, unread, first) = channels.open<int>(3);
+    let (unused, from, second) = channels.open<int>(3);
+    scope {
+        let a = spawn sends(out, 12, 1);
+        let b = spawn receives(from, 12, 1);
+        let c = spawn sends(unused, 4, 5);
+        spin(after);
+        first.close();
+        second.close();
+        show("a", a.join());
+        show("b", b.join());
+        show("c", c.join());
+        show("rest", receives(unread, 5, 0));
+    }
+};
+
+// Cancelled while they do: an operation that need not wait still goes ahead.
+const cancelled = func(after: int) -> void {
+    let (out, unread, first) = channels.open<int>(9);
+    let (unused, from, second) = channels.open<int>(9);
+    scope (group) {
+        let a = spawn sends(out, 12, 1);
+        let b = spawn receives(from, 12, 1);
+        let c = spawn sends(unused, 6, 3);
+        spin(after);
+        group.cancel();
+        show("a", a.join());
+        show("b", b.join());
+        show("c", c.join());
+    }
+    show("rest", receives(unread, 3, 0));
+};
+
+const waits = func(from: channels.Receiver<int>) -> int => received(from.receive()) + spin(9);
+
+// The root runs alone, where no quantum counts, until its value wakes a task:
+// from then on its turns end.
+const wakes = func(after: int) -> void {
+    let (out, from, closer) = channels.open<int>(1);
+    scope {
+        let a = spawn waits(from);
+        let b = spawn waits(from);
+        let total = 0;
+        for (let i: int = 0; i < 4; i++) {
+            total += spin(after + 11);
+            if (i == 1 || i == 2) { total += sent(out.send(i)); }
+            total += spin(23);
+        }
+        show("root", total);
+        show("a", a.join());
+        show("b", b.join());
+    }
+};
+
+const chooses = func(left: channels.Receiver<int>, right: channels.Receiver<int>, count: int) -> int {
+    let told = 0;
+    for (let i: int = 0; i < count; i++) {
+        select {
+            let x = left.receive() => { told = mix(told + received(x)); },
+            let y = right.receive() => { told = mix(told + 2 * received(y)); },
+        }
+    }
+    return told;
+};
+
+const selects = func(after: int) -> void {
+    let (first, left, one) = channels.open<int>(0);
+    let (second, right, two) = channels.open<int>(2);
+    scope {
+        let c = spawn chooses(left, right, 16);
+        let a = spawn sends(first, 8, 1);
+        let b = spawn sends(second, 8, 2);
+        spin(after);
+        show("a", a.join());
+        show("b", b.join());
+        show("c", c.join());
+    }
+};
+
+// Closed while several tasks wait on each: senders without a receiver, and
+// receivers without a sender.
+const crowd = func(after: int) -> void {
+    let (out, unread, first) = channels.open<int>(0);
+    let (unused, from, second) = channels.open<int>(0);
+    scope {
+        let a = spawn sends(out, 3, 1);
+        let b = spawn receives(from, 3, 2);
+        let c = spawn sends(out, 2, 0);
+        let d = spawn receives(from, 2, 0);
+        let e = spawn receives(from, 1, 3);
+        spin(after * 3);
+        // The others were first in the queue: they wait once this one ends.
+        let turn = spawn spin(1);
+        turn.join();
+        second.close();
+        spin(after);
+        first.close();
+        show("a", a.join());
+        show("b", b.join());
+        show("c", c.join());
+        show("d", d.join());
+        show("e", e.join());
+    }
+};
+
+// A deadline passes while one task sends, one receives and one selects: each
+// goes on for a few turns, then waits for what never comes.
+const deadline = func(after: int64) -> void {
+    let (out, unread, first) = channels.open<int>(4);
+    let (some, from, second) = channels.open<int>(1);
+    let (none, never, third) = channels.open<int>(0);
+    scope (group) {
+        match (group.cancel_after(durations.of_nanos(after * 11))) {
+            result.Result.Ok(_) => { },
+            result.Result.Err(_) => { console.print_line("no clock"); },
+        }
+        let a = spawn sends(out, 9, 1);
+        let b = spawn receives(from, 7, 2);
+        let c = spawn sends(some, 4, 3);
+        let d = spawn chooses(never, never, 3);
+        show("a", a.join());
+        show("b", b.join());
+        show("c", c.join());
+        show("d", d.join());
+    }
+    show("rest", received(unread.receive()));
+};
+
+// Sends into a channel and takes back out of it, alone: nothing waits.
+const alone = func(rounds: int) -> int {
+    let (out, from, closer) = channels.open<int>(4);
+    let told = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        told += sent(out.send(i));
+        told += sent(out.send(i + 1));
+        told += received(from.receive());
+        told += match (from.try_receive()) { channels.TryReceived.Value(value) => value, _ => -1 };
+    }
+    return told;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let after = args.length - 1;
+        let mode = args[0];
+        if (mode == "buffered") { passes(3, after); }
+        else if (mode == "meeting") { passes(0, after); }
+        else if (mode == "tries") { tries(after); }
+        else if (mode == "parcels") { parcels(after); }
+        else if (mode == "closed") { closed(after); }
+        else if (mode == "cancelled") { cancelled(after); }
+        else if (mode == "crowd") { crowd(after); }
+        else if (mode == "deadline") { deadline(after as int64); }
+        else if (mode == "wakes") { wakes(after); }
+        else if (mode == "selects") { selects(after); }
+        else if (mode == "root") { show("root", alone(300 + after)); }
+        return program.ExitCode.Ok;
+    };
+);

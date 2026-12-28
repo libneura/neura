@@ -833,7 +833,7 @@ private:
 #endif
         }
         return exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
-               exit.kind == nvr::ExitKind::State || scheduler_read(exit);
+               exit.kind == nvr::ExitKind::State || scheduler_read(exit) || channel_transfer(exit);
     }
 
     // A host request a program can make itself, in a run that serves its
@@ -858,7 +858,8 @@ private:
     // A state operation a program runs as a Helper: one that is not inline.
     bool helper(const nvr::Exit& exit) const {
         return program_ && !checkable_ &&
-               (scheduler_read(exit) || (exit.kind == nvr::ExitKind::State && !inline_state_operation(exit)));
+               (scheduler_read(exit) || channel_transfer(exit) ||
+                (exit.kind == nvr::ExitKind::State && !inline_state_operation(exit)));
     }
 
     // An exit after which the program goes on at its resume block in this
@@ -886,7 +887,10 @@ private:
                 // the next block, even when the program follows the resume.
                 const bool charges_steps = exit.kind == nvr::ExitKind::State &&
                     (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
-                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host;
+                // A channel operation can park the task, which goes on at the
+                // resume block, or wake one, which changes the room for polls.
+                const bool leaves = exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Host ||
+                                    channel_transfer(exit);
                 if (!resumes || (edge(local, exit) && !leaves && !charges_steps)) continue;
                 if (in_region(exit.resume)) entry[local_.at(exit.resume)] = 1;
                 if (exit.kind == nvr::ExitKind::Host && in_region(exit.error_resume)) {
@@ -995,9 +999,9 @@ private:
                     if (slot < count) carried[slot / 64] &= ~bit(slot);
                 };
                 // What a scheduler operation writes, and when, is its own,
-                // but for a question of the task about itself: the program
-                // goes on with its answer written.
-                const bool answers = scheduler_read(*exit);
+                // but for one the program runs as a helper: its answer is
+                // written wherever the task goes on, also after a wait.
+                const bool answers = scheduler_read(*exit) || channel_transfer(*exit);
                 if (exit->kind != nvr::ExitKind::Scheduler || answers) {
                     for (const auto& assignment : exit->assignments) kill(assignment.slot);
                 }
@@ -2143,6 +2147,18 @@ private:
 bool scheduler_read(const nvr::Exit& exit) {
     return exit.kind == nvr::ExitKind::Scheduler &&
            (exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline);
+}
+
+bool channel_transfer(const nvr::Exit& exit) {
+    if (exit.kind != nvr::ExitKind::Scheduler) return false;
+    switch (exit.scheduler) {
+    case nvr::SchedulerOp::ChannelSend:
+    case nvr::SchedulerOp::ChannelTrySend:
+    case nvr::SchedulerOp::ChannelReceive:
+    case nvr::SchedulerOp::ChannelTryReceive:
+    case nvr::SchedulerOp::Take: return true;
+    default: return false;
+    }
 }
 
 bool inline_state_operation(const nvr::Exit& exit) {

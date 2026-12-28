@@ -7686,8 +7686,28 @@ private:
     std::uint64_t program_helper(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
         if (exit.kind != nvr::ExitKind::Scheduler) return state(exit, arguments);
         if (!scheduler_) fault(TrapKind::InvalidTaskOperation, "a parallel item cannot use tasks");
+        if (tier2::channel_transfer(exit)) {
+            // The reference operation writes the result slot and the resume
+            // block itself. A task that parked has no frames here any more.
+            scheduler_exit(exit, arguments);
+            return parked() || exit.result_slot == nvr::absent ? 0 : frames_.back().slots[exit.result_slot];
+        }
         if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
         return task_read(exit.scheduler, current_task().context);
+    }
+
+    // Whether the operation a program just ran as a helper parked its task:
+    // the next step chooses another.
+    bool parked() const { return scheduler_ && scheduler_->deciding; }
+
+    // Whether a program ends after `exit`, which it ran as a helper: a channel
+    // operation parked its task, or an observer of its events asked for a
+    // dump or cancelled the run, which tier 0 sees at the next poll or step.
+    // The frame is complete: the operation wrote its result and its block.
+    bool ends_program(const nvr::Exit& exit) const {
+        return tier2::channel_transfer(exit) &&
+               (parked() || (limits_.task_dump && limits_.task_dump->waiting()) ||
+                (limits_.request_cancelled && limits_.interrupted()));
     }
 
     bool within(std::uint64_t context, std::uint64_t scope) const {

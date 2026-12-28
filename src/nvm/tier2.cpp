@@ -833,7 +833,7 @@ private:
 #endif
         }
         return exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
-               exit.kind == nvr::ExitKind::State;
+               exit.kind == nvr::ExitKind::State || scheduler_read(exit);
     }
 
     // A host request a program can make itself, in a run that serves its
@@ -857,7 +857,8 @@ private:
 
     // A state operation a program runs as a Helper: one that is not inline.
     bool helper(const nvr::Exit& exit) const {
-        return program_ && !checkable_ && exit.kind == nvr::ExitKind::State && !inline_state_operation(exit);
+        return program_ && !checkable_ &&
+               (scheduler_read(exit) || (exit.kind == nvr::ExitKind::State && !inline_state_operation(exit)));
     }
 
     // An exit after which the program goes on at its resume block in this
@@ -993,11 +994,14 @@ private:
                 const auto kill = [&](std::size_t slot) {
                     if (slot < count) carried[slot / 64] &= ~bit(slot);
                 };
-                // What a scheduler operation writes, and when, is its own.
-                if (exit->kind != nvr::ExitKind::Scheduler) {
+                // What a scheduler operation writes, and when, is its own,
+                // but for a question of the task about itself: the program
+                // goes on with its answer written.
+                const bool answers = scheduler_read(*exit);
+                if (exit->kind != nvr::ExitKind::Scheduler || answers) {
                     for (const auto& assignment : exit->assignments) kill(assignment.slot);
                 }
-                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State) &&
+                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State || answers) &&
                     exit->result_slot != none) {
                     const auto results = result_slot_count(image_, *exit);
                     for (std::uint32_t i = 0; i < results; ++i) kill(exit->result_slot + i);
@@ -2136,6 +2140,11 @@ private:
 
 } // namespace
 
+bool scheduler_read(const nvr::Exit& exit) {
+    return exit.kind == nvr::ExitKind::Scheduler &&
+           (exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline);
+}
+
 bool inline_state_operation(const nvr::Exit& exit) {
     if (nvr::extended_reference_state(exit)) return false;
     switch (exit.operation) {
@@ -2339,7 +2348,12 @@ std::string describe(const Region& region) {
             break;
         case Code::Dispatch: out << " r" << op.a << " table " << op.index << " block " << op.block; break;
         case Code::Helper:
-            out << " op" << static_cast<int>(region.exits[op.index]->operation) << " -> "
+            if (region.exits[op.index]->kind == nvr::ExitKind::Scheduler) {
+                out << " scheduler op" << static_cast<int>(region.exits[op.index]->scheduler);
+            } else {
+                out << " op" << static_cast<int>(region.exits[op.index]->operation);
+            }
+            out << " -> "
                 << (op.dst == none ? std::string("none") : "r" + std::to_string(op.dst)) << " block " << op.block
                 << " resume at " << op.target;
             break;

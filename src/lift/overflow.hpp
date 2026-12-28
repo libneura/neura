@@ -94,12 +94,18 @@ struct OverflowProof {
     std::vector<std::uint32_t> group_of;
     // How the analysis used its advice (prove_no_overflow).
     AdviceUse advice_use = AdviceUse::none;
+#ifndef __EMSCRIPTEN__
+    // On exhaustion of a decisive native analysis. Before clamping,
+    // node i's sum is at least -negative_extent[i], unless the byte is 255.
+    std::vector<std::uint8_t> negative_extent;
+#endif
 };
 
-// With `refine` off, the analysis skips both refinements above except the
-// step pairs: every interval is still sound, only wider, so a proof found
-// this way is as valid as a refined one and is much cheaper to find. The
-// lift library tries it first and refines only when it is not enough.
+// With `refine` off, the analysis keeps step pairs and skips case
+// analysis. In this pass and the decisive pass the native build can
+// count a ReLU's input together with its contribution to a later sum
+// after checking every intermediate. The lift library tries the cheaper
+// pass first and refines only when it is not enough.
 //
 // `work`, when given, bounds the case analysis in scalar evaluation units.
 // Each node costs one unit per assignment, except when no variable it

@@ -764,10 +764,67 @@ NEURA_TEST(overflow, intervals_bound_reference_evaluation) {
     check(proof.safe && proof.wires[1].lo == 0 && proof.wires[1].hi == 0, "ReLU clamps the interval");
 }
 
+NEURA_TEST(overflow, shared_relu_inputs_bound_a_sum_without_skipping_the_reference_checks) {
+    // For S = x + y + z, S - 2 * [S >= 2] is parity. The two ReLUs
+    // together implement the step, even when the second reaches 2.
+    nvr::Graph graph;
+    graph.input_lanes = 3;
+    graph.nodes.push_back({nvr::Activation::Relu, -2, {{0, 1}, {1, 1}, {2, 1}}});
+    graph.nodes.push_back({nvr::Activation::Relu, -1, {{0, 1}, {1, 1}, {2, 1}}});
+    graph.nodes.push_back({nvr::Activation::Identity, 0, {{0, 1}, {1, 1}, {2, 1}, {3, 2}, {4, -2}}});
+    graph.outputs = {5};
+    const std::uint32_t lanes[] = {0};
+    const auto quick = lift::prove_no_overflow(graph, false);
+    check(quick.safe && lift::lanes_are_bits(quick, graph, lanes, nullptr, false), "parity without case analysis");
+    graph.nodes[0].bias = -3;
+    const auto gap = lift::prove_no_overflow(graph, false);
+    check(gap.safe && gap.wires.back().lo <= -1 && !lift::lanes_are_bits(gap, graph, lanes, nullptr, false),
+          "a larger bias gap allows a negative lane when S = 3");
+    graph.nodes[0].bias = -2;
+    graph.nodes.back().bias = std::numeric_limits<std::int64_t>::max() - 1;
+    check(!lift::prove_no_overflow(graph, false).safe,
+          "the final sum fits but adding the second input can already overflow");
+
+    // With q = x + y - 1, 2 * ReLU(q) - q is the equality bit.
+    graph.nodes.clear();
+    graph.nodes.push_back({nvr::Activation::Relu, -1, {{0, 1}, {1, 1}}});
+    graph.nodes.push_back({nvr::Activation::Identity, 1, {{0, -1}, {1, -1}, {3, 2}}});
+    graph.outputs = {4};
+    const auto equal = lift::prove_no_overflow(graph, false);
+    check(equal.safe && lift::lanes_are_bits(equal, graph, lanes, nullptr, false), "the opposite sign also folds");
+    graph.nodes.back().edges.back().weight = 3;
+    const auto larger = lift::prove_no_overflow(graph, false);
+    check(larger.safe && larger.wires.back().hi >= 2, "the positive endpoint is sensitive to the coefficient");
+}
+
+NEURA_TEST(overflow, decisive_proofs_keep_shared_inputs_across_a_yield) {
+    nvr::Graph graph;
+    graph.input_lanes = 3;
+    graph.nodes.push_back({nvr::Activation::Relu, -1, {{0, 1}, {1, 1}}});
+    graph.nodes.push_back({nvr::Activation::Relu, 0, {{0, -1}, {2, 1}}});
+    while (graph.nodes.size() < 64) graph.nodes.push_back({nvr::Activation::Identity, 0, {}});
+    graph.nodes.push_back({nvr::Activation::Identity, 0, {{0, 1}, {1, 1}, {3, -2}}});
+    graph.nodes.push_back({nvr::Activation::Identity, 0, {{3, 1}, {4, 1}}});
+    graph.outputs = {67, 68};
+    lift::ProofAdvice advice;
+    advice.instance.assign(graph.nodes.size(), 0);
+    advice.inputs = {{{0}, {1}, {2}}};
+    const auto expired = std::chrono::steady_clock::time_point::min();
+    std::uint64_t none = 0;
+    const auto first = lift::prove_no_overflow(graph, true, &none, nullptr, &advice, lift::AdviceUse::decisive, &expired);
+    check(first.exhausted && first.node == 64, "suspend after both ReLUs");
+    const auto resumed = lift::prove_no_overflow(graph, true, &none, &first, &advice, lift::AdviceUse::decisive);
+    const std::uint32_t lanes[] = {0, 1};
+    check(resumed.safe && lift::lanes_are_bits(resumed, graph, lanes, nullptr, false),
+          "both the XOR and the exclusive selection are bits without enumeration");
+    graph.nodes[1].edges.erase(graph.nodes[1].edges.begin());
+    const auto overlap = lift::prove_no_overflow(graph, true, nullptr, nullptr, &advice, lift::AdviceUse::decisive);
+    check(overlap.safe && overlap.wires.back().hi >= 2, "the selection halves can now both be one");
+}
+
 NEURA_TEST(overflow, unrefined_and_bounded_proofs_agree_with_the_full_proof) {
-    // The products of an 8-bit multiplier need the refined analysis. With
-    // too little work it stops undecided; with enough, or none given, it
-    // proves what the unbounded analysis proves.
+    // The quick analysis recognizes the multiplier's carries. Force
+    // the full analysis too, with and without a work bound.
     auto image = op_image();
     LiftedForm form;
     check(construct(image, {U8, U8}, lift::binary("*", U8, lift::input(U8, 0), lift::input(U8, 1)), nullptr, form),
@@ -778,7 +835,8 @@ NEURA_TEST(overflow, unrefined_and_bounded_proofs_agree_with_the_full_proof) {
     const auto full = lift::prove_no_overflow(graph);
     check(full.safe && lift::lanes_are_bits(full, graph, lanes), "the full analysis proves the multiplier");
     const auto quick = lift::prove_no_overflow(graph, false);
-    check(quick.safe, "the unrefined analysis excludes overflow");
+    check(quick.safe && lift::lanes_are_bits(quick, graph, lanes, nullptr, false),
+          "the quick analysis proves every product bit without enumeration");
     std::uint64_t none = 0;
     const auto starved = lift::prove_no_overflow(graph, true, &none);
     check(!starved.safe && starved.exhausted, "no work decides nothing");
@@ -831,9 +889,18 @@ NEURA_TEST(overflow, unrefined_and_bounded_proofs_agree_with_the_full_proof) {
               "wire " + std::to_string(w) + " has the same interval when resumed");
     }
     lift::GraphProofs proofs;
-    check_equal(proofs.verdict(graph, 0, 0), std::string(lift::exhausted_work), "a starved verdict is not final");
-    check(proofs.verdict(graph, 0).empty(), "an unbounded verdict proves the graph");
-    check(proofs.verdict(graph, 0, 0).empty(), "a proven graph stays proven");
+    check(proofs.verdict(graph, 0, 0).empty(), "the multiplier needs no case budget");
+
+    // (x + y) - y needs a correlation across an identity node. The
+    // initial intervals alone give [-1, 2], so this still needs cases.
+    nvr::Graph correlated;
+    correlated.input_lanes = 2;
+    correlated.nodes.push_back({nvr::Activation::Identity, 0, {{0, 1}, {1, 1}}});
+    correlated.nodes.push_back({nvr::Activation::Identity, 0, {{1, -1}, {2, 1}}});
+    correlated.outputs = {3};
+    check_equal(proofs.verdict(correlated, 1, 0), std::string(lift::exhausted_work), "a starved verdict is not final");
+    check(proofs.verdict(correlated, 1).empty(), "an unbounded verdict proves the graph");
+    check(proofs.verdict(correlated, 1, 0).empty(), "a proven graph stays proven");
 }
 
 NEURA_TEST(overflow, bounded_work_counts_the_evaluations_made_and_resumes_to_the_full_proof) {
@@ -2258,7 +2325,16 @@ bool Harness::run(Subject& subject, const std::string& kind, const lift::ProofAd
     bool proven = false;
     const bool small = graph.nodes.size() <= 64;
     std::vector<lift::AdviceUse> uses{lift::AdviceUse::decisive, lift::AdviceUse::first};
-    if (with_none) uses.push_back(lift::AdviceUse::none);
+    if (with_none) {
+        uses.push_back(lift::AdviceUse::none);
+        const auto quick = lift::prove_no_overflow(graph, false);
+        auto failure = audit(subject, quick);
+        if (failure.empty() && quick.safe && lift::lanes_are_bits(quick, graph, lanes, nullptr, false)) {
+            failure = audit_lanes(subject, lanes);
+        }
+        tally(subject, kind, "unrefined", quick.safe, failure);
+        if (!failure.empty()) fail_with(subject, nullptr, "unrefined", failure);
+    }
     for (const auto use : uses) {
         const auto use_label = use_name(use);
         const auto context = [&](const std::string& what) { return kind + " advice, use " + use_label + ", " + what; };

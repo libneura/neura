@@ -36,6 +36,7 @@ enum class Kind : std::uint8_t {
     Budget,          // deoptimizes when C + imm > room
     SwitchCheck,     // deoptimizes when uses[0] >= imm
     Guard,           // deoptimizes when uses[0] & 1 is 0
+    GuardCompare,    // deoptimizes when the integer compare Lift `inst` does not hold
     StateCall,       // inline state operation exits[index] of the uses
     CheckReference,  // reference check of uses[0] against type `index`
     WriteBack,       // writes the physical frame from frame state `state`

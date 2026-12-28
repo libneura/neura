@@ -1,0 +1,337 @@
+// A method that implements several interfaces takes each one's literal nil
+// default. The call comes before the class, so the interfaces' methods are
+// resolved, and add their parameters, while the method's defaults are taken.
+const absent = func(value: Index) -> bool => value.find();
+let Entry = class (
+    export let ready: bool = true;
+);
+let Index = class implements Finder0, Finder1, Finder2, Finder3, Finder4, Finder5, Finder6, Finder7,
+    Finder8, Finder9, Finder10, Finder11, Finder12, Finder13, Finder14, Finder15,
+    Finder16, Finder17, Finder18, Finder19, Finder20, Finder21, Finder22, Finder23,
+    Finder24, Finder25, Finder26, Finder27, Finder28, Finder29, Finder30, Finder31,
+    Finder32, Finder33, Finder34, Finder35, Finder36, Finder37, Finder38, Finder39 (
+    export let find = func(
+        a: Entry?, b: Entry?, c: Entry?, d: Entry?, e: Entry?, f: Entry?, g: Entry?, h: Entry?,
+        i: Entry?, j: Entry?, k: Entry?, l: Entry?, m: Entry?, n: Entry?, o: Entry?, p: Entry?
+    ) -> bool => a == nil && p == nil;
+);
+let Finder0 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder1 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder2 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder3 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder4 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder5 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder6 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder7 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder8 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder9 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder10 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder11 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder12 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder13 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder14 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder15 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder16 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder17 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder18 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder19 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder20 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder21 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder22 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder23 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder24 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder25 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder26 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder27 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder28 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder29 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder30 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder31 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder32 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder33 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder34 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder35 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder36 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder37 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder38 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);
+let Finder39 = interface (
+    export let find = func(
+        a: Entry? = nil, b: Entry? = nil, c: Entry? = nil, d: Entry? = nil,
+        e: Entry? = nil, f: Entry? = nil, g: Entry? = nil, h: Entry? = nil,
+        i: Entry? = nil, j: Entry? = nil, k: Entry? = nil, l: Entry? = nil,
+        m: Entry? = nil, n: Entry? = nil, o: Entry? = nil, p: Entry? = nil
+    ) -> bool;
+);

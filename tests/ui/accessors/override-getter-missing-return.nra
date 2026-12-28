@@ -1,0 +1,30 @@
+// An overriding block getter that can end without a return (E0405); its
+// locals add symbols before the error names the property.
+let Counter = class (
+    export let countOfEverything: int = 0;
+        | virtual get: 1;
+);
+let Doubled = class : Counter (
+    export override let countOfEverything: int;
+        | override get: {
+            let l0 = 0;
+            let l1 = 1;
+            let l2 = 2;
+            let l3 = 3;
+            let l4 = 4;
+            let l5 = 5;
+            let l6 = 6;
+            let l7 = 7;
+            let l8 = 8;
+            let l9 = 9;
+            let l10 = 10;
+            let l11 = 11;
+            let l12 = 12;
+            let l13 = 13;
+            let l14 = 14;
+            let l15 = 15;
+            if (l15 > 0) {
+                return l15;
+            }
+        };
+);

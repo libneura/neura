@@ -11,10 +11,15 @@
 #include "neura-ir/float.hpp"
 #include "nvm/scalar_text.hpp"
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <string>
 
 namespace neura::testing {
 namespace {
@@ -441,6 +446,69 @@ NEURA_TEST(floats, shortest_scalar_text_round_trips) {
                 "fixed lower threshold");
     check_equal(nvm::scalar_text(f64, parse_float_literal("1e16", binary64).bits), std::string("1.0e16"),
                 "scientific upper threshold");
+}
+
+// The digits are the fewest that read back as the value and, of those, the
+// nearest to it. The host's exact "%.*e" gives the nearest decimal of every
+// length; only at a power of two, whose lower neighbour is nearer, can a
+// decimal that is not the nearest of its length be the shorter one. The
+// values cross both ends of the range that is computed in 128 bits.
+NEURA_TEST(floats, scalar_text_is_the_nearest_of_the_shortest_decimals) {
+    const auto digits_of = [](std::string text) {
+        text = text.substr(0, text.find('e'));
+        std::erase_if(text, [](char c) { return c < '0' || c > '9'; });
+        text.erase(0, std::min(text.find_first_not_of('0'), text.size()));
+        text.erase(text.find_last_not_of('0') + 1);
+        return text;
+    };
+    const auto check_value = [&](FloatFormat format, std::uint64_t bits) {
+        const nvr::Type type{nvr::TypeKind::Float, static_cast<std::uint8_t>(format.width())};
+        double value = 0;
+        if (format.width() == 64) {
+            std::memcpy(&value, &bits, 8);
+        } else {
+            const auto narrow = static_cast<std::uint32_t>(bits);
+            float single = 0;
+            std::memcpy(&single, &narrow, 4);
+            value = single;
+        }
+        const auto digits = digits_of(nvm::scalar_text(type, bits));
+        std::array<char, 64> nearest{};
+        for (int more = 0;; ++more) {
+            check(more < 18, hex(bits) + " has no decimal that reads back");
+            std::snprintf(nearest.data(), nearest.size(), "%.*e", more, value);
+            const bool back = format.width() == 64 ? std::strtod(nearest.data(), nullptr) == value
+                                                   : std::strtof(nearest.data(), nullptr) == static_cast<float>(value);
+            if (!back) continue;
+            if (digits.size() < digits_of(nearest.data()).size() && (bits & mask(format.fraction_bits)) == 0) break;
+            check_equal(digits, digits_of(nearest.data()), "digits of " + hex(bits));
+            break;
+        }
+    };
+    std::uint64_t state = 0x9E3779B97F4A7C15ULL;
+    const auto next = [&] {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        return state;
+    };
+    for (const auto format : {binary32, binary64}) {
+        const auto bias = mask(format.exponent_bits - 1);
+        const auto fraction = mask(format.fraction_bits);
+        for (std::uint64_t field = bias - 122; field <= bias + format.fraction_bits + 2; ++field) {
+            for (const std::uint64_t part : {std::uint64_t{0}, std::uint64_t{1}, fraction, fraction - 1,
+                                             fraction ^ (fraction >> 1), next() & fraction, next() & fraction,
+                                             next() & next() & next() & next() & fraction}) {
+                check_value(format, (field << format.fraction_bits) | part);
+            }
+        }
+    }
+    for (int i = 0; i < 4000; ++i) {
+        const double value = static_cast<double>(next() % 10'000'000) / static_cast<double>(std::array{10, 100, 1000, 8}[i % 4]);
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &value, 8);
+        if (bits != 0) check_value(binary64, bits);
+    }
 }
 
 } // namespace neura::testing

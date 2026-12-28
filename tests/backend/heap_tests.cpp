@@ -10,6 +10,9 @@
 #include "nvm/released_handles.hpp"
 
 #include <algorithm>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -376,7 +379,8 @@ NEURA_TEST(heap, a_large_heap_takes_large_pages_and_gives_them_back) {
         for (const std::uint64_t megabytes : {1, 8, 9, 11, 25}) {
             Heap heap;
             const auto baseline = heap.text_counters();
-            const auto kept = heap.create_object(0, fields);
+            heap.create_object(0, fields);
+            const auto kept = heap.watermark();
             grow(heap, megabytes << 20);
             check_equal(heap.check(), std::string{}, std::to_string(megabytes) + " MB");
             for (std::uint64_t handle = 2; handle <= heap.last_handle(); handle += 2) heap.free(handle);
@@ -2178,7 +2182,12 @@ NEURA_TEST(heap, a_saved_pool_falls_back_to_individual_releases) {
                     for (int i = 0; i < 700; ++i) heap.append(live(heap, list), i);
                     break;
                 }
-                case Case::LargeText: heap.create_large_text(3, std::string(4000, 'z'), [] {}); break;
+                case Case::LargeText: {
+                    // A block made before the heap takes it.
+                    const auto source = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 4000, 'z');
+                    heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 3, heap, live(heap, source)));
+                    break;
+                }
                 case Case::Widened: {
                     const auto array = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 10, 0);
                     heap.set_element(live(heap, array), 0, 256);
@@ -2194,6 +2203,76 @@ NEURA_TEST(heap, a_saved_pool_falls_back_to_individual_releases) {
             check_equal(heap.last_handle(), watermark.last, "the original watermark");
             check(heap.text(live(heap, kept)) == "permanent", "the original text");
             check_equal(heap.check(), std::string(), "all blocks are accounted for after fallback");
+        }
+    }
+}
+#endif
+
+#if defined(__GLIBC__) && !defined(NEURA_WASM_RUNTIME) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// The same run again and again needs no more storage than its first turns,
+// whatever it leaves for the reset: a second chunk of a class, a block
+// outside the pool, or one that a free list already held at the start.
+NEURA_TEST(heap, a_repeated_run_keeps_no_storage_of_the_one_before) {
+    enum class Case { SecondChunk, LargeList, ListAfterFallback, LargeText, Adopted, FreeBlock };
+    for (const auto which : {Case::SecondChunk, Case::LargeList, Case::ListAfterFallback, Case::LargeText, Case::Adopted,
+                             Case::FreeBlock}) {
+        const auto text = "case " + std::to_string(static_cast<int>(which)) + ": ";
+        Heap heap;
+        const auto kept = heap.create_text(EntryKind::Text, 3, "permanent");
+        // Every block but one of a chunk of the largest class is still to be
+        // taken, and that one is on the free list.
+        const std::size_t fields = 200, blocks = Heap::chunk_size() / Heap::allocator_class_size(
+            Heap::allocator_class_of(Heap::object_block_bytes(fields)));
+        std::size_t taken = 0;
+        if (which == Case::FreeBlock) {
+            const auto first = heap.create_object(1, fields);
+            heap.create_object(1, fields);
+            heap.free(first);
+            taken = 1;
+        }
+        const auto watermark = heap.watermark();
+        const auto counters = heap.text_counters();
+        heap.save_pool_for_reuse();
+        std::size_t before = 0;
+        for (unsigned run = 0; run < 400; ++run) {
+            switch (which) {
+            case Case::SecondChunk:
+                for (std::size_t i = 0; i < blocks + 5; ++i) heap.create_object(1, fields);
+                break;
+            case Case::ListAfterFallback:
+                if (run == 0) for (std::size_t i = 0; i < blocks + 5; ++i) heap.create_object(1, fields);
+                [[fallthrough]];
+            case Case::LargeList: {
+                const auto list = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, {});
+                const std::uint64_t length = which == Case::LargeList ? 700 : 150;
+                for (std::uint64_t i = 0; i < length; ++i) heap.append(live(heap, list), i);
+                break;
+            }
+            case Case::LargeText: {
+                const auto source = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 4000, 'z');
+                heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 3, heap, live(heap, source)));
+                break;
+            }
+            case Case::Adopted: {
+                const std::array<std::uint64_t, 16> words{};
+                auto parcel = Heap::FinalizedWideArray::build(1, words);
+                heap.adopt_wide_array(std::move(*parcel));
+                break;
+            }
+            case Case::FreeBlock:
+                for (std::size_t i = taken; i < blocks; ++i) {
+                    const auto object = heap.create_object(1, fields);
+                    for (std::uint32_t field = 0; field < fields; ++field) heap.set_field(live(heap, object), field, 7);
+                }
+                break;
+            }
+            heap.reset_above(watermark, counters);
+            check(heap.text(live(heap, kept)) == "permanent", text + "the entry before the runs");
+            check_equal(heap.check(), std::string(), text + "consistent after run " + std::to_string(run));
+            const auto info = ::mallinfo2();
+            if (run == 20) before = info.uordblks + info.hblkhd;
+            if (run == 399)
+                check(info.uordblks + info.hblkhd <= before + 32 * 1024, text + "the storage grows from run to run");
         }
     }
 }

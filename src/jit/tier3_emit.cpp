@@ -3515,6 +3515,18 @@ private:
         // path reads the arguments and the frame's values again: those that are
         // in vector registers wait on the stack.
         std::vector<Xmm> waiting;
+#ifdef NEURA_TEST_FRAME_HOOKS
+        // For tests: two registers that need not wait do too, before the
+        // others, and the helper's caller overwrites them all below. In plain
+        // code more values stay in registers than under NEURA_TIER3_VERIFY=1.
+        const bool more = std::getenv("NEURA_TIER3_TEST_WAITING") != nullptr;
+        for (std::uint8_t r = 0; more && r < 15 && waiting.size() < 2; ++r) {
+            const auto used = [&](const mir::Location& use) { return in_register(use) && use.file == mir::RegClass::Xmm && xmm(use) == Xmm{r}; };
+            if (std::ranges::none_of(ia.uses, used)) waiting.push_back(Xmm{r});
+        }
+#else
+        constexpr bool more = false;
+#endif
         for (std::size_t i = 0; i < ia.uses.size(); ++i) {
             if (!in_register(ia.uses[i]) || inst.uses[i].vreg.cls != mir::RegClass::Xmm) continue;
             const auto value = xmm(ia.uses[i]);
@@ -3530,7 +3542,7 @@ private:
                 a_.jmp(slow);
             });
         }
-        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d] {
+        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d, more] {
             store_arguments(inst, ia, 0, step.arguments);
             if (held != 0) {
                 a_.alu(Alu::sub, S64, x64::rsp, imm32(held));
@@ -3541,9 +3553,10 @@ private:
                 a_.lea(S64, x64::rdx, Mem::at(x64::rsp, static_cast<std::int32_t>(64 + held)));
                 a_.mov(S32, x64::rcx, imm32(step.arguments));
             });
-            if (f_.check_heap) {
-                // NEURA_TIER3_VERIFY=1: a call keeps no vector register, whichever
-                // the helper happened to leave alone.
+            if (f_.check_heap || more) {
+                // NEURA_TIER3_VERIFY=1 (not =code, whose code is that of a plain
+                // run): a call keeps no vector register, whichever the helper
+                // happened to leave alone.
                 for (std::uint8_t r = 0; r < 15; ++r) a_.movs(Prec::dbl, Xmm{r}, constant(canonical_nan64));
             }
             a_.test(S64, scratch, scratch);

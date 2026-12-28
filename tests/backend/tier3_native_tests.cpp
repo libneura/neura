@@ -1422,6 +1422,42 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
     }
 }
 
+// A fast operation's helper keeps no vector register, and both runs of this
+// overwrite them all after it: NEURA_TIER3_VERIFY=1 and, in plain code, where
+// more values stay in registers, NEURA_TIER3_TEST_WAITING. When the helper
+// refuses, since a collection is due, the slow path reads the arguments again.
+// (With sparse frames it also writes the frame's floats, which nothing reads
+// before a later exit writes its own, so no result shows those.) CTest entries
+// backend-tier3-sparse-verify and backend-tier3-waiting-registers.
+void check_refused_operations(const Environment& environment) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "float-text.nra"});
+    for (const auto* mode : {"joined", "crowded", "paths"}) {
+        nvm::TierCache cache(image, machine_options());
+        for (const std::uint64_t window : {0ULL, 1ULL, 7ULL, 40ULL, 300ULL}) {
+            const auto label = std::string(mode) + " with a window of " + std::to_string(window);
+            for (int i = 0; i < 2; ++i) {
+                compare(image, cache, label, {mode}, [&](nvm::RunLimits& limits) {
+                    limits.profile = false;
+                    if (window != 0) limits.soft_heap_window = window;
+                });
+            }
+        }
+        if (machine_code_runs()) check(cache.statistics().native.steps > 0, std::string(mode) + " ran native code");
+    }
+}
+
+NEURA_TEST(tier3_sparse, a_refused_fast_operation_keeps_its_float_arguments) {
+    check(t3::verify_enabled() && sparse_frames_run(),
+          "NEURA_TIER3_VERIFY and NEURA_TIER3_TEST_SPARSE_FRAMES are set in a build with frame test hooks");
+    check_refused_operations(environment);
+}
+
+NEURA_TEST(tier3_waiting, a_refused_fast_operation_keeps_its_float_arguments) {
+    check(std::getenv("NEURA_TIER3_TEST_WAITING") != nullptr && !t3::verify_enabled(),
+          "NEURA_TIER3_TEST_WAITING is set, in a build with frame test hooks, and NEURA_TIER3_VERIFY is not");
+    check_refused_operations(environment);
+}
+
 #if defined(__linux__)
 // NEURA_TIER3_VERIFY aborts the process when a frame the dispatcher enters
 // native code with has other initialized flags than the image analysis proved

@@ -1381,6 +1381,11 @@ endif()
 
 include(CTest)
 
+option(NEURA_TEST_HEAP_TRACE "Trace the whole heap before the sweep of every collection, for tests" OFF)
+if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_HEAP_TRACE)
+    set_property(SOURCE src/nvm/machine.cpp APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_HEAP_TRACE=1)
+endif()
+
 option(NEURA_TEST_FRAME_HOOKS "Build Tier 3 frame replay and liveness audit hooks for tests" OFF)
 if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_FRAME_HOOKS)
     set_property(SOURCE
@@ -4476,6 +4481,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
         "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
     set_tests_properties(backend-generational-gc PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
+
+    if(NEURA_TEST_HEAP_TRACE)
+        add_test(NAME backend-heap-trace COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/heap-trace/check.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
+        set_tests_properties(backend-heap-trace PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
+    endif()
 
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp

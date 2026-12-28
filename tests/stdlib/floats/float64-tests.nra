@@ -3,6 +3,7 @@ import Std.Core.Float64 as floats;
 import Std.Core.Ordering as ordering;
 import Std.Core.Result as result;
 import Std.Test as test;
+import Std.Text.Strings as strings;
 
 // Float64 against vectors from an exact Fraction model of Stdlib.md
 // sections 5.2, 5.3, 7.3, and 7.5 (generated with Python; the corpus holds
@@ -1099,6 +1100,73 @@ let Float64Tests = module (
     export let test_to_string = func() -> void {
         for (let k = 0; k < values.length; k = k + 1) {
             check(floats.to_string(floats.from_bits(values[k])) == text_values[k], "to_string", k);
+        }
+    };
+
+    // The text of `exact`, a nonnegative number with every digit of its
+    // fraction, rounded to `digits` fraction digits on the text alone.
+    let rounded_text = func(exact: string, digits: int) -> string {
+        last point = strings.index_of(exact, ".");
+        last all = exact.slice(0, point) + exact.slice(point + 1, exact.byte_length);
+        last kept = point + digits;
+        let up = false;
+        if (all.byte_at(kept) == 53) {
+            let rest = false;
+            for (let i = kept + 1; i < all.byte_length; i++) {
+                rest = rest || all.byte_at(i) != 48;
+            }
+            up = rest || (all.byte_at(kept - 1) & 1) == 1;
+        } else {
+            up = all.byte_at(kept) > 53;
+        }
+        let text = "";
+        for (let i = kept - 1; i >= 0; i -= 1) {
+            let digit = all.slice(i, i + 1);
+            if (up) {
+                up = digit == "9";
+                digit = if (up) "0" else (all.byte_at(i) - 47).to_string();
+            }
+            text = digit + text;
+        }
+        if (up) {
+            text = "1" + text;
+        }
+        last split = text.byte_length - digits;
+        return if (digits == 0) text else text.slice(0, split) + "." + text.slice(split, text.byte_length);
+    };
+
+    // Every number of fraction digits, for values whose fraction has up to 60
+    // bits, on both sides of the change to big integers. A fraction of so few
+    // bits ends within 100 digits, so to_fixed(value, 100) is exact.
+    export let test_to_fixed_rounds_the_exact_text = func() -> void {
+        let bits: List<uint64> = new;
+        for (let value in [0.5, 1.5, 2.5, 0.125, 0.375, 0.995, 9.995, 9.9999999, 99.5, 0.05, 0.3, 1.005, 249.75,
+            4503599627370495.5, 4503599627370496.5, 9007199254740991.0, 9007199254740992.0, 0.999999999999999888978]) {
+            bits.append(value.to_bits());
+        }
+        let state: uint64 = 88172645463325252;
+        for (let exponent = 1013; exponent <= 1076; exponent++) {
+            for (let i = 0; i < 3; i++) {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let fraction = state >> 12;
+                if (i == 1) {
+                    fraction = fraction & (4503599627370495 - 4398046511103); // Ten bits: exact ties.
+                } else if (i == 2) {
+                    fraction = 4503599627370495 - (fraction & 3); // Carries through every digit.
+                }
+                bits.append((exponent as uint64 << 52) | fraction);
+            }
+        }
+        for (let pattern in bits) {
+            last value = float64.from_bits(pattern);
+            last exact = floats.to_fixed(value, 100);
+            for (let digits = 0; digits <= 20; digits++) {
+                last expected = rounded_text(exact, digits);
+                test.assert_equal_string(expected, floats.to_fixed(value, digits));
+                test.assert_equal_string("-" + expected, floats.to_fixed(-value, digits));
+            }
         }
     };
 

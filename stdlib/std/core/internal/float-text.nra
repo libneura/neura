@@ -143,6 +143,9 @@ export let FloatText = module (
         }
         last significand = significand_of(bits, f, w);
         last exponent = exponent_of(bits, f, w);
+        if (digits <= 18 && exponent >= -60 && exponent <= 0) {
+            return sign_text(bits, f, w) + fixed_text(significand, -exponent, digits);
+        }
         last scaled = wide.of(significand);
         scaled.multiply_pow10(digits);
         if (exponent >= 0) {
@@ -159,6 +162,43 @@ export let FloatText = module (
             text = text.slice(0, split) + "." + text.slice(split, text.byte_length);
         }
         return sign_text(bits, f, w) + text;
+    };
+
+    /// @brief `significand` / 2^`places` with `digits` fraction digits, ties to even, for `places` up to 60 and
+    /// `digits` up to 18.
+    ///
+    /// Each decimal digit is what ten times the remaining fraction has above the point. The fraction is below
+    /// 2^60, so ten times it is a uint64, and so are 18 digits with a leading 1.
+    .Pure
+    let fixed_text = func(significand: uint64, places: int, digits: int) -> string {
+        last one = 1 as uint64 << places;
+        last mask = one - 1;
+        let whole = significand >> places;
+        let rest = significand & mask;
+        // The digits after a leading 1, which keeps their leading zeros.
+        let fraction: uint64 = 1;
+        let limit: uint64 = 2;
+        for (let i = 0; i < digits; i++) {
+            rest *= 10;
+            fraction = fraction * 10 + (rest >> places);
+            limit *= 10;
+            rest &= mask;
+        }
+        last twice = rest * 2;
+        last odd = if (digits == 0) whole & 1 else fraction & 1;
+        last up = twice > one || (twice == one && odd == 1);
+        if (digits == 0) {
+            return (if (up) whole + 1 else whole).to_string();
+        }
+        if (up) {
+            fraction += 1;
+            if (fraction == limit) {
+                whole += 1;
+                fraction = limit / 2;
+            }
+        }
+        last text = fraction.to_string();
+        return whole.to_string() + "." + text.slice(1, text.byte_length);
     };
 
     /// @brief One digit, a point and `digits` more digits (no point when `digits` is 0), `e`, and the decimal

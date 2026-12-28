@@ -310,6 +310,9 @@ def gen_unary():
                 add(op, f"{op} {reg(r, size)}", f"a.{fn}({S[size]}, {GPR64[r]});")
             for m in mems_tiny():
                 add(op, f"{op} {PTR[size]} ptr {{m}}", f"a.{fn}({S[size]}, {{m}});", m)
+    for size in (32, 64):
+        for r in range(16):
+            add("bswap", f"bswap {reg(r, size)}", f"a.bswap({S[size]}, {GPR64[r]});")
     add("cdq", "cdq", "a.cdq();")
     add("cqo", "cqo", "a.cqo();")
 

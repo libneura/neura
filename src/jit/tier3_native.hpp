@@ -67,6 +67,8 @@ struct Code {
     std::uint64_t cost = 0;
     // The runs of appends whose checks and counts are made once.
     std::uint32_t append_runs = 0;
+    // Of those, runs that store the bytes of one word in a single move.
+    std::uint32_t packed_append_runs = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

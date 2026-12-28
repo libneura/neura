@@ -984,19 +984,28 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
 
 // The functions of `image` whose machine code makes the checks of several
 // appends once, by their source names, with the number of such runs.
-std::map<std::string, std::uint32_t> append_runs(const nvr::Image& image, nvm::TierCache& cache) {
-    std::map<std::string, std::uint32_t> found;
+struct AppendCounts {
+    std::uint32_t runs = 0;
+    std::uint32_t packed = 0;
+};
+
+std::map<std::string, AppendCounts> append_runs(const nvr::Image& image, nvm::TierCache& cache) {
+    std::map<std::string, AppendCounts> found;
     const auto names = nvr::decode_names(image);
     for (const auto* ir : native_functions(image, cache)) {
         auto made = jit::native::generate(*ir, true);
         check(made.failure.empty(), "the machine code is made: " + made.failure);
-        auto runs = made.code.append_runs;
-        for (std::uint32_t entry = 1; entry < ir->entries.size(); ++entry) {
-            runs += jit::native::generate_entry(*ir, entry, true).code.append_runs;
-        }
         if (!names || ir->function >= names->functions.size()) continue;
         const auto& full = names->functions[ir->function];
-        found[full.substr(full.rfind('.') + 1)] += runs;
+        auto& counts = found[full.substr(full.rfind('.') + 1)];
+        const auto add = [&](const jit::native::Code& code) {
+            counts.runs += code.append_runs;
+            counts.packed += code.packed_append_runs;
+        };
+        add(made.code);
+        for (std::uint32_t entry = 1; entry < ir->entries.size(); ++entry) {
+            add(jit::native::generate_entry(*ir, entry, true).code);
+        }
     }
     return found;
 }
@@ -1010,7 +1019,8 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"widths", "12"}, {"widths", "40"}, {"long", "9"}, {"lists", "20"}, {"objects", "15"}, {"trapping", "9"}}) {
+                 {"widths", "12"}, {"widths", "40"}, {"byte-orders", "9"}, {"long", "9"}, {"lists", "20"},
+                 {"objects", "15"}, {"trapping", "9"}}) {
             const auto label = mode + ": " + arguments[0] + " " + arguments[1];
             const auto reference = same_as_tier_0(image, cache, label, arguments);
             const auto peak = reference.result.peak_heap_cells;
@@ -1034,12 +1044,16 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         check(cache.statistics().jit_failures.empty(), mode + ": every program has machine code");
         if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
         auto runs = append_runs(image, cache);
-        for (const auto* name : {"two", "four", "pair16", "pair32", "pair64", "turns"}) {
-            check(runs[name] > 0, std::string(name) + " appends in a run");
+        for (const auto* name : {"two", "pair16", "pair32", "pair64", "turns", "scrambled", "shared_byte"}) {
+            check(runs[name].runs > 0, std::string(name) + " appends in a run");
+            check(runs[name].packed == 0, std::string(name) + " keeps separate stores");
+        }
+        for (const auto* name : {"four", "four_le", "eight", "eight_le"}) {
+            check(runs[name].packed > 0, std::string(name) + " stores a whole word");
         }
         // Small runs have it only as code of its caller.
-        check(runs["many"] + runs["long"] >= 2, "nineteen appends are two runs");
-        check(runs["names"] == 0, "references are appended one by one");
+        check(runs["many"].runs + runs["long"].runs >= 2, "nineteen appends are two runs");
+        check(runs["names"].runs == 0, "references are appended one by one");
     });
 }
 
@@ -1048,7 +1062,8 @@ NEURA_TEST(tier3, runs_of_appends_stop_where_the_reference_does_at_every_limit) 
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"widths", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"}, {"trapping", "7"}}) {
+                 {"widths", "2"}, {"byte-orders", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"},
+                 {"trapping", "7"}}) {
             const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
             const auto stride = [](std::uint64_t whole) { return std::max<std::uint64_t>(1, whole / 150); };
             for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; limit += stride(reference.result.steps)) {

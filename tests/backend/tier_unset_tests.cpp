@@ -511,6 +511,11 @@ NEURA_TEST(tier_unset, what_a_channel_operation_writes_is_no_read_of_the_entry) 
 NEURA_TEST(tier_unset, a_question_does_not_set_what_it_does_not_write) {
     const std::vector<std::pair<std::string, std::string>> programs{
         {"another slot is read", questions(0, "task-cancelled", 2, 1) + returns(1, "slot:3:5")},
+        {"the slot behind the answer is read", questions(0, "task-cancelled", 4, 1) + returns(1, "slot:3:5")},
+        {"the slot behind the answer of one arm is read",
+         branches(0, "slot:1:0", 1, 1, "2 = constant:1:0", "2 = constant:1:1") +
+             questions(1, "task-cancelled", 4, 2, "3 = constant:1:1") + branches(2, "slot:1:2", 3, 4) + returns(3, "constant:3:3") +
+             returns(4, "slot:3:5")},
         {"one arm asks and the other does not", branches(0, "slot:1:0", 2, 1) + questions(1, "task-deadline", 5, 2) + returns(2, "slot:3:5")},
         {"one arm's question assigns", branches(0, "slot:1:0", 2, 1) + questions(1, "task-cancelled", 2, 2, "5 = constant:3:2") +
                                            returns(2, "slot:3:5")},

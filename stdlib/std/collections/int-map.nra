@@ -395,7 +395,7 @@ export let IntMap = module (
         };
 
         /// @brief Returns the entry number of the key when present. Otherwise returns -1 minus the
-        /// slot a new entry takes (the first Tombstone passed, else the Empty slot
+        /// slot a new entry takes (the first Tombstone passed, else the slot
         /// that ended the search).
         let find = func(key: int, hash: uint32) -> int {
             last hash_table = core;
@@ -406,19 +406,25 @@ export let IntMap = module (
             let step = 0;
             let free = -1;
             loop {
-                last entry = slots[slot];
-                if (entry < 0) {
+                last held = slots[slot];
+                if (held < 0) {
                     if (free < 0) {
                         free = slot;
                     }
-                    if (entry == -1) {
+                    if (held == -1) {
                         return -free - 1;
                     }
                 } else {
+                    // HashCore.EntryBits, and below HashCore.Passed, both as literals.
+                    last entry = held & 1073741823;
                     if (cached[entry] == hash) {
                         if (key == stored_keys[entry]) {
                             return entry;
                         }
+                    }
+                    if (held < 1073741824) {
+                        // No entry lies further along a walk through this slot.
+                        return if (free < 0) -slot - 1 else -free - 1;
                     }
                 }
                 if (step == 0) {
@@ -440,7 +446,7 @@ export let IntMap = module (
             let target = slot;
             if (core.is_full()) {
                 compact(core.grown_size());
-                target = core.free_slot(hash);
+                target = core.home(hash);
             }
             core.claim(target, hash);
             stored_keys.append(key);

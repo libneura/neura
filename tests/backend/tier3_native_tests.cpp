@@ -868,11 +868,12 @@ NEURA_TEST(tier3, a_refused_function_entry_leaves_the_specializations_as_they_ar
         check(reference.result.completed, name + ": tier 0 completes");
         auto options = machine_options();
         options.native_after = 30;
-        const auto specialized = [&](bool refuse) {
+        const auto specialized = [&](t3::EntryFailure failure) {
+            const bool refuse = failure != t3::EntryFailure::None;
             struct Refusal {
-                explicit Refusal(bool refuse) { t3::set_function_entry_failure_for_testing(refuse); }
-                ~Refusal() { t3::set_function_entry_failure_for_testing(false); }
-            } refusal(refuse);
+                explicit Refusal(t3::EntryFailure failure) { t3::set_function_entry_failure_for_testing(failure); }
+                ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+            } refusal(failure);
             nvm::TierCache cache(image, options);
             const std::string label = name + (refuse ? ": refused" : ": beside the function entry");
             check_same(run_at(image, 2, &cache, {"40"}, serial), reference, label);
@@ -895,18 +896,84 @@ NEURA_TEST(tier3, a_refused_function_entry_leaves_the_specializations_as_they_ar
             }
             return graphs;
         };
-        const auto expected = specialized(false);
-        const auto refused = specialized(true);
-        for (const auto& [at, graph] : refused) {
-            const auto found = expected.find(at);
-            if (found == expected.end()) continue;
-            check_equal(graph, found->second, name + ": the specialization of entry " + std::to_string(at[2]));
-            ++compared;
-            if (name == "osr-floats") ++floats;
+        const auto expected = specialized(t3::EntryFailure::None);
+        for (const auto failure : {t3::EntryFailure::Size, t3::EntryFailure::Code}) {
+            const auto before = compared;
+            for (const auto& [at, graph] : specialized(failure)) {
+                const auto found = expected.find(at);
+                if (found == expected.end()) continue;
+                check_equal(graph, found->second, name + ": the specialization of entry " + std::to_string(at[2]));
+                ++compared;
+                if (name == "osr-floats") ++floats;
+            }
+            check(compared > before, name + ": a loop was specialized after either refusal");
         }
     }
     check(floats > 0, "a loop over floats was specialized after its function entry was refused");
     check(compared > floats, "and one over integers");
+}
+
+// An entry whose code cannot be made stays with the program interpreter, and
+// says so once. It changes no graph: the entries made after it have the code
+// they would have had, and the runs their results.
+NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-floats.nra"});
+    const auto reference = run_at(image, 0, nullptr, {"40"}, serial);
+    auto options = machine_options();
+    // Programs without the code of their loop entries.
+    options.native_after = 20000;
+    std::size_t refused = 0;
+    std::size_t made = 0;
+    const auto programs = [&](nvm::TierCache& cache) {
+        std::vector<const t3::Program*> all;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, std::uint64_t{1} << 40).region;
+            if (!region || region->entries.size() < 3) continue;
+            const auto* code = cache.compile_native(*region, t3::Variant::SparseFrames);
+            if (code && code->lazy_entries) all.push_back(code);
+        }
+        return all;
+    };
+    nvm::TierCache cache(image, options);
+    nvm::TierCache other(image, options);
+    check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "before any entry is refused");
+    check_same(run_at(image, 2, &other, {"40"}, serial), reference, "the other cache");
+    const auto here = programs(cache);
+    const auto there = programs(other);
+    check(!here.empty() && here.size() == there.size(), "programs with several entries");
+    for (std::size_t p = 0; p < here.size(); ++p) {
+        const auto& code = *here[p];
+        const auto before = t3::describe(code.ir);
+        for (std::uint32_t e = 1; e < code.entry_code.size(); ++e) {
+            if (code.entry_code[e] != jit::native::lazy || code.lazy_entries[e].address.load()) continue;
+            t3::EntryWork work;
+            if (e % 2 == 1) {
+                jit::set_load_failure_for_testing(true);
+                const auto found = code.entry(image, e, work);
+                jit::set_load_failure_for_testing(false);
+                check(!found.address && !work.failure.empty() && work.bytes == 0, "the entry has no code, and the reason is given");
+                check(!code.lazy_entries[e].candidate && !code.lazy_entries[e].waiting, "and no specialization waits for it");
+                t3::EntryWork again;
+                check(!code.entry(image, e, again).address && again.failure.empty(), "it is not tried again");
+                check(code.wants_entry(e, 1), "nor counted");
+                ++refused;
+            } else {
+                const auto found = code.entry(image, e, work);
+                t3::EntryWork same;
+                const auto expected = there[p]->entry(image, e, same);
+                check((found.address != nullptr) == (expected.address != nullptr) && work.bytes == same.bytes &&
+                          found.index == expected.index && found.osr == expected.osr,
+                      "an entry made after a refused one is the one made without it");
+                check_equal(t3::describe(found.program->ir), t3::describe(expected.program->ir), "with the same graph");
+                if (found.address) ++made;
+            }
+        }
+        check_equal(t3::describe(code.ir), before, "the graph before the passes is as it was");
+    }
+    check(refused > 0 && made > 0, "entries of both kinds");
+    check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "with refused entries");
 }
 
 // The graphs that wait hold no more than the cache's limit, give back what

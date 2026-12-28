@@ -3033,8 +3033,8 @@ const char* verify_setting() {
 
 bool verify_enabled() { return *verify_setting() != '\0'; }
 
-static std::atomic<bool> fail_function_entries{false};
-void set_function_entry_failure_for_testing(bool fail) { fail_function_entries.store(fail); }
+static std::atomic<EntryFailure> function_entry_failure{EntryFailure::None};
+void set_function_entry_failure_for_testing(EntryFailure failure) { function_entry_failure.store(failure); }
 
 bool verify_heap_enabled() { return std::strcmp(verify_setting(), "1") == 0; }
 
@@ -3200,10 +3200,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             // Beside the code of a function entry the graph with every entry
             // is optimized when an entry first needs it (Program::generic).
             auto& entry = built.program->function_entry;
-            if (entry && !(tier3::detail::budgets_fit(entry->ir) && tier3::detail::budgets_fit(original))) entry.reset();
+            const auto refusal = tier3::function_entry_failure.load(std::memory_order_relaxed);
+            if (entry && (refusal == tier3::EntryFailure::Size ||
+                          !(tier3::detail::budgets_fit(entry->ir) && tier3::detail::budgets_fit(original)))) entry.reset();
             if (entry) {
                 generated = jit::native::generate(entry->ir, verify);
-                if (tier3::fail_function_entries.load(std::memory_order_relaxed)) generated->failure = "refused for a test";
+                if (refusal == tier3::EntryFailure::Code) generated->failure = "refused for a test";
                 if (!generated->failure.empty()) {
                     CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);
                     entry.reset();

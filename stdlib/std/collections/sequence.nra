@@ -64,17 +64,31 @@ export let Sequence = module (
             begin();
             last more = has_next;
             last pull = next;
-            last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
+            // The accepted elements that have not been given out, in order.
+            // There are several only when `keep` asks this sequence for
+            // elements. next takes its element out, so none is held longer.
+            last accepted: List<T> = new;
+            let ready = new func(request: Pull) -> bool {
+                if (accepted.length > 0) {
+                    return true;
+                }
                 while (more(Pull.Next)) {
                     last value = pull(Pull.Next);
                     if (keep(value)) {
-                        buffer.append(value);
+                        accepted.append(value);
                         return true;
                     }
                 }
                 return false;
-            });
+            };
+            return new Sequence<T>(ready, new func(request: Pull) -> T {
+                if (accepted.length == 0 && !ready(Pull.Next)) {
+                    trap_with_message("no such element");
+                }
+                last value = accepted[0];
+                accepted.remove_at(0);
+                return value;
+            }, Pull.Next);
         };
 
         /// @brief The elements of each list `f` returns, in order.

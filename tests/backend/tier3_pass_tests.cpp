@@ -5478,6 +5478,46 @@ NEURA_TEST(tier3, two_tests_of_a_range_become_one_for_every_value_and_bound) {
     check(kept > 4000, "and what is none stays: " + std::to_string(kept));
 }
 
+NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_unsigned_difference) {
+    for (const bool either : {false, true}) {
+        for (const bool join : {false, true}) {
+            Ir ir(1, 8);
+            const auto head = ir.block(1);
+            const auto inside = ir.block(2);
+            const auto outside = ir.block(3);
+            const auto body = ir.block(4);
+            const auto entry = ir.entry(1, head);
+            const auto x = entry.slot[0];
+            const auto low = ir.konst(head, 48);
+            const auto high = ir.konst(head, 200);
+            const auto a = ir.lift(head, either ? Opcode::Less : Opcode::GreaterEqual, false, x, low);
+            const auto b = ir.lift(head, either ? Opcode::Greater : Opcode::LessEqual, false, x, high);
+            const auto test = ir.lift(head, either ? Opcode::Or : Opcode::And, false, a, b, false, t3::none, 0, 1);
+            ir.branch(head, test, either ? outside : inside, either ? inside : outside);
+            ir.jump(inside, body);
+            const auto c = entry.counter;
+            const auto miss = ir.lift(outside, Opcode::Subtract, false, x, low, true, ir.state(3, c));
+            if (join) ir.jump(outside, body);
+            else ir.deopt(outside, c, ir.state(3, c, {{0, miss}}));
+
+            const auto difference = ir.lift(body, Opcode::Subtract, false, x, low, true, ir.state(4, c));
+            const auto other = ir.lift(body, Opcode::Subtract, false, x, ir.konst(body, 49), true, ir.state(4, c));
+            const auto signed_sub = ir.lift(body, Opcode::Subtract, true, x, low, true, ir.state(4, c));
+            const auto exit = ir.state(4, c, {{0, difference}});
+            ir.deopt(body, c, exit);
+            ir.finish();
+            check(d3::join_ranges(ir.f, ir.counts), "the two tests became a range");
+            ir.finish();
+            ir.expect_valid("checked difference");
+            check_equal(ir.block_of(difference) == t3::none, !join, "only on the in-range path");
+            check(ir.block_of(miss) == outside && ir.block_of(other) == body && ir.block_of(signed_sub) == body,
+                  "the other edge, lower bound and signedness retain the check");
+            const auto saved = ir.f.states[exit].slots[0].value;
+            check(saved == (join ? difference : ir.f.insts[test].operands[0]), "the exit sees the same value");
+        }
+    }
+}
+
 NEURA_TEST(tier3, tests_of_two_values_or_with_another_reader_or_order_are_no_range) {
     // 0: another value; 1: a signed and an unsigned order; 2: a part has another reader; 3: a frame state names one;
     // 4: an exclusive or; 5: a comparison of a word wider than the width it compares; 6: comparisons of two widths;

@@ -216,6 +216,37 @@ let Tier3TextSums = module:program.Entry (
         return h * 1000 + (i as int64);
     };
 
+    // Loops that do something else with the bytes or with the sum.
+    let copied_too = func(start: int64, text: string, bytes: List<uint8>) -> int64 {
+        let h = start;
+        for (let i = 0; i < text.byte_length; i++) {
+            bytes.append(text.byte_at(i));
+            h = (h * 31 + (text.byte_at(i) as int64)) & Mask30;
+        }
+        return h;
+    };
+
+    let stored = func(start: int64, text: string, seen: List<int64>) -> int64 {
+        let h = start;
+        for (let i = 0; i < text.byte_length; i++) {
+            h = (h * 31 + (text.byte_at(i) as int64)) & Mask30;
+            seen[0] = h;
+        }
+        return h + seen[0];
+    };
+
+    let largest = func(start: int64, text: string) -> int64 {
+        let h = start;
+        let most: int64 = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            h = (h * 31 + (text.byte_at(i) as int64)) & Mask30;
+            if (h > most) {
+                most = h;
+            }
+        }
+        return h * 3 + most;
+    };
+
     // --- Modes --------------------------------------------------------------
 
     let cut = func(first: int32, length: int32) -> string {
@@ -252,6 +283,16 @@ let Tier3TextSums = module:program.Entry (
         return total;
     };
 
+    let effects = func(text: string) -> int64 {
+        last bytes: List<uint8> = new;
+        last seen: List<int64> = new([0]);
+        let total = copied_too(1, text, bytes) + stored(1, text, seen);
+        for (let k = 0; k < bytes.length; k++) {
+            total = (total * 7 + (bytes[k] as int64)) & Mask30;
+        }
+        return total;
+    };
+
     let others = func(longest: int32) -> int64 {
         let total: int64 = 0;
         for (let length = 0; length <= longest; length++) {
@@ -259,7 +300,7 @@ let Tier3TextSums = module:program.Entry (
             total = (total * 13 + too_wide(1, text) % 1000003 + holes_in_mask(1, text)) & Mask30;
             total = (total * 13 + remainders(1, text) + mixed(1, text)) & Mask30;
             total = (total * 13 + two_sums(1, text) + other_length(1, text, text)) & Mask30;
-            total = (total * 13 + by_twos(1, text) + one_ahead(1, text) + all_but_one(1, text)) & Mask30;
+            total = (total * 13 + by_twos(1, text) + one_ahead(1, text) + all_but_one(1, text) + largest(1, text) + effects(text)) & Mask30;
             total = (total * 13 + counted(1, text, 0) + index_narrowed(1, text)) & Mask30;
         }
         return total;

@@ -928,7 +928,8 @@ NEURA_TEST(tier3, sums_of_a_texts_bytes_are_those_of_the_reference) {
         }
         for (const auto* name : {"too_wide", "holes_in_mask", "remainders", "mixed", "two_sums", "other_length", "by_twos",
                                  "one_ahead", "counted", "index_narrowed", "sum_narrowed",
-                                 "overwritten", "sum_narrowed_after", "all_but_one"}) {
+                                 "overwritten", "sum_narrowed_after", "all_but_one",
+                                 "copied_too", "stored", "largest"}) {
             check(!found.contains(name), mode + ": the loop of " + name + " is no sum");
         }
     });

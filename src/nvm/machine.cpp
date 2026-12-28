@@ -29,6 +29,7 @@
 #include "concurrent_gc.hpp"
 #include "concurrent_object_mark_probe.hpp"
 #include "rolling_final_mark.hpp"
+#include "released_handles.hpp"
 #include "driver.hpp"
 #include "parallel_scheduler.hpp"
 #include "parallel_workers.hpp"
@@ -3885,32 +3886,6 @@ private:
 
     // --- Storage regions (NVR 1.7) ---------------------------------------
 
-    bool region_released(std::uint64_t handle) const {
-        if (released_handles_.empty()) return false;
-        auto at = released_handles_.upper_bound(handle);
-        if (at == released_handles_.begin()) return false;
-        --at;
-        return handle <= at->second;
-    }
-
-    void note_released(std::uint64_t handle) {
-        auto next = released_handles_.lower_bound(handle);
-        if (next != released_handles_.end() && next->first == handle + 1) {
-            const auto last = next->second;
-            next = released_handles_.erase(next);
-            next = released_handles_.emplace_hint(next, handle, last);
-        } else {
-            next = released_handles_.emplace_hint(next, handle, handle);
-        }
-        if (next != released_handles_.begin()) {
-            auto before = std::prev(next);
-            if (before->second + 1 == next->first) {
-                before->second = next->second;
-                released_handles_.erase(next);
-            }
-        }
-    }
-
     void ensure_stack_cells(std::uint64_t cells, std::string_view action) const {
         if (cells > limits_.max_stack_cells || live_stack_cells_ > limits_.max_stack_cells - cells) {
             fault(TrapKind::StackLimit, std::string(action) + std::to_string(cells) + " cells");
@@ -3935,6 +3910,17 @@ private:
         auto handles = std::move(frames.regions[index].handles);
         frames.regions.erase(frames.regions.begin() + static_cast<std::ptrdiff_t>(index));
         release_region_entries(handles);
+        if (spare_regions_ < spare_region_handles_.size() && handles.capacity() <= 64) {
+            handles.clear();
+            spare_region_handles_[spare_regions_++] = std::move(handles);
+        }
+    }
+
+    std::uint64_t enter_region() {
+        std::vector<std::uint64_t> handles;
+        if (spare_regions_ != 0) handles = std::move(spare_region_handles_[--spare_regions_]);
+        frames_.regions.push_back({region_serial_ + 1, frames_.size(), std::move(handles)});
+        return ++region_serial_;
     }
 
     void release_region_entries(const std::vector<std::uint64_t>& handles) {
@@ -3953,7 +3939,7 @@ private:
 #endif
             remove_stack_cells(heap_.cells(item));
             heap_.free(handle);
-            note_released(handle);
+            released_handles_.add(handle);
         }
     }
 
@@ -6590,7 +6576,7 @@ private:
     Heap::Ref entry(std::uint64_t handle) {
         const auto found = heap_.find(handle);
         if (!found) {
-            if (region_released(handle)) fault(TrapKind::ReleasedStorage, "handle " + std::to_string(handle));
+            if (released_handles_.contains(handle)) fault(TrapKind::ReleasedStorage, "handle " + std::to_string(handle));
             fault(TrapKind::InvalidHandle, "handle " + std::to_string(handle));
         }
         return found;
@@ -22187,9 +22173,7 @@ private:
         case nvr::StateOp::EnterRegion: {
             if (region_serial_ == nvr::static_region_token - 1)
                 fault(TrapKind::InvalidRegion, "region token limit exceeded");
-            const auto token = ++region_serial_;
-            frames_.regions.push_back({token, frames_.size(), {}});
-            return token;
+            return enter_region();
         }
         case nvr::StateOp::ReleaseRegion: {
             const auto index = region_index(args[0]);
@@ -22709,7 +22693,10 @@ private:
     std::uint64_t soft_evictions_ = 0;
     std::uint64_t collections_ = 0;
     mutable std::optional<std::vector<std::string>> policy_names_;
-    std::map<std::uint64_t, std::uint64_t> released_handles_;
+    ReleasedHandles released_handles_;
+    // Emptied lists of regions, for the next ones: most own a few entries.
+    std::array<std::vector<std::uint64_t>, 4> spare_region_handles_;
+    std::size_t spare_regions_ = 0;
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
@@ -24193,7 +24180,7 @@ void ReusableRunner::reset() noexcept { cached_.reset(); }
 ReusableRunner::Held ReusableRunner::held() const noexcept {
     if (!cached_ || !cached_->execution) return {};
     const auto& state = *cached_->execution->state_;
-    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.size()};
+    return {state.heap_.last_handle(), state.static_handles_.size(), state.region_serial_, state.released_handles_.ranges().size()};
 }
 
 std::string ReusableRunner::check_held() const {

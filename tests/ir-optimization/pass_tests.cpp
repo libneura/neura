@@ -254,6 +254,27 @@ NEURA_TEST(structure, writes_console_output_without_the_general_formatter) {
 
 NEURA_TEST(structure, constant_format_fields_leave_tasks_alone) {
     auto program = prepared(environment, "../programs/formatting-tasks.nra");
+    // Each of the two signs of a task is enough: a poll at a call, and an
+    // operation of a task anywhere in the program.
+    const auto poll = [](IrProgram& of, bool polls) {
+        const auto mark = [&](const auto& self, std::vector<IrNode>& nodes) -> void {
+            for (auto& node : nodes) {
+                if (node.op == IrOp::Call || node.op == IrOp::VirtualCall) node.poll = polls;
+                self(self, node.operands);
+                self(self, node.body);
+                self(self, node.alternative);
+            }
+        };
+        for (auto& body : of.bodies) mark(mark, body.instructions);
+    };
+    auto unpolled = program;
+    poll(unpolled, false);
+    check(uses_tasks(unpolled), "the program uses tasks");
+    check_equal(only(unpolled, "format-fields").rewrites("format-fields"), std::size_t{0}, "rewrites with tasks and no poll");
+    auto polled = prepared(environment, "../programs/formatting.nra");
+    check(!uses_tasks(polled), "the program uses no task");
+    poll(polled, true);
+    check_equal(only(polled, "format-fields").rewrites("format-fields"), std::size_t{0}, "rewrites of calls that poll");
     check_equal(only(program, "format-fields").rewrites("format-fields"), std::size_t{0}, "rewrites with tasks");
 }
 

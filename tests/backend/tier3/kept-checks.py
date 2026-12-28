@@ -145,6 +145,62 @@ KINDS = ('sum', 'end_value', 'product')
 SIGNED_KINDS = ('negative_sum', 'difference', 'down', 'negative_product')
 
 
+# The narrow widths get no guards: there the ranges come from the loops' constant
+# ends. Each expression fits up to the value before the last, or up to the last.
+def narrow(width, signed):
+    terms = 2 ** (width - 4)
+    factors = 2 ** (width // 2)
+    room = (2 ** (width - signed) - 1) // (terms - 1)
+    shapes = {
+        'fits': ('i <', terms, ' + '.join(['i'] * room), False),
+        'sum': ('i <', terms, ' + '.join(['i'] * (room + 1)), True),
+        'square_fits': ('i <', 2 ** (width // 2 - 1) if signed else factors, 'i * i', False),
+        'square': ('i <' if signed else 'i <=', factors, 'i * i', True),
+    }
+    if signed:
+        shapes.update({
+            'end_value': ('i <=', terms - 1, 'i * 4 + i * 3 + i + 8', True),
+            'negative_fits': ('i <=', terms, '0 - ' + ' - '.join(['i'] * room), False),
+            'difference': ('i <=', terms, '0 - ' + ' - '.join(['i'] * (room + 1)), True),
+            'negative_sum': ('i <', terms, '(0 - i - i - i) + (0 - i - i - i) + (0 - i - i - i)', True),
+            'negative_square': ('i <', factors, '(0 - i) * i', True),
+        })
+    else:
+        shapes['difference'] = ('i <', terms, '20 - i - i', True)
+    functions = []
+    calls = []
+    for kind, (test, end, expression, _) in shapes.items():
+        functions.append(f'''    let {kind} = func(stop: T) -> T {{
+        let mixed: T = 0;
+        for (let i: T = 0; {test} {end}; i = i + 1) {{
+            if (i == stop) {{ break; }}
+            mixed = mixed ^ ({expression});
+        }}
+        return mixed;
+    }};
+''')
+        calls.append(f'            if (args[0] == "{kind}") {{ mixed = {kind}(stop); }}')
+    source = '''import Std.Io.Console as console;
+import Std.Program as program;
+let Narrow = module:program.Entry (
+FUNCTIONS
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let round = 0; round < 9; round = round + 1) {
+            // Past every loop's end in the last round.
+            let stop: T = if (round == 8) MOST else STOP;
+            let mixed: T = 0;
+CALLS
+            console.println("{}", mixed);
+        }
+        return program.ExitCode.Ok;
+    };
+);
+'''.replace('FUNCTIONS', '\n'.join(functions)).replace('CALLS', '\n'.join(calls))
+    source = source.replace('MOST', str(2 ** (width - 1) - 1)).replace('STOP', '3')
+    return re.sub(r'\bT\b', ('int' if signed else 'uint') + str(width), source), {
+        kind: shape[3] for kind, shape in shapes.items()}
+
+
 def limits(width, signed):
     kinds = KINDS + (SIGNED_KINDS if signed else ())
     calls = '\n'.join(f'            if (kind == "{kind}") {{ mixed = {kind}(row, from, size); }}' for kind in kinds[3:])
@@ -211,6 +267,17 @@ def main():
                     assert (expected[0] != 0) == (size != 'small') or size != 'small' and (
                         not signed or kind == 'end_value'), f'{label} {kind} {size}: whether it overflows'
                     compare(neura, image, [kind, size], expected, f'{label} {kind} {size}')
+        for width, signed in ((8, True), (16, True), (8, False), (16, False)):
+            text, kinds = narrow(width, signed)
+            label = ('int' if signed else 'uint') + str(width)
+            source = directory / f'{label}.nra'
+            source.write_text(text, encoding='utf-8')
+            image = source.with_suffix('.nvr')
+            build(neura, source, image)
+            for kind, fails in kinds.items():
+                expected = observe(execute(neura, image, [kind], {}, '--tier=0', '--jit=off'))
+                assert (expected[0] != 0) == fails, f'{label} {kind}: whether it overflows: {expected}'
+                compare(neura, image, [kind], expected, f'{label} {kind}')
         for start, fails in ((0, False), (2147482890, True)):
             source = directory / f'overflow{start}.nra'
             source.write_text(OVERFLOW.replace('FROM', str(start)), encoding='utf-8')

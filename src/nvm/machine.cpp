@@ -3350,6 +3350,20 @@ private:
         std::map<std::uint64_t, Budget> budgets;
         // Looked up by handle only, so their order never affects a run.
         std::unordered_map<std::uint64_t, Channel> channels;
+#ifndef NEURA_WASM_RUNTIME
+        // Workers often receive on one channel and send on another.
+        // Rehash preserves pointers to these records. Opening or removing
+        // a channel invalidates both lookups before changing its record.
+        struct ScalarChannel {
+            std::uint64_t handle = 0;
+            Channel* queue = nullptr;
+        };
+        ScalarChannel last_send, last_receive;
+        void forget_channel(std::uint64_t handle) {
+            if (last_send.handle == handle) last_send.queue = nullptr;
+            if (last_receive.handle == handle) last_receive.queue = nullptr;
+        }
+#endif
         std::unordered_map<std::uint64_t, Timer> timers;
         std::unordered_map<std::uint64_t, Guard> guards;
         // Only channels and guards opened for references can add edges
@@ -9567,6 +9581,9 @@ private:
             if (limits_.observable_stream &&
                 (arguments[1] != 0 || type(exit.target).kind != nvr::TypeKind::Signed || type(exit.target).width != 32))
                 unsupported_observable("observable profile requires signed i32 unbuffered channels");
+#ifndef NEURA_WASM_RUNTIME
+            scheduler_->forget_channel(arguments[0]);
+#endif
             auto& opened = scheduler_->channels[arguments[0]];
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
@@ -10326,6 +10343,9 @@ private:
         if (const auto found = scheduler_->channels.find(handle); found != scheduler_->channels.end()) {
             scheduler_->queued -= found->second.buffer.size();
             remove_live_cells(channel_record_cells + found->second.buffer.size());
+#ifndef NEURA_WASM_RUNTIME
+            scheduler_->forget_channel(handle);
+#endif
             scheduler_->channels.erase(found);
         } else if (const auto timed = scheduler_->timers.find(handle); timed != scheduler_->timers.end()) {
             // An armed timer is a root (collect), so only an unarmed one is

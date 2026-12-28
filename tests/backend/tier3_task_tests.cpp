@@ -359,6 +359,22 @@ NEURA_TEST(tier3_tasks, a_closed_channel_and_a_guard_keep_their_values_across_co
     check(collections > 1, "the fixture collects repeatedly with the messages buffered");
 }
 
+NEURA_TEST(tier3_tasks, scalar_channels_survive_table_growth_and_observe_closure_and_collection) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "scalar-channels.nra"});
+    Subject subject{image, {}, "repeated sends and receives while the channel table changes"};
+    const auto limited = [](nvm::RunLimits& limits) {
+        limits.max_heap_cells = 2'048;
+        limits.observer = nullptr;
+    };
+    const auto run = subject.compare("discarding closed channels", limited).captured.result;
+    check(run.completed && run.status == 0 && run.peak_queued_messages == 2,
+          "each channel fills, closes and drains in order");
+    subject.compare_heap("discarding closed channels", limited);
+    std::uint64_t collections = 0;
+    heap_ending(image, &subject.machine, {}, limited, &collections);
+    check(collections > 1, "the discarded channels are collected during the exchanges");
+}
+
 NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_committing) {
     const auto image = native_tasks(environment);
     Subject buffered{image, {"buffered"}, "a task filling and draining its own channel"};

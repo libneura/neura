@@ -445,7 +445,7 @@ NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) 
     const auto image = open_image(environment);
     for (const auto& [kind, turns] : std::vector<std::pair<std::string, int>>{
              {"nested", 600}, {"direct", 600}, {"behind", 600}, {"circle", 600}, {"trap", 600}, {"beside", 600},
-             {"crowd", 300}, {"costly", 300}, {"chase", 300}, {"split", 300},
+             {"crowd", 300}, {"costly", 300}, {"chase", 300}, {"pursue", 300}, {"split", 300},
              {"copies", 130}, {"bulky", 300}, {"touch", 300}, {"distant", 300},
              {"within", 900}, {"ahead", 300}, {"both", 600}}) {
         // Never, late, soon after the caller was compiled, and from the start.
@@ -548,7 +548,7 @@ NEURA_TEST(tier3, callees_that_did_not_run_leave_the_room_to_one_that_runs) {
         check_equal(formed(cache, "costly"), std::uint64_t{2}, "costly: and no program is formed for the third");
     }
     {
-        // Programs come out of 64 image blocks, also with nothing to prove.
+        // Functions of many blocks are not formed for the root to refuse.
         nvm::TierCache cache(image, open_options());
         compare_with_tier_0(image, cache, "chase", {"chase", "2000", "5000"});
         const auto* ir = native_ir(cache, function_named(image, "chase"));
@@ -556,7 +556,24 @@ NEURA_TEST(tier3, callees_that_did_not_run_leave_the_room_to_one_that_runs) {
         for (unsigned k = 0; k < 7 && ir != nullptr; ++k) {
             check(!inlines(*ir, function_named(image, "chase" + std::to_string(k))), "chase: a large one that did not run is not inlined");
         }
-        check_equal(formed(cache, "chase"), std::uint64_t{5}, "chase: the programs formed");
+        check_equal(formed(cache, "chase"), std::uint64_t{0}, "chase: no program is formed for them");
+    }
+    {
+        // Below a small function they are tried. Programs come out of 64
+        // image blocks, also with nothing to prove.
+        nvm::TierCache cache(image, open_options());
+        compare_with_tier_0(image, cache, "pursue", {"pursue", "2000", "5000"});
+        const auto* ir = native_ir(cache, function_named(image, "pursue"));
+        check(ir != nullptr, "pursue: it has native code");
+        std::uint64_t blocks = 0, pairs = 0;
+        for (unsigned k = 0; k < 7; ++k) {
+            for (const auto name : {"follow", "chase"}) {
+                blocks += image.functions[function_named(image, name + std::to_string(k))].blocks.size();
+            }
+            if (blocks <= 64) ++pairs;
+        }
+        check(pairs > 0 && pairs < 7, "pursue: the room is for some of them");
+        check_equal(formed(cache, "pursue"), 2 * pairs, "pursue: the programs formed");
     }
     {
         // Every copy of `hold` brings the callee that did not run with it.

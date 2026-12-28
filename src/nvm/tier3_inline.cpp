@@ -115,6 +115,9 @@ constexpr std::uint64_t max_opened_ops = 128;
 // And one that the root calls itself, in a loop, up to this size.
 constexpr std::uint64_t max_root_open_blocks = 16;
 constexpr std::uint64_t max_root_open_ops = 16;
+// A function with more blocks than this hardly ever stays within those
+// operations: it is not formed only to be refused.
+constexpr std::size_t max_root_open_image_blocks = 4;
 constexpr std::uint64_t max_extended_caller_cost = 200000;
 constexpr std::uint64_t max_extended_program_cost = 300000;
 
@@ -600,6 +603,7 @@ private:
             return true;
         }
         const auto& image = image_.functions.at(function);
+        if (level == 1 && image.blocks.size() > max_root_open_image_blocks) return false;
         needs.blocks += image.blocks.size();
         if (found.settled || !source_.can_form || needs.blocks > max_formed_blocks || uses_storage_regions(image) ||
             makes_requests(image)) return false;

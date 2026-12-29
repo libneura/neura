@@ -30,9 +30,14 @@ let Tier3PoppedReturns = module:program.Entry (
         console.println(pattern, text);
     };
 
-    // Calls itself once and allocates after it, as the functions below do.
+    // Calls itself once, writes the frames at the bottom and allocates after it,
+    // as the functions below do.
     let beside = func(depth: int32, value: int64, kept: List<List<int64>>) -> int64 {
         if (depth == 0) {
+            kept[0].append(value);
+            kept[0].append(value);
+            kept[0].remove_at(kept[0].length - 2);
+            kept[0].remove_at(kept[0].length - 1);
             return value + 1;
         }
         let first = beside(depth - 1, value, kept);

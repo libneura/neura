@@ -127,6 +127,7 @@ backend-tier3-native-profile
 backend-tier3-nests
 backend-tier3-nil-result
 backend-tier3-osr-preheader
+backend-tier3-overflowing-sums
 backend-tier3-parts
 backend-tier3-poisoned-callbacks
 backend-tier3-poisoned-requests

@@ -1364,6 +1364,30 @@ private:
         return nullptr;
     }
 
+    // The constant that a value of the loop's head has in the first turn,
+    // whichever way leads there. Every way into the machine code of a loop
+    // ends in an edge to its head.
+    std::optional<std::int32_t> loop_start(const CountedLoop& loop, std::uint32_t id) const {
+        const auto& head = l_.function.blocks[loop.head];
+        const auto phi = std::ranges::find(head.phis, id, [](const mir::Phi& p) { return p.def.id; });
+        if (phi == head.phis.end()) return {};
+        std::optional<std::int32_t> start;
+        for (std::uint32_t edge = 0; edge < phi->inputs.size(); ++edge) {
+            if (edge == loop.edge) continue;
+            const mir::Inst* from = nullptr;
+            for (const auto& block : l_.function.blocks) {
+                for (const auto& i : block.insts) {
+                    if (i.defs.size() == 1 && i.defs[0].vreg.id == phi->inputs[edge].id) from = &i;
+                }
+            }
+            if (!from || l_.steps[from->opcode].kind != Kind::Const) return {};
+            const auto imm = l_.steps[from->opcode].imm;
+            if (imm > 65535 || (start && static_cast<std::uint64_t>(*start) != imm)) return {};
+            start = static_cast<std::int32_t>(imm);
+        }
+        return start;
+    }
+
     Gpr loop_register(const CountedLoop& loop, std::uint32_t id) const {
         const auto* loc = loop_location(loop, id);
         return loc ? gpr(*loc) : scratch;
@@ -1622,8 +1646,12 @@ private:
             lists[k].own_place = !lists[k].steps.empty();
             lists[k].place = lists[k].own_place ? take() : i;
         }
+        // Mostly known, and then one comparison tells whether the loop is long
+        // enough for a group.
+        const auto start = loop.fixed_limit ? std::nullopt : loop_start(loop, index);
         if (std::getenv("NEURA_TIER_DUMP"))
-            std::fprintf(stderr, "strided reduction f%u head %u step %u\n", f_.function, loop.head, loop.cost);
+            std::fprintf(stderr, "strided reduction f%u head %u step %u%s\n", f_.function, loop.head, loop.cost,
+                         start ? " from a constant" : "");
 
         const auto grouped = a_.label(), scalar = a_.label();
         // Whether a group and one turn after it are left. The scalar loop's
@@ -1635,8 +1663,15 @@ private:
             if (fixed) a_.alu(Alu::cmp, S64, scratch, Imm32{fixed});
             else a_.alu(Alu::cmp, S64, scratch, n);
         };
-        enough();
-        a_.jcc(Cond::b, grouped);
+        if (start) {
+            a_.alu(Alu::cmp, S64, n, Imm32{*start + ahead});
+            a_.jcc(Cond::a, grouped);
+        } else {
+            enough();
+            a_.jcc(Cond::b, grouped);
+        }
+        // The test is not part of the loop, so its head is aligned again.
+        a_.align(16);
         a_.bind(scalar);
         const auto factor_register = factor == t3::none ? scratch : loop_register(loop, factor);
         cold_.push_back([=, this, lists = std::move(lists)] {
@@ -1883,6 +1918,7 @@ private:
         };
         below();
         a_.jcc(Cond::b, grouped);
+        a_.align(16);
         a_.bind(scalar);
         cold_.push_back([this, i, n, len, p, step, fixed, scale, constant, held, below, grouped, scalar, loop] {
             const auto again = a_.label();

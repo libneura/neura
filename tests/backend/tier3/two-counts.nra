@@ -1,0 +1,51 @@
+// A call whose argument two paths have decided: `place` gives -1 or a
+// position, and `weight` asks which of them it got. Inlined, the paths meet
+// behind that question, inside the second callee, and an element read there
+// can stop the run: "far" reads outside the list. Arguments: the case.
+// tests/backend/tier3_inline_tests.cpp runs it.
+import Std.Collections.Lists as lists;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3TwoCounts = module:program.Entry (
+    let place = func(data: List<int32>, wanted: int32) -> int32 {
+        if (data[wanted % data.length] % 3 == 0) {
+            return -1;
+        }
+        return wanted % 5;
+    };
+
+    let weight = func(data: List<int32>, at: int32, shift: int32) -> int32 {
+        let from: int32 = at;
+        if (at < 0) {
+            from = data.length - 1;
+        }
+        return data[from + shift];
+    };
+
+    let called = func(data: List<int32>, size: int32, shift: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i: int32 = 0; i < size; i = i + 1) {
+            let at: int32 = place(data, i);
+            total = total * 3 + (weight(data, at, shift) as int64);
+            total = total % 1000003;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let data = lists.filled<int32>(9, 0);
+        for (let i: int32 = 0; i < data.length; i = i + 1) {
+            data[i] = i * 7 % 11;
+        }
+        let total: int64 = 0;
+        for (let call: int32 = 0; call < 30; call = call + 1) {
+            total = total + called(data, 20, 0);
+        }
+        if (args[0] == "far") {
+            total = total + called(data, 20, 1);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

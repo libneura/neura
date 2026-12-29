@@ -641,6 +641,7 @@ add_library(neura_compiler STATIC
     src/ir-optimization/nil_proof.cpp
     src/ir-optimization/analysis_cache.cpp
     src/ir-optimization/format_fields.cpp
+    src/ir-optimization/standard_sorts.cpp
     src/ir-optimization/inlining.cpp
     src/ir-optimization/integer_folding.cpp
     src/ir-optimization/locals.cpp
@@ -4821,6 +4822,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --allocations ${neura_path_check})
         set_tests_properties(backend-tier3-allocation-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-construction-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --constructions ${neura_path_check})
+        set_tests_properties(backend-tier3-construction-paths PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-region-paths COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --regions ${neura_path_check})
@@ -5492,6 +5497,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/ir-optimization-tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ir-optimization/cli.cmake"
     )
+    add_test(NAME ir-optimization-number-sorts COMMAND ${CMAKE_COMMAND}
+        "-DNEURA=$<TARGET_FILE:neura>"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/ir-optimization-number-sorts-tests"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ir-optimization/number-sorts.cmake"
+    )
 
     # The runtime service (docs/design/Service030.md): the protocol codec.
     add_executable(neura_service_protocol_tests tests/service/protocol_tests.cpp)
@@ -5676,7 +5687,7 @@ if(BUILD_TESTING)
         program-fuzz 370 lifecycle-update 360 decompiler-lift 350 stdlib-crypto-pki 330
         expressions-equivalence 300 stdlib-crypto-advanced-oprf-suites 110 stdlib-crypto-advanced 90
         lift-corpus 260 stdlib-crypto-token 250
-        backend-placement 240 ir-optimization-behavior 220 lift-floats 175 backend-fleet 150
+        backend-placement 240 ir-optimization-behavior 220 ir-optimization-number-sorts 200 lift-floats 175 backend-fleet 150
         stdlib-crypto-enclave 150)
     while(neura_test_costs)
         list(POP_FRONT neura_test_costs test cost)

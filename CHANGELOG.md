@@ -131,6 +131,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- An optimized build sorts an `int64`, `uint64`, `float64`, `int32` or `uint32` list with the kernels of `Sorting.sort_ascending` where `Sorting.sort` is called with the type's own `compare` (`Float64.total_compare`). The result is the same and a run takes fewer steps. Programs that use tasks keep the sort with the comparator. [Sorting](docs/lang/Stdlib.md#911-sorting-and-searching)
 - `neura run`, `neura-run` and `neura test` use the serial garbage collector unless `--gc` names another one. The automatic choice that they made without a flag is `--gc=auto`. [Garbage collection](docs/runtime/NVM.md#garbage-collection)
 - `Map`, `Set`, `IntMap` and `StringMap` choose the slots of a key by a mixed hash once its first slot and that slot's neighbour are taken. Iteration order and every `hash_code` are unchanged; step counts of programs that use these collections differ. The hash and equality functions of a `Map` or `Set` must not change the collection they are called for; an operation during which they do may now stop with a bounds failure in cases where it finished before. [Hash collections](docs/lang/Stdlib.md#96-hash-collections)
 - Recursion deeper than 256 calls stays in native code as deep as the machine stack allows (x86-64 Linux), and no longer returns to the runtime for every frame. Results, traps, steps and the frame limit are the same.

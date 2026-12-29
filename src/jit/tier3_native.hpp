@@ -69,6 +69,8 @@ struct Code {
     // The branches with no way on to the next block whose conditional jump is
     // the one that goes back, into a loop.
     std::uint32_t back_branches = 0;
+    // The texts of the joins of more than four texts made inline.
+    std::uint32_t long_join_texts = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.
@@ -94,6 +96,9 @@ bool supported();
 // allocation is checked (mir::check), and a failure aborts the process with
 // the checker's report.
 Generated generate(const nvm::tier3::Function& function, bool verify);
+
+// The trampoline alone, for a program whose entries are all made later.
+Generated generate_trampoline();
 
 // The code of a `lazy` entry of `function`, at offset `entries[entry]`; no
 // trampoline (the one generate made enters it).

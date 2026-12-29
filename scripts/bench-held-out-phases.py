@@ -436,7 +436,7 @@ def make_managed(args, ext, folder, env):
 
 def replay_summary(events):
     """Exclusive code-generation wall intervals per thread and their cross-thread union."""
-    details = {"inline_fallback", "entry_zero_fallback"}
+    details = {"inline_fallback"}
     threads = {}
     for event in events:
         threads.setdefault(event["thread"], []).append(event)

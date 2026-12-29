@@ -19,6 +19,9 @@
 #include "util/stack_bounds.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <set>
@@ -133,6 +136,181 @@ std::uint64_t deoptimizations(const nvm::NativeCounts& n) {
 } // namespace
 
 // --- Against tier 0 ----------------------------------------------------------------
+
+NEURA_TEST(tier3, shared_caller_inlines_a_late_callee_with_a_cold_sibling) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "warming-calls.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto step = function_named(image, "step");
+    const auto negative = function_named(image, "negative");
+    nvm::TierCache cache(image, inline_options(1));
+    compare_with_tier_0(image, cache, "first run", {});
+    const auto* first = native_ir(cache, caller);
+    check(first && !inlines(*first, step), "the first build precedes the late call");
+    // Such a build waits until it is small against the steps already taken,
+    // here until the next run but one has ended. The published code's graph
+    // counts: native_ir() is the one with every entry.
+    const auto& region = *cache.program(caller, std::uint64_t{1} << 40).region;
+    const auto* published = cache.native_code(region, t3::Variant::SparseFrames);
+    if (!published) published = cache.native_code(region, t3::Variant::Standard);
+    const auto operations = published->ir.insts.size();
+    const auto steps = run_captured(image, limits_at(0), std::nullopt, {}).result.steps;
+    const auto needed = operations * nvm::TierCache::steps_per_rebuilt_operation;
+    check(needed > 3 * steps, "the runs are short");
+    cache.note_run_steps(needed - 1 - 2 * steps);
+    compare_with_tier_0(image, cache, "shared run", {});
+    check(native_ir(cache, caller) == first && !cache.pays_for_early_rebuild(operations), "one step is missing");
+    compare_with_tier_0(image, cache, "shared run whose steps are enough", {});
+    check(native_ir(cache, caller) == first && cache.pays_for_early_rebuild(operations), "the run itself keeps the code it has");
+    compare_with_tier_0(image, cache, "run after them", {});
+    const auto* next = native_ir(cache, caller);
+    check(next && next != first && inlines(*next, step), "a shared caller picked up the late callee");
+    check(!cache.pays_for_early_rebuild(1), "the next such build waits for further steps");
+    check(!inlines(*next, negative), "the cold sibling stayed a call");
+    compare_with_tier_0(image, cache, "overflow in the inlined callee", {"overflow"});
+    compare_with_tier_0(image, cache, "first use of the cold sibling", {"negative"});
+    check(native_ir(cache, caller) == next, "settling the cold sibling did not trigger a second rebuild");
+    check(!inlines(*first, step), "the original code remains valid");
+}
+
+NEURA_TEST(tier3, an_early_second_build_waits_only_for_callees_that_are_nearly_warm) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "slow-callee.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto step = function_named(image, "step");
+    const auto slow = function_named(image, "settle");
+    const auto start = function_named(image, "start");
+    // Each run calls the slow callee six times. After one run it is far from
+    // the 64 calls, and would take many more; after six it is over half way.
+    // After 17 it is warm, and the callee that a run calls twice is over half
+    // way: that one is never worth a build, nor the wait for it.
+    for (const int runs : {1, 6, 17}) {
+        const auto label = std::to_string(runs) + " runs before the steps are enough: ";
+        auto options = inline_options(64);
+        options.region_after = 64;
+        nvm::TierCache cache(image, options);
+        for (int run = 0; run < runs; ++run) compare_with_tier_0(image, cache, label + "a run", {});
+        const auto* first = native_ir(cache, caller);
+        check(first && !inlines(*first, step) && !inlines(*first, slow), label + "both callees came too late");
+        cache.note_run_steps(std::uint64_t{1} << 32);
+        compare_with_tier_0(image, cache, label + "the next run", {});
+        const auto* next = native_ir(cache, caller);
+        if (runs == 1) {
+            check(next && next != first && inlines(*next, step) && !inlines(*next, slow), label + "it is not waited for");
+            continue;
+        }
+        if (runs == 17) {
+            check(next && next != first && inlines(*next, step) && inlines(*next, slow) && !inlines(*next, start),
+                  label + "the callee outside loops is not waited for");
+            continue;
+        }
+        check(next == first, label + "it is waited for");
+        for (int run = 0; run < 12; ++run) compare_with_tier_0(image, cache, label + "a later run", {});
+        next = native_ir(cache, caller);
+        check(next && next != first && inlines(*next, step) && inlines(*next, slow), label + "one build takes both");
+    }
+}
+
+namespace {
+// A function `name` with `branches` branches that no argument here takes, and
+// then `rest`.
+std::string branching(const std::string& name, int branches, const std::string& rest) {
+    std::string text = ".NoInline\nconst " + name + " = func(value: int) -> int {\n    let sum = value + 2;\n";
+    for (int i = 1; i <= branches; ++i) {
+        const auto n = std::to_string(i);
+        text += "    if (sum == -" + n + ") {\n        sum += " + n + ";\n    }\n";
+    }
+    return text + rest + "    return sum;\n};\n\n";
+}
+
+nvr::Image build_text(const std::string& name, const std::string& functions, const std::string& body) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      (name + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".nra");
+    std::ofstream(path) << "import Std.Io.Console as console;\nimport Std.Program as program;\n\n" << functions
+                        << "let Entry = module:program.Entry (\n    export let main = func(args: string[]) -> program.ExitCode {\n"
+                        << body << "        return program.ExitCode.Ok;\n    };\n);\n";
+    auto image = build_program({path}, {}, false);
+    std::filesystem::remove(path);
+    return image;
+}
+} // namespace
+
+// A callee too large to inline settles like any other, and an early second
+// build for it gains nothing. The one for all callees must still come when
+// the program turns to another callee.
+NEURA_TEST(tier3, an_early_second_build_without_gain_leaves_the_one_for_all_callees) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled()) return;
+    const auto image = build_text("neura-early-gain",
+                                  branching("big", 150, "") + branching("step", 14, "") +
+                                      ".NoInline\nconst accumulate = func(count: int, kind: int) -> int {\n"
+                                      "    let total = 0;\n    for (let index = 0; index < count; index += 1) {\n"
+                                      "        if (kind == 1) {\n            total = big(total);\n        } else if (kind == 2) {\n"
+                                      "            total = step(total);\n        } else {\n            total += 1;\n        }\n    }\n    return total;\n};\n\n",
+                                  "        console.print_line(accumulate(300, 0).to_string());\n"
+                                  "        console.print_line(accumulate(300, if (args.length == 0) 1 else 2).to_string());\n");
+    const auto caller = function_named(image, "accumulate");
+    const auto big = function_named(image, "big"), step = function_named(image, "step");
+    struct Builds final : nvm::CompileObserver {
+        std::uint32_t function = 0;
+        std::map<std::string, int> ends;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function) ++ends[std::string(event.kind) + " " + std::string(event.outcome)];
+        }
+    } builds;
+    builds.function = caller;
+    auto options = inline_options(64);
+    options.region_after = 64;
+    nvm::TierCache cache(image, options);
+    cache.observe_compilation(&builds);
+    const auto run = [&](const std::string& label, int times, const std::vector<std::string>& arguments) {
+        for (int i = 0; i < times; ++i) compare_with_tier_0(image, cache, label, arguments);
+    };
+    run("the large callee", 3, {});
+    const auto* first = native_ir(cache, caller);
+    check(first && !inlines(*first, big) && !inlines(*first, step), "neither callee is inlined at first");
+    cache.note_run_steps(std::uint64_t{1} << 32);
+    run("the large callee again", 5, {});
+    check(native_ir(cache, caller) == first, "the code stays");
+    check_equal(builds.ends["settlement_rebuild unchanged"], 1, "one early build without gain");
+    run("the other callee", 5, {"step"});
+    const auto* last = native_ir(cache, caller);
+    check(last && last != first && inlines(*last, step) && !inlines(*last, big), "the build for all callees inlines the other");
+    run("both", 3, {});
+    check_equal(builds.ends["settlement_rebuild unchanged"], 1, "no further build without gain");
+    check_equal(builds.ends["settlement_rebuild published"], 1, "one build for all callees");
+}
+
+// A call on a path that never ran, two callees down, is opened where it is.
+// The large callee above it stays inlinable.
+NEURA_TEST(tier3, a_call_that_never_ran_deep_in_a_callee_does_not_keep_it_out) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_text(
+        "neura-deep-open",
+        ".NoInline\nconst rare = func(value: int) -> int {\n    return value + 3;\n};\n\n"
+        ".NoInline\nconst middle = func(value: int) -> int {\n    if (value == -1000) {\n        return rare(value);\n    }\n"
+        "    return value + 1;\n};\n\n" +
+            branching("large", 24, "    sum = middle(sum);\n") +
+            ".NoInline\nconst accumulate = func(count: int, start: int, use_large: bool) -> int {\n    let total = start;\n"
+            "    for (let index = 0; index < count; index += 1) {\n        if (use_large) {\n            total = large(total);\n"
+            "        } else {\n            total = middle(total);\n        }\n    }\n    return total;\n};\n\n",
+        "        console.print_line(accumulate(300, 0, false).to_string());\n"
+        "        console.print_line(accumulate(300, 0, true).to_string());\n"
+        "        if (args.length != 0) {\n            console.print_line(accumulate(300, -1002, true).to_string());\n        }\n");
+    const auto caller = function_named(image, "accumulate");
+    const auto large = function_named(image, "large"), middle = function_named(image, "middle"), rare = function_named(image, "rare");
+    auto options = inline_options(64);
+    options.region_after = 64;
+    nvm::TierCache cache(image, options);
+    for (int i = 0; i < 6; ++i) compare_with_tier_0(image, cache, "the path never runs", {});
+    const auto* code = native_ir(cache, caller);
+    check(code && inlines(*code, large) && inlines(*code, middle) && inlines(*code, rare), "all three are inlined");
+    compare_with_tier_0(image, cache, "the path runs", {"rare"});
+    const auto steps = run_captured(image, limits_at(0), std::nullopt, {"rare"}).result.steps;
+    for (std::uint64_t limit = 1; limit <= steps + 1; limit += 97) {
+        compare_with_tier_0(image, cache, "the path with " + std::to_string(limit) + " steps", {"rare"},
+                            [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    }
+}
 
 NEURA_TEST(tier3, traps_inside_inlined_callees_match_tier_0_at_every_step_limit) {
     if (!programs_run()) return;
@@ -297,12 +475,13 @@ NEURA_TEST(tier3, a_second_dispatch_on_the_same_tag_keeps_the_checks_between_cal
         check(resolved.region != nullptr, "repeat has a function program");
         auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
         if (!code) code = cache.native_code(*resolved.region, t3::Variant::Standard);
-        check(code && code->function_entry, "repeat has a separate graph for the direct entry");
+        const auto* start = start_graph(image, code);
+        check(start != nullptr, "repeat has a separate graph for the direct entry");
         const auto dispatches = [](const t3::Function& ir) {
             return std::count_if(ir.insts.begin(), ir.insts.end(),
                                  [](const t3::Inst& in) { return in.op == t3::Op::Dispatch; });
         };
-        const auto& direct = code->function_entry->ir;
+        const auto& direct = start->ir;
         check(direct.pass_counts.contains("thread.dispatch"), "an earlier dispatch decided the next one");
         check_equal(dispatches(direct), std::ptrdiff_t{1}, "only one dispatch at the direct entry");
         check_equal(dispatches(code->ir), std::ptrdiff_t{2}, "a resume between the two calls needs both");
@@ -352,8 +531,22 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
         return found == stats.native_deopts.end() ? std::uint64_t{0} : found->second;
     };
     const auto before = exits();
+    const auto* published = [&]() -> const t3::Program* {
+        const auto resolved = cache.program(caller, std::uint64_t{1} << 40);
+        if (!resolved.region) return nullptr;
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        return code ? code : cache.native_code(*resolved.region, t3::Variant::Standard);
+    }();
+    check(!cache.pays_for_early_rebuild(1), "the runs so far pay for no early build");
     compare_with_tier_0(image, cache, "the rare call becomes hot", {"hot"});
     if (off != nvr::absent) {
+        // The build that keeps the call was made all the same, and is paid
+        // back before an early one.
+        const auto operations = published->ir.insts.size();
+        cache.note_run_steps(operations * nvm::TierCache::steps_per_rebuilt_operation);
+        check(!cache.pays_for_early_rebuild(1), "the build that keeps the call counts");
+        cache.note_run_steps(nvm::TierCache::steps_per_rebuilt_operation);
+        check(cache.pays_for_early_rebuild(1), "with its own operations and no more");
         const auto hits = exits() - before;
         check(hits != 0 && hits < 64, "the run stopped repeatedly deoptimizing at the hot edge");
         const auto* kept = native_ir(cache, caller);
@@ -603,6 +796,46 @@ NEURA_TEST(tier3, a_caller_is_compiled_again_for_calls_in_loops_and_waits_for_th
     check_builds("with_setup", 0, "a callee called once that has not settled is waited for");
 }
 
+// A call that two paths reach in an inlined caller has two block counts of
+// that caller. Only the innermost frame's count is read, so the code needs no
+// value that joins them. With one, the machine code was refused.
+NEURA_TEST(tier3, a_call_that_two_threaded_paths_reach_keeps_its_machine_code) {
+    if (!programs_run() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "two-counts.nra"}, {}, false);
+    struct Refused final : nvm::CompileObserver {
+        std::map<std::uint32_t, int> functions;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.outcome == "rejected" || event.kind == "entry_zero_fallback") ++functions[event.function];
+        }
+    };
+    for (const auto* mode : {"near", "far"}) {
+        nvm::TierCache cache(image, inline_options(20));
+        Refused refused;
+        cache.observe_compilation(&refused);
+        compare_with_tier_0(image, cache, mode, {mode});
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode}).result.steps;
+        for (std::uint64_t limit = 1; limit <= steps + 1; limit += limit + 100 > steps ? 1 : 211) {
+            compare_with_tier_0(image, cache, std::string(mode) + " with " + std::to_string(limit) + " steps", {mode},
+                                [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+        if (!thresholds_kept() || !cache.machine_code()) continue;
+        const auto caller = function_named(image, "called");
+        check_equal(refused.functions[caller], 0, std::string(mode) + ": no code is refused");
+        const auto* ir = native_ir(cache, caller);
+        check(ir != nullptr && inlines(*ir, function_named(image, "place")) && inlines(*ir, function_named(image, "weight")),
+              std::string(mode) + ": both callees are inlined");
+        const auto region = cache.program(caller, std::uint64_t{1} << 40).region;
+        bool threaded = false;
+        for (unsigned v = 0; region != nullptr && v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code == nullptr || !code->machine) continue;
+            const auto& start = code->function_entry ? code->function_entry->ir : code->ir;
+            threaded = threaded || start.pass_counts.contains("thread.branch");
+        }
+        check(threaded, std::string(mode) + ": a path is sent on");
+    }
+}
+
 // The code without a loop's preflights belongs to a cache as well as the code
 // that keeps a call once left out. A function that needs both gets the former
 // again only after its own code was replaced, in whichever order they come.
@@ -635,7 +868,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
             }
         };
         all(3);
-        if (modes == Modes{"below"} && thresholds_kept() && cache.machine_code() && t3::passes_enabled()) {
+        if (modes == Modes{"below"} && thresholds_kept() && !nvm::tier_check_enabled() && cache.machine_code() && t3::passes_enabled()) {
             // Only the loop's guards failed. The function's own code still
             // leaves the call out, the code without the guards never does.
             const auto kinds = builds.kinds;
@@ -663,7 +896,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
         all(15);
         const auto settled = builds.kinds;
         all(18);
-        if (!thresholds_kept() || !cache.machine_code() || !t3::passes_enabled()) continue;
+        if (!thresholds_kept() || nvm::tier_check_enabled() || !cache.machine_code() || !t3::passes_enabled()) continue;
         auto& kinds = builds.kinds;
         check(kinds == settled, label + ": later runs build nothing");
         check_equal(kinds["initial"], 1, label + ": first builds");
@@ -701,6 +934,26 @@ std::uint64_t open_refusals(const nvm::TierCache& cache) {
     const auto refusals = cache.statistics().native_inline_refusals;
     const auto found = refusals.find("callee program not settled");
     return found == refusals.end() ? 0 : found->second;
+}
+
+NEURA_TEST(tier3, a_callee_with_a_loop_on_a_rare_branch_does_not_keep_its_caller_out_of_a_loop) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rare-loop.nra"});
+    const auto work = function_named(image, "work"), step = function_named(image, "step");
+    // The branch is never taken, always was, or is only in later runs.
+    using Arguments = std::vector<std::string>;
+    for (const auto& runs : {std::vector<Arguments>{{"0", "60"}}, std::vector<Arguments>{{"60", "60"}},
+                             std::vector<Arguments>{{"0", "60"}, {"60", "0"}, {"0", "60"}}}) {
+        nvm::TierCache cache(image, open_options());
+        std::string label;
+        for (const auto& arguments : runs) {
+            label += arguments[0] + "/" + arguments[1] + " ";
+            compare_with_tier_0(image, cache, label, arguments);
+        }
+        if (!thresholds_kept() || nvm::tier_check_enabled()) continue;
+        const auto* ir = native_ir(cache, work);
+        check(ir != nullptr && inlines(*ir, step), label + ": the call in the loop is inlined");
+    }
 }
 
 NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) {

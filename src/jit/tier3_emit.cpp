@@ -159,13 +159,10 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
     if (!t3::inline_overwrites(f.variant) || f.check_heap || std::getenv("NEURA_TIER3_COUNTS")) return;
     if (std::none_of(l.steps.begin(), l.steps.end(), [](const auto& s) { return s.kind == Kind::AllocObject; })) return;
     auto& fn = l.function;
-    std::vector<unsigned> uses(fn.vreg_count);
+    const auto uses = use_counts(fn);
     std::vector<bool> zero(fn.vreg_count);
     for (const auto& b : fn.blocks) {
-        for (const auto& phi : b.phis) for (const auto& v : phi.inputs) ++uses[v.id];
         for (const auto& i : b.insts) {
-            for (const auto& u : i.uses) ++uses[u.vreg.id];
-            for (const auto& u : i.state_uses) ++uses[u.vreg.id];
             const auto& s = l.steps[i.opcode];
             if (s.kind == Kind::Const && s.imm == 0 && i.defs.size() == 1)
                 zero[i.defs[0].vreg.id] = true;
@@ -399,8 +396,13 @@ public:
                 if (flushes_[b] && j + 1 == block.insts.size()) materialize();
                 for (const auto& move : ia.before) emit_move(move);
                 next_ = j + 1 < block.insts.size() ? &l_.steps[block.insts[j + 1].opcode] : nullptr;
-                emit(block.insts[j], ia);
-                for (const auto& move : ia.after) emit_move(move);
+                if (next_ && next_->kind == Kind::Lift && !(flushes_[b] && j + 2 == block.insts.size()) &&
+                    emit_element_arithmetic(block.insts[j], ia, block.insts[j + 1], allocated.insts[j + 1])) {
+                    ++j;
+                } else {
+                    emit(block.insts[j], ia);
+                }
+                for (const auto& move : allocated.insts[j].after) emit_move(move);
             }
             if (block.succs.size() == 1) {
                 if (blocks[block.succs[0]].preds.size() > 1) materialize();
@@ -500,6 +502,7 @@ private:
     std::uint32_t block_ = 0;
     // The step after the one being emitted, in the same block.
     const Step* next_ = nullptr;
+    std::vector<unsigned> element_uses_;
     // Block steps counted but not yet added to r12 (design 4.1: one add per
     // straight-line run): C is r12 + pending_.
     std::uint64_t pending_ = 0;
@@ -3704,6 +3707,22 @@ private:
             a_.jcc(x64::invert(holds), stub(inst, ia));
             return;
         }
+        case Kind::Take: {
+            // Leave a missing or differently typed receipt untouched.
+            // Tier 1 owns the full assignability check and any trap.
+            const auto fail = stub(inst, ia);
+            a_.mov(S64, scratch, Mem::at(context, off::receipt));
+            a_.test(S64, scratch, scratch);
+            a_.jcc(Cond::e, fail);
+            a_.alu(Alu::cmp, S32, Mem::at(scratch, offsetof(nvm::TaskReceipt, type)), imm32(step.index));
+            a_.jcc(Cond::ne, fail);
+            const auto ready = Mem::at(scratch, offsetof(nvm::TaskReceipt, ready));
+            a_.alu(Alu::cmp, S8, ready, Imm32{0});
+            a_.jcc(Cond::e, fail);
+            a_.mov(S8, ready, Imm32{0});
+            a_.mov(S64, gpr(ia.defs[0]), Mem::at(scratch, offsetof(nvm::TaskReceipt, value)));
+            return;
+        }
         case Kind::StateCall: {
             const auto count = static_cast<std::uint32_t>(inst.uses.size());
             store_arguments(inst, ia, 0, count);
@@ -5444,6 +5463,15 @@ private:
             });
         }
         const auto call = [this, inst, ia, step, slow, refused, waiting, held, d, more = more] {
+            if (t3::charges_steps(step.imm)) {
+                if (pending_ == 0) {
+                    a_.mov(S64, Mem::at(context, off::C), counter);
+                } else {
+                    a_.lea(S64, scratch, Mem::at(counter, displacement(pending_)));
+                    a_.mov(S64, Mem::at(context, off::C), scratch);
+                }
+                if (step.b_constant) store_kernel_steps(ia, inst.uses.size() - 1);
+            }
             store_arguments(inst, ia, 0, step.arguments);
             if (held != 0) {
                 a_.alu(Alu::sub, S64, x64::rsp, imm32(held));
@@ -5499,6 +5527,10 @@ private:
                inline_text(ia);
     }
 
+    // The most bytes of a text made inline: with a 24-byte header they are the
+    // 128-byte class, below which the classes are 8 bytes apart.
+    static constexpr std::uint64_t max_inline_text = 128 - H::inline_data_offset();
+
     // Whether a fast op may make a text of up to 104 bytes
     // inline (allocate_text).
     bool inline_text(const mir::InstAllocation& ia) const {
@@ -5514,11 +5546,11 @@ private:
                (kind == 1 || kind == 2) && (width == 8 || width == 16 || width == 32 || width == 64) && inline_text(ia);
     }
 
-    // ConcatText (FastOpKind) of two to four texts inline, under
+    // ConcatText (FastOpKind) of two to max_fast_concat texts inline, under
     // allocate_text's conditions for the whole.
     bool inline_concat_text(const mir::InstAllocation& ia, const Step& step) const {
         return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::ConcatText) && step.arguments >= 2 &&
-               step.arguments <= 4 && inline_text(ia);
+               step.arguments <= t3::max_fast_concat && inline_text(ia);
     }
 
     // AllocCollection (FastOpKind) of a list inline: the fast op's
@@ -5685,13 +5717,10 @@ private:
         // A text charges more cells than the small-object allowance
         // (object_limit) reserves for its handle: it ends the allowance.
         discard_object_limit();
-        // The largest payload inline: a 24-byte header plus 104 bytes is the
-        // 128-byte class, below which the classes are 8 bytes apart.
-        constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
         static_assert(H::inline_data_offset() == 24);
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, miss);
-        a_.alu(Alu::cmp, S64, n, imm32(max_inline));
+        a_.alu(Alu::cmp, S64, n, imm32(max_inline_text));
         a_.jcc(Cond::a, miss);
         // 1 + n cells fit before the next collection.
         a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
@@ -5901,12 +5930,18 @@ private:
     void concat_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
-        // At most four lengths, each of a text: the sum does not wrap.
+        // At most max_fast_concat lengths, each of a text: the sum does not wrap.
         a_.alu(Alu::xor_, S32, n, n);
         for (std::uint32_t i = 0; i < step.arguments; ++i) {
             load(s, ia.uses[i]);
             find_text(s, miss);
             a_.alu(Alu::add, S64, n, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+            // A result that is too long already goes to the call without a
+            // look at the rest.
+            if (i >= 3 && i + 1 < step.arguments) {
+                a_.alu(Alu::cmp, S64, n, imm32(max_inline_text));
+                a_.jcc(Cond::a, miss);
+            }
         }
         allocate_text(step, e, n, h, page, w, miss);
         count_text(n, page, w);
@@ -7732,6 +7767,51 @@ private:
         a_.ucomis(prec, xmm(a), b_constant ? XmmRm(constant(step.b_value)) : xmm_rm(ia.uses.at(1)));
     }
 
+    // Fold after register allocation so grouped loops still see every
+    // load. With no moves in between, the base and index still name
+    // the checked address. Preserve the load if another instruction,
+    // phi or frame state also needs the value.
+    bool emit_element_arithmetic(const mir::Inst& load, const mir::InstAllocation& ia,
+                                 const mir::Inst& use, const mir::InstAllocation& arithmetic) {
+        const auto& s = l_.steps[load.opcode];
+        if (s.kind != Kind::LoadElement || !s.b_constant || s.from_entry || count_operations_ ||
+            !ia.after.empty() || !arithmetic.before.empty() || load.defs[0].vreg.cls != mir::RegClass::Xmm ||
+            use.uses.size() != 2 || use.uses[1].vreg.id != load.defs[0].vreg.id) return false;
+        const auto& ir = f_.insts[next_->inst];
+        const auto& in = ir.lifted;
+        if (in.op != Opcode::FloatAdd && in.op != Opcode::FloatSubtract &&
+            in.op != Opcode::FloatMultiply && in.op != Opcode::FloatDivide) return false;
+        if (!((in.format == lift::FloatType::Binary64 && s.imm == 8) ||
+              (in.format == lift::FloatType::Binary32 && s.imm == 4))) return false;
+        if (element_uses_.empty()) element_uses_ = use_counts(l_.function);
+        if (element_uses_[load.defs[0].vreg.id] != 1) return false;
+        const auto at = Mem::at(gpr(ia.uses[0]), gpr(ia.uses[1]), static_cast<unsigned>(s.imm), 0);
+        float_arithmetic(ir, *next_, arithmetic, XmmRm(at));
+        return true;
+    }
+
+    void float_arithmetic(const t3::Inst& ir, const Step& step, const mir::InstAllocation& ia, XmmRm b) {
+        const auto& in = ir.lifted;
+        const bool dbl = in.format == lift::FloatType::Binary64;
+        const auto prec = dbl ? Prec::dbl : Prec::single;
+        const unsigned width = dbl ? 64 : 32;
+        const auto d = xmm(ia.defs.at(0));
+        const auto op = in.op == Opcode::FloatAdd        ? x64::Fp::add
+                        : in.op == Opcode::FloatSubtract ? x64::Fp::sub
+                        : in.op == Opcode::FloatMultiply ? x64::Fp::mul
+                                                         : x64::Fp::div;
+        // Without AVX the allocation gives `a` the result's register. The
+        // operands keep their order: it decides the payload of a NaN.
+        const auto a = xmm(ia.uses.at(0));
+        if (a == d) a_.arith(op, prec, d, b);
+        else a_.arith(op, prec, d, a, b);
+        // ADDSS and its peers preserve the high lanes of their left
+        // input. A binary32 arithmetic result is a zero-extended word.
+        if (!dbl && step.a_width > 32) a_.andpd(d, constant(0xFFFFFFFFULL));
+        // The hardware's NaN stays only in a Deferred result.
+        if ((ir.flags & t3::Deferred) == 0) canonicalize(d, width);
+    }
+
     // A Lift whose operands or result are floats in XMM registers (design
     // 7.1), each the scalar SSE2 form of lift::evaluate_float, or its AVX form with
     // a separate result.
@@ -7741,7 +7821,6 @@ private:
         const auto& in = ir.lifted;
         const bool dbl = in.format == lift::FloatType::Binary64;
         const auto prec = dbl ? Prec::dbl : Prec::single;
-        const unsigned width = dbl ? 64 : 32;
         const auto b = [&]() -> XmmRm {
             if (shape.b == LiftShape::Use::Immediate) return XmmRm(constant(step.b_value));
             return xmm_rm(ia.uses.at(1));
@@ -7751,21 +7830,7 @@ private:
         case Opcode::FloatSubtract:
         case Opcode::FloatMultiply:
         case Opcode::FloatDivide: {
-            const auto d = xmm(ia.defs.at(0));
-            const auto op = in.op == Opcode::FloatAdd        ? x64::Fp::add
-                            : in.op == Opcode::FloatSubtract ? x64::Fp::sub
-                            : in.op == Opcode::FloatMultiply ? x64::Fp::mul
-                                                             : x64::Fp::div;
-            // Without AVX the allocation gives `a` the result's register. The
-            // operands keep their order: it decides the payload of a NaN.
-            const auto a = xmm(ia.uses.at(0));
-            if (a == d) a_.arith(op, prec, d, b());
-            else a_.arith(op, prec, d, a, b());
-            // ADDSS and its peers preserve the high lanes of their left
-            // input. A binary32 arithmetic result is a zero-extended word.
-            if (!dbl && step.a_width > 32) a_.andpd(d, constant(0xFFFFFFFFULL));
-            // The hardware's NaN stays only in a Deferred result.
-            if ((ir.flags & t3::Deferred) == 0) canonicalize(d, width);
+            float_arithmetic(ir, step, ia, b());
             return;
         }
         case Opcode::FloatNegate:
@@ -8015,9 +8080,10 @@ std::uint64_t estimated_cost(const mir::Function& function, const mir::Allocatio
 }
 
 // The code of `units` of `function` in one piece, with the trampoline when
-// `with_trampoline`; the entries of other units are `lazy`.
+// `with_trampoline`; the entries of other units are `lazy`. Joins that
+// `long_join_texts` lets grow the code past its limit are calls in a second try.
 Generated generate_units(const nvm::tier3::Function& function, const std::vector<std::vector<std::uint32_t>>& units,
-                         bool with_trampoline, bool verify) {
+                         bool with_trampoline, bool verify, std::uint32_t long_join_texts = max_long_join_texts) {
     Generated result;
     if (!supported()) {
         result.failure = "no tier 3 code generator for this platform";
@@ -8030,7 +8096,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         std::uint32_t frame_bytes = 0;
         std::uint64_t cost = 0;
         for (const auto& unit : units) {
-            auto lowered = lower(function, unit);
+            auto lowered = lower(function, unit, long_join_texts / static_cast<std::uint32_t>(units.size()));
             fold_zero_fields(function, lowered);
             undo_on_overflow(function, lowered);
             mir::Allocation allocation;
@@ -8043,7 +8109,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             if (std::getenv("NEURA_TIER3_ALLOC_TRACE")) {
                 static const char* const kind_names[] = {
                     "Const", "RunConst", "EntryLoad", "EntryFlag", "CounterAdd", "Lift", "Mask", "Gather", "Budget",
-                    "SwitchCheck", "Guard", "GuardCompare", "StateCall", "CheckReference", "WriteBack", "Helper", "Call", "Return",
+                    "SwitchCheck", "Guard", "GuardCompare", "StateCall", "Take", "CheckReference", "WriteBack", "Helper", "Call", "Return",
                     "Leave", "Deopt", "Branch", "CompareBranch", "Switch", "Dispatch", "Lookup", "CheckNotNil",
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
@@ -8075,11 +8141,15 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             result.code.append_runs += emitter.append_runs();
             result.code.packed_append_runs += emitter.packed_append_runs();
             result.code.back_branches += emitter.back_branches();
+            result.code.long_join_texts += lowered.long_join_texts;
         }
         x64::Label stub;
         if (with_trampoline) stub = trampoline(assembler);
         auto& code = result.code;
         code.bytes = assembler.finish();
+        if (code.bytes.size() > max_code_bytes && code.long_join_texts != 0) {
+            return generate_units(function, units, with_trampoline, verify, 0);
+        }
         if (code.bytes.size() > max_code_bytes) throw EmitError("code size over 1 MiB");
         for (std::size_t e = 0; e < entries.size(); ++e) {
             code.entries.push_back(here[e] ? static_cast<std::uint32_t>(assembler.offset(entries[e])) : lazy);
@@ -8117,6 +8187,15 @@ Generated generate(const nvm::tier3::Function& function, bool verify) {
         result.failure = error.what();
         return result;
     }
+}
+
+Generated generate_trampoline() {
+    Generated result;
+    Assembler assembler;
+    const auto stub = trampoline(assembler);
+    result.code.bytes = assembler.finish();
+    result.code.trampoline = static_cast<std::uint32_t>(assembler.offset(stub));
+    return result;
 }
 
 Generated generate_entry(const nvm::tier3::Function& function, std::uint32_t entry, bool verify) {

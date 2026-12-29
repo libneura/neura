@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fixtures.hpp"
+#include "nvm/tier3.hpp"
 
 namespace neura::testing {
 
@@ -63,6 +64,16 @@ inline void check_same_request(const nvm::HostRequest& actual, const nvm::HostRe
     check_equal(actual.sequence, expected.sequence, label + " request sequence");
     check_equal(actual.import, expected.import, label + " import");
     check(actual.arguments == expected.arguments, label + " request arguments");
+}
+
+// The graph `code` has for its function's start alone, made now if no run has
+// entered there; null where the graph with every entry serves the start.
+inline const nvm::tier3::Program* start_graph(const nvr::Image& image, const nvm::tier3::Program* code) {
+    if (!code || !code->starts_apart()) return nullptr;
+    nvm::tier3::EntryWork work;
+    code->entry(image, 0, work);
+    const auto& start = code->for_entry(0);
+    return &start != code && start.ir.entries.size() == 1 ? &start : nullptr;
 }
 
 } // namespace neura::testing

@@ -1,0 +1,68 @@
+// Functions that turn native, and where a run first enters their code: one
+// that is called once and enters it in its loop, one that calls itself with a
+// loop over a list in each call, two that call each other, and one without a loop that
+// makes several calls. The argument is the number of rounds.
+// tests/backend/tier3_native_tests.cpp runs it.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let FunctionStarts = module:program.Entry (
+    let descend = func(values: List<int>, depth: int, seed: int) -> int {
+        let total = seed;
+        for (let i = 0; i < 5; i += 1) {
+            total = (total * 7 + values[i] + values[4 - i]) & 65535;
+        }
+        if (depth == 0) {
+            return total;
+        }
+        return (descend(values, depth - 1, total) + depth) & 65535;
+    };
+
+    let left = func(depth: int, seed: int) -> int {
+        if (depth == 0) {
+            return seed;
+        }
+        let total = right(depth - 1, seed + 1);
+        for (let i = 0; i < 3; i += 1) {
+            total = (total * 3 + i) & 65535;
+        }
+        return total;
+    };
+
+    // Inlined into `right`, whose calls from native code enter its start: the
+    // deepest frame of a round is one that no call makes.
+    let doubled = func(seed: int) -> int {
+        return (seed * 2) & 65535;
+    };
+
+    let right = func(depth: int, seed: int) -> int {
+        if (depth == 0) {
+            return doubled(seed);
+        }
+        return (left(depth - 1, seed + 2) * 5 + depth) & 65535;
+    };
+
+    let calls = func(values: List<int>, round: int) -> int {
+        last first = descend(values, round % 4, round);
+        last second = left(round % 5, first);
+        last third = right(round % 3, second);
+        return (first + second * 3 + third * 5) & 65535;
+    };
+
+    let turns = func(rounds: int) -> int {
+        last values: List<int> = new([3, 1, 4, 1, 5]);
+        let total = 0;
+        for (let round = 0; round < rounds; round += 1) {
+            total = (total + calls(values, round)) & 65535;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        console.println("{}", turns(rounds));
+        return program.ExitCode.Ok;
+    };
+);

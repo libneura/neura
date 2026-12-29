@@ -173,6 +173,13 @@ protected:
         bool differs = false;
         for (const auto s : chain) {
             auto next = f_.states[s];
+            // Only the innermost state's count is read. Two paths to a call
+            // have two counts of their callers: a phi of them would be a
+            // second counter beside the one the generated code runs with.
+            if (s != state && next.blocks != none) {
+                differs = differs || owner(next.blocks) != none;
+                next.blocks = none;
+            }
             visit_state_ids(next, [&](std::uint32_t& v) {
                 const auto now = value(v);
                 differs = differs || now != v;

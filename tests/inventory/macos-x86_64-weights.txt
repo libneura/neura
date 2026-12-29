@@ -14,6 +14,7 @@ backend-reference-library-5 879
 backend-reference-library-2 867
 stdlib-crypto-pki 847
 stdlib-net-rpc 832
+ir-optimization-number-sorts 200
 backend-tier3-1 54  # share: the whole suite took 758 s, divided by the Release times on Linux
 backend-tier3-2 56  # share: the whole suite took 758 s, divided by the Release times on Linux
 backend-tier3-3 43  # share: the whole suite took 758 s, divided by the Release times on Linux

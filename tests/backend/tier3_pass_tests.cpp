@@ -5634,6 +5634,50 @@ NEURA_TEST(tier3, two_tests_of_a_range_become_one_for_every_value_and_bound) {
     check(kept > 4000, "and what is none stays: " + std::to_string(kept));
 }
 
+NEURA_TEST(tier3, the_difference_of_a_range_test_serves_the_same_one_below_it) {
+    // 0: x - 48 on the arm; 1: another constant; 2: a difference with its check; 3: of another value;
+    // 4: of another width; 5: x - 48 on a way that does not pass the test.
+    for (const int kind : {0, 1, 2, 3, 4, 5}) {
+        Ir ir(2, 8);
+        const auto top = kind == 5 ? ir.block(1) : t3::none;
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto below = ir.block(3);
+        const auto beside = kind == 5 ? ir.block(3) : t3::none;
+        const auto no = kind == 5 ? beside : below;
+        const auto entry = ir.entry(1, kind == 5 ? top : head);
+        const auto value = entry.slot[0];
+        if (kind == 5) {
+            ir.branch(top, ir.lift(top, Opcode::Less, false, entry.slot[1], ir.konst(top, 7)), head, beside);
+            ir.deopt(below, entry.counter, ir.state(3, entry.counter));
+        }
+        const auto low = ir.lift(head, Opcode::Less, false, value, ir.konst(head, 48));
+        const auto high = ir.lift(head, Opcode::Greater, false, value, ir.konst(head, 57));
+        ir.branch(head, ir.lift(head, Opcode::Or, false, low, high, false, t3::none, 0, 1), yes, below);
+        ir.deopt(yes, entry.counter, ir.state(2, entry.counter));
+        const auto width = kind == 4 ? 16U : 32U;
+        const auto again = ir.lift(no, kind == 2 ? Opcode::Subtract : Opcode::SubtractWrapping, false, kind == 3 ? entry.slot[1] : value,
+                                   ir.konst(no, kind == 1 ? 47 : 48), kind == 2, kind == 2 ? ir.state(3, entry.counter) : t3::none, width, width);
+        const auto one = ir.konst(no, 1, width);
+        const auto reader = ir.lift(no, Opcode::AddWrapping, false, again, one, false, t3::none, width, width);
+        const auto mask = ir.mask(no, reader, 8);
+        ir.deopt(no, entry.counter, ir.state(3, entry.counter, {{0, mask}}));
+        ir.finish();
+        const auto label = "kind " + std::to_string(kind);
+        ir.expect_valid(label + " before");
+        check(d3::join_ranges(ir.f, ir.counts), label + ": a range");
+        ir.finish();
+        ir.expect_valid(label + " after");
+        const auto now = ir.f.insts[reader].operands[0];
+        check_equal(now != again, kind == 0, label + ": only the same difference serves");
+        if (kind == 0) {
+            check_equal(ir.block_of(now), head, label + ": the one of the test");
+            check(!ir.present(again), label + ": the second one is gone");
+            check(ir.f.insts[now].operands[0] == value && ir.f.insts[ir.f.insts[now].operands[1]].imm == 48, label + ": x - 48");
+        }
+    }
+}
+
 NEURA_TEST(tier3, tests_of_two_values_or_with_another_reader_or_order_are_no_range) {
     // 0: another value; 1: a signed and an unsigned order; 2: a part has another reader; 3: a frame state names one;
     // 4: an exclusive or; 5: a comparison of a word wider than the width it compares; 6: comparisons of two widths;

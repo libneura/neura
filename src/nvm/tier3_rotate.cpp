@@ -896,6 +896,8 @@ bool join_ranges(Function& f, Counts& counts) {
     };
     std::vector<std::uint32_t> uses;
     bool any = false;
+    // Each difference with its block.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> differences;
     for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
         for (std::size_t at = 0; at < f.blocks[b].insts.size(); ++at) {
             const auto id = f.blocks[b].insts[at];
@@ -954,9 +956,11 @@ bool join_ranges(Function& f, Counts& counts) {
                 ++at;
                 return made;
             };
+            // A narrow unsigned word is its own 32-bit word, and a value below the range wraps past its length there too.
+            const unsigned made_width = !lifted.is_signed && w < 32 ? 32 : w;
             Inst constant;
             constant.op = Op::Const;
-            constant.type = {Type::Int, static_cast<std::uint8_t>(w)};
+            constant.type = {Type::Int, static_cast<std::uint8_t>(made_width)};
             constant.imm = *low ^ flip;
             const auto start = constant.imm == 0 ? none : add(constant);
             constant.imm = *high - *low;
@@ -966,21 +970,44 @@ bool join_ranges(Function& f, Counts& counts) {
                 Inst difference;
                 difference.op = Op::Lift;
                 difference.lifted.op = Opcode::SubtractWrapping;
-                difference.lifted.width = static_cast<std::uint8_t>(w);
+                difference.lifted.width = static_cast<std::uint8_t>(made_width);
                 difference.type = constant.type;
                 difference.operands[0] = offset;
                 difference.operands[1] = start;
                 offset = add(difference);
+                differences.emplace_back(offset, b);
             }
             auto& test = f.insts[id];
             test.lifted = {};
             test.lifted.op = either ? Opcode::Greater : Opcode::LessEqual;
-            test.lifted.width = static_cast<std::uint8_t>(w);
+            test.lifted.width = static_cast<std::uint8_t>(made_width);
             test.operands[0] = offset;
             test.operands[1] = length;
             ++counts["join.range"];
             any = true;
         }
+    }
+    if (!differences.empty()) {
+        // What a test of `x` against a range has computed, the blocks below it often compute again (a digit's value).
+        const Cfg cfg(f);
+        Replacements same(f.insts.size());
+        for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+            for (const auto id : f.blocks[b].insts) {
+                const auto& in = f.insts[id];
+                if (in.op != Op::Lift || (in.flags & Checked) != 0 || in.guard != none ||
+                    in.lifted.op != Opcode::SubtractWrapping || !is_const(in.operands[1])) continue;
+                for (const auto& [difference, home] : differences) {
+                    const auto& d = f.insts[difference];
+                    if (home == b || !cfg.dominates(home, b) || d.operands[0] != in.operands[0] ||
+                        d.lifted.width != in.lifted.width || !(d.type == in.type) ||
+                        f.insts[d.operands[1]].imm != f.insts[in.operands[1]].imm) continue;
+                    same.set(id, difference);
+                    ++counts["join.reuse"];
+                    break;
+                }
+            }
+        }
+        same.apply(f);
     }
     if (any) remove_dead(f, counts);
     return any;

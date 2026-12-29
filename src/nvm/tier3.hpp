@@ -731,6 +731,9 @@ struct Function {
     // frame state holds. Without them K is not an SSA value at all, and the
     // context's K stays what the activation chain has charged.
     bool inline_kernels = false;
+    // K is a value only for a kernel that a callee is expected to bring:
+    // the function has none itself (expects_inline_kernel).
+    bool kernel_steps_ahead = false;
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
     // regions, which the return helper releases. In the Tasks variant also a
@@ -990,6 +993,15 @@ struct InlineSource {
 // any inlined graph and returns a violation if it is unsuitable to publish.
 // In verification mode, always checks the result and aborts on a violation.
 std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify);
+
+// Whether inlining into `program` is likely to bring an inline kernel into a
+// function that has none. Its graph is then built with K from the start. The
+// inliner builds it again when this was wrong, so the guess changes no code.
+bool expects_inline_kernel(const nvr::Image& image, const tier2::Region& program, const InlineSource& source);
+
+// Whether `program` itself has a kernel that is inline wherever it is
+// inlined: a square root or a text kernel.
+bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program);
 
 struct BuildResult {
     std::unique_ptr<Program> program;

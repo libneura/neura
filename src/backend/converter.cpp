@@ -290,17 +290,25 @@ private:
     bool graph_only(const IrNode& node) const;
     static bool may_isolate(const IrNode& node);
     // The locals that evaluating an operand may store to: by `++` or `--`,
-    // or in a statement of an inlined body. One walk serves the operand and
-    // the operands inside it: `below` has the part of `locals` that belongs
-    // to each node with children.
+    // or in a statement of an inlined body. A name that the operand itself
+    // initializes is there as a precaution: nothing held can read it yet.
+    // One walk serves the operand and the operands inside it: `below` has
+    // the part of `locals` that belongs to each node with children.
+    struct StoredLocal {
+        SymbolId symbol;
+        // The local's slots, filled in once it has them; they never move.
+        std::uint32_t slot = absent;
+        std::uint32_t words = 0;
+    };
     struct StoredLocals {
-        std::vector<SymbolId> locals;
+        std::vector<StoredLocal> locals;
         std::unordered_map<const IrNode*, std::pair<std::size_t, std::size_t>> below;
         void collect(const IrNode& node);
     };
     // The walk of the outermost operand under evaluation that needed one.
     StoredLocals stored_;
-    bool names_slot(SymbolId local, std::uint32_t slot) const;
+    // Adds the slots of the local's words, when it has any yet.
+    void add_slots(StoredLocal& local, std::vector<std::uint32_t>& slots) const;
     Operand integer_literal(const IrNode& node);
     Operand load(const IrNode& node);
     Operand unary(const IrNode& node);
@@ -3604,9 +3612,9 @@ bool FunctionCompiler::may_isolate(const IrNode& node) {
 void FunctionCompiler::StoredLocals::collect(const IrNode& node) {
     const auto first = locals.size();
     if (node.op == IrOp::Store && node.operands.front().op == IrOp::Load)
-        locals.push_back(node.operands.front().symbol);
+        locals.push_back({node.operands.front().symbol});
     else if ((node.op == IrOp::Initialize || node.op == IrOp::TaskScope) && node.symbol != no_symbol)
-        locals.push_back(node.symbol);
+        locals.push_back({node.symbol});
     bool children = false;
     for (const auto* region : {&node.operands, &node.body, &node.alternative}) {
         children = children || !region->empty();
@@ -3615,11 +3623,16 @@ void FunctionCompiler::StoredLocals::collect(const IrNode& node) {
     if (children) below.emplace(&node, std::pair{first, locals.size()});
 }
 
-bool FunctionCompiler::names_slot(SymbolId local, std::uint32_t slot) const {
-    const auto it = slots_.find(local);
-    if (it == slots_.end() || slot < it->second) return false;
-    const auto& symbol = c_.symbol(local);
-    return slot - it->second < c_.value_layout(symbol.type, symbol.span).size();
+void FunctionCompiler::add_slots(StoredLocal& local, std::vector<std::uint32_t>& slots) const {
+    if (local.slot == absent) {
+        const auto it = slots_.find(local.symbol);
+        if (it == slots_.end()) return;
+        const auto& symbol = c_.symbol(local.symbol);
+        local.slot = it->second;
+        local.words = static_cast<std::uint32_t>(c_.value_layout(symbol.type, symbol.span).size());
+    }
+    if (!slots.empty() && slots.back() == local.slot + local.words - 1) return;
+    for (std::uint32_t word = 0; word < local.words; ++word) slots.push_back(local.slot + word);
 }
 
 std::vector<Values> FunctionCompiler::groups_of(const std::vector<const IrNode*>& nodes) {
@@ -3631,17 +3644,19 @@ std::vector<Values> FunctionCompiler::groups_of(const std::vector<const IrNode*>
     // every branch inside it finds one.
     std::vector<Values> result;
     result.reserve(nodes.size());
+    // The held words that may still need a home, each with the slot it reads
+    // or `absent`. A word that has a home keeps it, and a word that reads no
+    // slot gets one at the next operand here or never.
+    struct Held {
+        std::uint32_t slot;
+        Operand* word;
+    };
+    std::vector<Held> unsettled;
     for (const auto* node : nodes) {
         std::optional<StoredLocals> outer;
         if (!graph_only(*node) || may_isolate(*node)) {
-            std::vector<Operand*> reads;
-            for (auto& held : result) {
-                for (auto& word : held) {
-                    spill(word);
-                    if (word.kind == Operand::Kind::Slot && word.home == absent) reads.push_back(&word);
-                }
-            }
-            if (!reads.empty()) {
+            std::vector<std::uint32_t> stored;
+            if (std::ranges::any_of(unsettled, [](const Held& held) { return held.slot != absent; })) {
                 auto part = stored_.below.find(node);
                 if (part == stored_.below.end()) {
                     outer = std::exchange(stored_, {});
@@ -3650,16 +3665,37 @@ std::vector<Values> FunctionCompiler::groups_of(const std::vector<const IrNode*>
                 }
                 if (part != stored_.below.end()) {
                     const auto [first, last] = part->second;
-                    const auto stored = std::span(stored_.locals).subspan(first, last - first);
-                    for (auto* word : reads) {
-                        if (std::ranges::any_of(stored, [&](SymbolId local) { return names_slot(local, word->index); }))
-                            give_home(*word);
-                    }
+                    for (auto& local : std::span(stored_.locals).subspan(first, last - first))
+                        add_slots(local, stored);
+                    std::ranges::sort(stored);
                 }
             }
+            const auto least = stored.empty() ? absent : stored.front();
+            const auto settle = [&](const Held& held) {
+                if (held.slot == absent) {
+                    spill(*held.word);
+                    return true;
+                }
+                if (!block_) return false;
+                if (held.slot >= least && std::ranges::binary_search(stored, held.slot)) {
+                    give_home(*held.word);
+                    return true;
+                }
+                if (!current().synth.pending().contains(held.slot)) return false;
+                spill(*held.word);
+                return held.word->home != absent;
+            };
+            // In the order the operands were written, which numbers the homes.
+            std::size_t kept = 0;
+            for (const auto held : unsettled) {
+                if (!settle(held)) unsettled[kept++] = held;
+            }
+            unsettled.resize(kept);
         }
         result.push_back(values(*node));
         if (outer) stored_ = std::move(*outer);
+        for (auto& word : result.back())
+            unsettled.push_back({word.kind == Operand::Kind::Slot && word.home == absent ? word.index : absent, &word});
     }
     for (auto& group : result) {
         for (auto& word : group) word = resolve(word);

@@ -116,6 +116,7 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
                                                                          {"narrow", "2"},
                                                                          {"wide-elements", "2"},
                                                                          {"narrow-elements", "2"},
+                                                                         {"crowded-elements", "40"},
                                                                          {"integers", "2"},
                                                                          {"spilled", "32"},
                                                                          {"appends", "8"},

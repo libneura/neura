@@ -119,6 +119,7 @@ struct Block {
     std::vector<std::uint32_t> preds, succs;
     std::uint32_t loop_depth = 0;
     bool cold = false;
+    bool first_turn = false;
 };
 
 struct Function {

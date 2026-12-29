@@ -153,6 +153,12 @@ void make_constant(Inst& in, std::uint64_t bits);
 bool thread_branches(Function& f, Counts& counts);
 // Give a specialized mid-loop entry its own path to the next checkpoint.
 bool split_loop_resume(Function& f);
+struct Loop;
+// Gives an entry inside the loops `nest`, inner to outer, its own copy of what
+// is left of their turns, so that each loop is entered at its head. False when
+// that takes more than `limit` operations or cannot be done; the graph is then
+// not to be used.
+bool first_turn(Function& f, const std::vector<Loop>& nest, std::size_t limit);
 // Blocks of pure operations joined to their only predecessor, when it goes
 // nowhere else (tier3_rotate.cpp).
 bool merge_blocks(Function& f, Counts& counts);

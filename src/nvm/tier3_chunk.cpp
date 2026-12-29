@@ -166,6 +166,7 @@ std::uint32_t new_block(Function& f, std::uint32_t like) {
     block.origin_block = f.blocks[like].origin_block;
     block.origin_function = f.blocks[like].origin_function;
     block.loop_depth = f.blocks[like].loop_depth;
+    block.first_turn = f.blocks[like].first_turn;
     f.blocks.push_back(std::move(block));
     return static_cast<std::uint32_t>(f.blocks.size() - 1);
 }

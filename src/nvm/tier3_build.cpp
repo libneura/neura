@@ -2942,16 +2942,96 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
 
 constexpr const char* budgets_do_not_fit = "a run of blocks between checkpoints is too long to count its polls";
 
+// The loops, as a call runs the function, that entry `index` leads into past
+// their heads, inner to outer. The blocks have the numbers they get when all
+// that the entry does not reach is gone.
+static std::vector<detail::Loop> entered_nest(const Function& f, std::uint32_t index) {
+    const auto n = static_cast<std::uint32_t>(f.blocks.size());
+    const auto reach = [&](std::uint32_t from, std::uint32_t without) {
+        std::vector<std::uint8_t> seen(n, 0);
+        std::vector<std::uint32_t> work{from};
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            if (b == without || seen[b]) continue;
+            seen[b] = 1;
+            work.insert(work.end(), f.blocks[b].succs.begin(), f.blocks[b].succs.end());
+        }
+        return seen;
+    };
+    const auto stub = f.entries[index].ir_block;
+    const auto at = f.blocks[stub].succs.front();
+    const auto start = f.entries.front().ir_block;
+    const auto called = reach(start, none);
+    std::vector<detail::Loop> nest;
+    if (!called[at]) return nest;
+    const auto kept = reach(stub, none);
+    std::vector<std::uint32_t> number(n, none);
+    std::uint32_t count = 0;
+    for (std::uint32_t b = 0; b < n; ++b) {
+        if (kept[b]) number[b] = count++;
+    }
+    for (std::uint32_t head = 0; head < n; ++head) {
+        if (!called[head] || !kept[head] || head == at || f.blocks[head].preds.size() < 2) continue;
+        const auto past = reach(start, head);
+        std::vector<std::uint8_t> body(n, 0);
+        std::vector<std::uint32_t> work;
+        body[head] = 1;
+        for (const auto p : f.blocks[head].preds) {
+            if (called[p] && (p == head || !past[p])) work.push_back(p);
+        }
+        if (work.empty()) continue;
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            if (body[b]) continue;
+            body[b] = 1;
+            for (const auto p : f.blocks[b].preds) {
+                if (called[p]) work.push_back(p);
+            }
+        }
+        if (!body[at]) continue;
+        detail::Loop loop;
+        loop.header = number[head];
+        loop.in_body.assign(count, 0);
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!kept[b] || !body[b]) continue;
+            loop.in_body[number[b]] = 1;
+            loop.body.push_back(number[b]);
+        }
+        nest.push_back(std::move(loop));
+    }
+    std::ranges::sort(nest, {}, [](const detail::Loop& loop) { return loop.body.size(); });
+    return nest;
+}
+
+// The operations a first turn may copy.
+constexpr std::size_t first_turn_limit = 4096;
+
 static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
                                                  std::uint32_t index, bool verify,
                                                  std::span<const LoopSite> checked_loops) {
     auto entry = std::make_unique<Program>();
     auto& ir = entry->ir;
     const auto selected = original.entries[index];
+    const auto nest = index != 0 ? entered_nest(original, index) : std::vector<detail::Loop>{};
     ir = std::move(original);
     ir.entries.assign(1, selected);
     ir.blocks[ir.entries.front().ir_block].entry = 0;
     detail::remove_unreachable(ir);
+    // An entry whose way to the next checkpoint is short and straight gets a
+    // copy of that way (split_loop_resume), any other one of the whole rest of
+    // the turn.
+    bool turned = false;
+    if (!nest.empty()) {
+        auto trial = ir;
+        detail::compact(trial);
+        if (!detail::split_loop_resume(trial)) {
+            trial = ir;
+            turned = detail::first_turn(trial, nest, first_turn_limit);
+            if (turned) ir = std::move(trial);
+        }
+    }
     detail::compact(ir);
     if (detail::find_loops(ir, detail::Cfg(ir)).empty()) return nullptr;
 
@@ -2966,7 +3046,11 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     }
     verify = verify || (omitted != 0 && frame_replay_seed());
 #endif
-    if (index != 0 && detail::split_loop_resume(ir)) ++ir.pass_counts["entry.split"];
+    if (turned) {
+        ++ir.pass_counts["entry.first_turn"];
+    } else if (index != 0 && detail::split_loop_resume(ir)) {
+        ++ir.pass_counts["entry.split"];
+    }
     optimize(image, ir, verify, checked_loops);
     place_canons(image, ir, verify);
     return entry;

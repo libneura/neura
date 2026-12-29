@@ -1184,6 +1184,7 @@ private:
         const auto add_edge = [&](std::uint32_t b, std::uint32_t k) {
             blocks.emplace_back();
             blocks.back().loop_depth = depth(b, f_.blocks[b].succs[k]);
+            blocks.back().first_turn = f_.blocks[b].first_turn;
             out_.loop_head.push_back(false);
             split_of.emplace_back(b, k);
             return edge_target_[b][k] = static_cast<std::uint32_t>(blocks.size() - 1);
@@ -1194,6 +1195,7 @@ private:
             out_.code_order.push_back(mir_of_[b]);
             blocks.emplace_back();
             blocks.back().loop_depth = depth(b, b);
+            blocks.back().first_turn = f_.blocks[b].first_turn;
             out_.loop_head.push_back(loop_head_[b] != 0);
             split_of.emplace_back(t3::none, 0);
             const auto& succs = f_.blocks[b].succs;

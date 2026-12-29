@@ -240,6 +240,7 @@ protected:
             block.loop_depth = std::min(head.loop_depth, f_.blocks[from_block].loop_depth);
             block.image_start = head.image_start;
             block.cold = head.cold;
+            block.first_turn = head.first_turn;
             block.succs = head.succs;
             block.preds = {from_block};
             f_.blocks.push_back(std::move(block));
@@ -654,6 +655,7 @@ bool sink_entry_values(Function& f, const Loop& loop, std::uint32_t preheader, s
     block.origin_function = f.blocks[to].origin_function;
     block.loop_depth = from.loop_depth;
     block.cold = f.blocks[to].cold;
+    block.first_turn = f.blocks[to].first_turn;
     block.succs = {to};
     block.preds = {entry_copy};
     std::replace(from.succs.begin(), from.succs.end(), to, made);
@@ -670,6 +672,278 @@ bool sink_entry_values(Function& f, const Loop& loop, std::uint32_t preheader, s
 }
 
 } // namespace
+
+namespace {
+// A run enters the graph at block `at`, inside loops whose heads it has not passed. What is left of
+// their turns gets a copy of its own: one layer for each loop still to be begun, inner to outer. An edge to the
+// head of such a loop, or out of it, leads to the next layer; the last layer is the graph itself.
+class FirstTurn : BlockCopy {
+public:
+    using BlockCopy::BlockCopy;
+
+    bool run(std::uint32_t stub, const std::vector<Loop>& nest, std::size_t limit) {
+        nest_ = &nest;
+        const auto n = static_cast<std::uint32_t>(f_.blocks.size());
+        levels_ = nest.size();
+        const auto at = f_.blocks[stub].succs.front();
+        // The nodes: (block, layer).
+        node_.assign(levels_ + 1, std::vector<std::uint32_t>(n, none));
+        for (std::uint32_t b = 0; b < n; ++b) node_[levels_][b] = b;
+        std::vector<std::pair<std::uint32_t, std::size_t>> work{{at, 0}};
+        origin_.resize(n);
+        for (std::uint32_t b = 0; b < n; ++b) origin_[b] = {b, levels_};
+        std::size_t ops = 0;
+        copied_.assign(n, 0);
+        while (!work.empty()) {
+            const auto [b, j] = work.back();
+            work.pop_back();
+            if (j == levels_ || node_[j][b] != none) continue;
+            node_[j][b] = static_cast<std::uint32_t>(origin_.size());
+            origin_.push_back({b, j});
+            copied_[b] = 1;
+            if (f_.blocks[b].entry != none) return false;
+            ops += f_.blocks[b].insts.size();
+            if (ops > limit) return false;
+            for (const auto s : f_.blocks[b].succs) work.emplace_back(s, next(j, s));
+        }
+        // One copy of a constant will do.
+        auto& home = f_.blocks[stub].insts;
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!copied_[b]) continue;
+            for (const auto id : f_.blocks[b].insts) if (f_.insts[id].op == Op::Const) home.insert(home.end() - 1, id);
+            std::erase_if(f_.blocks[b].insts, [&](std::uint32_t id) { return f_.insts[id].op == Op::Const; });
+        }
+        def_.assign(f_.insts.size(), none);
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!copied_[b]) continue;
+            for (const auto id : f_.blocks[b].insts) def_[id] = b;
+        }
+        const auto total = static_cast<std::uint32_t>(origin_.size());
+        // Copies of the ops, still with the old operands.
+        copy_of_.resize(total);
+        for (std::uint32_t x = n; x < total; ++x) {
+            const auto [b, j] = origin_[x];
+            Block block;
+            const auto& from = f_.blocks[b];
+            block.origin_block = from.origin_block;
+            block.origin_function = from.origin_function;
+            block.loop_depth = from.loop_depth > levels_ - j ? from.loop_depth - static_cast<std::uint32_t>(levels_ - j) : 0;
+            block.image_start = from.image_start;
+            block.cold = from.cold;
+            block.first_turn = true;
+            block.preheader = from.preheader;
+            const auto insts = from.insts;
+            for (const auto id : insts) {
+                auto in = f_.insts[id];
+                const auto made = static_cast<std::uint32_t>(f_.insts.size());
+                if (in.count != 0) {
+                    const std::vector<std::uint32_t> extras(f_.extras.begin() + in.extra, f_.extras.begin() + in.extra + in.count);
+                    in.extra = static_cast<std::uint32_t>(f_.extras.size());
+                    f_.extras.insert(f_.extras.end(), extras.begin(), extras.end());
+                }
+                f_.insts.push_back(std::move(in));
+                block.insts.push_back(made);
+                copy_of_[x][id] = made;
+            }
+            f_.blocks.push_back(std::move(block));
+        }
+        // The edges, with what each phi had for the old edge.
+        std::vector<std::vector<std::uint32_t>> old_preds(n);
+        for (std::uint32_t b = 0; b < n; ++b) old_preds[b] = f_.blocks[b].preds;
+        std::vector<std::vector<std::uint32_t>> old_edge(total);
+        std::vector<std::vector<std::uint32_t>> old_succs(n);
+        for (std::uint32_t b = 0; b < n; ++b) old_succs[b] = f_.blocks[b].succs;
+        for (std::uint32_t x = 0; x < total; ++x) {
+            const auto [b, j] = origin_[x];
+            auto& succs = f_.blocks[x].succs;
+            succs = old_succs[b];
+            if (x == stub) {
+                succs = {node_[0][at]};
+                continue;
+            }
+            for (auto& s : succs) s = node_[next(j, s)][s];
+        }
+        for (std::uint32_t x = 0; x < total; ++x) {
+            const auto [s, j] = origin_[x];
+            auto& preds = f_.blocks[x].preds;
+            preds.clear();
+            for (std::uint32_t k = 0; k < old_preds[s].size(); ++k) {
+                const auto p = old_preds[s][k];
+                for (std::size_t i = 0; i <= levels_; ++i) {
+                    const auto y = node_[i][p];
+                    if (y == none) continue;
+                    const auto to = p == stub ? node_[0][at] : node_[next(i, s)][s];
+                    if (to != x) continue;
+                    preds.push_back(y);
+                    old_edge[x].push_back(k);
+                }
+            }
+        }
+        // Blocks that nothing reaches any more read nothing.
+        const Cfg cfg(f_);
+        made_from_ = static_cast<std::uint32_t>(f_.insts.size());
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> states;
+        for (std::uint32_t x = 0; x < total; ++x) {
+            if (!cfg.reachable(x)) continue;
+            const auto insts = f_.blocks[x].insts;
+            for (const auto id : insts) {
+                auto in = f_.insts[id];
+                if (in.op == Op::Phi) {
+                    std::vector<std::uint32_t> inputs;
+                    for (std::uint32_t k = 0; k < f_.blocks[x].preds.size(); ++k) {
+                        const auto v = f_.extras[in.extra + old_edge[x][k]];
+                        inputs.push_back(cfg.reachable(f_.blocks[x].preds[k]) ? at_end(v, f_.blocks[x].preds[k]) : v);
+                    }
+                    f_.insts[id].extra = static_cast<std::uint32_t>(f_.extras.size());
+                    f_.insts[id].count = static_cast<std::uint32_t>(inputs.size());
+                    f_.extras.insert(f_.extras.end(), inputs.begin(), inputs.end());
+                    continue;
+                }
+                const auto value = [&](std::uint32_t v) { return at_end(v, x); };
+                rewrite(in, value);
+                if (in.guard != none) in.guard = value(in.guard);
+                if (in.state != none) {
+                    const auto [it, fresh] = states.try_emplace({in.state, x}, none);
+                    if (fresh) it->second = state_with(one_count(in.state), value);
+                    in.state = it->second;
+                }
+                f_.insts[id] = std::move(in);
+            }
+        }
+        for (std::size_t k = 0; k < joins_.size(); ++k) {
+            const auto [phi, v, x] = joins_[k];
+            std::vector<std::uint32_t> inputs;
+            for (const auto p : f_.blocks[x].preds) inputs.push_back(cfg.reachable(p) ? at_end(v, p) : v);
+            f_.insts[phi].extra = static_cast<std::uint32_t>(f_.extras.size());
+            f_.insts[phi].count = static_cast<std::uint32_t>(inputs.size());
+            f_.extras.insert(f_.extras.end(), inputs.begin(), inputs.end());
+        }
+        // A phi of one value is that value.
+        std::map<std::uint32_t, std::uint32_t> same;
+        const auto real = [&](std::uint32_t v) {
+            for (auto it = same.find(v); it != same.end(); it = same.find(v)) v = it->second;
+            return v;
+        };
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (const auto& [phi, v, x] : joins_) {
+                if (same.contains(phi)) continue;
+                std::uint32_t one = none;
+                bool trivial = true;
+                for (std::uint32_t k = 0; k < f_.insts[phi].count; ++k) {
+                    const auto input = real(f_.extras[f_.insts[phi].extra + k]);
+                    if (input == phi || input == one) continue;
+                    if (one != none) trivial = false;
+                    one = input;
+                }
+                if (trivial && one != none) {
+                    same[phi] = one;
+                    changed = true;
+                }
+            }
+        }
+        for (const auto& [phi, v, x] : joins_) {
+            if (same.contains(phi)) continue;
+            if (f_.insts[phi].type.type == Type::Ptr) return false;
+            f_.blocks[x].insts.insert(f_.blocks[x].insts.begin(), phi);
+        }
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> again;
+        for (std::uint32_t x = 0; x < total; ++x) {
+            if (!cfg.reachable(x)) continue;
+            for (const auto id : f_.blocks[x].insts) {
+                auto in = f_.insts[id];
+                rewrite(in, real);
+                if (in.guard != none) {
+                    in.guard = real(in.guard);
+                    if (in.guard >= made_from_ && f_.insts[in.guard].op == Op::Phi) return false;
+                }
+                if (in.state != none) {
+                    const auto [it, fresh] = again.try_emplace({in.state, 0}, none);
+                    if (fresh) it->second = state_with(in.state, real);
+                    in.state = it->second;
+                }
+                f_.insts[id] = std::move(in);
+            }
+        }
+        return true;
+    }
+
+private:
+    const std::vector<Loop>* nest_ = nullptr;
+    std::size_t levels_ = 0;
+    std::vector<std::vector<std::uint32_t>> node_;                 // [layer][block]
+    std::vector<std::pair<std::uint32_t, std::size_t>> origin_;    // by node
+    std::vector<std::uint8_t> copied_;
+    std::vector<std::uint32_t> def_;                               // by old value: its block, when that has copies
+    std::vector<std::map<std::uint32_t, std::uint32_t>> copy_of_;  // by node: old value -> its copy
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> joined_;
+    std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> joins_;
+    std::uint32_t made_from_ = none;
+
+    // Recovery reads the block count of the innermost frame alone. The levels
+    // of its callers name the count at their calls, which would keep a second
+    // count alive where the copies meet the loops: they take the innermost.
+    std::uint32_t one_count(std::uint32_t state) {
+        const auto count = f_.states[state].blocks;
+        std::vector<std::uint32_t> chain;
+        bool differs = false;
+        for (auto s = state; s != none; s = f_.states[s].caller) {
+            chain.push_back(s);
+            differs = differs || f_.states[s].blocks != count;
+        }
+        if (!differs) return state;
+        auto caller = none;
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            auto next = f_.states[*it];
+            next.caller = caller;
+            next.blocks = count;
+            caller = static_cast<std::uint32_t>(f_.states.size());
+            f_.states.push_back(std::move(next));
+        }
+        return caller;
+    }
+
+    std::size_t next(std::size_t j, std::uint32_t s) const {
+        while (j < levels_) {
+            const auto& loop = (*nest_)[j];
+            if (s == loop.header) return j + 1;
+            if (loop.in_body[s]) break;
+            ++j;
+        }
+        return j;
+    }
+
+    // What an old value is at the end of a node (an op reads only what stands before it, and the old graph was right).
+    std::uint32_t at_end(std::uint32_t v, std::uint32_t x) {
+        if (v >= def_.size() || def_[v] == none) return v;
+        for (;;) {
+            if (origin_[x].first == def_[v]) return origin_[x].second == levels_ ? v : copy_of_[x].at(v);
+            const auto& preds = f_.blocks[x].preds;
+            if (preds.size() == 1) { x = preds[0]; continue; }
+            if (preds.empty()) throw std::logic_error("tier 3: a first turn reads a value that no way in defines");
+            const auto [it, fresh] = joined_.try_emplace({v, x}, none);
+            if (!fresh) return it->second;
+            Inst phi;
+            phi.op = Op::Phi;
+            phi.type = f_.insts[v].type;
+            phi.origin_block = f_.blocks[x].origin_block;
+            phi.origin_function = f_.blocks[x].origin_function;
+            it->second = static_cast<std::uint32_t>(f_.insts.size());
+            f_.insts.push_back(std::move(phi));
+            joins_.emplace_back(it->second, v, x);
+            return it->second;
+        }
+    }
+};
+} // namespace
+
+bool first_turn(Function& f, const std::vector<Loop>& nest, std::size_t limit) {
+    const std::vector<std::uint8_t> single;
+    FirstTurn turn(f, single);
+    if (!turn.run(f.entries.front().ir_block, nest, limit)) return false;
+    remove_unreachable(f);
+    return true;
+}
 
 // A continuation in the middle of a loop can have a short straight path
 // back to the test. The entry then makes that path part of the cycle, so
@@ -1192,6 +1466,7 @@ bool split_tests(Function& f, Counts& counts) {
             next.origin_function = f.blocks[b].origin_function;
             next.loop_depth = f.blocks[b].loop_depth;
             next.cold = f.blocks[b].cold;
+            next.first_turn = f.blocks[b].first_turn;
             next.succs = f.blocks[b].succs;
             next.preds = {b};
 

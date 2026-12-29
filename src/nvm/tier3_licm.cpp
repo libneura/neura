@@ -116,6 +116,7 @@ std::uint32_t make_preheader(Function& f, const Loop& loop) {
         block.origin_block = f.blocks[h].origin_block;
         block.origin_function = f.blocks[h].origin_function;
         block.loop_depth = f.blocks[h].loop_depth;
+        block.first_turn = f.blocks[h].first_turn;
         block.preheader = true;
         f.blocks.push_back(std::move(block));
     }

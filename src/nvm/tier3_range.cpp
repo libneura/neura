@@ -1848,6 +1848,9 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts, std::span<
         std::vector<std::pair<std::uint32_t, std::vector<Candidate>>> chosen;
         for (const auto& loop : loops) {
             if (head_state(f, loop) == none || !has_checked_op(f, loop)) continue;
+            // What is left of a turn runs once, from whatever the frame holds:
+            // a guess about its start can fail each time and saves little.
+            if (f.blocks[loop.header].first_turn) continue;
             if (loop_preflight_disabled(f, loop, checked_loops, false, true)) continue;
             auto list = candidates_of(f, cfg, places, analysis, loop);
             if (!list.empty()) chosen.emplace_back(loop.header, std::move(list));
@@ -1913,7 +1916,7 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
     std::erase_if(loops, [&](const Loop& loop) {
         const bool innermost = std::ranges::none_of(loop.body, [&](std::uint32_t b) { return b != loop.header && heads[b] != 0; });
         return !innermost || head_state(f, loop) == none || checks_of(loop) < least_checks ||
-               loop_preflight_disabled(f, loop, checked_loops, true);
+               loop_preflight_disabled(f, loop, checked_loops, true) || f.blocks[loop.header].first_turn;
     });
     if (loops.empty()) return false;
 

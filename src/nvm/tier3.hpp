@@ -400,6 +400,7 @@ struct Block {
     std::vector<std::uint32_t> succs;
     std::uint32_t loop_depth = 0;
     bool cold = false;
+    bool first_turn = false;  // runs once for an entry, whatever loop it stands in
     // The image block whose code this is, and its function.
     std::uint32_t origin_block = none;
     std::uint32_t origin_function = none;

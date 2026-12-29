@@ -6072,7 +6072,7 @@ std::uint64_t estimated_cost(const mir::Function& function, const mir::Allocatio
         std::uint64_t once = blocks[b].insts.size();
         for (const auto& inst : allocated.insts) once += inst.before.size() + inst.after.size();
         for (const auto& edge : allocated.edges) once += edge.size();
-        cost += once << (3 * std::min(depth[b], deepest));
+        cost += blocks[b].first_turn ? once : once << (3 * std::min(depth[b], deepest));
     }
     return cost;
 }

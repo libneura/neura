@@ -355,6 +355,39 @@ export let GroupedSums = module:program.Entry (
         }
     };
 
+    // A subscript that is out of 32 bits on the way in the first turns, and
+    // in the list at its end in every turn. Only the last row has one, which
+    // code entered in the middle of the call reaches: code entered at its
+    // start has compared the range before the loop.
+    let rejoins = func(a: List<int64>, b: List<int64>, off: int32, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            let far = if (i == side - 1) off else 0;
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[k] * b[k - far - 20 + far + 20];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    // The value that moves along leaves 32 bits, the subscripts made of it do
+    // not leave the list.
+    let climbs = func(a: List<int64>, b: List<int64>, off: int32, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                let at = off;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[k] * b[at - off];
+                    at += side;
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
     let running = func(a: List<int64>, b: List<int64>, off: int32, sums: List<int64>, side: int32) {
         for (let i = 0; i < side; i += 1) {
             for (let j = 0; j < side; j += 1) {
@@ -551,6 +584,12 @@ export let GroupedSums = module:program.Entry (
                 shifted(wide_a, wide_b, off, sums, side);
             } else if (kind == "descending") {
                 descending(wide_a, wide_b, off, sums, side);
+            } else if (kind == "rejoins") {
+                if (round == 1) {
+                    rejoins(wide_a, wide_b, off, sums, side);
+                }
+            } else if (kind == "climbs") {
+                climbs(wide_a, wide_b, off, sums, side);
             } else if (kind == "detour") {
                 detour(wide_a, wide_b, off, sums, side);
             } else if (kind == "running") {

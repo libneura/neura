@@ -379,7 +379,7 @@ public:
         auto program = std::make_unique<Program>();
         f_ = &program->ir;
         f_->variant = variant_;
-        f_->inline_kernels = carry_kernel_steps;
+        f_->inline_kernels = f_->kernel_steps_ahead = carry_kernel_steps;
         if (!region_.program) return refuse("not a function program");
         // So that the blocks of no path, those of inlined callees among them,
         // carry into the polls (packed).
@@ -460,10 +460,12 @@ private:
             if (op.code == Code::Helper && op.index < region_.exits.size()) {
                 if (inline_sqrt(image_, *region_.exits[op.index])) {
                     f_->inline_kernels = true;
+                    f_->kernel_steps_ahead = false;
                     f_->uses_float = true;
                 } else if (inline_text_kernel(image_, *region_.exits[op.index]) ||
                            direct_kernel(*region_.exits[op.index])) {
                     f_->inline_kernels = true;
+                    f_->kernel_steps_ahead = false;
                 }
             }
         }
@@ -2996,6 +2998,13 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ch
     return Builder(image, program, variant).run(check, carry_kernel_steps);
 }
 
+bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program) {
+    return std::ranges::any_of(program.code, [&](const auto& op) {
+        return op.code == tier2::Code::Helper && op.index < program.exits.size() &&
+               (inline_sqrt(image, *program.exits[op.index]) || inline_text_kernel(image, *program.exits[op.index]));
+    });
+}
+
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
                                 bool carry_kernel_steps, std::span<const std::uint32_t> cold_blocks) {
     return Builder(image, program, variant, true, cold_blocks).run(false, carry_kernel_steps);
@@ -3562,32 +3571,34 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::uint64_t bytes = 0;
     std::optional<jit::native::Generated> generated;
     try {
-        built = tier3::build(image_, program, tier3::verify_enabled(), variant);
+        const tier3::InlineSource source{
+            [this, &program, variant, replacement](std::uint32_t function, std::uint32_t within)
+                -> tier3::InlineSource::CalleeProgram {
+                const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                const auto& found = programs_[function];
+                if (found.state == RegionEntry::State::Settled) {
+                    return {found.region.get(), settled_for(function, within, program.function)};
+                }
+                // Counts guide speculation only. A target with no
+                // sample may belong to a later phase of the program.
+                if (replacement || programs_[program.function].keeps_rare_calls ||
+                    found.state == RegionEntry::State::Forming) return {nullptr, false};
+                const auto calls = entry_activity(function);
+                return {nullptr, false, calls != 0 && calls < options_.native_after / 16};
+            },
+            [first = (!previous || retires) && !replacement, &pending](std::uint32_t function, std::uint32_t within) {
+                if (first) pending.emplace_back(function, within);
+            },
+            [this](std::uint32_t function) { return can_form_open(function); },
+            [this](std::uint32_t function) { return form_open(function); },
+            [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
+            inline_refusals,
+        };
         // Profile and Checkable retain every call and return.
-        if (built.program && tier3::fast_calls(variant) && options_.native_inlining) {
-            const tier3::InlineSource source{
-                [this, &program, variant, replacement](std::uint32_t function, std::uint32_t within)
-                    -> tier3::InlineSource::CalleeProgram {
-                    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-                    const auto& found = programs_[function];
-                    if (found.state == RegionEntry::State::Settled) {
-                        return {found.region.get(), settled_for(function, within, program.function)};
-                    }
-                    // Counts guide speculation only. A target with no
-                    // sample may belong to a later phase of the program.
-                    if (replacement || programs_[program.function].keeps_rare_calls ||
-                        found.state == RegionEntry::State::Forming) return {nullptr, false};
-                    const auto calls = entry_activity(function);
-                    return {nullptr, false, calls != 0 && calls < options_.native_after / 16};
-                },
-                [first = (!previous || retires) && !replacement, &pending](std::uint32_t function, std::uint32_t within) {
-                    if (first) pending.emplace_back(function, within);
-                },
-                [this](std::uint32_t function) { return can_form_open(function); },
-                [this](std::uint32_t function) { return form_open(function); },
-                [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
-                inline_refusals,
-            };
+        const bool inlines = tier3::fast_calls(variant) && options_.native_inlining;
+        built = tier3::build(image_, program, tier3::verify_enabled(), variant,
+                             inlines && tier3::expects_inline_kernel(image_, program, source));
+        if (built.program && inlines) {
             const auto failure = tier3::inline_calls(image_, built.program->ir, source, tier3::verify_enabled());
             if (!failure.empty()) {
                 built.reason = "inlined graph " + failure;

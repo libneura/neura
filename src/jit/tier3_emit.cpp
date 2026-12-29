@@ -7339,7 +7339,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         std::uint32_t frame_bytes = 0;
         std::uint64_t cost = 0;
         for (const auto& unit : units) {
-            auto lowered = lower(function, unit);
+            auto lowered = lower(function, unit, max_long_join_texts / static_cast<std::uint32_t>(units.size()));
             fold_zero_fields(function, lowered);
             undo_on_overflow(function, lowered);
             mir::Allocation allocation;

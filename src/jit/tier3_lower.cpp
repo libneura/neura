@@ -182,7 +182,8 @@ Cfg analyze(const t3::Function& f, const std::vector<std::uint32_t>& roots) {
 
 class Lowering {
 public:
-    Lowering(const t3::Function& f, const std::vector<std::uint32_t>& entries) : f_(f), entries_(entries) {}
+    Lowering(const t3::Function& f, const std::vector<std::uint32_t>& entries, std::uint32_t long_join_texts)
+        : f_(f), entries_(entries), long_join_texts_(long_join_texts) {}
 
     Lowered run() {
         if (f_.blocks.empty() || f_.entries.empty()) refuse("a function without entries");
@@ -237,6 +238,7 @@ private:
     const t3::Function& f_;
     // The IR entries this unit's code has.
     const std::vector<std::uint32_t>& entries_;
+    std::uint32_t long_join_texts_;
     Lowered out_;
     // The IR blocks of the unit, and the predecessors of each among them (by
     // index in Block::preds).
@@ -2306,11 +2308,12 @@ private:
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
             // So do the text of an integer (int_text) and a join of texts
-            // (concat_text).
+            // (concat_text), as long as the code may grow by it; a join
+            // without them is a call.
             const auto fast_kind = static_cast<t3::FastOpKind>(in.op == Op::FastOp ? in.imm & 0xFFU : 0U);
             const bool small_text = in.op == Op::FastOp &&
                                     ((fast_kind == t3::FastOpKind::IntText && ((in.imm >> 40) & 0xFFU) != 0) ||
-                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= t3::max_fast_concat));
+                                     (fast_kind == t3::FastOpKind::ConcatText && inline_join(in.count)));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
                                     (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
@@ -2357,6 +2360,15 @@ private:
         default: break;
         }
         refuse("an operation the code generator does not handle");
+    }
+
+    // Whether a join of `count` texts is made inline. More than four count
+    // against long_join_texts_.
+    bool inline_join(std::uint32_t count) {
+        if (count <= 4) return true;
+        if (count > t3::max_fast_concat || count > long_join_texts_) return false;
+        long_join_texts_ -= count;
+        return true;
     }
 
     // The operands of a Lift (or a fused compare), in the register files its
@@ -3071,8 +3083,9 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
     }
 }
 
-Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries) {
-    return Lowering(function, entries).run();
+Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries,
+              std::uint32_t long_join_texts) {
+    return Lowering(function, entries, long_join_texts).run();
 }
 
 std::vector<std::vector<std::uint32_t>> entry_units(const nvm::tier3::Function& function) {

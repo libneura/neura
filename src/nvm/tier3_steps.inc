@@ -888,8 +888,8 @@
         return 0;
     }
 
-    static std::uint64_t tier3_native_try_grow_list(tier3::Context* context, void* entry) noexcept {
-        if (!tier3_self(context).heap_.try_grow_list_entry(entry)) return 0;
+    static std::uint64_t tier3_native_try_grow_list(tier3::Context* context, void* entry, std::uint64_t more) noexcept {
+        if (!tier3_self(context).heap_.try_grow_list_entry(entry, static_cast<std::size_t>(more))) return 0;
         ++context->fast_growths;
         return 1;
     }

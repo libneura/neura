@@ -1183,6 +1183,15 @@ NEURA_TEST(tier3, copy_loops_grow_a_list_as_the_append_runs_of_the_reference_do)
         if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
         const auto found = copying_functions(image, cache);
         for (const auto* name : {"append", "append_bytes"}) check(found.contains(name), mode + ": the loop of " + name);
+        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs()) {
+            // Eleven builders take the text, and nearly all of their appends
+            // are runs: without theirs, a run of the program has one growth.
+            const auto before = cache.statistics().native.fast_growths;
+            run_captured(image, heap_limits(2, &cache), std::nullopt, {"40"});
+            const auto grown = cache.statistics().native.fast_growths - before;
+            check(nvm::Heap::native_allocation() ? grown >= 11 : grown == 0,
+                  mode + ": the runs grew their lists without leaving machine code, " + std::to_string(grown));
+        }
     });
 }
 

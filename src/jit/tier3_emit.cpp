@@ -3932,10 +3932,35 @@ private:
     // to `grown`; to `failed` when that helper fails. Keeps the registers of
     // call_saving.
     void grow_entry(Gpr list, Label grown, Label failed) {
-        call_saving(off::try_grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        const auto arguments = [&] {
+            a_.mov(S64, x64::rsi, list);
+            a_.mov(S32, x64::rdx, Imm32{1});
+        };
+        grow_entry(off::grow_list, arguments, arguments, grown, failed);
+    }
+    // The same for the bytes of a TextRun, whose number `bytes` puts into its
+    // register, and whose way to grow is `spec`.
+    template<typename Bytes>
+    void grow_for_run(Gpr list, const Bytes& bytes, std::uint64_t spec, Label grown) {
+        const auto arguments = [&] {
+            // `list` may be in the register the number goes to.
+            a_.push(list);
+            bytes(x64::rdx);
+            a_.pop(x64::rsi);
+        };
+        grow_entry(off::grow_run, arguments, [&] {
+            arguments();
+            a_.mov_constant(x64::rcx, spec);
+        }, grown, exception_exit_);
+    }
+    // The entry and the number of elements in rsi and rdx by `first`, the
+    // arguments of the helper at `offset` by `second`.
+    void grow_entry(std::int32_t offset, const std::function<void()>& first, const std::function<void()>& second,
+                    Label grown, Label failed) {
+        call_saving(off::try_grow_list, first);
         a_.test(S64, scratch, scratch);
         a_.jcc(Cond::ne, grown);
-        call_saving(off::grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        call_saving(offset, second);
         a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
         a_.jcc(Cond::e, grown);
         a_.jmp(failed);
@@ -6043,15 +6068,7 @@ private:
         a_.jcc(Cond::a, grow);
         cold_.push_back([this, grow, retry, list, n, spec = step.imm] {
             a_.bind(grow);
-            call_saving(nvm::tier3::offsets::grow_run, [&] {
-                a_.push(n);
-                a_.mov(S64, x64::rsi, list);
-                a_.pop(x64::rdx);
-                a_.mov_constant(x64::rcx, spec);
-            });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            grow_for_run(list, [&](Gpr to) { a_.mov(S64, to, n); }, spec, retry);
         });
         a_.alu(Alu::add, S64, counter, t);
         a_.mov(S64, Mem::at(list, static_cast<std::int32_t>(H::count_offset())), scratch);
@@ -6144,14 +6161,7 @@ private:
         a_.jcc(Cond::a, grow);
         cold_.push_back([this, grow, retry, list, n, spec = step.imm] {
             a_.bind(grow);
-            call_saving(nvm::tier3::offsets::grow_run, [&] {
-                a_.mov(S64, x64::rsi, list);
-                a_.mov_constant(x64::rdx, n);
-                a_.mov_constant(x64::rcx, spec);
-            });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            grow_for_run(list, [&](Gpr to) { a_.mov_constant(to, n); }, spec, retry);
         });
         a_.mov(S64, Mem::at(list, static_cast<std::int32_t>(H::count_offset())), scratch);
         a_.alu(Alu::add, S64, t, Mem::at(list, static_cast<std::int32_t>(H::data_offset())));

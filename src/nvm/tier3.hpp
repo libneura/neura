@@ -1455,10 +1455,12 @@ struct Context {
         // are not in the frame stack yet stay as they are.
         std::uint64_t (*region_op)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count,
                                    const std::uint64_t* frame);
-        // As grow_list, when a block is at hand (Heap::try_grow_list_entry): 1,
-        // or 0 and nothing has changed. It touches neither a frame nor
-        // `status`, and cannot fail.
-        std::uint64_t (*try_grow_list)(Context*, void* entry) = [](Context*, void*) -> std::uint64_t { return 0; };
+        // As grow_list and grow_run, for `more` elements, when a block that
+        // holds them is at hand (Heap::try_grow_list_entry): 1, or 0 and
+        // nothing has changed. It touches neither a frame nor `status`, and
+        // cannot fail.
+        std::uint64_t (*try_grow_list)(Context*, void* entry, std::uint64_t more) =
+            [](Context*, void*, std::uint64_t) -> std::uint64_t { return 0; };
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.

@@ -2353,10 +2353,13 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
-    // As grow_list_entry, when the pool has a block of the doubled size at
-    // hand. Otherwise false, and nothing has changed. Neither a chunk nor
-    // malloc is asked, so nothing here can fail.
-    bool try_grow_list_entry(void* entry) noexcept {
+    // Gives the list `entry` room for `more` elements by doubling its buffer
+    // once into a block the pool has at hand. Then it is what grow_list_entry
+    // leaves, and grow_list_entry_for_run: asking for less than the doubled
+    // buffer holds changes nothing about a growth. Otherwise false, and
+    // nothing has changed. Neither a chunk nor malloc is asked, so nothing
+    // here can fail.
+    bool try_grow_list_entry(void* entry, std::size_t more) noexcept {
         auto& item = *static_cast<ListEntry*>(entry);
         const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto capacity = static_cast<std::size_t>(item.capacity);
@@ -2364,10 +2367,11 @@ public:
         const auto bytes = std::max(2 * capacity, initial_list_capacity(w)) * w;
         if (bytes > Blocks::largest) return false;
         const auto c = Blocks::class_of(bytes);
-        auto* data = static_cast<unsigned char*>(blocks_.try_allocate_in(c));
-        if (data == nullptr) return false;
         const auto room = static_cast<std::size_t>(Blocks::sizes[c]) / w;
         const auto length = static_cast<std::size_t>(item.array.head.count);
+        if (more > room - length) return false;
+        auto* data = static_cast<unsigned char*>(blocks_.try_allocate_in(c));
+        if (data == nullptr) return false;
         note_gc_write(Ref{&item.array.head});
         annotate_list(item.array.data, capacity, w, length, capacity);
         if (length != 0) std::memcpy(data, item.array.data, length * w);

@@ -2241,6 +2241,139 @@ NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
     check(tested, "an IR with a copy loop was examined");
 }
 
+// tests/backend/tier3/copy-calls.nra: the loop of one inlined call leads
+// straight to a check of the next call of the same function, whose frame state
+// is right though it does not hold the run's count.
+NEURA_TEST(tier3, the_verifier_accepts_two_calls_of_a_copy_loop_in_a_row) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-calls.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (const auto* length : {"90", "90", "0", "1", "186"}) same_as_tier_0(image, cache, "two calls", {length});
+        const auto whole = run_captured(image, heap_limits(0), std::nullopt, {"9"}).result;
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += 7) {
+            same_as_tier_0(image, cache, "two calls at step limit " + std::to_string(steps), {"9"},
+                           [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        if (heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs()) return;
+        std::size_t next_calls = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            const auto* code = program ? cache.native_code(*program, t3::Variant::SparseFrames) : nullptr;
+            if (!code) code = program ? cache.native_code(*program, t3::Variant::Standard) : nullptr;
+            if (!code) continue;
+            const auto& ir = code->for_entry(0).ir;
+            for (const auto& violation : t3::verify(image, ir)) check(false, "the function's entry: " + violation);
+            for (const auto& block : ir.blocks) {
+                const auto run = std::ranges::find_if(block.insts, [&](auto id) { return ir.insts[id].op == t3::Op::TextRun; });
+                if (run == block.insts.end()) continue;
+                // The blocks behind it in which no image block starts.
+                std::vector<std::uint32_t> work(block.succs.begin(), block.succs.end());
+                std::set<std::uint32_t> seen(work.begin(), work.end());
+                while (!work.empty()) {
+                    const auto& behind = ir.blocks[work.back()];
+                    work.pop_back();
+                    if (behind.image_start) continue;
+                    for (const auto next : behind.succs) {
+                        if (seen.insert(next).second) work.push_back(next);
+                    }
+                    for (const auto id : behind.insts) {
+                        const auto& in = ir.insts[id];
+                        if (in.state == t3::none || (in.flags & t3::Checked) == 0) continue;
+                        const auto& state = ir.states[in.state];
+                        next_calls += state.function == block.origin_function && state.block == block.origin_block &&
+                                      state.blocks != *(run + 1);
+                    }
+                }
+            }
+        }
+        if (!nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) check(next_calls > 0, "a check of the next call stands behind a loop");
+    });
+}
+
+// Between two passes, the loop of an inlined call may lead straight to a check
+// of the next call of the same function. That check's frame state is of the next
+// call: it has another caller, and its count is made from the one after the
+// turns. The test puts such a check behind a loop; only V15 is looked at.
+NEURA_TEST(tier3, the_verifier_tells_the_calls_beside_a_copy_loop_apart) {
+    if (nvm::tier_ceiling() < 2) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+    nvm::TierCache cache(image, heap_options());
+    for (int again = 0; again < 2; ++again) same_as_tier_0(image, cache, "grown", {"grown", "90"});
+    std::size_t examined = 0;
+    for (const auto* ir : native_functions(image, cache)) {
+        const auto look = std::ranges::find_if(ir->insts, [](const auto& in) {
+            return in.op == t3::Op::Lookup && (in.flags & t3::Checked) != 0;
+        });
+        if (look == ir->insts.end()) continue;
+        for (std::uint32_t b = 0; b < ir->blocks.size(); ++b) {
+            const auto& insts = ir->blocks[b].insts;
+            const auto run = std::ranges::find_if(insts, [&](auto id) { return ir->insts[id].op == t3::Op::TextRun; });
+            if (run == insts.end()) continue;
+            const auto count = *(run + 1);
+            const auto at_head = std::ranges::find_if(insts, [&](auto id) { return ir->insts[id].state != t3::none; });
+            if (at_head == insts.end()) continue;
+            const auto head = ir->insts[*at_head].state;
+            const auto behind = std::ranges::find_if(ir->blocks[b].succs, [&](auto next) { return !ir->blocks[next].image_start; });
+            if (ir->states[head].caller == t3::none || behind == ir->blocks[b].succs.end()) continue;
+            // A check in `behind` whose state is the head's but for its count
+            // and, for the next call, its caller's block.
+            const auto stale = [&](bool next_call, const std::function<std::uint32_t(t3::Function&)>& counted) {
+                auto f = *ir;
+                auto state = f.states[head];
+                if (next_call) {
+                    auto caller = f.states[state.caller];
+                    caller.block += 1;
+                    state.caller = static_cast<std::uint32_t>(f.states.size());
+                    f.states.push_back(caller);
+                }
+                state.blocks = counted(f);
+                auto check_next = *look;
+                check_next.state = static_cast<std::uint32_t>(f.states.size());
+                f.states.push_back(state);
+                f.blocks[*behind].insts.insert(f.blocks[*behind].insts.begin(), static_cast<std::uint32_t>(f.insts.size()));
+                f.insts.push_back(check_next);
+                return std::ranges::any_of(t3::verify(image, f), [](const auto& v) {
+                    return v.starts_with("V15") && v.find("from before the turns") != std::string::npos;
+                });
+            };
+            const auto before = [&](t3::Function& f) { return f.insts[count].operands[0]; };
+            const auto after = [&](t3::Function&) { return count; };
+            const auto added_to = [](std::uint32_t value) {
+                return [value](t3::Function& f) {
+                    auto add = f.insts[value];
+                    add.op = t3::Op::CounterAdd;
+                    std::ranges::fill(add.operands, t3::none);
+                    add.operands[0] = value;
+                    add.imm = 3;
+                    f.insts.push_back(add);
+                    return static_cast<std::uint32_t>(f.insts.size() - 1);
+                };
+            };
+            check(!stale(false, after), "a check of the same arrival after the turns is accepted");
+            check(!stale(true, after), "a check of the next call with the count after the turns is accepted");
+            check(!stale(true, added_to(count)), "a check of the next call with more steps is accepted");
+            check(stale(false, before), "V15 rejects a check of the arrival before the turns");
+            check(stale(false, added_to(count)), "V15 rejects another count for the call of the loop");
+            check(stale(true, before), "V15 rejects a check of the next call with the count from before the turns");
+            check(stale(true, added_to(ir->insts[count].operands[0])), "V15 rejects a check of the next call that leaves the turns out");
+            // Two ways behind the run, one of them with the old count.
+            check(stale(true, [&](t3::Function& f) {
+                      auto join = f.insts[count];
+                      join.op = t3::Op::Phi;
+                      std::ranges::fill(join.operands, t3::none);
+                      join.extra = static_cast<std::uint32_t>(f.extras.size());
+                      join.count = 2;
+                      f.extras.insert(f.extras.end(), {count, f.insts[count].operands[0]});
+                      f.insts.push_back(join);
+                      return static_cast<std::uint32_t>(f.insts.size() - 1);
+                  }),
+                  "V15 rejects a count joined with the one from before the turns");
+            ++examined;
+        }
+    }
+    check(examined > 0, "a copy loop of an inlined call was examined");
+}
+
 // Two heaps, one allocated by the heap's own operations and the executor's
 // count (what state() does), the other by the fast paths on its published
 // records, the same sequence each: the same words after every step, and at

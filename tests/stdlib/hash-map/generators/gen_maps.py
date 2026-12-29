@@ -34,6 +34,12 @@ def variant(name, key_type, header, factories, reflowed=()):
     s = s.replace('spread(hash_of(key))', 'spread(key.hash_code())')
     s = s.replace('hash_of(stored_keys[entry])', 'stored_keys[entry].hash_code()')
     s = s.replace('same(key, stored_keys[entry])', 'key == stored_keys[entry]')
+    # These comparisons run no code of the program, so nothing can change the
+    # collection during a search: a match needs no second look at its slot, and
+    # the core need not discard an index that it replaces.
+    s = re.sub(r'( +)last equal = same\(key, stored_keys\[held\]\);\n +if \(equal\) \{\n(?: +//[^\n]*\n)* +return slots\[slot\] & 1073741823;\n',
+               r'\1if (key == stored_keys[held]) {\n\1    return held;\n', s)
+    s = re.sub(r'\bcore\.(reset|reindex|rebuild)\(((?:[^()\n]*, )?)true\)', r'core.\1(\2false)', s)
     s = s.replace('export let Map = module (', 'export let ' + name + ' = module (')
     # header comment
     s = s[s.index('export let ' + name + ' = module ('):]

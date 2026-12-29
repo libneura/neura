@@ -1151,7 +1151,7 @@ struct RequestScript {
 
 struct ScriptedExchange final : nvm::ServerExchange {
     const RequestScript* script = nullptr;
-    bool views = true;  // of bodies and configuration values; peek_next() always does
+    bool views = true;  // of the request, bodies and configuration values; without, as a worker's
     std::size_t piece = 0, offset = 0;
     std::vector<std::string> sent;
     std::unique_ptr<nvm::ServerRequest> request;
@@ -1184,6 +1184,7 @@ struct ScriptedExchange final : nvm::ServerExchange {
     std::optional<nvm::ServerRequest> next() override { return script->request; }
     std::optional<nvm::ServerRequestView> peek_next() override {
         reuse();
+        if (!views) return std::nullopt;
         request = std::make_unique<nvm::ServerRequest>(script->request);
         return nvm::ServerRequestView(*request);
     }

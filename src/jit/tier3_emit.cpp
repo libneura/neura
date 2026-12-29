@@ -1393,6 +1393,32 @@ private:
         return loc ? gpr(*loc) : scratch;
     }
 
+    // Where a value that the loop does not change is, or none where it is not
+    // live at the head.
+    const mir::Location* loop_value(const CountedLoop& loop, std::uint32_t id) const {
+        for (const auto& [v, loc] : alloc_.blocks[loop.head].entry)
+            if (v == id) return &loc;
+        return nullptr;
+    }
+
+    Rm loop_operand(const CountedLoop& loop, std::uint32_t id) const {
+        const auto& at = *loop_value(loop, id);
+        return in_register(at) ? Rm(gpr(at)) : Rm(memory(at));
+    }
+
+    // Its low 32 bits.
+    void loop_low(Gpr to, const CountedLoop& loop, std::uint32_t id) {
+        const auto& at = *loop_value(loop, id);
+        if (in_register(at)) a_.mov(S32, to, gpr(at));
+        else a_.mov(S32, to, memory(at));
+    }
+
+    void loop_alu(Alu op, Size size, Gpr to, const CountedLoop& loop, std::uint32_t id) {
+        const auto& at = *loop_value(loop, id);
+        if (in_register(at)) a_.alu(op, size, to, gpr(at));
+        else a_.alu(op, size, to, memory(at));
+    }
+
     // The back edge of the loop goes to `scalar`, also where a branch takes
     // it without code of its own.
     void stay_scalar(const CountedLoop& loop, Label scalar) {
@@ -1401,21 +1427,41 @@ private:
         if (empty_[loop.back]) block_labels_[loop.back] = scalar;
     }
 
-    // One list a sum reads. Its element is `data[at]` with `at` computed from
-    // the index by `steps`, in 32 bits and without a check of its own.
+    // A value other than the index that every turn moves by the same amount:
+    // by the value `stride`, or by `change`.
+    struct SumWalk {
+        std::uint32_t value = t3::none, stride = t3::none;
+        std::int32_t change = 0;
+    };
+
+    // One list a sum reads. Its element is `data[at]` with `at` computed in 32
+    // bits by `steps` from the index, or from a value that every turn moves by
+    // the same amount. `at` is linear in the turns, and so is what each step
+    // gives: where the first turn and the last one pass a check, all do.
     struct SumStream {
+        enum class At : std::uint8_t { Add, Subtract, SubtractFrom, Multiply };
         struct AtStep {
-            bool multiply;
+            At op;
+            // The operand, or none for `constant`.
             std::uint32_t value;
+            std::int32_t constant;
         };
         std::uint32_t data = t3::none;
         unsigned scale = 0;
         // Whether the element, 32 bits, is taken as a signed 64-bit value.
         bool extended = false;
+        // The value the steps start from: the index, or a walk.
+        std::uint32_t from = t3::none;
+        SumWalk walk;
         std::vector<AtStep> steps;
-        // The value `at` changes by when the index changes by one, or none
-        // for one.
+        // Whether the loop checks the arithmetic or the subscript, or the group
+        // has to. The latter is compared with `length`, or with `length_constant`.
+        bool checked = false, bounded = false;
+        std::uint32_t length = t3::none;
+        std::uint64_t length_constant = 0;
+        // What a turn adds to `at`: the value `stride`, or `change`.
         std::uint32_t stride = t3::none;
+        std::int64_t change = 0;
         // Where the group keeps its place: the address of the element, or
         // `at` itself where the list is crossed by `stride`.
         Gpr base{0}, place{0};
@@ -1425,8 +1471,10 @@ private:
     // A sum over one list, or over the products of two:
     //     sum += a[...] * b[...]
     // for int32 and int64, with an optional mask on the sum. Each subscript
-    // is the index, or its product with a value that does not change in the
-    // loop, and any sum of that with such values. A group keeps the index, the sum and the
+    // is made of sums, differences and products of the index, or of a value
+    // that moves along with it, and values that do not change in the loop.
+    // What the loop checks about a subscript is checked once for all turns
+    // that are left, before the first group. A group keeps the index, the sum and the
     // counter until its last addition has succeeded: on overflow the scalar
     // loop repeats the group, and the same operation traps at the same step.
     // Every instruction of the loop has to be part of the sum.
@@ -1444,8 +1492,8 @@ private:
             }
             return nullptr;
         };
-        // A value that every turn finds as the first one did, in a register.
-        const auto constant_value = [&](std::uint32_t id) {
+        // A value that every turn finds as the first one did.
+        const auto unchanging = [&](std::uint32_t id) {
             for (unsigned j = 0; j < loop.size; ++j) {
                 for (const auto& d : loop.body[j]->defs) {
                     if (d.vreg.id == id) return false;
@@ -1454,41 +1502,73 @@ private:
             for (const auto& phi : head.phis) {
                 if (phi.def.id == id && phi.inputs[loop.edge].id != id) return false;
             }
-            return loop_register(loop, id) != scratch;
+            return loop_value(loop, id) != nullptr;
+        };
+        // The same in a register.
+        const auto constant_value = [&](std::uint32_t id) {
+            return unchanging(id) && loop_register(loop, id) != scratch;
         };
         const auto lift_of = [&](const mir::Inst* i) -> const t3::Inst* {
             if (!i || l_.steps[i->opcode].kind != Kind::Lift) return nullptr;
             const auto& in = f_.insts[l_.steps[i->opcode].inst];
             const auto& s = l_.steps[i->opcode];
-            const bool fits = s.a_width <= in.lifted.width && (s.b_constant || s.b_width <= in.lifted.width);
+            const bool fits = s.a_width <= in.lifted.width && (i->uses.size() < 2 || s.b_width <= in.lifted.width);
             return in.lifted.format == lift::FloatType::None && fits ? &in : nullptr;
         };
-        const auto wraps = [](const t3::Inst& in) { return !(in.flags & t3::Checked); };
+        const auto is_checked = [](const t3::Inst& in) { return (in.flags & t3::Checked) != 0; };
+        const auto constant_of = [this](const mir::Inst& i) -> std::optional<std::int32_t> {
+            const auto& s = l_.steps[i.opcode];
+            if (i.uses.size() != 1 || !s.b_constant || s.b_value > 0xffffffff) return std::nullopt;
+            return static_cast<std::int32_t>(static_cast<std::uint32_t>(s.b_value));
+        };
 
-        // The index and the sum are the two values a turn changes.
+        // The index, the sum and what moves along with the index are the values
+        // a turn changes.
         auto index = t3::none, sum = t3::none, next_sum = t3::none;
-        std::uint32_t turn = 0;
+        std::int32_t turn = 0;
+        std::vector<SumWalk> walks;
         for (const auto& phi : head.phis) {
-            const auto from = phi.inputs[loop.edge].id;
-            if (from == phi.def.id) continue;
+            const auto from = phi.inputs[loop.edge].id, id = phi.def.id;
+            if (from == id) continue;
+            if (phi.def.cls != mir::RegClass::Gpr) return;
+            const auto before = seen;
             const auto* step = definition(from);
             const auto* in = lift_of(step);
-            const auto& s = step ? l_.steps[step->opcode] : l_.steps.front();
-            if (in && index == t3::none && in->lifted.width == 32 && wraps(*in) && s.b_constant &&
-                (in->lifted.op == Opcode::Add || in->lifted.op == Opcode::AddWrapping) && step->uses.size() == 1 &&
-                step->uses[0].vreg.id == phi.def.id && s.b_value >= 1 && s.b_value <= 64 &&
-                (loop.tested == phi.def.id || loop.tested == from)) {
-                index = phi.def.id;
-                turn = static_cast<std::uint32_t>(s.b_value);
-            } else if (sum == t3::none && phi.def.cls == mir::RegClass::Gpr) {
-                sum = phi.def.id;
-                next_sum = from;
-            } else {
-                return;
+            if (in && in->lifted.width == 32 && in->lifted.is_signed &&
+                (in->lifted.op == Opcode::Add || in->lifted.op == Opcode::AddWrapping ||
+                 (in->lifted.op == Opcode::Subtract && step->uses.size() == 1))) {
+                auto by = constant_of(*step);
+                if (by && in->lifted.op == Opcode::Subtract) {
+                    if (*by < 0) return;
+                    by = -*by;
+                }
+                if (by && step->uses[0].vreg.id == id) {
+                    if (index == t3::none && *by >= 1 && *by <= 64 && (loop.tested == id || loop.tested == from)) {
+                        index = id;
+                        turn = *by;
+                        continue;
+                    }
+                    if (*by >= -4096 && *by <= 4096) {
+                        walks.push_back({id, t3::none, *by});
+                        continue;
+                    }
+                }
+                if (step->uses.size() == 2) {
+                    const auto a = step->uses[0].vreg.id, b = step->uses[1].vreg.id;
+                    if ((a == id && unchanging(b)) || (b == id && unchanging(a))) {
+                        walks.push_back({id, a == id ? b : a, 0});
+                        continue;
+                    }
+                }
             }
+            seen = before;
+            if (sum != t3::none) return;
+            sum = id;
+            next_sum = from;
         }
         if (index == t3::none || sum == t3::none ||
-            (loop.fixed_limit ? loop.fixed_limit <= static_cast<std::int32_t>(group_turns * turn) : !constant_value(loop.limit))) return;
+            (!walks.empty() && turn != 1) ||
+            (loop.fixed_limit ? loop.fixed_limit <= static_cast<std::int32_t>(group_turns) * turn : !unchanging(loop.limit))) return;
 
         // next = sum + term, perhaps masked.
         const auto* last = definition(next_sum);
@@ -1511,24 +1591,85 @@ private:
 
         // The subscript of a list, from its last step back to the index.
         const auto subscript = [&](std::uint32_t at, SumStream& stream) {
+            using At = SumStream::At;
+            // The checks of the 64-bit subscript come before the load.
+            for (unsigned j = 0; j < loop.size; ++j) {
+                const auto& i = *loop.body[j];
+                const auto& s = l_.steps[i.opcode];
+                if (s.kind != Kind::CheckIndex || i.uses[0].vreg.id != at || stream.bounded) continue;
+                if (s.b_constant && s.b_value <= 0x7fffffff) stream.length_constant = s.b_value;
+                else if (i.uses.size() == 2 && unchanging(i.uses[1].vreg.id)) stream.length = i.uses[1].vreg.id;
+                else return false;
+                stream.checked = stream.bounded = true;
+                seen |= 1U << j;
+            }
+            if (const auto* op = lift_of(definition(at)); op && op->lifted.op == Opcode::Index) {
+                if (op->lifted.width != 32 || !op->lifted.is_signed) return false;
+                at = definition(at)->uses[0].vreg.id;
+            }
+            const auto walk = [&] { return std::ranges::find(walks, at, &SumWalk::value); };
             std::vector<SumStream::AtStep> steps;
-            while (at != index) {
+            while (at != index && walk() == walks.end()) {
                 const auto* i = definition(at);
                 const auto* op = lift_of(i);
-                if (!op || op->lifted.width != 32 || !wraps(*op) || steps.size() == 6) return false;
-                const bool multiply = op->lifted.op == Opcode::Multiply;
-                if ((!multiply && op->lifted.op != Opcode::Add && op->lifted.op != Opcode::AddWrapping) || i->uses.size() != 2) return false;
+                if (!op || op->lifted.width != 32 || !op->lifted.is_signed || steps.size() == 6) return false;
+                At kind;
+                switch (op->lifted.op) {
+                case Opcode::Add:
+                case Opcode::AddWrapping: kind = At::Add; break;
+                case Opcode::Subtract:
+                case Opcode::SubtractWrapping: kind = At::Subtract; break;
+                case Opcode::Multiply: kind = At::Multiply; break;
+                default: return false;
+                }
+                stream.checked |= is_checked(*op) || kind == At::Subtract || i->uses.size() == 1;
+                if (const auto c = constant_of(*i)) {
+                    steps.push_back({kind, t3::none, *c});
+                    at = i->uses[0].vreg.id;
+                    continue;
+                }
+                if (i->uses.size() != 2) return false;
                 const auto a = i->uses[0].vreg.id, b = i->uses[1].vreg.id;
-                if (constant_value(b) == constant_value(a)) return false;
-                steps.push_back({multiply, constant_value(b) ? b : a});
-                at = constant_value(b) ? a : b;
+                // A constant to subtract from is loaded in every turn.
+                if (const auto* c = kind == At::Subtract ? definition(a) : nullptr; c && l_.steps[c->opcode].kind == Kind::Const) {
+                    steps.push_back({At::SubtractFrom, t3::none,
+                                     static_cast<std::int32_t>(static_cast<std::uint32_t>(l_.steps[c->opcode].imm))});
+                    at = b;
+                    continue;
+                }
+                if (unchanging(b) == unchanging(a)) return false;
+                if (unchanging(b)) {
+                    steps.push_back({kind, b, 0});
+                    at = a;
+                } else {
+                    steps.push_back({kind == At::Subtract ? At::SubtractFrom : kind, a, 0});
+                    at = b;
+                }
             }
             std::ranges::reverse(steps);
             stream.steps = std::move(steps);
+            stream.from = at;
+            stream.own_place = !stream.steps.empty() || at != index;
+            stream.change = turn;
+            if (at != index) {
+                stream.checked = true;
+                stream.walk = *walk();
+                stream.stride = stream.walk.stride;
+                stream.change = stream.walk.change;
+            }
             for (const auto& step : stream.steps) {
-                if (!step.multiply) continue;
-                if (stream.stride != t3::none || turn != 1) return false;
-                stream.stride = step.value;
+                if (step.op == At::SubtractFrom) {
+                    stream.change = -stream.change;
+                } else if (step.op == At::Multiply && step.value == t3::none) {
+                    stream.change *= step.constant;
+                } else if (step.op == At::Multiply) {
+                    if (stream.stride != t3::none || stream.change != 1) return false;
+                    stream.stride = step.value;
+                    continue;
+                } else {
+                    continue;
+                }
+                if (stream.stride != t3::none || stream.change < -4096 || stream.change > 4096) return false;
             }
             return true;
         };
@@ -1590,26 +1731,37 @@ private:
         // is computed for something else.
         if (seen != (std::uint32_t{1} << loop.size) - 1) return;
 
-        const auto i = loop_register(loop, index), total = loop_register(loop, sum);
-        const auto n = loop.fixed_limit ? scratch : loop_register(loop, loop.limit);
-        if (i == scratch || (n == scratch && !loop.fixed_limit) || total == scratch) return;
+        const auto i = loop_register(loop, index);
+        const auto* total = loop_value(loop, sum);
+        if (i == scratch || !total) return;
         // The sum, the second element where it has to be extended first, and a
         // place for each list the index alone does not lead through.
         const bool second = count == 2 && lists[1].extended;
         const auto places = std::ranges::count_if(lists.begin(), lists.begin() + count, [](const auto& s) {
-            return !s.steps.empty();
+            return s.own_place;
         });
         const auto wanted = 1U + second + static_cast<std::size_t>(places);
         // Registers that hold nothing at the loop's head. Where they are too
-        // few, a value the group does not read waits in an XMM register.
-        std::vector<std::uint32_t> read{index, loop.limit, sum, factor};
+        // few, a value the turns do not read waits in an XMM register: first
+        // one the group does not read at all, then one it needs only before
+        // its turns, for the subscripts.
+        std::vector<std::uint32_t> read{index, loop.limit, sum, factor}, before_turns;
         for (unsigned k = 0; k < count; ++k) {
             read.push_back(lists[k].data);
-            for (const auto& step : lists[k].steps) read.push_back(step.value);
+            read.push_back(lists[k].stride);
+            before_turns.push_back(lists[k].length);
+            for (const auto& step : lists[k].steps) before_turns.push_back(step.value);
+        }
+        for (const auto& walk : walks) {
+            // Its own overflow is seen where it is the subscript of a list.
+            if (loop_register(loop, walk.value) == scratch ||
+                std::ranges::find(lists, walk.value, &SumStream::from) == lists.end()) return;
+            read.push_back(walk.value);
+            read.push_back(walk.stride);
         }
         const auto& machine = l_.function;
         auto free_xmm = machine.allocatable_xmm;
-        auto free_gpr = machine.allocatable_gpr, unused = free_gpr;
+        auto free_gpr = machine.allocatable_gpr, unused = free_gpr, early = std::uint64_t{0};
         for (const auto& [id, at] : alloc_.blocks[loop.head].entry) {
             if (!in_register(at)) continue;
             const auto bit = std::uint64_t{1} << at.index;
@@ -1619,12 +1771,13 @@ private:
             }
             free_gpr &= ~bit;
             if (std::ranges::find(read, id) != read.end()) unused &= ~bit;
+            else if (std::ranges::find(before_turns, id) != before_turns.end()) early |= bit;
         }
         std::vector<Gpr> spare, lent;
         std::vector<std::pair<Gpr, Xmm>> waiting;
         for (std::uint8_t r = 0; r < 16; ++r) {
             if (free_gpr >> r & 1) spare.push_back(Gpr{r});
-            else if (unused >> r & 1) lent.push_back(Gpr{r});
+            else if (unused >> r & 1) lent.insert(early >> r & 1 ? lent.begin() : lent.end(), Gpr{r});
         }
         while (spare.size() < wanted && !lent.empty() && free_xmm != 0) {
             const Xmm x{static_cast<std::uint8_t>(std::countr_zero(free_xmm))};
@@ -1643,28 +1796,29 @@ private:
         const auto other = second ? take() : scratch;
         for (unsigned k = 0; k < count; ++k) {
             lists[k].base = loop_register(loop, lists[k].data);
-            lists[k].own_place = !lists[k].steps.empty();
             lists[k].place = lists[k].own_place ? take() : i;
         }
         // Mostly known, and then one comparison tells whether the loop is long
         // enough for a group.
         const auto start = loop.fixed_limit ? std::nullopt : loop_start(loop, index);
         if (std::getenv("NEURA_TIER_DUMP"))
-            std::fprintf(stderr, "strided reduction f%u head %u step %u%s\n", f_.function, loop.head, loop.cost,
-                         start ? " from a constant" : "");
+            std::fprintf(stderr, "strided reduction f%u head %u step %u%s%s\n", f_.function, loop.head, loop.cost,
+                         std::ranges::any_of(lists, &SumStream::checked) ? " checked" : "", start ? " from a constant" : "");
 
         const auto grouped = a_.label(), scalar = a_.label();
         // Whether a group and one turn after it are left. The scalar loop's
         // back edge does not come here again.
-        const auto ahead = static_cast<std::int32_t>(group_turns * turn);
+        const auto ahead = static_cast<std::int32_t>(group_turns) * turn;
         const auto fixed = loop.fixed_limit;
-        const auto enough = [this, i, n, ahead, fixed] {
+        const auto enough = [this, i, ahead, fixed, loop] {
             a_.lea(S64, scratch, Mem::at(i, ahead));
             if (fixed) a_.alu(Alu::cmp, S64, scratch, Imm32{fixed});
-            else a_.alu(Alu::cmp, S64, scratch, n);
+            else loop_alu(Alu::cmp, S64, scratch, loop, loop.limit);
         };
         if (start) {
-            a_.alu(Alu::cmp, S64, n, Imm32{*start + ahead});
+            const auto& limit = *loop_value(loop, loop.limit);
+            if (in_register(limit)) a_.alu(Alu::cmp, S64, gpr(limit), Imm32{*start + ahead});
+            else a_.alu(Alu::cmp, S64, memory(limit), Imm32{*start + ahead});
             a_.jcc(Cond::a, grouped);
         } else {
             enough();
@@ -1673,6 +1827,16 @@ private:
         // The test is not part of the loop, so its head is aligned again.
         a_.align(16);
         a_.bind(scalar);
+        // An index that no turn of a group passes. The turn at an inclusive
+        // limit always stays with the scalar loop.
+        const auto last_index = [this, loop, fixed] {
+            if (fixed) {
+                a_.mov(S32, scratch, imm32(static_cast<std::uint32_t>(fixed - 1)));
+                return;
+            }
+            const auto n = loop_source(scratch, loop, loop.limit, {});
+            a_.lea(S64, scratch, Mem::at(n, -1));
+        };
         const auto factor_register = factor == t3::none ? scratch : loop_register(loop, factor);
         cold_.push_back([=, this, lists = std::move(lists)] {
             const auto size = width == 64 ? S64 : S32;
@@ -1680,29 +1844,34 @@ private:
             a_.bind(grouped);
             // A negative limit or index is a large one here.
             if (!fixed) {
-                a_.alu(Alu::cmp, S64, n, Imm32{0x7fffffff});
+                a_.alu(Alu::cmp, S64, loop_source(scratch, loop, loop.limit, {}), Imm32{0x7fffffff});
                 a_.jcc(Cond::a, scalar);
             }
             for (const auto& [r, x] : waiting) a_.movq(x, r);
             for (unsigned k = 0; k < count; ++k) {
                 const auto& stream = lists[k];
-                if (!stream.own_place) continue;
                 const auto at = stream.place;
-                a_.mov(S32, at, i);
-                for (const auto& step : stream.steps) {
-                    const auto r = loop_register(loop, step.value);
-                    if (step.multiply) a_.imul(S32, at, r);
-                    else a_.alu(Alu::add, S32, at, r);
+                if (stream.checked) {
+                    subscript_ends(loop, stream, i, held, waiting, last_index, leave);
+                    if (stream.stride != t3::none || !stream.own_place) continue;
+                } else if (!stream.own_place) {
+                    continue;
+                } else {
+                    a_.mov(S32, at, i);
+                    for (const auto& step : stream.steps) {
+                        const auto value = loop_source(scratch, loop, step.value, waiting);
+                        if (step.op == SumStream::At::Multiply) a_.imul(S32, at, value);
+                        else a_.alu(Alu::add, S32, at, value);
+                    }
+                    if (stream.stride != t3::none) continue;
+                    // The element's address goes on without the 32-bit wrap
+                    // of the subscript, so no turn before the limit may wrap.
+                    last_index();
+                    a_.alu(Alu::sub, S64, scratch, i);
+                    a_.alu(Alu::add, S64, scratch, at);
+                    a_.shift(Shift::shr, S64, scratch, Imm8{32});
+                    a_.jcc(Cond::ne, leave);
                 }
-                if (stream.stride != t3::none) continue;
-                // The element's address goes on without the 32-bit wrap of
-                // the subscript, so no turn before the limit may wrap.
-                if (fixed) a_.mov(S32, scratch, imm32(static_cast<std::uint32_t>(fixed - 1)));
-                else a_.lea(S64, scratch, Mem::at(n, -1));
-                a_.alu(Alu::sub, S64, scratch, i);
-                a_.alu(Alu::add, S64, scratch, at);
-                a_.shift(Shift::shr, S64, scratch, Imm8{32});
-                a_.jcc(Cond::ne, leave);
                 a_.lea(S64, at, Mem::at(stream.base, at, stream.scale, 0));
             }
             // The low bits of a sum are the same whether the others are cut
@@ -1717,11 +1886,12 @@ private:
             enough();
             a_.jcc(Cond::ae, leave);
             group_room(loop, leave);
-            a_.mov(size, held, total);
+            if (in_register(*total)) a_.mov(S64, held, gpr(*total));
+            else a_.mov(S64, held, memory(*total));
             for (unsigned t = 0; t < group_turns; ++t) {
                 const auto at = [&](const SumStream& stream) {
                     if (stream.stride != t3::none) return Mem::at(stream.base, stream.place, stream.scale, 0);
-                    const auto offset = static_cast<std::int32_t>(turn * t * stream.scale);
+                    const auto offset = static_cast<std::int32_t>(stream.change * t * stream.scale);
                     return stream.own_place ? Mem::at(stream.place, offset) : Mem::at(stream.base, i, stream.scale, offset);
                 };
                 const auto load = [&](Gpr r, const SumStream& stream) {
@@ -1748,17 +1918,27 @@ private:
                 if (addition_checked) a_.jcc(addition_signed ? Cond::o : Cond::b, leave);
                 if (mask && !low_bits) a_.alu(Alu::and_, size, held, imm32(*mask));
                 for (unsigned k = 0; k < count; ++k) {
-                    if (lists[k].stride != t3::none) a_.alu(Alu::add, S32, lists[k].place, loop_register(loop, lists[k].stride));
+                    if (lists[k].stride != t3::none) loop_alu(Alu::add, S32, lists[k].place, loop, lists[k].stride);
                 }
             }
             for (unsigned k = 0; k < count; ++k) {
                 if (lists[k].own_place && lists[k].stride == t3::none) {
-                    a_.alu(Alu::add, S64, lists[k].place, Imm32{ahead * static_cast<std::int32_t>(lists[k].scale)});
+                    a_.alu(Alu::add, S64, lists[k].place, Imm32{static_cast<std::int32_t>(lists[k].change * group_turns * lists[k].scale)});
                 }
             }
             if (low_bits) a_.alu(Alu::and_, size, held, imm32(*mask));
-            a_.mov(size, total, held);
+            if (in_register(*total)) a_.mov(S64, gpr(*total), held);
+            else a_.mov(S64, memory(*total), held);
             a_.alu(Alu::add, S32, i, imm32(static_cast<std::uint32_t>(ahead)));
+            for (const auto& walk : walks) {
+                const auto r = loop_register(loop, walk.value);
+                if (walk.stride == t3::none) {
+                    a_.alu(Alu::add, S32, r, Imm32{walk.change * static_cast<std::int32_t>(group_turns)});
+                } else {
+                    a_.imul(S32, scratch, loop_operand(loop, walk.stride), Imm32{static_cast<std::int32_t>(group_turns)});
+                    a_.alu(Alu::add, S32, r, scratch);
+                }
+            }
             a_.alu(Alu::add, S64, counter, imm32(group_turns * loop.cost));
             a_.jmp(again);
             if (waiting.empty()) return;
@@ -1767,6 +1947,97 @@ private:
             a_.jmp(scalar);
         });
         stay_scalar(loop, scalar);
+    }
+
+    using Waiting = std::vector<std::pair<Gpr, Xmm>>;
+
+    // The low 32 bits of a value the loop does not change, whose register may
+    // have been lent out.
+    void load_waiting(Gpr to, const CountedLoop& loop, std::uint32_t id, const Waiting& waiting) {
+        const auto& at = *loop_value(loop, id);
+        for (const auto& [r, x] : waiting) {
+            if (in_register(at) && at.index == r.n) {
+                a_.movd(to, x);
+                return;
+            }
+        }
+        loop_low(to, loop, id);
+    }
+
+    // A register with such a value in its low 32 bits: its own, or else `spare`.
+    Gpr loop_source(Gpr spare, const CountedLoop& loop, std::uint32_t id, const Waiting& waiting) {
+        const auto& at = *loop_value(loop, id);
+        if (in_register(at) && std::ranges::find(waiting, gpr(at).n, [](const auto& w) { return w.first.n; }) == waiting.end()) return gpr(at);
+        load_waiting(spare, loop, id, waiting);
+        return spare;
+    }
+
+    // Puts the subscript of the next turn in `stream.place`, as a 64-bit
+    // number, and goes to `fail` unless that turn and the last one stay within
+    // 32 bits in every step and within the list. Changes `spare` and the
+    // scratch register.
+    template <class LastIndex>
+    void subscript_ends(const CountedLoop& loop, const SumStream& stream, Gpr index, Gpr spare, const Waiting& waiting,
+                        LastIndex last_index, Label fail) {
+        const auto first = stream.place, last = scratch;
+        const auto operand = [&](std::uint32_t id) {
+            a_.movsxd(spare, Rm(loop_source(spare, loop, id, waiting)));
+        };
+        const auto fits = [&](Gpr r) {
+            a_.movsxd(spare, Rm(r));
+            a_.alu(Alu::cmp, S64, spare, r);
+            a_.jcc(Cond::ne, fail);
+        };
+        last_index();
+        if (stream.own_place) a_.movsxd(first, Rm(loop_register(loop, stream.from)));
+        if (stream.walk.value != t3::none) {
+            // As many turns as the index has left. One moves it by one.
+            a_.movsxd(spare, Rm(index));
+            a_.alu(Alu::sub, S64, last, spare);
+            if (stream.walk.stride != t3::none) {
+                operand(stream.walk.stride);
+                a_.imul(S64, last, spare);
+            } else {
+                a_.imul(S64, last, last, Imm32{stream.walk.change});
+            }
+            a_.alu(Alu::add, S64, last, first);
+            fits(last);
+        }
+        for (const auto& step : stream.steps) {
+            if (step.value != t3::none) operand(step.value);
+            for (const auto r : {first, last}) {
+                switch (step.op) {
+                case SumStream::At::Add:
+                    if (step.value == t3::none) a_.alu(Alu::add, S64, r, Imm32{step.constant});
+                    else a_.alu(Alu::add, S64, r, spare);
+                    break;
+                case SumStream::At::Subtract:
+                    if (step.value == t3::none) a_.alu(Alu::sub, S64, r, Imm32{step.constant});
+                    else a_.alu(Alu::sub, S64, r, spare);
+                    break;
+                case SumStream::At::SubtractFrom:
+                    a_.neg(S64, r);
+                    if (step.value == t3::none) a_.alu(Alu::add, S64, r, Imm32{step.constant});
+                    else a_.alu(Alu::add, S64, r, spare);
+                    break;
+                case SumStream::At::Multiply:
+                    if (step.value == t3::none) a_.imul(S64, r, r, Imm32{step.constant});
+                    else a_.imul(S64, r, spare);
+                    break;
+                }
+            }
+            fits(first);
+            fits(last);
+        }
+        if (!stream.bounded) return;
+        // The index itself, below zero, is a large 64-bit number here, and
+        // below the last one.
+        if (stream.length != t3::none) load_waiting(spare, loop, stream.length, waiting);
+        for (const auto r : {first, last}) {
+            if (stream.length != t3::none) a_.alu(Alu::cmp, S64, r, spare);
+            else a_.alu(Alu::cmp, S64, r, imm32(stream.length_constant));
+            a_.jcc(Cond::ae, fail);
+        }
     }
 
     static constexpr unsigned group_turns = 8;

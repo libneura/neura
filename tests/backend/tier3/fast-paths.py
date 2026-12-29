@@ -1,13 +1,14 @@
 """Compare the native shortcuts with the original image at Tier 0.
 
-Usage: fast-paths.py <neura> [--byte-loops | --sums | --allocations | --constructions | --regions]
-                     [--check-paths]
+Usage: fast-paths.py <neura> [--byte-loops | --sums | --overflowing-sums | --allocations | --constructions |
+                              --regions] [--check-paths]
 
 --byte-loops compares the loops that native code takes several elements of at a
-time, --sums the sums it groups, --allocations the objects and lists that it
-allocates and grows under each collector, --constructions the recursions that
-build objects, and --regions its storage regions; without one of them, the
-script compares every other shortcut.
+time, --sums the sums it groups, --overflowing-sums those that overflow or that
+a mask keeps from it, --allocations the objects and lists that it allocates and
+grows under each collector, --constructions the recursions that build objects,
+and --regions its storage regions; without one of them, the script compares
+every other shortcut.
 """
 
 import os
@@ -21,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
-PARTS = ("--byte-loops", "--sums", "--allocations", "--constructions", "--regions")
+PARTS = ("--byte-loops", "--sums", "--overflowing-sums", "--allocations", "--constructions", "--regions")
 PART = next((part for part in PARTS if part in sys.argv), None)
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
@@ -67,8 +68,6 @@ with tempfile.TemporaryDirectory() as directory:
         return image
 
     if PART == "--sums":
-        # Sums that have native code before a number overflows. Each position
-        # is another turn of a group, for the product and for the addition.
         image = build("grouped-sums")
         scalar = ("pairs", "indexed", "chained", "divided", "both", "escaping")
         for kind in ("products", "swapped", "rows", "column", "scaled", "factor", "masked", "gapped", "narrow",
@@ -89,6 +88,12 @@ with tempfile.TemporaryDirectory() as directory:
             # Consecutive budgets end in every turn of a group.
             for limit in range(steps * 3 // 4, steps * 3 // 4 + 90, 9):
                 compare(image, [kind, "25", "-1", "0"], ["--max-steps", str(limit)], trap=b"step limit")
+        sys.exit()
+
+    if PART == "--overflowing-sums":
+        # Sums that have native code before a number overflows. Each position
+        # is another turn of a group, for the product and for the addition.
+        image = build("grouped-sums")
         most = 2 ** 63 - 1
         for kind, numbers in (("products", (most, 2 ** 62 - 1)), ("scaled", (most, 2 ** 61)), ("factor", (most, most // 5)),
                               ("column", (most,)), ("narrow", (2 ** 31 - 1, 2 ** 28 - 1)), ("masked", (most,)),

@@ -1819,8 +1819,9 @@ NEURA_TEST(tier3, the_verifier_refuses_a_state_without_a_slot_read_after_a_reque
             const auto resolved = bench.native.program(function, std::uint64_t{1} << 40);
             if (!resolved.region) continue;
             const auto* code = bench.native.native_code(*resolved.region, t3::Variant::SparseFrames);
-            if (!code || !code->function_entry) continue;
-            const auto& ir = code->function_entry->ir;
+            const auto* start = start_graph(image, code);
+            if (!start) continue;
+            const auto& ir = start->ir;
             const auto violations = t3::verify(image, ir);
             check(violations.empty(), violations.empty() ? "" : violations.front());
             std::vector<bool> seen(ir.states.size());

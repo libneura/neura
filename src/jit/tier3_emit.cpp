@@ -8280,6 +8280,15 @@ Generated generate(const nvm::tier3::Function& function, bool verify) {
     }
 }
 
+Generated generate_trampoline() {
+    Generated result;
+    Assembler assembler;
+    const auto stub = trampoline(assembler);
+    result.code.bytes = assembler.finish();
+    result.code.trampoline = static_cast<std::uint32_t>(assembler.offset(stub));
+    return result;
+}
+
 Generated generate_entry(const nvm::tier3::Function& function, std::uint32_t entry, bool verify) {
     return generate_units(function, {{entry}}, false, verify);
 }

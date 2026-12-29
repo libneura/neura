@@ -337,6 +337,7 @@ records-codecs
 records-equivalence
 reflect-boundary
 reflect-json-bridge-check
+reflect-many-defaults
 server-cross-features
 server-decoder-fuzz-http1
 server-decoder-fuzz-worker-messages

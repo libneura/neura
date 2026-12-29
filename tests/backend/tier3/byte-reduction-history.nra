@@ -1,0 +1,20 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let History = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last text = args[0];
+        let code: int64 = 51;
+        let previous: int64 = 0;
+        let older: int64 = 0;
+        for (let i = 0; i < text.byte_length; i = i + 1) {
+            older = previous;
+            last byte = text.byte_at(i) as int64;
+            previous = byte;
+            code = (code * 37 + byte) & 65535;
+        }
+        // The turn before the last is read only after the loop.
+        console.println("{} {} {}", code, previous, older);
+        return program.ExitCode.Ok;
+    };
+);

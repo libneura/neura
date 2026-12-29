@@ -1302,6 +1302,9 @@ struct Context {
     // dispatcher's own allowance, without a request's next clock read), or 0
     // where only the dispatcher renews it.
     std::uint64_t allowance_limit = 0;
+    // The steps that the turns of a TextRun need from C, where they do not fit
+    // the room: for renew_room, which takes them. 0 at any other Budget.
+    std::uint64_t run_steps = 0;
     bool float_default = true;
     // The program running (the innermost activation's), for statistics.
     const tier2::Region* region = nullptr;
@@ -1385,7 +1388,8 @@ struct Context {
         // At a Budget that does not fit the room, with C and K in the
         // context: 1 when a request's clock was read there and the room
         // renewed, 0 when the Budget has to deoptimize, as it always does
-        // unless the executor says otherwise. It touches no frame.
+        // unless the executor says otherwise. It touches no frame. With
+        // `run_steps`, 1 only when the room then holds them.
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
         // Stops the process with a report that the peak is below `most_cells`.
         void (*check_peak)(Context*);
@@ -1597,6 +1601,7 @@ inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
 inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
+inline constexpr std::int32_t run_steps = static_cast<std::int32_t>(offsetof(Context, run_steps));
 inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
@@ -1639,7 +1644,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
-// The same inside an append run, whose steps take a fraction of a block's time.
+// The same inside an append run or the turns of a TextRun, whose steps take a
+// fraction of a block's time.
 inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {

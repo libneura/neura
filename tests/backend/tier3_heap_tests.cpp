@@ -1563,7 +1563,8 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         check(cache.statistics().jit_failures.empty(), mode + ": every program has machine code");
         if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
         auto runs = append_runs(image, cache);
-        for (const auto* name : {"two", "pair16", "pair32", "pair64", "turns", "scrambled", "shared_byte"}) {
+        for (const auto* name : {"two", "pair16", "pair32", "pair64", "turns", "scrambled", "two_words", "two_words_le",
+                                 "shared_byte"}) {
             check(runs[name].runs > 0, std::string(name) + " appends in a run");
             check(runs[name].packed == 0, std::string(name) + " keeps separate stores");
         }

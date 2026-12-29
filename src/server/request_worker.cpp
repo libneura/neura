@@ -436,6 +436,13 @@ std::unique_ptr<PreparedHost> prepare_host(const WorkerOptions& options, const n
     }
 }
 
+nvm::TierOptions worker_tier_options() {
+    nvm::TierOptions options;
+    options.record_statistics = false;
+    options.native_code_bytes = std::uint64_t{16} << 20;
+    return options;
+}
+
 int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
                      nvm::TierCache* initial_tiers, PreparedHost* initial_host) {
     const auto& image_digest = prepared.digest;
@@ -515,9 +522,9 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         });
         std::optional<nvm::TierCache> tiers;
         if (initial_tiers && options.reuse) {
-            nvm::TierOptions tier_opts;
-            tier_opts.record_statistics = false;
-            tiers.emplace(*initial_tiers, tier_opts);
+            tiers.emplace(*initial_tiers, worker_tier_options());
+        } else if (!initial_tiers && options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
+            tiers.emplace(image, worker_tier_options());
         }
         if (cached) {
             auto& host = cached->host;

@@ -145,6 +145,10 @@ struct TierOptions {
     // hold while they wait for their machine code (tier3::WaitingGraphs):
     // about 256 bytes each.
     std::uint64_t waiting_graph_instructions = std::uint64_t{1} << 15;
+    // The most memory the machine code of a cache may map: its native
+    // programs with the code of all their entries, and its regions. Once some
+    // code does not fit, no more is made; what has none runs in the tiers below.
+    std::uint64_t native_code_bytes = std::uint64_t{64} << 20;
     // Whether tier 3's passes (tier3_passes.cpp) run on a built program;
     // NEURA_TIER3_PASSES=0 turns them off whatever this says. A test turns
     // them off to compare a run with and without.
@@ -399,6 +403,10 @@ public:
     const std::vector<std::size_t>& ref_const_indices() const { return ref_const_indices_; }
     const std::vector<std::size_t>& ref_global_indices() const { return ref_global_indices_; }
     const TierOptions& options() const { return options_; }
+#ifndef NEURA_WASM_RUNTIME
+    // What the machine code of the cache maps.
+    const jit::CodeRoom& code_room() const { return *code_room_; }
+#endif
     bool hinted(std::uint32_t function, std::uint32_t block) const;
     // Executions of a block with neurons before it is first lifted.
     std::uint64_t threshold(std::uint32_t function, std::uint32_t block) const;
@@ -846,6 +854,7 @@ private:
     void make_dispatch_records(const tier2::Region& program);
     // Shared with the programs, which hold it as long as a graph waits.
     std::shared_ptr<tier3::WaitingGraphs> waiting_graphs_;
+    std::shared_ptr<jit::CodeRoom> code_room_ = std::make_shared<jit::CodeRoom>(options_.native_code_bytes);
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

@@ -1019,14 +1019,18 @@
             return finish(h, cells);
         }
         case tier3::FastOpKind::ConcatText: {
-            if (count < 2 || count > 16) return 0;
-            std::string_view parts[16];
+            if (count < 2 || count > tier3::max_fast_concat) return 0;
+            // Not initialized: most joins that come here have few pieces.
+            const char* data[tier3::max_fast_concat];
+            std::size_t sizes[tier3::max_fast_concat];
             std::uint64_t total = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
                 const auto ref = self.heap_.find(arguments[i]);
                 if (!ref || self.heap_.kind(ref) != EntryKind::Text) return 0;
-                parts[i] = self.heap_.text(ref);
-                total += parts[i].size();
+                const auto part = self.heap_.text(ref);
+                data[i] = part.data();
+                sizes[i] = part.size();
+                total += part.size();
                 if (total > max_text_bytes) return 0;
             }
             const auto len = static_cast<std::size_t>(total);
@@ -1037,9 +1041,9 @@
             if (h == 0) return 0;
             std::size_t at = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
-                if (!parts[i].empty()) {
-                    std::memcpy(out + at, parts[i].data(), parts[i].size());
-                    at += parts[i].size();
+                if (sizes[i] != 0) {
+                    std::memcpy(out + at, data[i], sizes[i]);
+                    at += sizes[i];
                 }
             }
             return finish(h, cells);

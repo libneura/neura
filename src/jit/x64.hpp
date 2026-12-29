@@ -229,6 +229,11 @@ public:
 
     void pcmpeqb(Xmm to, const XmmRm& from);
     void pmovmskb(Gpr to, Xmm from);
+    // Products of the unsigned bytes of `to` and the signed ones of `from`,
+    // each two added to a signed word, saturating (SSSE3); products of words,
+    // each two added to a doubleword.
+    void pmaddubsw(Xmm to, const XmmRm& from);
+    void pmaddwd(Xmm to, const XmmRm& from);
 
     // Floats. movq and movd move between a general and an XMM register.
     void movq(Xmm to, Gpr from);

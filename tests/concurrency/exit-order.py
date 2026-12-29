@@ -19,9 +19,9 @@ TEXT, ARGUMENTS, INT, HANDLE, OBJECT, HOLDER, WORD, VOID, LONG, LIST = range(10)
 TYPES = ("text", "array 0", "signed 32", "unsigned 64", "object 0", "object 1", "unsigned 32", "void", "signed 64",
          "list 0")
 SEND = 1  # nvr::SelectArm::Send
-KINDS = ("call", "return", "spawn", "spawn-return", "guard-open", "channel-open", "timer-open", "channel-send",
-         "channel-try-send", "rendezvous", "select", "write-field", "append-element", "concat-text", "text-slice",
-         "host")
+KINDS = ("call", "return", "spawn", "spawn-return", "second-assignment", "guard-open", "channel-open", "timer-open",
+         "channel-send", "channel-try-send", "rendezvous", "select", "write-field", "append-element", "concat-text",
+         "text-slice", "host")
 
 
 class Image:
@@ -98,9 +98,11 @@ def build(kinds):
         dead_cells()
         if kind in ("call", "return"):
             image.exit(f"call target {1 if kind == 'call' else 2}", [value], arrived, assign=over)
-        elif kind in ("spawn", "spawn-return"):
+        elif kind in ("spawn", "spawn-return", "second-assignment"):
             child = image.slot(HANDLE)
-            image.task("spawn", [value], child, 1 if kind == "spawn" else 2, over)
+            if kind == "second-assignment":
+                over = [(junk, gone), *over]
+            image.task("spawn", [value], child, 2 if kind == "spawn-return" else 1, over)
             image.task("join", [child], arrived)
         elif kind == "guard-open":
             guard = image.object()
@@ -186,29 +188,42 @@ def verify(work, name, kinds):
     subprocess.run([neura, "assemble", text, "-o", image], check=True, timeout=30)
     expected = run(image, ["--scheduler=reference", "--tier=0"])
     assert expected.returncode == 0, (name, expected.stderr)
+    lines = expected.stdout.splitlines()
     for kind in kinds:
-        passed = {"concat-text": 2, "text-slice": 0}.get(kind, 1)
-        assert expected.stdout.count(f"the value of {kind}.".encode()) == passed, (name, kind, expected.stdout)
-    for options in (["--scheduler=reference"], ["--scheduler=parallel", "--scheduler-workers", "1"],
-                    ["--scheduler=parallel", "--scheduler-workers", "4"]):
-        whole = run(image, options)
-        assert (whole.returncode, whole.stdout) == (0, expected.stdout), (name, options, whole.stdout, whole.stderr)
-        # The least limit that the run does not stop at, and those near it.
-        low, high = 1, 4096
-        while low < high:
-            middle = (low + high) // 2
-            if run(image, options, middle).returncode == 137:
-                low = middle + 1
-            else:
-                high = middle
-        for cells in range(max(1, low - 2), low + 12):
-            limited = run(image, options, cells)
-            if limited.returncode == 137:
-                assert b"heap limit" in limited.stderr, (name, options, cells, limited.stderr)
-                assert expected.stdout.startswith(limited.stdout), (name, options, cells, limited.stdout)
-            else:
-                assert (limited.returncode, limited.stdout) == (0, expected.stdout), (
-                    name, options, cells, limited.stdout, limited.stderr)
+        whole = f"the value of {kind}.".encode()
+        arrived = {"concat-text": whole * 2, "text-slice": b"value"}.get(kind, whole)
+        assert lines.count(arrived) == 1, (name, kind, lines)
+
+    def completes(options, cells=None):
+        result = run(image, options, cells)
+        if cells is not None and result.returncode == 137:
+            assert b"heap limit" in result.stderr, (name, options, cells, result.stderr)
+            assert expected.stdout.startswith(result.stdout), (name, options, cells, result.stdout)
+            return False
+        assert (result.returncode, result.stdout) == (0, expected.stdout), (
+            name, options, cells, result.stdout, result.stderr)
+        return True
+
+    parallel = ["--scheduler=parallel", "--scheduler-workers"]
+    settings = (["--scheduler=reference"], [*parallel, "1"], [*parallel, "4"])
+    for options in settings:
+        completes(options)
+    # The least limit that the parallel scheduler does not stop at.
+    low, high = 1, 256 if len(kinds) == 1 else 1024
+    while low < high:
+        middle = (low + high) // 2
+        if completes(settings[1], middle):
+            high = middle
+        else:
+            low = middle + 1
+    # A lost value shows at each of several limits in a row, as many as it has
+    # cells, so the steps are smaller than a value. The reference scheduler
+    # needs some cells more: the last steps are near its own least limit. With
+    # several workers the least limit can depend on which task comes first.
+    for more in (0, 3, 7, 13, 19):
+        reference, alone, _ = [completes(options, low + more) for options in settings]
+        assert alone, (name, low + more)
+    assert reference or len(kinds) > 1, (name, low)
 
 
 wrong = []

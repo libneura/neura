@@ -1,13 +1,14 @@
 """Compare the native shortcuts with the original image at Tier 0.
 
-Usage: fast-paths.py <neura> [--byte-loops | --sums | --overflowing-sums | --allocations | --regions]
+Usage: fast-paths.py <neura> [--byte-loops | --sums | --overflowing-sums | --subscripts | --allocations | --regions]
                      [--check-paths]
 
 --byte-loops compares the loops that native code takes several elements of at a
 time, --sums the sums it groups, --overflowing-sums those that overflow or that
-a mask keeps from it, --allocations the objects and lists that it allocates and
-grows under each collector, and --regions its storage regions; without one of
-them, the script compares every other shortcut.
+a mask keeps from it, --subscripts those whose subscripts it has to check first,
+--allocations the objects and lists that it allocates and grows under each
+collector, and --regions its storage regions; without one of them, the script
+compares every other shortcut.
 """
 
 import os
@@ -21,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
-PARTS = ("--byte-loops", "--sums", "--overflowing-sums", "--allocations", "--regions")
+PARTS = ("--byte-loops", "--sums", "--overflowing-sums", "--subscripts", "--allocations", "--regions")
 PART = next((part for part in PARTS if part in sys.argv), None)
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
@@ -66,19 +67,61 @@ with tempfile.TemporaryDirectory() as directory:
                        check=True, env=ENV, timeout=TIMEOUT)
         return image
 
+    # The settings of a program that has native code only when that is made at once.
+    early = (((), {"NEURA_TIER3_AFTER": "1"}), (("--gc=auto",), {"NEURA_TIER3_AFTER": "1"}))
+
+    if PART == "--subscripts":
+        image = build("grouped-sums")
+        for kind in ("backwards", "inclusive", "doubled", "shifted", "descending", "detour", "rejoins", "climbs", "running",
+                     "stepping", "carried", "rising", "mirrored", "escaping"):
+            args = [kind, "21", "-1", "0"]
+            compare(image, args)
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
+                if (b"strided reduction" in dump) == (kind == "escaping"):
+                    raise AssertionError((kind, "strided reduction"))
+                if (b"from a constant" in dump) != (kind not in ("rising", "mirrored", "escaping")):
+                    raise AssertionError((kind, "the start of the index"))
+        # Subscripts that leave the list, or 32 bits, in the middle of a group,
+        # in the first turn or in the last one, and some that just fit.
+        for kind, starts, trap in (("shifted", (420,), None), ("shifted", (421, 430, -1), b"bounds"),
+                                   ("descending", (20, 440), None), ("descending", (10, 19, 441), b"bounds"),
+                                   ("doubled", (400,), None), ("doubled", (401, 419, -1), b"bounds"),
+                                   ("inclusive", (20,), None), ("inclusive", (21, 220), b"bounds"),
+                                   ("running", (0,), None), ("running", (1, 220), b"bounds"),
+                                   ("stepping", (60, 420), None), ("stepping", (33, 59, 421), b"bounds"),
+                                   ("mirrored", (0, 420), None), ("mirrored", (421, -1), b"bounds"),
+                                   ("detour", (2 ** 31 - 21,), None), ("detour", (2 ** 31 - 5, 2 ** 31 - 12, 2 ** 31 - 20), b"arithmetic"),
+                                   ("rejoins", (2 ** 31 - 20,), None), ("rejoins", (2 ** 31 - 19, 2 ** 31 - 12, 2 ** 31 - 1), b"arithmetic"),
+                                   ("climbs", (2 ** 31 - 442,), None), ("climbs", (2 ** 31 - 441, 2 ** 31 - 200, 2 ** 31 - 9), b"arithmetic"),
+                                   ("escaping", (2 ** 31 // 5, 2 ** 31 // 12), b"arithmetic")):
+            for start in starts:
+                compare(image, [kind, "21", "-2", str(start)], trap=trap)
+        # The groups take every turn but one. That one leaves the list, or the
+        # last turn of the last group does already.
+        for kind, fits, left, grouped in (("shifted", 600, 601, 602), ("doubled", 576, 578, 579), ("running", 0, 1, 26)):
+            compare(image, [kind, "25", "-2", str(fits)])
+            for start in (left, grouped):
+                compare(image, [kind, "25", "-2", str(start)], trap=b"bounds")
+        # Native code from the start holds other values in registers.
+        for kind, start, trap in (("crowded", 0, None), ("crowded", 22, b"bounds"), ("crowded", 220, b"bounds"),
+                                  ("packed", 0, None), ("packed", 1, b"bounds"), ("packed", 220, b"bounds"),
+                                  ("rising", 0, None), ("rising", 1, b"bounds"), ("rising", 220, b"bounds")):
+            compare(image, [kind, "21", "-2", str(start)], trap=trap, modes=(((), {}), *early))
+        sys.exit()
+
     if PART == "--sums":
         image = build("grouped-sums")
-        scalar = ("pairs", "indexed", "chained", "divided", "both", "escaping")
+        scalar = ("pairs", "indexed", "chained", "divided", "both")
         for kind in ("products", "swapped", "rows", "column", "scaled", "factor", "masked", "gapped", "narrow",
-                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", "tail", "backwards", "inclusive", "doubled",
-                     "shifted", "descending", "detour", "running", "stepping", "carried", "rising", "mirrored", *scalar):
+                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", "tail", *scalar):
             args = [kind, "41" if kind == "skips" else "21", "-1", "0"]
             steps = compare(image, args)
             if "--check-paths" in sys.argv:
                 dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
                 if (b"strided reduction" in dump) == (kind in scalar):
                     raise AssertionError((kind, "strided reduction"))
-                if (b"from a constant" in dump) != (kind not in (*scalar, "fixed", "tail", "rising", "mirrored")):
+                if (b"from a constant" in dump) != (kind not in (*scalar, "fixed", "tail")):
                     raise AssertionError((kind, "the start of the index"))
         for kind in ("products", "narrow_row"):
             # No turn, one or some are left after the last group.
@@ -103,25 +146,6 @@ with tempfile.TemporaryDirectory() as directory:
                     row = 0 if kind in ("fixed", "divided") else 20
                     at = position * 21 + 20 if kind == "column" else row * 21 + position
                     compare(image, [kind, "21", str(at), str(number)], trap=b"arithmetic")
-        # Subscripts that leave the list, or 32 bits, in the middle of a group,
-        # in the first turn or in the last one, and some that just fit.
-        for kind, starts, trap in (("shifted", (420,), None), ("shifted", (421, 430, -1), b"bounds"),
-                                   ("descending", (20, 440), None), ("descending", (10, 19, 441), b"bounds"),
-                                   ("doubled", (400,), None), ("doubled", (401, 419, -1), b"bounds"),
-                                   ("inclusive", (20,), None), ("inclusive", (21, 220), b"bounds"),
-                                   ("running", (0,), None), ("running", (1, 220), b"bounds"),
-                                   ("stepping", (60, 420), None), ("stepping", (33, 59, 421), b"bounds"),
-                                   ("mirrored", (0, 420), None), ("mirrored", (421, -1), b"bounds"),
-                                   ("detour", (2 ** 31 - 21,), None), ("detour", (2 ** 31 - 5, 2 ** 31 - 12, 2 ** 31 - 20), b"arithmetic"),
-                                   ("escaping", (2 ** 31 // 5, 2 ** 31 // 12), b"arithmetic")):
-            for start in starts:
-                compare(image, [kind, "21", "-2", str(start)], trap=trap)
-        # Native code from the start holds other values in registers.
-        early = (((), {"NEURA_TIER3_AFTER": "1"}), (("--gc=auto",), {"NEURA_TIER3_AFTER": "1"}))
-        for kind, start, trap in (("crowded", 0, None), ("crowded", 22, b"bounds"), ("crowded", 220, b"bounds"),
-                                  ("packed", 0, None), ("packed", 1, b"bounds"), ("packed", 220, b"bounds"),
-                                  ("rising", 0, None), ("rising", 1, b"bounds"), ("rising", 220, b"bounds")):
-            compare(image, [kind, "21", "-2", str(start)], trap=trap, modes=(((), {}), *early))
         # Large sums that the mask keeps small.
         for position in (6, 7, 15):
             compare(image, ["masked", "21", str(420 + position), str(2 ** 60 - 2 ** 21)])

@@ -10,6 +10,7 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "nvm/compile_observer.hpp"
 #include "nvm/driver.hpp"
 #include "nvm/fleet.hpp"
 #include "nvm/heap.hpp"
@@ -22,6 +23,7 @@
 #include <functional>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace neura::testing {
 namespace {
@@ -37,7 +39,7 @@ struct Events final : nvm::TaskObserver {
     }
 };
 
-nvm::TierOptions native_options(Tier3 mode) {
+nvm::TierOptions native_options(Tier3 mode, std::uint32_t after = 1) {
     nvm::TierOptions options;
     options.hint_after = 1;
     options.search_after = 1;
@@ -45,7 +47,7 @@ nvm::TierOptions native_options(Tier3 mode) {
     options.region_after = 1;
     options.programs = nvm::TierOptions::Programs::On;
     options.tier3 = mode;
-    options.native_after = 1;
+    options.native_after = after;
     options.record_statistics = true;
     return options;
 }
@@ -101,8 +103,9 @@ struct Subject {
     const nvr::Image& image;
     std::vector<std::string> arguments;
     std::string label;
-    nvm::TierCache machine{image, native_options(Tier3::Native)};
-    nvm::TierCache interpreter{image, native_options(Tier3::Interp)};
+    std::uint32_t native_after = 1;
+    nvm::TierCache machine{image, native_options(Tier3::Native, native_after)};
+    nvm::TierCache interpreter{image, native_options(Tier3::Interp, native_after)};
 
     TaskRun compare(const std::string& what, const Adjust& adjust = {}) {
         const auto expected = run_tasks(image, nullptr, arguments, adjust);
@@ -128,6 +131,17 @@ struct Subject {
         check_equal(heap_ending(image, &interpreter, arguments, adjust), expected, label + ' ' + what + ", IR interpreter");
     }
 };
+
+// Whether a run has machine code that a dispatch, or a call left out, leaves.
+bool leaves_native_code(nvm::TierCache& cache) {
+    for (std::uint32_t function = 0; function < cache.image().functions.size(); ++function) {
+        const auto resolved = cache.program(function, 0);
+        const auto* code = resolved.region ? cache.native_code(*resolved.region, nvm::tier3::Variant::Tasks) : nullptr;
+        if (code && !code->ir.dispatch_tables.empty() &&
+            std::ranges::any_of(code->ir.states, [](const auto& state) { return state.outlined_call; })) return true;
+    }
+    return false;
+}
 
 const char* const modes[] = {"loops", "alone", "recursion", "heap", "spawns", "scopes", "guards", "channels", "cancel", "trap"};
 
@@ -807,6 +821,100 @@ NEURA_TEST(tier3_tasks, the_leaf_path_of_a_branching_recursion_runs_in_a_task) {
                 check(false, "a native program was refused " + std::to_string(count) + " times: " + reason);
             }
         }
+    }
+}
+
+// tier3_inline_tests.cpp, a_class_new_to_compiled_code_is_called_as_at_tier_0_at_
+// every_step_limit, for tasks: code that they share leaves at a new class in one
+// of them, or in both, wherever their turns end.
+NEURA_TEST(tier3_tasks, a_class_new_to_compiled_code_is_called_as_at_tier_0_in_a_task) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes-tasks.nra"});
+    for (const std::string kind : {"second", "failing", "building"}) {
+        for (const std::string other_turn : {"12", "7"}) {
+            // Built after the dispatch has seen its first class.
+            Subject subject{image, {kind, "12", "12", "12"}, "late-classes-tasks " + kind + ' ' + other_turn, 16};
+            for (int run = 0; run < 3; ++run) subject.compare("before");
+            const bool compiled = nvm::tier_ceiling() >= 2 && jit::native::supported() && !nvm::tier_check_enabled();
+            if (compiled) check(leaves_native_code(subject.machine), kind + ": its code leaves at a class it has not seen");
+            const auto before = subject.machine.statistics().native.exits;
+            subject.arguments = {kind, "12", "5", other_turn};
+            const auto whole = subject.compare("whole").captured.result;
+            check_equal(whole.completed, kind != "failing", kind + ": how the run ends");
+            if (compiled) {
+                check(subject.machine.statistics().native.exits > before, kind + ": the new class leaves native code");
+            }
+            for (std::uint64_t quantum = 1; quantum <= 40; ++quantum) {
+                subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+            }
+            for (const std::uint64_t quantum : {3ULL, 1'024ULL}) {
+                for (const auto steps : sample(1, whole.steps + 1, 1'500)) {
+                    subject.compare("with quantum " + std::to_string(quantum) + " and " + std::to_string(steps) + " steps",
+                                    [&](nvm::RunLimits& limits) {
+                                        limits.task_quantum = quantum;
+                                        limits.max_steps = steps;
+                                    });
+                }
+                for (const auto cells : sample(1, whole.peak_heap_cells + 2, 300)) {
+                    const auto limited = [&](nvm::RunLimits& limits) {
+                        limits.task_quantum = quantum;
+                        limits.max_heap_cells = cells;
+                    };
+                    const auto name = "with quantum " + std::to_string(quantum) + " and " + std::to_string(cells) + " heap cells";
+                    subject.compare(name, limited);
+                    subject.compare_heap(name, limited);
+                }
+            }
+        }
+    }
+}
+
+// Code left often at a new class is built again once, while the other task is
+// inside the old code, or another thread runs it.
+NEURA_TEST(tier3_tasks, tasks_and_threads_go_on_when_code_left_at_a_new_class_is_replaced) {
+    if (nvm::tier_ceiling() < 2 || !jit::native::supported() || nvm::tier_check_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes-tasks.nra"});
+    struct Builds final : nvm::CompileObserver {
+        std::atomic<int> replaced = 0;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.kind == std::string_view{"call_exit_rebuild"}) ++replaced;
+        }
+    };
+    const std::vector<std::string> one_class{"second", "300", "300", "300"};
+    for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 5ULL, 7ULL, 16ULL, 61ULL, 1'024ULL, ~0ULL}) {
+        for (const std::string other_turn : {"100", "101", "140"}) {
+            Builds builds;
+            Subject subject{image, one_class, "late-classes-tasks " + other_turn, 16};
+            subject.compare("before", quantum_of(quantum));
+            subject.machine.observe_compilation(&builds);
+            subject.arguments = {"building", "300", "100", other_turn};
+            for (int run = 0; run < 3; ++run) subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+            // Shorter turns end before they come to the call.
+            if (quantum < 5) continue;
+            check_equal(builds.replaced.load(), 1, "the code is replaced once with quantum " + std::to_string(quantum));
+        }
+    }
+    for (int round = 0; round < 20; ++round) {
+        Builds builds;
+        nvm::TierCache cache(image, native_options(Tier3::Native, 16));
+        for (int run = 0; run < 2; ++run) run_tasks(image, &cache, one_class, {});
+        cache.observe_compilation(&builds);
+        const std::vector<std::string> late{"second", "300", "100", "101"};
+        const auto expected = run_tasks(image, nullptr, late, quantum_of(7));
+        std::vector<TaskRun> runs(4);
+        {
+            std::vector<std::jthread> threads;
+            for (auto& run : runs) {
+                threads.emplace_back([&] {
+                    for (int i = 0; i < 3; ++i) run = run_tasks(image, &cache, late, quantum_of(7));
+                });
+            }
+        }
+        for (const auto& run : runs) {
+            check_same_run(run.captured.result, expected.captured.result, "a run in a thread");
+            check_equal(run.captured.output, expected.captured.output, "output of a run in a thread");
+            check_equal(run.events, expected.events, "scheduler events of a run in a thread");
+        }
+        check_equal(builds.replaced.load(), 1, "the code is replaced once for all threads");
     }
 }
 

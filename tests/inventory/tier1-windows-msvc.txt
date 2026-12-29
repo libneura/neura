@@ -477,7 +477,9 @@ stdlib-frozen
 stdlib-fs
 stdlib-hash-core
 stdlib-hash-map
+stdlib-hash-release-steps
 stdlib-hash-set
+stdlib-hash-table
 stdlib-hex
 stdlib-host
 stdlib-http-fetch

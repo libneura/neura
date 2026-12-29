@@ -119,6 +119,7 @@ backend-tier3-float-text
 backend-tier3-frame-recovery
 backend-tier3-frame-recovery-clean
 backend-tier3-guarded-preheader
+backend-tier3-hash-walk
 backend-tier3-kept-checks
 backend-tier3-kernel-results
 backend-tier3-native-profile
@@ -652,7 +653,9 @@ stdlib-frozen
 stdlib-fs
 stdlib-hash-core
 stdlib-hash-map
+stdlib-hash-release-steps
 stdlib-hash-set
+stdlib-hash-table
 stdlib-hex
 stdlib-host
 stdlib-http-fetch

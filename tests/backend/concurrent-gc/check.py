@@ -87,13 +87,13 @@ def main(compiler, runner, sdk):
             if path == retained and re.search(native, baseline.stderr) and cells == 7500:
                 require(re.search(native, result.stderr), result.stderr)
             stats = SUMMARY.search(result.stderr)
-            if path == sweep:
+            if path in (sweep, waiting):
                 require(stats, result.stderr)
             if stats:
                 started, adopted, reused, fallback, submitted, released, cpu, cached = map(int, stats.groups())
                 require(adopted <= started and submitted == released, stats.group())
                 pages = sweep_stats(result.stderr)
-                if path == sweep:
+                if path in (sweep, waiting):
                     # Every dead object in this image has exactly two fields.
                     # Manually destroyed names must never be credited again.
                     require(pages["credited_cells"] == 3 * pages["reclaimed_handles"] and
@@ -212,6 +212,7 @@ def main(compiler, runner, sdk):
 
         retained = "backend/concurrent-gc/retained"
         sweep = "backend/concurrent-gc/sweep"
+        waiting = "backend/concurrent-gc/sweep-wait"
         # An installed standalone compiler must produce the same executable
         # image as the dispatcher. Run that image through both collectors.
         direct = Path(compiler).with_name("neurac" + Path(compiler).suffix)
@@ -268,15 +269,17 @@ def main(compiler, runner, sdk):
             require(cells == 11556, cells)
             # Hard pressure must decide serially, even after earlier soft
             # adoptions and page credits in the *same* execution. Check the
-            # exact boundary in both directions. A longer traversal gives
-            # native runs on busy hosts a second chance to exercise handoff.
+            # exact boundary in both directions. A run that waits for the
+            # helper gives busy hosts a second chance to exercise handoff.
             for delta in (0, -1):
                 trap = b"heap limit exceeded" if delta else None
                 report = pair(sweep, cells + delta, trap=trap).stderr
                 if not single and not witnessed(report):
-                    # The two argument strings add 14 cells to the live set.
-                    report = pair(sweep, cells + 14 + delta, ("long", "window"),
-                                  options=("--max-steps", "500000000"), trap=trap).stderr
+                    # Between two collections of the run above the helper has
+                    # a millisecond or two, less than a busy host can
+                    # take to schedule it. This program sleeps there instead.
+                    # Its clock and pause add 67 cells to the live set.
+                    report = pair(waiting, cells + 67 + delta, options=("--allow-clock",), trap=trap).stderr
                     require(witnessed(report), report)
                 if trap:
                     require(b"allocation of 8193 cells" in report, report)

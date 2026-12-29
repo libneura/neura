@@ -1,0 +1,60 @@
+import Std.Collections.Sequence as sequence;
+import Std.Core.Int32 as int32;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+/// A long pipeline, which order.py runs with few frames.
+/// Arguments: STAGE END MAPS COUNT, the names as in order.py, the number of map stages at the start and
+/// how often the stage follows them.
+export let Long = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last stage = args[0];
+        last end = args[1];
+        last maps = result.value_or<int32>(int32.parse(args[2]), 0);
+        last count = result.value_or<int32>(int32.parse(args[3]), 0);
+        let s = sequence.from_list<int>(new([3, 1, 2]));
+        for (let i = 0; i < maps; i++) {
+            s = s.map<int>(func(v: int) -> int => v);
+        }
+        for (let i = 0; i < count; i++) {
+            if (stage == "map") {
+                s = s.map<int>(func(v: int) -> int => v);
+            } else if (stage == "peek") {
+                s = s.peek(func(v: int) {});
+            } else if (stage == "filter") {
+                s = s.filter(func(v: int) -> bool => true);
+            } else if (stage == "take") {
+                s = s.take(9);
+            } else if (stage == "skip") {
+                s = s.skip(0);
+            } else if (stage == "take-while") {
+                s = s.take_while(func(v: int) -> bool => true);
+            } else if (stage == "skip-while") {
+                s = s.skip_while(func(v: int) -> bool => false);
+            } else if (stage == "distinct") {
+                s = s.distinct();
+            } else if (stage == "flat-map") {
+                s = s.flat_map<int>(func(v: int) -> List<int> => new([v]));
+            } else if (stage == "enumerate") {
+                s = s.enumerate().map<int>(func(v: (int, int)) -> int => v[1]);
+            } else if (stage == "chunked") {
+                s = s.chunked(1).map<int>(func(v: List<int>) -> int => v[0]);
+            } else if (stage == "windowed") {
+                s = s.windowed(1).map<int>(func(v: List<int>) -> int => v[0]);
+            }
+        }
+        if (end == "to-list") {
+            console.print_line(s.to_list().to_string());
+        } else if (end == "count") {
+            console.print_line(s.count().to_string());
+        } else if (end == "to-set") {
+            console.print_line(s.to_set().size().to_string());
+        } else if (end == "sorted") {
+            console.print_line(s.sorted(int32.compare).take(2).to_list().to_string());
+        } else if (end == "reversed") {
+            console.print_line(s.reversed().take(2).to_list().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

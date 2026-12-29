@@ -53,6 +53,14 @@ public:
     // them if needed; empty at its end. Nonzero when the body cannot be read
     // to its end (the deadline passed or the client left).
     virtual std::uint32_t read_body(std::size_t max, std::string& out) = 0;
+    // The same, viewed where the bytes are, until the next call of the
+    // exchange. False, and nothing done, when it cannot: read_body() can.
+    virtual bool view_body(std::size_t max, std::string_view& out, std::uint32_t& code) {
+        static_cast<void>(max);
+        static_cast<void>(out);
+        static_cast<void>(code);
+        return false;
+    }
     // Sends the response head and its first body bytes; with `complete` the
     // body ends there.
     virtual std::uint32_t respond(std::uint32_t status, const HeaderPairs& headers, std::string_view body,
@@ -61,6 +69,9 @@ public:
     // program gave them: `fields` alternates names and values in `bytes`.
     virtual std::uint32_t respond_fields(std::uint32_t status, std::span<const HostValue> fields,
                                          std::string_view body, bool complete);
+    // The same with the fields in views.
+    virtual std::uint32_t respond_views(std::uint32_t status, std::span<const std::string_view> fields,
+                                        std::string_view body, bool complete);
     virtual std::uint32_t write_body(std::string_view bytes) = 0;
     virtual std::uint32_t close_body() = 0;
     // The configuration value of `key`, when the host exposes one.
@@ -72,6 +83,12 @@ public:
         if (!found) return false;
         value = std::move(*found);
         return true;
+    }
+    // The same as a view: of a value that does not change while the host
+    // serves, or else of `storage`.
+    virtual std::optional<std::string_view> view_config(std::string_view key, std::string& storage) {
+        if (!config_into(key, storage)) return std::nullopt;
+        return storage;
     }
     // Validate uses this request's credentials. Mutations take effect only on
     // a successful response. The returned identity is never a session token.

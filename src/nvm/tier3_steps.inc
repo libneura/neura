@@ -113,7 +113,20 @@
             const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
             if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
         }
-        if (const auto* code = tier_->native_code(program, variant)) return code;
+        if (const auto* code = tier_->native_code(program, variant)) {
+            if (!tier_->starts_checked(program.function)) return code;
+            // Loops of the function failed their preflights in earlier runs.
+            // This one has seen no failure: it need not wait for a build.
+            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+            std::vector<tier3::LoopSite> sites;
+            const auto* checked_code = tier_->checked_start(program, variant, sites);
+            if (checked_code == nullptr) return code;
+            auto& checked = tier3_checked_loops_[program.function];
+            checked.sites = std::move(sites);
+            checked.compiled_sites = checked.sites.size();
+            checked.versions.emplace(&program, checked_code);
+            return checked_code;
+        }
         if (!count) return nullptr;
         const auto arrivals = tier_->count_native(program.program_id);
         if (arrivals < tier_->options().native_after || !tier_->native_ready(program, arrivals)) return nullptr;
@@ -125,7 +138,8 @@
     void tier3_note_preflight_failure(std::uint32_t function, tier3::LoopSite site) {
         // Count failures at the original loop header, including across OSR,
         // direct native entry and Tier 2 program refreshes. Other runs using
-        // the same cache have independent feedback and callee cells.
+        // the same cache count for themselves; those that begin after a run
+        // has reached the limit start with the checked code (tier3_code).
         // One failure is enough for the guards of a loop's inputs: the size a
         // program works on does not change back, and the call that failed goes
         // on in the code of a loop entry.
@@ -133,6 +147,7 @@
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
         tier3_checked_loops_[function].sites.push_back(site);
+        if (tier_) tier_->note_failed_loop(function, site);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
         ++native_counts_.loop_preflight_backoffs;
     }
@@ -1875,6 +1890,8 @@
             } else {
                 selected = initial.entry(image_, entry_index, work);
             }
+            selected.owner = &initial;
+            selected.entry = entry_index;
             if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
@@ -1927,13 +1944,16 @@
         if (published == nullptr) return nullptr;
         entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
         // An entry whose code is not made yet is counted by the plans as any
-        // block is: only one that runs often is worth its code.
+        // block is: only one that runs often is worth its code, or one of a
+        // nest whose other code is due.
         if (tier3_native_ && entry_index == 0 && published->starts_apart()) {
             if (!published->wants_entry(0, tier3_run_)) return nullptr;
         } else if (tier3_native_) {
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
-                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr) {
+                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr &&
+                code.lazy_entries[entry_index].outward.load(std::memory_order_relaxed) == nullptr &&
+                !code.nest_due(entry_index)) {
                 return nullptr;
             }
         }
@@ -2069,8 +2089,13 @@
                 tier3_native_frame(&context);
                 const auto before = context.C;
                 running.enter(context, selected.address, stack_floor);
-                running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
+                const auto steps = tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before;
+                running.count_lazy(selected.index, steps);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
+                if (selected.owner) {
+                    const bool stays = result.outcome == tier3::Outcome::Deopt && context.reason == tier3::Reason::Budget;
+                    selected.owner->count_nest(selected.entry, steps, stays);
+                }
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
                     frames_.size() > depth) {

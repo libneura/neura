@@ -337,6 +337,12 @@ public:
                 }
             }
         }
+        if (limits_.classes) {
+            for (const auto& [cls, initializers] : *limits_.classes) {
+                for (const auto& instruction : initializers.before) field_initializers_[cls].push_back(&instruction);
+                for (const auto& instruction : initializers.after) header_initializers_[cls].push_back(&instruction);
+            }
+        }
         for (SymbolId id = 0; id < program.symbols.size(); ++id) {
             if (program.symbols[id].kind == SymbolKind::Function) {
                 functions_by_owner_[program.symbols[id].owner].push_back(id);
@@ -393,6 +399,8 @@ private:
     Heap heap_;
     std::map<SymbolId, const IrBody*> bodies_;
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
+    // Field initializers of a class header's body, run after its constructor.
+    std::map<SymbolId, std::vector<const IrNode*>> header_initializers_;
     std::map<SymbolId, std::vector<const IrNode*>> reference_fields_;
     std::map<SymbolId, std::vector<SymbolId>> functions_by_owner_;
     mutable std::unordered_map<SymbolId, std::size_t> positions_;
@@ -2592,17 +2600,18 @@ private:
                 run_statement(body[start], frame);
                 ++start;
             }
-            initialize_fields(cls, self);
+            initialize_fields(field_initializers_, cls, self);
             for (std::size_t i = start; i < body.size(); ++i) {
                 if (run_statement(body[i], frame) == Flow::Return) {
                     break;
                 }
             }
+            initialize_fields(header_initializers_, cls, self);
         } else {
             if (has_base_initializer) {
                 construct(base, no_symbol, self, {}, site);
             }
-            initialize_fields(cls, self);
+            initialize_fields(field_initializers_, cls, self);
         }
         --depth_;
     }
@@ -2617,9 +2626,10 @@ private:
         for (const auto* preparation : found->second) run_statement(*preparation, frame);
     }
 
-    void initialize_fields(SymbolId cls, const Value& self) {
-        const auto found = field_initializers_.find(cls);
-        if (found == field_initializers_.end()) {
+    void initialize_fields(const std::map<SymbolId, std::vector<const IrNode*>>& initializers, SymbolId cls,
+                           const Value& self) {
+        const auto found = initializers.find(cls);
+        if (found == initializers.end()) {
             return;
         }
         Frame frame;

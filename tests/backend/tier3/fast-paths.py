@@ -183,6 +183,16 @@ with tempfile.TemporaryDirectory() as directory:
                 compare(image, ["x" * length])
             for offset in (-1, 1):
                 compare(image, args, ["--max-steps", str(steps // 2 + offset)])
+        if name == "byte-search":
+            # The branch is on bits of the byte, or of a 64-bit value.
+            image = build("bit-search")
+            for bits, others in ((1, 6), (6, 9), (128, 127)):
+                for kind, fill, hit in ((f"some {bits}", bits & -bits, others), (f"none {bits}", others, bits & -bits)):
+                    for at in (0, 15, 16, 77, 191, 199, 200):
+                        compare(image, [kind, "200", str(fill), str(at), str(hit), "400"])
+            for at in (77, 200):
+                compare(image, ["value", "200", "3", str(at), "0", "400"])
+            compare(image, ["descend", "1", "3000"])
         if name == "strided-fill":
             # Consecutive budgets stop at the test, write and increment.
             for limit in (84001, 84002, 84003):

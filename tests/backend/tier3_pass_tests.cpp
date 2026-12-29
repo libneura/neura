@@ -4563,11 +4563,13 @@ NEURA_TEST(tier3, a_branch_tests_the_bits_that_it_alone_reads) {
         bool mask;    // Op::Mask of `bits` bits instead of an and
         bool first;   // the constant is the first operand of the and
         std::uint64_t test;
+        unsigned width = 64;
     };
     for (const auto& c : {
              Case{"the lowest bit", 1, Opcode::Equal, 0, Reader::TheBranch, false, false, 1},
              Case{"the constant first", 6, Opcode::NotEqual, 0, Reader::TheBranch, false, true, 6},
              Case{"32 bits", 0xFFFFFFFF, Opcode::Equal, 0, Reader::TheBranch, false, false, 0xFFFFFFFF},
+             Case{"8 of 9 bits", 0x106, Opcode::Equal, 0, Reader::TheBranch, false, false, 0, 8},
              Case{"33 bits", 0x1FFFFFFFF, Opcode::Equal, 0, Reader::TheBranch, false, false, 0},
              Case{"a mask of 8 bits", 8, Opcode::Equal, 0, Reader::TheBranch, true, false, 0xFF},
              Case{"a mask of 33 bits", 33, Opcode::Equal, 0, Reader::TheBranch, true, false, 0},
@@ -4594,7 +4596,7 @@ NEURA_TEST(tier3, a_branch_tests_the_bits_that_it_alone_reads) {
             masked = ir.add(head, in);
         } else {
             const auto bits = ir.konst(head, c.bits);
-            masked = ir.lift(head, Opcode::BitAnd, false, c.first ? bits : x, c.first ? x : bits);
+            masked = ir.lift(head, Opcode::BitAnd, false, c.first ? bits : x, c.first ? x : bits, false, t3::none, c.width);
         }
         const auto against = ir.konst(head, c.against);
         if (c.reader != Reader::ALaterBlock) {
@@ -5926,7 +5928,7 @@ NEURA_TEST(tier3, every_comparison_with_zero_is_a_branch_on_a_comparison) {
 // A quotient and a remainder of 8 bits, for every pair of operands: the graph
 // fails after the pass where it failed before it, and gives the same values.
 NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_operands) {
-    enum class Shape { Quotient, Remainder, Before, Beside, Later, Turned, Narrow, Mixed, Proof };
+    enum class Shape { Quotient, Remainder, Known, Before, Beside, Later, Turned, Narrow, Wide, Mixed, Proof };
     struct Case {
         const char* what;
         Shape shape;
@@ -5947,11 +5949,13 @@ NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_
              Case{"the signed remainder first", Shape::Remainder, true, std::nullopt, false},
              Case{"the remainder first, by 10", Shape::Remainder, true, 10, true},
              Case{"the remainder first, by -1", Shape::Remainder, true, 255, false},
+             Case{"the remainder first, and no check of its own at the quotient", Shape::Known, false, std::nullopt, true},
              Case{"the quotient in a block before", Shape::Before, true, std::nullopt, true},
              Case{"the quotient on another way", Shape::Beside, false, std::nullopt, false},
              Case{"the quotient in a block after", Shape::Later, false, std::nullopt, false},
              Case{"b / a", Shape::Turned, false, std::nullopt, false},
              Case{"a remainder of 7 bits", Shape::Narrow, false, std::nullopt, false},
+             Case{"a remainder of 16 bits", Shape::Wide, false, std::nullopt, false},
              Case{"a signed and an unsigned one", Shape::Mixed, false, std::nullopt, false},
              Case{"a remainder that is a proof", Shape::Proof, false, std::nullopt, false},
          }) {
@@ -5966,17 +5970,18 @@ NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_
         std::uint32_t quotient = 0, remainder = 0;
         const auto divide = [&](std::uint32_t b) {
             const bool turned = c.shape == Shape::Turned;
-            quotient = ir.lift(b, Opcode::Divide, c.is_signed, turned ? y : x, turned ? x : y, true, start);
+            quotient = ir.lift(b, Opcode::Divide, c.is_signed, turned ? y : x, turned ? x : y, c.shape != Shape::Known, start);
         };
         const auto rest = [&](std::uint32_t b) {
-            const unsigned width = c.shape == Shape::Narrow ? 7 : 8;
+            const unsigned width = c.shape == Shape::Narrow ? 7 : c.shape == Shape::Wide ? 16 : 8;
             remainder = ir.lift(b, Opcode::Remainder, c.is_signed != (c.shape == Shape::Mixed), x, y, true, other, width);
         };
         const bool splits = c.shape == Shape::Beside || c.shape == Shape::Before || c.shape == Shape::Later;
-        if (c.shape == Shape::Remainder) rest(head);
+        const bool first = c.shape == Shape::Remainder || c.shape == Shape::Known;
+        if (first) rest(head);
         if (c.shape == Shape::Later) rest(head);
         if (c.shape != Shape::Beside && c.shape != Shape::Later) divide(head);
-        if (!splits && c.shape != Shape::Remainder) rest(head);
+        if (!splits && !first) rest(head);
         if (splits) {
             ir.branch(head, ir.lift(head, Opcode::Less, false, x, entry.slot[1]), side, end);
             if (c.shape != Shape::Before) divide(side);
@@ -6034,7 +6039,7 @@ NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_
         check_equal(ir.count_of("share.division"), std::uint64_t{c.shares ? 1U : 0U}, what + ": counted");
         check_equal(division(), divisions - (c.shares ? 1 : 0), what + ": divisions left");
         // The check that is left leaves with the frame of the one that came first.
-        const bool moved = c.shares && c.shape == Shape::Remainder;
+        const bool moved = c.shares && first;
         check_equal(ir.f.insts[quotient].state, moved ? other : start, what + ": the frame of the first check");
         if (!runs) continue;
         ir.finish();

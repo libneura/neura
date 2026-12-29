@@ -844,7 +844,9 @@ private:
                     if (s.imm > 64 || loop.cost > 65535) return;
                     loop.cost += static_cast<std::uint32_t>(s.imm);
                 } else if (s.kind == Kind::CompareBranch) {
-                    if (block.succs.size() != 2) return;
+                    // A branch on some bits of a value compares those with
+                    // 0, not the value with b_value.
+                    if (block.succs.size() != 2 || s.test != 0) return;
                     const auto& op = f_.insts[s.inst].lifted;
                     if (!loop.compare && s.b_constant && i.uses.size() == 1 && op.op == Opcode::Less && op.is_signed &&
                         op.width == 32 && s.a_width <= 32 && s.b_value > 0 && s.b_value <= 0x7fffffff) {

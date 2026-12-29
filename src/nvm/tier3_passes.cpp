@@ -15,7 +15,7 @@ namespace detail {
 
 // --- The graph --------------------------------------------------------------------------------
 
-Cfg::Cfg(const Function& f) {
+Cfg::Cfg(const Function& f, bool first_only) {
     const auto n = static_cast<std::uint32_t>(f.blocks.size());
     root = n;
     std::vector<std::uint8_t> seen(n + 1, 0);
@@ -28,6 +28,7 @@ Cfg::Cfg(const Function& f) {
     for (const auto& entry : f.entries) {
         roots.push_back(entry.ir_block);
         entered[entry.ir_block] = 1;
+        if (first_only) break;
     }
     order.reserve(n + 1);
     while (!stack.empty()) {
@@ -2060,6 +2061,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         remove_dead(f, counts);
     });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
+    run("walked elements", [&] { mark_walked_elements(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
     if (invert_loops(f, counts)) {
         // The edges the copies share join equal values, and the last turn's

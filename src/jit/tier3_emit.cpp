@@ -92,6 +92,8 @@ constexpr Gpr context = x64::r13;
 constexpr Gpr counter = x64::r12;
 constexpr Gpr frame = x64::r15;
 constexpr Gpr scratch = x64::r11;
+// How many elements ahead of a walk its entries are asked for (Step::ahead).
+constexpr std::int32_t elements_ahead = 2;
 
 constexpr std::uint64_t canonical_nan32 = 0x7FC00000ULL;
 constexpr std::uint64_t canonical_nan64 = 0x7FF8000000000000ULL;
@@ -4270,6 +4272,7 @@ private:
                     a_.mov(S8, Mem::at(scratch, H::old_elements_offset()), Imm32{1});
                 }
             }
+            if (step.ahead) prefetch_ahead(p, i, gpr(ia.uses.back()));
             if (step.from_entry) a_.mov(S64, scratch, Mem::at(p, static_cast<std::int32_t>(H::data_offset())));
             const auto access = [&](std::uint64_t bytes) {
                 const auto at = Mem::at(step.from_entry ? scratch : p, i, static_cast<unsigned>(bytes), 0);
@@ -5528,6 +5531,28 @@ private:
             }
         }
         if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), scratch);
+    }
+
+    // Asks for the header of a later element's entry while the turns before it
+    // run (Step::ahead). `data` are the references of `list` and `i` is an
+    // index below its length. Only a slot below the length that the list has
+    // now is read, and only a handle that the flat table covers is looked up.
+    // The entry may be dead, or none: a prefetch reads nothing and never
+    // faults, so results, traps, steps and cells are those without it.
+    void prefetch_ahead(Gpr data, Gpr i, Gpr list) {
+        namespace o3 = nvm::tier3::offsets;
+        const auto skip = a_.label();
+        a_.lea(S64, scratch, Mem::at(i, elements_ahead));
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(list, static_cast<std::int32_t>(H::count_offset())));
+        a_.jcc(Cond::ae, skip);
+        a_.mov(S64, scratch, Mem::at(data, i, 8, 8 * elements_ahead));
+        a_.alu(Alu::cmp, S64, scratch, Mem::at(context, o3::flat_capacity));
+        a_.jcc(Cond::ae, skip);
+        a_.shift(Shift::shl, S64, scratch, Imm8{3});
+        a_.alu(Alu::add, S64, scratch, Mem::at(context, o3::flat_handles));
+        a_.mov(S64, scratch, Mem::at(scratch));
+        a_.prefetch(Mem::at(scratch));
+        a_.bind(skip);
     }
 
     void dirty_row(Gpr entry) {

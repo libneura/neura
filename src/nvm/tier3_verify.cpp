@@ -2629,6 +2629,7 @@ private:
     // passes after dead code removal: they copy heads without effects and change branches, and
     // none carries a read across an op that may change a list. A pass that does has to keep the
     // names. A constant width is what a Guard compared the entry's width with.
+    // Only a load of a reference may ask for a later element's entry (Ahead).
 
     static bool moves_elements(const Inst& in) { return in.op == Op::Widen || detail::changes_lengths(in); }
 
@@ -2638,6 +2639,9 @@ private:
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
             const bool element = in.op == Op::LoadElement || in.op == Op::StoreElement;
+            if ((in.flags & Ahead) != 0 && (in.op != Op::LoadElement || in.type.type != Type::Ref || in.imm != 8)) {
+                fail("V16", at(id) + " asks for the entry of a later element and loads no reference");
+            }
             if (!element && in.op != Op::Widen) continue;
             if (in.guard < f_.insts.size() && block_of_[in.guard] != none && !checked[in.guard]) {
                 checked[in.guard] = 1;
@@ -3434,6 +3438,7 @@ std::string describe(const Function& f) {
             if ((in.flags & Unsettled) != 0) out << " unsettled";
             if (in.op == Op::Canon && in.aux != none) out << " settles %" << in.aux;
             if ((in.flags & BoundsProven) != 0) out << " bounds proved";
+            if ((in.flags & Ahead) != 0) out << " ahead";
             if (in.state != none) out << " state " << in.state;
             if (in.guard != none) out << " guard %" << in.guard;
             if (in.op == Op::Jump || in.op == Op::Branch || in.op == Op::Switch || in.op == Op::Dispatch) {

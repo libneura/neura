@@ -143,6 +143,9 @@ struct Step {
     bool ref_write = false;
     // LoadElement reads the data and storage directly from the entry.
     bool from_entry = false;
+    // LoadElement of references: native code prefetches the entry of a later
+    // element; the last use is the entry of the list or array.
+    bool ahead = false;
     // Gather: one run of lanes for each use (gather_runs.hpp).
     std::vector<GatherRun> runs;
     // AllocObject, Append: the uses that are the helper's arguments (the

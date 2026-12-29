@@ -790,6 +790,12 @@ NEURA_TEST(overflow, shared_relu_inputs_bound_a_sum_without_skipping_the_referen
     graph.nodes.back().bias = std::numeric_limits<std::int64_t>::max() - 1;
     check(!lift::prove_no_overflow(graph, false).safe,
           "the final sum fits but adding the second input can already overflow");
+    // S - 5 * [S >= 2] is lowest where the step first applies: 2 - 5.
+    graph.nodes.back().bias = 0;
+    graph.nodes.back().edges[3].weight = 5;
+    graph.nodes.back().edges[4].weight = -5;
+    const auto low = lift::prove_no_overflow(graph, false);
+    check(low.safe && low.wires.back().lo == -3 && low.wires.back().hi == 1, "the step's own ends bound the sum");
 
     // With q = x + y - 1, 2 * ReLU(q) - q is the equality bit.
     graph.nodes.clear();
@@ -2035,8 +2041,8 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
     advice.instance = {0, 0, 0};
     advice.inputs = {{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}}};
     // The final sum and a change with bit 0. Only four assignments
-    // change b, including its initial evaluation. Test the column path,
-    // a partial sum too wide for a column, and weights too wide for one.
+    // change b, including its initial evaluation. Test the column path
+    // and weights too wide for a column.
     constexpr std::uint64_t cost = 256 + 256 + 4;
     for (const std::int64_t scale : {1LL, 4096LL, 1LL << 50}) {
         auto& terms = graph.nodes.back().edges;
@@ -2066,6 +2072,14 @@ NEURA_TEST(overflow, eight_bit_cuts_preserve_the_checked_range_and_work) {
             check(work == (allowance < cost ? 0 : allowance - cost), "an enumeration found again is paid for in full");
         }
     }
+    // Each weight fits a column and the largest sum, 5000 * (8 - a), does
+    // not. No later term brings a sum that wrapped back into range.
+    auto& wide = graph.nodes.back().edges;
+    wide.clear();
+    for (std::uint32_t i = 0; i < 8; ++i) wide.push_back({i, 5000});
+    wide.push_back({8, -5000});
+    const auto proof = lift::prove_no_overflow(graph, true, nullptr, nullptr, &advice, lift::AdviceUse::decisive);
+    check(proof.safe && proof.wires.back().lo == 0 && proof.wires.back().hi == 35000, "a sum wider than a column");
 }
 
 NEURA_TEST(overflow, widening_a_single_cut_keeps_both_extrema_and_the_full_work_charge) {
@@ -2106,6 +2120,36 @@ NEURA_TEST(overflow, widening_a_single_cut_keeps_both_extrema_and_the_full_work_
     const auto resumed = run(work, &short_proof);
     check(resumed.safe && work == 0 && resumed.wires.back().lo == -4 && resumed.wires.back().hi == 3,
           "resuming pays for the last sum and recovers both extrema");
+}
+
+NEURA_TEST(overflow, a_refused_cut_supplies_no_prefix) {
+    // relu(3 - x) is largest at x = 0 and 0 for every x that widening the
+    // cut adds. The constant between two such terms keeps their sum in
+    // range. The case analysis takes the two without it, overflows at
+    // x = 0 and finds nothing, for the wider cut as well.
+    using Act = nvr::Activation;
+    constexpr auto quarter = std::numeric_limits<std::int64_t>::max() / 4;
+    const auto prove = [](std::int64_t upper, lift::OverflowScratch* scratch) {
+        nvr::Graph graph;
+        graph.input_lanes = 1;
+        graph.nodes.push_back({Act::Identity, 0, {{0, upper}}});
+        graph.nodes.push_back({Act::Relu, 3, {{1, -1}}});
+        graph.nodes.push_back({Act::Identity, -3 * quarter, {}});
+        graph.nodes.push_back({Act::Relu, 3, {{1, -1}}});
+        graph.nodes.push_back({Act::Identity, 0, {{2, quarter}, {3, 1}, {4, quarter}}});
+        lift::ProofAdvice advice;
+        advice.instance = {0, 1, 1, 1, 1};
+        advice.inputs = {{{0}}, {{1}}};
+        return lift::prove_no_overflow(graph, true, nullptr, nullptr, &advice, lift::AdviceUse::decisive, nullptr,
+                                       scratch);
+    };
+    lift::OverflowScratch scratch;
+    for (const auto upper : {7, 8, 9, 11}) {
+        for (const auto& proof : {prove(upper, nullptr), prove(upper, &scratch)}) {
+            check(proof.safe && proof.wires.back().lo == -3 * quarter && proof.wires.back().hi == 3 * quarter,
+                  "both ends of the sum");
+        }
+    }
 }
 
 NEURA_TEST(overflow, enumerations_are_shared_only_between_identical_computations) {

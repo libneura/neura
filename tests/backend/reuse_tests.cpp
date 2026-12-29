@@ -394,6 +394,24 @@ NEURA_TEST(reuse, a_kept_state_hands_its_native_exits_to_the_cache) {
 
 // Each operation after each other one, with the static arrays made for the
 // first time by the first request, by the second, and by both.
+// An early second build waits for the steps of ended runs. A kept state has
+// them counted when it starts over.
+NEURA_TEST(reuse, a_kept_state_counts_its_steps_for_the_early_second_builds) {
+    if (nvm::tier_shadow_enabled()) return;
+    Service service(environment);
+    nvm::ReusableRunner runner;
+    constexpr auto steps_for_one = nvm::TierCache::steps_per_rebuilt_operation;
+    std::uint64_t ended = 0, last = 0;
+    // Few enough steps that no build has drawn on them.
+    while (ended < 3 * steps_for_one) {
+        ended += last;
+        last = service.answer("lo", &runner).result.steps;
+        check(last != 0 && runner.held().handles != 0, "the state is kept");
+    }
+    check(service.tier.pays_for_early_rebuild(1), "the steps of the requests before the last are counted");
+    check(!service.tier.pays_for_early_rebuild((ended + last) / steps_for_one + 1), "and none twice");
+}
+
 NEURA_TEST(reuse, every_pair_of_requests_runs_as_on_a_new_state) {
     Service service(environment);
     for (const char first : operations) {
@@ -840,7 +858,9 @@ NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) 
         check(service.answer("m", &runner).result.completed, "request m completes");
         service.answer("G", &runner);
     };
-    // The first rounds make the code and the plans, which stay.
+    // The first rounds make the code and the plans, which stay. An early second
+    // build waits for the steps that pay for it: here they are there at once.
+    service.tier.note_run_steps(std::uint64_t{1} << 40);
     for (int i = 0; i < 100; ++i) {
         if (i % 50 == 49) large();
         round();

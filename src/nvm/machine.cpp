@@ -1787,6 +1787,7 @@ public:
         const bool programs_run = tier3_ && !(tier_->tier3_implicit() && !jit_);
         choose_collector(programs_run && tier3_tasks_allowed());
         tier3_tasks_ = programs_run && tier3_tasks_allowed();
+        task_operations_in_place_ = ordinary_task_run();
         if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_ && !tier3_tasks_))) {
             tier3_ = tier3_tasks_ = false;
             programs_ = tier_->programs_without_tier3();
@@ -2228,7 +2229,7 @@ public:
         fleet_heap_ = &heap;
 #ifndef NEURA_WASM_RUNTIME
         // Native code adds a frame's cells to the run's count alone.
-        tier3_tasks_ = false;
+        tier3_tasks_ = task_operations_in_place_ = false;
         if (tier3_ && tier_->tier3_implicit() && image_.transferable_layouts && !item_) {
             tier3_ = false;
             programs_ = tier_->programs_without_tier3();
@@ -23110,6 +23111,8 @@ private:
     // The run has a scheduler and uses the Tasks variant beside it, and
     // whether the running task was alone when the room was last computed.
     bool tier3_tasks_ = false;
+    // tier3_task_operation, also from the program interpreter.
+    bool task_operations_in_place_ = false;
     bool tier3_alone_ = false;
 #endif
     // Whether blocks form function programs: the cache's setting, less the

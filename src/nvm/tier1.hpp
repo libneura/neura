@@ -550,6 +550,8 @@ public:
     // where each message has a task wait, no program tries a channel operation
     // in place: a refusal costs more than the helper does. A program formed
     // before the first channel is opened, or once one with a buffer is, does.
+    // A program is formed once, so one that kept the helper keeps it when a
+    // channel with a buffer is opened later. That costs time, never a result.
     void note_channel(std::uint64_t capacity) {
         channels_opened_.fetch_or(capacity == 0 ? unbuffered_channel : buffered_channel, std::memory_order_relaxed);
     }

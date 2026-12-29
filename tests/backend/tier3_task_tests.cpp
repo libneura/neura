@@ -21,6 +21,7 @@
 #include <chrono>
 #include <functional>
 #include <set>
+#include <stdexcept>
 
 namespace neura::testing {
 namespace {
@@ -421,6 +422,71 @@ NEURA_TEST(tier3_tasks, the_program_interpreter_runs_plain_task_operations) {
         check(statistics.region_counts.program_steps > 0, mode + ": blocks ran in function programs");
         check(statistics.native.steps == 0, mode + ": no block ran in tier 3");
         if (mode == "buffered") check(statistics.region_counts.state_traps == 0, "no operation is refused");
+    }
+}
+
+// A run that records the commits of its channels gets each of them, whichever
+// tier makes the operation. Such a run ends with an exception where it cannot
+// record an operation, a close among them: at the same commit in every tier.
+NEURA_TEST(tier3_tasks, recorded_channel_commits_are_those_of_tier_0) {
+    using Kind = nvm::ChannelCommit::Kind;
+    struct Commits final : nvm::ChannelCommitObserver {
+        std::string text;
+        std::set<Kind> kinds;
+        void committed(const nvm::ChannelCommit& e) override {
+            kinds.insert(e.kind);
+            text += std::to_string(static_cast<int>(e.kind)) + " tick " + std::to_string(e.tick) + " task " +
+                    std::to_string(e.task) + " channel " + std::to_string(e.channel) + " peer " +
+                    std::to_string(e.peer) + " value " + std::to_string(e.value) + '\n';
+        }
+    };
+    struct Setting {
+        std::string name;
+        nvm::TierOptions options;
+    };
+    std::vector<Setting> settings{{"programs off", native_options(Tier3::Off)},
+                                  {"tier 3 off", native_options(Tier3::Off)},
+                                  {"tier 3 interpreted", native_options(Tier3::Interp)},
+                                  {"tier 3 native", native_options(Tier3::Native)}};
+    settings[0].options.programs = nvm::TierOptions::Programs::Off;
+    std::set<Kind> kinds;
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"buffered", "filled", "tickets", "unbuffered", "channels", "rendezvous", "refill",
+                                   "cancel-send", "cancel-receive", "close-send", "close-receive"}) {
+        for (const auto& setting : settings) {
+            const bool programs = setting.options.programs == nvm::TierOptions::Programs::On;
+            nvm::TierCache cache{image, setting.options};
+            for (const auto quantum : {7ULL, 1'024ULL, 7ULL, 1'024ULL}) {
+                const auto run = [&](nvm::TierCache* tiers) {
+                    Commits commits;
+                    std::string ending;
+                    try {
+                        const auto captured = run_tasks(image, tiers, {mode}, [&](nvm::RunLimits& limits) {
+                            limits.observer = nullptr;
+                            limits.channel_commit_observer = &commits;
+                            limits.task_quantum = quantum;
+                        }).captured;
+                        ending = captured.output + describe_trap(captured.result, image) + " steps " +
+                                 std::to_string(captured.result.steps);
+                    } catch (const std::invalid_argument& refused) {
+                        ending = refused.what();
+                    }
+                    if (!tiers) kinds.insert(commits.kinds.begin(), commits.kinds.end());
+                    return commits.text + ending;
+                };
+                const auto name = mode + " with quantum " + std::to_string(quantum) + " and " + setting.name;
+                const auto expected = run(nullptr);
+                check(expected.find(" channel ") != std::string::npos, name + ": the run commits messages");
+                check_equal(run(&cache), expected, name);
+            }
+            if (nvm::tier_ceiling() < 2) continue;
+            check((cache.statistics().region_counts.program_steps > 0) == programs,
+                  mode + " with " + setting.name + ": where the blocks ran");
+        }
+    }
+    for (const auto kind : {Kind::BufferedSend, Kind::BufferedReceive, Kind::HandOffSend, Kind::HandOffReceive,
+                            Kind::CancelledSend, Kind::CancelledReceive}) {
+        check(kinds.contains(kind), "a mode makes commits of kind " + std::to_string(static_cast<int>(kind)));
     }
 }
 

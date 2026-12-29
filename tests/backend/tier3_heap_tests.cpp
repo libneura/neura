@@ -441,6 +441,74 @@ NEURA_TEST(tier3, a_value_wider_than_a_narrow_collection_widens_it_and_the_widen
     in_each_mode([&] { a_value_wider_than_a_narrow_collection_widens_it_and_the_widened_storage_is_read_inline(environment); });
 }
 
+bool uses_combined_load(const nvr::Image& image, nvm::TierCache& cache) {
+    for (const auto* ir : native_functions(image, cache)) {
+        if (ir->function != 1) continue;
+        for (const auto& unit : jit::native::entry_units(*ir)) {
+            const auto lowered = jit::native::lower(*ir, unit);
+            for (const auto& step : lowered.steps) {
+                if (step.kind == jit::native::Kind::LoadElement && step.from_entry) return true;
+            }
+        }
+    }
+    return false;
+}
+
+NEURA_TEST(tier3, a_single_element_load_can_read_its_storage_width_from_the_owner) {
+    if (!jit::native::supported()) return;
+    for (const bool array : {false, true}) {
+        for (const bool widen : {false, true}) {
+            auto image = widening_image(array);
+            // A narrow store shares both reads with the subsequent load.
+            // A widening store invalidates them, leaving the load as the
+            // only user of the new data pointer and physical width.
+            auto& work = image.functions[1];
+            work.blocks.erase(work.blocks.begin() + 3);
+            if (!widen) image.constants[4].payload = {44, 0};
+            auto options = heap_options();
+            options.tier3 = nvm::TierOptions::Tier3::Native;
+            nvm::TierCache cache(image, options);
+            const auto reference = same_as_tier_0(image, cache, "single element", {});
+            check_equal(reference.result.status, widen ? 300 : 44, "stored word");
+            check_equal(uses_combined_load(image, cache), widen, "only the unshared reads are combined with the load");
+        }
+    }
+}
+
+NEURA_TEST(tier3, one_native_load_reads_both_storage_widths_on_successive_calls) {
+    if (!jit::native::supported()) return;
+    for (const bool array : {false, true}) {
+        for (const bool wide_last : {false, true}) {
+            auto image = widening_image(array);
+            // Take the stored word as a parameter. Alternate 300 and 44
+            // in the caller so that a single read at index 1 takes both
+            // width paths. Run with each path providing the final result.
+            auto& work = image.functions[1];
+            work.blocks.erase(work.blocks.begin() + 3);
+            work.parameter_count = 1;
+            work.frame_types = {4, 1, array ? 7U : 3U};
+            work.blocks[0].exits[0].result_slot = 2;
+            work.blocks[1].exits[0].arguments[0].index = 2;
+            work.blocks[1].exits[0].arguments[2] = {nvr::ValueKind::Slot, 4, 0};
+            work.blocks[2].exits[0].arguments[0].index = 2;
+            image.constants.push_back({4, {44, 0}});
+            bool wide = wide_last;
+            for (auto& block : image.functions[0].blocks) {
+                auto& exit = block.exits[0];
+                if (exit.kind != nvr::ExitKind::Call) continue;
+                exit.arguments.push_back({nvr::ValueKind::Constant, 4, wide ? 4U : 6U});
+                wide = !wide;
+            }
+            auto options = heap_options();
+            options.tier3 = nvm::TierOptions::Tier3::Native;
+            nvm::TierCache cache(image, options);
+            const auto reference = same_as_tier_0(image, cache, "alternating widths", {});
+            check_equal(reference.result.status, wide_last ? 300 : 44, "last stored word");
+            check(uses_combined_load(image, cache), "the same combined load can read either storage width");
+        }
+    }
+}
+
 // An object is fresh, and a store into it needs no write barrier, only until
 // the next safepoint (tier3_passes.cpp, elide_fresh_ref_writes): there a
 // collection can make it old. The compiler follows each new object with its
@@ -628,7 +696,9 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     // held-entries.nra keeps entry pointers across the allocations and
     // appends (rule V6), whose slow paths collect while native code holds
     // them.
-    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra"}) {
+    // first-buffers.nra repeatedly takes the first block at every list
+    // width, keeping some lists across collections.
+    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra", "first-buffers.nra"}) {
     const auto image = build_program({backend_dir(environment) / "tier3" / program});
     for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{700}, std::uint64_t{3000}}) {
         auto reference_limits = heap_limits(0);
@@ -671,7 +741,70 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     }
 }
 
-// A program of tests/backend/tier3 whose empty arrays come from the heap: the
+// A loop with one append keeps a bound on the list's count, and four bytes of
+// one word are stored at once. Neither may show when the list or the room for
+// cells changes between two turns, or when a limit falls between two of the
+// four appends (tests/backend/tier3/append-bounds.nra): the heap is tier 0's
+// wherever the run ends.
+NEURA_TEST(tier3, appends_in_a_loop_follow_every_other_change_of_their_list_and_its_room) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-bounds.nra"});
+    const auto whole = run_captured(image, heap_limits(0), std::nullopt, {});
+    check(whole.result.completed, "tier 0 completes");
+    const auto steps = whole.result.steps;
+    const auto peak = whole.result.peak_heap_cells;
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto same = [&](const std::string& label, const Adjust& adjust) {
+            const auto run = [&](nvm::RunLimits limits) {
+                adjust(limits);
+                return heap_after(image, limits);
+            };
+            check(run(heap_limits(2, &cache)) == run(heap_limits(0)), mode + ", " + label + ": the heap is tier 0's");
+        };
+        for (int turn = 0; turn < 3; ++turn) same("no limit", [](nvm::RunLimits&) {});
+        if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
+            check(cache.statistics().native.fast_appends > 100, mode + ": the appends took the fast path");
+        }
+        const auto at_steps = [&](std::uint64_t limit) {
+            same(std::to_string(limit) + " steps", [limit](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        };
+        const auto at_cells = [&](std::uint64_t limit) {
+            same(std::to_string(limit) + " cells", [limit](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+        };
+        // Through the whole run, and at every step and cell of a stretch of
+        // the last round, which ends in the loops of `again`.
+        for (std::uint64_t limit = 1; limit < steps; limit += steps / 23) at_steps(limit);
+        for (std::uint64_t back = 5000; back < 5030; ++back) at_steps(steps - back);
+        for (std::uint64_t limit = 60; limit < peak; limit += peak / 17) at_cells(limit);
+        for (std::uint64_t less = 0; less < 16; ++less) at_cells(peak / 3 - less);
+    });
+}
+
+// A recursion that builds its result privately publishes the handles, the
+// pages' counts, the cells and the bump range of all its objects at once when
+// it returns. The heap is then the one tier 0 leaves, with collections between
+// such results and without.
+NEURA_TEST(tier3, a_result_built_privately_leaves_the_heap_the_reference_leaves_word_for_word) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "build-privately.nra"});
+    for (const std::uint64_t window : {std::uint64_t{1} << 20, std::uint64_t{256}}) {
+        const auto label = "a window of " + std::to_string(window) + " cells";
+        auto reference_limits = heap_limits(0);
+        reference_limits.soft_heap_window = window;
+        const auto reference = heap_after(image, reference_limits);
+        in_each_mode([&] {
+            nvm::TierCache cache(image, heap_options());
+            auto limits = heap_limits(2, &cache);
+            limits.soft_heap_window = window;
+            const auto actual = heap_after(image, limits);
+            check(actual.second == reference.second, label + ": the run ends as tier 0's");
+            check(actual.first == reference.first, label + ": the heap is tier 0's");
+            check(cache.statistics().native.entered > 0, label + ": native code ran");
+        });
+    }
+}
+
+// A program of tests/backend/tier3 whose arrays come from the heap: the
 // compiler gives an array to a storage region, but an image may allocate one
 // as it allocates a list.
 nvr::Image with_heap_arrays(const Environment& environment, const std::string& program) {
@@ -679,10 +812,9 @@ nvr::Image with_heap_arrays(const Environment& environment, const std::string& p
     for (auto& function : image.functions) {
         for (auto& block : function.blocks) {
             for (auto& exit : block.exits) {
-                if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RegionCollection ||
-                    exit.arguments.size() != 1) continue;
+                if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RegionCollection) continue;
                 exit.operation = nvr::StateOp::AllocateCollection;
-                exit.arguments.clear();
+                exit.arguments.erase(exit.arguments.begin());
             }
         }
     }
@@ -736,8 +868,50 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
 // some and where the heap ends the run.
 NEURA_TEST(tier3, inline_empty_collections_of_aggregates_leave_the_heap_the_reference_leaves_word_for_word) {
     // 4,000 cells: the run ends after collections. 2,000: it runs out.
-    small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 4000, 4000);
+    // The lists alone are fewer than 17,000: the arrays took the fast path.
+    small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 4000, 17000);
     small_texts_leave_the_heap_of_tier_0(environment, "empty-aggregates.nra", 2000, 1000);
+}
+
+// And a list or array made with elements (tests/backend/tier3/literals.nra).
+NEURA_TEST(tier3, collections_made_with_elements_leave_the_heap_the_reference_leaves_word_for_word) {
+    // 50,000 cells: the run ends after collections. 20,000: it runs out.
+    small_texts_leave_the_heap_of_tier_0(environment, "literals.nra", 50000, 12000);
+    small_texts_leave_the_heap_of_tier_0(environment, "literals.nra", 20000, 1000);
+}
+
+// So does one whose elements are references or tuples
+// (tests/backend/tier3/literal-references.nra).
+NEURA_TEST(tier3, collections_made_with_references_leave_the_heap_the_reference_leaves_word_for_word) {
+    // 32,000 cells: the run ends after collections. 15,000: it runs out.
+    small_texts_leave_the_heap_of_tier_0(environment, "literal-references.nra", 32000, 6000);
+    small_texts_leave_the_heap_of_tier_0(environment, "literal-references.nra", 15000, 1000);
+}
+
+// An element wider than the declared width makes the whole collection's
+// storage eight bytes wide: that one is the reference operation's.
+NEURA_TEST(tier3, a_collection_made_with_an_element_wider_than_its_width_is_the_references) {
+    for (const bool array : {false, true}) {
+        auto image = widening_image(array);
+        // The three uint8 elements are made twice, the second time with the
+        // uint16 value 300 for the last, which the program does not store
+        // to. The first time leaves free blocks of the narrow size.
+        auto& blocks = image.functions[1].blocks;
+        auto wide = blocks[0];
+        wide.exits[0].arguments[2] = {nvr::ValueKind::Constant, 4, 4};
+        blocks[0].exits[0].resume = static_cast<std::uint32_t>(blocks.size());
+        blocks.push_back(std::move(wide));
+        in_each_mode([&] {
+            const auto label = std::string(array ? "array" : "list") + ", " +
+                               (heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+            nvm::TierCache cache(image, heap_options());
+            check_equal(same_as_tier_0(image, cache, label, {}).result.status, 300, label + ": the stored element reads back");
+            check(heap_after(image, heap_limits(2, &cache)) == heap_after(image, heap_limits(0)), label + ": the heap is tier 0's");
+            if (nvm::Heap::native_allocation() && nvm::tier_ceiling() >= 2) {
+                check(cache.statistics().native.fast_allocations > 0, label + ": the narrow one took the fast path");
+            }
+        });
+    }
 }
 
 // The handle an inline allocation takes is the last one the limit allows and
@@ -782,6 +956,37 @@ NEURA_TEST(tier3, inline_empty_collections_of_aggregates_stop_at_every_limit_of_
     stops_at_every_limit_of_handles(environment, "empty-aggregate-handles.nra");
 }
 
+NEURA_TEST(tier3, collections_made_with_elements_stop_at_every_limit_of_handles_where_the_reference_does) {
+    stops_at_every_limit_of_handles(environment, "literal-limits.nra");
+}
+
+// A limit of cells that falls inside a literal ends the run at the literal,
+// with none of it in the heap: a run of tests/backend/tier3/literal-limits.nra
+// ends at every number of cells with tier 0's trap and heap.
+NEURA_TEST(tier3, collections_made_with_elements_stop_at_every_limit_of_cells_where_the_reference_does) {
+    const auto image = with_heap_arrays(environment, "literal-limits.nra");
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto adjust = [](std::uint64_t cells) {
+            return [cells](nvm::RunLimits& limits) { limits.max_heap_cells = cells; };
+        };
+        // The first run, which no limit stops, makes the native programs.
+        same_as_tier_0(image, cache, mode + ": no limit", {}, adjust(std::uint64_t{1} << 26));
+        bool completed = false;
+        for (std::uint64_t cells = 1; !completed; ++cells) {
+            const auto label = mode + ", " + std::to_string(cells) + " cells";
+            completed = same_as_tier_0(image, cache, label, {}, adjust(cells)).result.completed;
+            const auto after = [&](nvm::RunLimits limits) {
+                adjust(cells)(limits);
+                return heap_after(image, limits);
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+            check(cells < 2000, label + ": the program needs fewer cells");
+        }
+    });
+}
+
 // --- Copy loops ---------------------------------------------------------------------------
 
 // The functions of `image` whose native programs hold a TextRun, by their
@@ -802,12 +1007,27 @@ std::set<std::string> copying_functions(const nvr::Image& image, nvm::TierCache&
     return found;
 }
 
+NEURA_TEST(tier3, text_equality_compares_every_byte_including_partial_words) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-equality.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, "text equality", {}, [](nvm::RunLimits& limits) {
+            limits.soft_heap_window = 16'384;
+        });
+        check(reference.result.completed, "all text comparisons agree with the expected result");
+        if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native ||
+            nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+        std::size_t comparisons = 0;
+        for (const auto* ir : native_functions(image, cache)) comparisons += count_ops(*ir, t3::Op::TextEqual);
+        check(comparisons && cache.statistics().native.entered, "text equality runs in native code");
+    });
+}
+
 // tests/backend/tier3/copy-loops.nra: every length and start of a run, the
 // builder's loops, the four-byte loop of a join, loops that trap in a turn,
 // and loops that are no copy loops. The heaps are tier 0's word for word,
 // under collections too, and exactly the loops that only copy have a TextRun.
-NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+static void check_copy_loops_leave_the_heap_the_reference_leaves_word_for_word(const nvr::Image& image) {
     const std::vector<std::vector<std::string>> cases{{"lengths", "40"}, {"builder", "60"}, {"joined", "60"}, {"others", "30"},
                                                       {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},   {"groups", "40"}, {"constants", "40"},
                                                       {"grown", "60"},   {"grown", "100"},  {"grown", "200"}};
@@ -830,6 +1050,7 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
                 check(actual.first == expected.first, label + ": the heap is tier 0's");
             }
         }
+        check_native_form(image, cache, mode);
         // What the builder accepts as a copy loop, the machine code takes.
         for (const auto& [reason, count] : cache.statistics().jit_failures) {
             check(false, mode + ": " + std::to_string(count) + " programs without machine code: " + reason);
@@ -847,6 +1068,15 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
             check(!found.contains(name), mode + ": the loop of " + name + " is no copy loop");
         }
     });
+}
+
+NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) {
+    check_copy_loops_leave_the_heap_the_reference_leaves_word_for_word(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"}));
+}
+
+NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word_without_tasks) {
+    check_copy_loops_leave_the_heap_the_reference_leaves_word_for_word(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
 }
 
 // tests/backend/tier3/append-runs.nra: how a list grows depends on whether
@@ -1001,8 +1231,113 @@ NEURA_TEST(tier3, a_copy_loop_longer_than_a_clock_interval_does_not_read_the_clo
     heap_mode = nvm::TierOptions::Tier3::Interp;
 }
 
-NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+// Turns that cost more steps than a reading gives other code have room of their
+// own: they stay in native code as they do without a request, and the run is
+// tier 0's at every kind of limit.
+NEURA_TEST(tier3, the_turns_of_a_long_copy_loop_have_room_of_their_own_in_a_request) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "long-copies.nra"});
+    std::atomic<bool> calm{false};
+    const std::function<std::int64_t()> still = [] { return std::int64_t{0}; };
+    const auto request = [&](nvm::RunLimits& limits) {
+        limits.request_cancelled = &calm;
+        limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+        limits.request_clock = &still;
+    };
+    in_each_mode([&] {
+        const bool native = heap_mode == nvm::TierOptions::Tier3::Native;
+        const bool counts = native && machine_code_runs() && nvm::Heap::native_allocation() && !nvm::tier_check_enabled() &&
+                            !nvm::tier_shadow_enabled();
+        const auto mode = std::string(native ? "machine code" : "IR interpreter");
+        for (const auto* length : {"300", "1000", "3000", "5000"}) {
+            nvm::TierCache cache(image, heap_options());
+            const std::vector<std::string> arguments{length};
+            const auto label = mode + ", length " + length;
+            for (int i = 0; i < 3; ++i) same_as_tier_0(image, cache, label, arguments);
+            const auto start = cache.statistics().native;
+            same_as_tier_0(image, cache, label, arguments);
+            const auto plain = cache.statistics().native;
+            const auto whole = same_as_tier_0(image, cache, label + ", as a request", arguments, request).result;
+            const auto timed = cache.statistics().native;
+            // The turns of the longest do not fit even that room.
+            if (counts && std::string_view(length) != "5000") {
+                check(timed.clock_reads > plain.clock_reads, label + ": native code reads the clock");
+                check_equal(timed.exits - plain.exits, plain.exits - start.exits, label + ": no more exits as a request");
+                check_equal(timed.budget - plain.budget, plain.budget - start.budget, label + ": no budget ends native code");
+            }
+            // Room that a copy leaves over is not other code's: that reads the
+            // clock at every interval of its own.
+            const auto reads_of = [&](const std::vector<std::string>& with) {
+                std::uint64_t reads = 0;
+                const std::function<std::int64_t()> clock = [&] { return ++reads, std::int64_t{0}; };
+                auto limits = heap_limits(2, &cache);
+                request(limits);
+                limits.request_clock = &clock;
+                nvm::Execution execution(image, with, limits);
+                execution.advance();
+                return std::pair{reads, execution.steps()};
+            };
+            const auto [few, short_steps] = reads_of(arguments);
+            const auto [many, long_steps] = reads_of({length, "2000"});
+            // Up to two readings of a round fall together with those of its copies.
+            const auto shared = 2 * (20'000 / std::stoull(length) + 8);
+            check(many - few + shared >= (long_steps - short_steps) / t3::clock_interval,
+                  label + ": " + std::to_string(many - few) + " more clock reads for " + std::to_string(long_steps - short_steps) + " steps");
+            const auto heap_of = [&](std::uint8_t tier, std::uint64_t steps, std::uint64_t cells) {
+                auto limits = heap_limits(tier, tier == 0 ? nullptr : &cache);
+                if (tier != 0) request(limits);
+                limits.max_steps = std::min(limits.max_steps, steps);
+                limits.max_heap_cells = std::min(limits.max_heap_cells, cells);
+                nvm::Execution execution(image, arguments, limits);
+                const auto event = execution.advance();
+                return std::tuple{execution.heap_snapshot(), event.kind, execution.steps()};
+            };
+            const auto all = std::numeric_limits<std::uint64_t>::max();
+            check(heap_of(2, all, all) == heap_of(0, all, all), label + ": the heap is tier 0's");
+            for (std::uint64_t part = 1; part < 10; ++part) {
+                const auto steps = whole.steps * part / 10, cells = whole.peak_heap_cells * part / 10;
+                const auto before = cache.statistics().native.clock_reads;
+                check(heap_of(2, steps, all) == heap_of(0, steps, all), label + ": stopped after " + std::to_string(steps) + " steps");
+                // Turns that another limit stops cost no reading each.
+                check(cache.statistics().native.clock_reads - before <= steps / (t3::clock_interval / 2) + 2,
+                      label + ": few clock reads before step " + std::to_string(steps));
+                check(heap_of(2, all, cells) == heap_of(0, all, cells), label + ": stopped at " + std::to_string(cells) + " cells");
+                for (const bool cancel : {false, true}) {
+                    std::vector<std::uint64_t> reads;
+                    std::atomic<bool> cancelled{false};
+                    const nvm::Execution* running = nullptr;
+                    const std::function<std::int64_t()> clock = [&] {
+                        reads.push_back(running ? running->steps() : 0);
+                        if (cancel && reads.back() >= steps) cancelled = true;
+                        return cancel ? std::int64_t{0} : static_cast<std::int64_t>(reads.back());
+                    };
+                    auto limits = heap_limits(2, &cache);
+                    limits.request_cancelled = &cancelled;
+                    limits.request_deadline = static_cast<std::int64_t>(steps);
+                    limits.request_clock = &clock;
+                    nvm::Execution execution(image, arguments, limits);
+                    running = &execution;
+                    std::string error;
+                    try {
+                        execution.advance();
+                    } catch (const std::exception& thrown) {
+                        error = thrown.what();
+                    }
+                    const auto with = label + ", time up from step " + std::to_string(steps);
+                    // A cancellation is seen at the reading after the one that made it.
+                    const auto latest = steps + (cancel ? 2 : 1) * t3::append_run_clock_interval;
+                    check(error == (cancel ? "request cancelled" : "request deadline passed") || (error.empty() && latest > whole.steps),
+                          with + ": ends with '" + error + "'");
+                    check(execution.steps() <= latest, with + ": stops at " + std::to_string(execution.steps()));
+                    for (std::size_t i = 1; i < reads.size(); ++i) {
+                        check(reads[i] - reads[i - 1] <= t3::append_run_clock_interval, with + ": a reading in every interval");
+                    }
+                }
+            }
+        }
+    });
+}
+
+static void check_copy_loops_stop_where_the_reference_does_at_every_limit(const nvr::Image& image) {
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
@@ -1017,6 +1352,121 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
                                [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
             }
         }
+        check_native_form(image, cache, "copy loops at limits");
+    });
+}
+
+NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
+    check_copy_loops_stop_where_the_reference_does_at_every_limit(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"}));
+}
+
+NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit_without_tasks) {
+    check_copy_loops_stop_where_the_reference_does_at_every_limit(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
+}
+
+// tests/backend/tier3/copy-to-end.nra: loops to the end of their text, from
+// every start up to one past it, over the empty text and over a builder's own
+// text, and loops that trap in a turn. The run is tier 0's and so is its heap,
+// also where a limit or a cancelled request ends it in or right behind the
+// turns. A plain run has sparse frames, an Execution that a test advances full
+// ones, which hold the last byte of every loop.
+NEURA_TEST(tier3, copy_loops_to_the_end_of_their_text_match_tier_0) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-to-end.nra"});
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto matches = [&](const std::string& label, const std::vector<std::string>& arguments, const Adjust& adjust) {
+            const auto reference = same_as_tier_0(image, cache, label, arguments, adjust);
+            const auto after = [&](std::uint8_t tier) {
+                auto limits = heap_limits(tier, tier == 0 ? nullptr : &cache);
+                if (adjust) adjust(limits);
+                nvm::Execution execution(image, arguments, limits);
+                const auto event = execution.advance();
+                return std::pair{execution.heap_snapshot(), event.kind};
+            };
+            check(after(2) == after(0), label + ": the heap is tier 0's");
+            return reference.result;
+        };
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"ends", "40"}, {"own", "12"}, {"before", "3"}, {"before_unread", "3"}, {"beyond", "0"}, {"beyond", "3"}}) {
+            for (int i = 0; i < 2; ++i) matches(mode + ": " + arguments[0] + " " + arguments[1], arguments, {});
+        }
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"ends", "4"}, {"own", "2"}, {"before", "2"}, {"before_unread", "2"}, {"beyond", "2"}}) {
+            const auto label = mode + ": " + arguments[0];
+            const auto whole = matches(label, arguments, {});
+            for (std::uint64_t limit = 1; limit <= whole.steps + 1; ++limit) {
+                matches(label + " at step limit " + std::to_string(limit), arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            for (std::uint64_t limit = 1; limit <= whole.peak_heap_cells + 2; ++limit) {
+                matches(label + " at heap-cell limit " + std::to_string(limit), arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+            }
+        }
+        // A request cancelled after so many steps ends at the next reading
+        // of the clock, in the loops or between them, with the heap that
+        // tier 0 has after as many steps. (A run with a shadow does not stop
+        // after a number of steps.)
+        const std::vector<std::string> arguments{"ends", "20"};
+        for (std::uint64_t budget = 200; budget <= 9000 && !nvm::tier_shadow_enabled(); budget += 97) {
+            const auto label = mode + ", a request cancelled after " + std::to_string(budget) + " steps";
+            std::atomic<bool> cancelled{false};
+            auto limits = heap_limits(2, &cache);
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+            nvm::Execution execution(image, arguments, limits);
+            check(!execution.advance_slice(budget), label + ": the run goes on until then");
+            cancelled = true;
+            std::string end = "none";
+            try {
+                execution.advance();
+            } catch (const std::exception& error) {
+                end = error.what();
+            }
+            check_equal(end, std::string("request cancelled"), label);
+            auto reference_limits = heap_limits(0);
+            reference_limits.max_steps = execution.steps();
+            nvm::Execution reference(image, arguments, reference_limits);
+            reference.advance();
+            check(execution.heap_snapshot() == reference.heap_snapshot(), label + ": the heap is tier 0's");
+        }
+        if (!machine_code_runs() || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+        // A byte that nothing reads is not fetched again.
+        const auto found = copying_functions(image, cache);
+        for (const auto* name : {"read_after", "unread", "pairs", "to_other", "append"}) {
+            check(found.contains(name), mode + ": the loop of " + name + " is a copy loop");
+        }
+        std::size_t examined = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            const auto* code = program ? cache.native_code(*program, t3::Variant::SparseFrames) : nullptr;
+            if (!code || code->for_entry(0).ir.entries.size() != 1) continue;
+            const auto* ir = &code->for_entry(0).ir;
+            examined += count_ops(*ir, t3::Op::TextRun);
+            // A phi or a last byte counts as a reader only if something reads it.
+            std::vector<std::uint8_t> used(ir->insts.size(), 0);
+            const auto use = [&](std::uint32_t value) { used[value] = 1; };
+            for (bool changed = true; changed;) {
+                const auto before = used;
+                for (const auto& block : ir->blocks) {
+                    for (const auto id : block.insts) {
+                        const auto& in = ir->insts[id];
+                        if ((in.op == t3::Op::Phi || in.op == t3::Op::RunByte) && !used[id]) continue;
+                        t3::detail::for_each_operand(*ir, in, use);
+                        if (in.state != t3::none) t3::detail::for_each_state_value(*ir, in.state, use);
+                    }
+                }
+                changed = used != before;
+            }
+            for (const auto& block : ir->blocks) {
+                for (const auto id : block.insts) {
+                    if (ir->insts[id].op == t3::Op::RunByte) check(used[id] != 0, mode + ": the last byte of a copy loop has a reader");
+                }
+            }
+        }
+        if (heap_mode == nvm::TierOptions::Tier3::Native && !t3::verify_enabled()) check(examined > 0, mode + ": copy loops with sparse frames were examined");
     });
 }
 
@@ -1036,8 +1486,7 @@ std::set<std::string> literal_texts(const nvr::Image& image, nvm::TierCache& cac
 // longest whose bytes are in the code, with characters of two to four bytes
 // across every word, into lists that grow at each of them. The heaps are
 // tier 0's word for word, at every collection too.
-NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_word) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+static void check_text_constants_leave_the_heap_the_reference_leaves_word_for_word(const nvr::Image& image) {
     const std::vector<std::string> modes{"short", "long", "longest", "built", "parts"};
     std::uint64_t interpreted = 0;
     in_each_mode([&] {
@@ -1084,11 +1533,20 @@ NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_wo
         for (const auto* text : {"abcdefgh\u20ac", "ABCDEFGH\u20ac", "01234567\u20ac", "+-*/<>()\u20ac"}) {
             check(!found.contains(text), mode + ": a loop that does not append " + text + " whole reads its entry");
         }
+        check_native_form(image, cache, mode);
     });
 }
 
-NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_word) {
+    check_text_constants_leave_the_heap_the_reference_leaves_word_for_word(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_word_without_tasks) {
+    check_text_constants_leave_the_heap_the_reference_leaves_word_for_word(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
+}
+
+static void check_text_constants_stop_where_the_reference_does_at_every_limit(const nvr::Image& image) {
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto* name : {"short", "long", "longest", "built"}) {
@@ -1104,7 +1562,17 @@ NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
             stops(reference.result.steps + 1, "step", &nvm::RunLimits::max_steps);
             stops(reference.result.peak_heap_cells + 2, "heap-cell", &nvm::RunLimits::max_heap_cells);
         }
+        check_native_form(image, cache, "text constants at limits");
     });
+}
+
+NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
+    check_text_constants_stop_where_the_reference_does_at_every_limit(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit_without_tasks) {
+    check_text_constants_stop_where_the_reference_does_at_every_limit(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
 }
 
 // A text that does not fit before the next collection is built outside the
@@ -1153,8 +1621,7 @@ NEURA_TEST(tier3, large_texts_built_outside_the_heap_are_those_copied_into_it) {
 
 // A request's clock read that falls into the turns over a constant is made
 // there, as in any copy loop, and the recorded run is one tier 0 replays.
-NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+static void check_a_clock_read_in_the_turns_over_a_text_constant_is_made_there(const nvr::Image& image) {
     const auto now = [] {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     };
@@ -1200,7 +1667,17 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) 
         const auto replayed = nvm::replay(image, nvm::read_trace(nvm::write_trace(recorded)), arguments, heap_limits(0));
         check(replayed.matches, mode + ": tier 0 replays it: " + replayed.difference);
         check_equal(replayed.trace.steps, recorded.steps, mode + ": replayed steps");
+        check_native_form(image, cache, mode);
     });
+}
+
+NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) {
+    check_a_clock_read_in_the_turns_over_a_text_constant_is_made_there(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there_without_tasks) {
+    check_a_clock_read_in_the_turns_over_a_text_constant_is_made_there(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
 }
 
 // The turns over a constant go into the list of a storage region one at a
@@ -1258,8 +1735,7 @@ NEURA_TEST(tier3, text_constants_in_a_regions_list_count_stack_cells) {
     });
 }
 
-NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+static void check_the_verifier_rejects_a_run_that_is_not_of_its_text_constant(const nvr::Image& image) {
     nvm::TierCache cache(image, heap_options());
     same_as_tier_0(image, cache, "built", {"built", "60"});
     if (nvm::tier_ceiling() < 2) return;
@@ -1315,25 +1791,44 @@ NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant) {
         break;
     }
     check(tested, "an IR with a run over a constant was examined");
+    check_native_form(image, cache, "text constant");
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant) {
+    check_the_verifier_rejects_a_run_that_is_not_of_its_text_constant(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant_without_tasks) {
+    check_the_verifier_rejects_a_run_that_is_not_of_its_text_constant(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
 }
 
 // --- Runs of appends ----------------------------------------------------------------------
 
 // The functions of `image` whose machine code makes the checks of several
 // appends once, by their source names, with the number of such runs.
-std::map<std::string, std::uint32_t> append_runs(const nvr::Image& image, nvm::TierCache& cache) {
-    std::map<std::string, std::uint32_t> found;
+struct AppendCounts {
+    std::uint32_t runs = 0;
+    std::uint32_t packed = 0;
+};
+
+std::map<std::string, AppendCounts> append_runs(const nvr::Image& image, nvm::TierCache& cache) {
+    std::map<std::string, AppendCounts> found;
     const auto names = nvr::decode_names(image);
     for (const auto* ir : native_functions(image, cache)) {
         auto made = jit::native::generate(*ir, true);
         check(made.failure.empty(), "the machine code is made: " + made.failure);
-        auto runs = made.code.append_runs;
-        for (std::uint32_t entry = 1; entry < ir->entries.size(); ++entry) {
-            runs += jit::native::generate_entry(*ir, entry, true).code.append_runs;
-        }
         if (!names || ir->function >= names->functions.size()) continue;
         const auto& full = names->functions[ir->function];
-        found[full.substr(full.rfind('.') + 1)] += runs;
+        auto& counts = found[full.substr(full.rfind('.') + 1)];
+        const auto add = [&](const jit::native::Code& code) {
+            counts.runs += code.append_runs;
+            counts.packed += code.packed_append_runs;
+        };
+        add(made.code);
+        for (std::uint32_t entry = 1; entry < ir->entries.size(); ++entry) {
+            add(jit::native::generate_entry(*ir, entry, true).code);
+        }
     }
     return found;
 }
@@ -1347,7 +1842,8 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"widths", "12"}, {"widths", "40"}, {"long", "9"}, {"lists", "20"}, {"objects", "15"}, {"trapping", "9"}, {"pressed", "12"}, {"checked", "12"}, {"joined", "14"}}) {
+                 {"widths", "12"}, {"widths", "40"}, {"byte-orders", "9"}, {"long", "9"}, {"lists", "20"}, {"objects", "15"},
+                 {"trapping", "9"}, {"pressed", "12"}, {"checked", "12"}, {"joined", "14"}}) {
             const auto label = mode + ": " + arguments[0] + " " + arguments[1];
             const auto reference = same_as_tier_0(image, cache, label, arguments);
             const auto peak = reference.result.peak_heap_cells;
@@ -1371,8 +1867,25 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         check(cache.statistics().jit_failures.empty(), mode + ": every program has machine code");
         if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native) return;
         auto runs = append_runs(image, cache);
-        for (const auto* name : {"two", "four", "pair16", "pair32", "pair64", "turns"}) {
-            check(runs[name] > 0, std::string(name) + " appends in a run");
+        // By themselves: with inlining they may have code only in their callers.
+        auto options = heap_options();
+        options.native_inlining = false;
+        nvm::TierCache apart(image, options);
+        for (const auto* kind : {"widths", "byte-orders", "lists"}) {
+            same_as_tier_0(image, apart, mode + ", not inlined: " + kind, {kind, "12"});
+        }
+        auto runs_apart = append_runs(image, apart);
+        for (const auto* name : {"two", "pair16", "pair32", "pair64", "turns", "scrambled", "two_words", "two_words_le",
+                                 "shared_byte"}) {
+            check(runs_apart[name].runs > 0, std::string(name) + " appends in a run");
+            check(runs_apart[name].packed == 0, std::string(name) + " keeps separate stores");
+        }
+        for (const auto* name : {"four", "four_le", "eight", "eight_le"}) {
+            check(runs_apart[name].packed > 0, std::string(name) + " stores a whole word");
+        }
+        check(runs["byte_orders"].packed > 0, "a caller stores whole words of what it inlines");
+        for (const auto* name : {"widths", "lists"}) {
+            check(runs[name].runs > runs_apart[name].runs, std::string(name) + " has the runs of what it inlines");
         }
         // Small runs have it only as code of its caller.
         // Not where a test keeps the checks that the range analysis removes:
@@ -1380,9 +1893,10 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         // appends, and an instruction with a state of its own ends a run.
         const auto* kept = std::getenv("NEURA_TIER3_TEST_KEEP_CHECKS");
         if (kept == nullptr || std::string_view(kept) == "0") {
-            check(runs["many"] + runs["long"] >= 2, "nineteen appends are two runs");
+            check(runs["many"].runs + runs["long"].runs >= 2, "nineteen appends are two runs");
         }
-        check(runs["names"] == 0, "references are appended one by one");
+        check(runs_apart.contains("names"), "names has code of its own");
+        check(runs_apart["names"].runs == 0, "references are appended one by one");
     });
 }
 
@@ -1391,7 +1905,8 @@ NEURA_TEST(tier3, runs_of_appends_stop_where_the_reference_does_at_every_limit) 
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
-                 {"widths", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"}, {"trapping", "7"}, {"pressed", "2"}, {"checked", "3"}, {"joined", "5"}}) {
+                 {"widths", "2"}, {"byte-orders", "2"}, {"long", "2"}, {"lists", "3"}, {"objects", "2"}, {"trapping", "7"},
+                 {"pressed", "2"}, {"checked", "3"}, {"joined", "5"}}) {
             const auto reference = run_captured(image, heap_limits(0), std::nullopt, arguments);
             const auto stride = [](std::uint64_t whole) { return std::max<std::uint64_t>(1, whole / 150); };
             for (std::uint64_t limit = 1; limit <= reference.result.steps + 1; limit += stride(reference.result.steps)) {
@@ -1514,6 +2029,34 @@ NEURA_TEST(tier3, runs_of_appends_to_a_widened_list_store_whole_words) {
 NEURA_TEST(tier3, runs_of_appends_with_a_value_wider_than_the_list_widen_it) {
     in_each_mode([&] { expect_wide_words_kept(false, true); });
     in_each_mode([&] { expect_wide_words_kept(true, true); });
+}
+
+// The same in a loop that keeps a bound on the list's count, where the first
+// turn looks at the width for all of them.
+NEURA_TEST(tier3, a_loop_of_appends_to_a_widened_list_stores_whole_words) {
+    auto image = build_program({backend_dir(environment) / "tier3" / "append-widened.nra"});
+    const auto type = [&](nvr::TypeKind kind, std::uint32_t bits) {
+        for (std::uint32_t k = 0; k < image.types.size(); ++k)
+            if (image.types[k].kind == kind && image.types[k].width == bits) return k;
+        throw std::runtime_error("the image has the type");
+    };
+    const auto byte = type(nvr::TypeKind::Unsigned, 8);
+    const auto wide = type(nvr::TypeKind::Unsigned, 16);
+    std::size_t replaced = 0;
+    for (auto& constant : image.constants) {
+        if (constant.type != byte || constant.payload != std::vector<std::uint8_t>{201}) continue;
+        constant = nvr::Constant{wide, {0x2c, 0x01}};
+        ++replaced;
+    }
+    check_equal(replaced, std::size_t{1}, "the constant that widens the list");
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto expected = heap_after(image, heap_limits(0));
+        for (int turn = 0; turn < 4; ++turn) {
+            same_as_tier_0(image, cache, "turn", {});
+            check(heap_after(image, heap_limits(2, &cache)) == expected, "the heap is tier 0's");
+        }
+    });
 }
 
 // A list of a storage region (NVR 1.7) counts stack cells, not heap cells:
@@ -1872,8 +2415,7 @@ NEURA_TEST(tier3_removals, the_verifier_rejects_a_removal_that_is_not_its_exits)
     check(references > 0, "so are removals of references");
 }
 
-NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+static void check_the_verifier_rejects_a_copy_loop_that_is_not_one(const nvr::Image& image) {
     nvm::TierCache cache(image, heap_options());
     same_as_tier_0(image, cache, "lengths", {"lengths", "9"});
     if (nvm::tier_ceiling() < 2) return;
@@ -1917,6 +2459,150 @@ NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
         break;
     }
     check(tested, "an IR with a copy loop was examined");
+    check_native_form(image, cache, "copy loop");
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
+    check_the_verifier_rejects_a_copy_loop_that_is_not_one(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"}));
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one_without_tasks) {
+    check_the_verifier_rejects_a_copy_loop_that_is_not_one(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
+}
+
+// tests/backend/tier3/copy-calls.nra: the loop of one inlined call leads
+// straight to a check of the next call of the same function, whose frame state
+// is right though it does not hold the run's count.
+NEURA_TEST(tier3, the_verifier_accepts_two_calls_of_a_copy_loop_in_a_row) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-calls.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (const auto* length : {"90", "90", "0", "1", "186"}) same_as_tier_0(image, cache, "two calls", {length});
+        const auto whole = run_captured(image, heap_limits(0), std::nullopt, {"9"}).result;
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += 7) {
+            same_as_tier_0(image, cache, "two calls at step limit " + std::to_string(steps), {"9"},
+                           [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        if (heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs()) return;
+        std::size_t next_calls = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            const auto* code = program ? cache.native_code(*program, t3::Variant::SparseFrames) : nullptr;
+            if (!code) code = program ? cache.native_code(*program, t3::Variant::Standard) : nullptr;
+            if (!code) continue;
+            const auto& ir = code->for_entry(0).ir;
+            for (const auto& violation : t3::verify(image, ir)) check(false, "the function's entry: " + violation);
+            for (const auto& block : ir.blocks) {
+                const auto run = std::ranges::find_if(block.insts, [&](auto id) { return ir.insts[id].op == t3::Op::TextRun; });
+                if (run == block.insts.end()) continue;
+                // The blocks behind it in which no image block starts.
+                std::vector<std::uint32_t> work(block.succs.begin(), block.succs.end());
+                std::set<std::uint32_t> seen(work.begin(), work.end());
+                while (!work.empty()) {
+                    const auto& behind = ir.blocks[work.back()];
+                    work.pop_back();
+                    if (behind.image_start) continue;
+                    for (const auto next : behind.succs) {
+                        if (seen.insert(next).second) work.push_back(next);
+                    }
+                    for (const auto id : behind.insts) {
+                        const auto& in = ir.insts[id];
+                        if (in.state == t3::none || (in.flags & t3::Checked) == 0) continue;
+                        const auto& state = ir.states[in.state];
+                        next_calls += state.function == block.origin_function && state.block == block.origin_block &&
+                                      state.blocks != *(run + 1);
+                    }
+                }
+            }
+        }
+        // Without the passes no call's loop leads straight to the next call.
+        if (!nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && t3::passes_enabled()) check(next_calls > 0, "a check of the next call stands behind a loop");
+    });
+}
+
+// Between two passes, the loop of an inlined call may lead straight to a check
+// of the next call of the same function. That check's frame state is of the next
+// call: it has another caller, and its count is made from the one after the
+// turns. The test puts such a check behind a loop; only V15 is looked at.
+NEURA_TEST(tier3, the_verifier_tells_the_calls_beside_a_copy_loop_apart) {
+    if (nvm::tier_ceiling() < 2) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+    nvm::TierCache cache(image, heap_options());
+    for (int again = 0; again < 2; ++again) same_as_tier_0(image, cache, "grown", {"grown", "90"});
+    std::size_t examined = 0;
+    for (const auto* ir : native_functions(image, cache)) {
+        const auto look = std::ranges::find_if(ir->insts, [](const auto& in) {
+            return in.op == t3::Op::Lookup && (in.flags & t3::Checked) != 0;
+        });
+        if (look == ir->insts.end()) continue;
+        for (std::uint32_t b = 0; b < ir->blocks.size(); ++b) {
+            const auto& insts = ir->blocks[b].insts;
+            const auto run = std::ranges::find_if(insts, [&](auto id) { return ir->insts[id].op == t3::Op::TextRun; });
+            if (run == insts.end()) continue;
+            const auto count = *(run + 1);
+            const auto at_head = std::ranges::find_if(insts, [&](auto id) { return ir->insts[id].state != t3::none; });
+            if (at_head == insts.end()) continue;
+            const auto head = ir->insts[*at_head].state;
+            const auto behind = std::ranges::find_if(ir->blocks[b].succs, [&](auto next) { return !ir->blocks[next].image_start; });
+            if (ir->states[head].caller == t3::none || behind == ir->blocks[b].succs.end()) continue;
+            // A check in `behind` whose state is the head's but for its count
+            // and, for the next call, its caller's block.
+            const auto stale = [&](bool next_call, const std::function<std::uint32_t(t3::Function&)>& counted) {
+                auto f = *ir;
+                auto state = f.states[head];
+                if (next_call) {
+                    auto caller = f.states[state.caller];
+                    caller.block += 1;
+                    state.caller = static_cast<std::uint32_t>(f.states.size());
+                    f.states.push_back(caller);
+                }
+                state.blocks = counted(f);
+                auto check_next = *look;
+                check_next.state = static_cast<std::uint32_t>(f.states.size());
+                f.states.push_back(state);
+                f.blocks[*behind].insts.insert(f.blocks[*behind].insts.begin(), static_cast<std::uint32_t>(f.insts.size()));
+                f.insts.push_back(check_next);
+                return std::ranges::any_of(t3::verify(image, f), [](const auto& v) {
+                    return v.starts_with("V15") && v.find("from before the turns") != std::string::npos;
+                });
+            };
+            const auto before = [&](t3::Function& f) { return f.insts[count].operands[0]; };
+            const auto after = [&](t3::Function&) { return count; };
+            const auto added_to = [](std::uint32_t value) {
+                return [value](t3::Function& f) {
+                    auto add = f.insts[value];
+                    add.op = t3::Op::CounterAdd;
+                    std::ranges::fill(add.operands, t3::none);
+                    add.operands[0] = value;
+                    add.imm = 3;
+                    f.insts.push_back(add);
+                    return static_cast<std::uint32_t>(f.insts.size() - 1);
+                };
+            };
+            check(!stale(false, after), "a check of the same arrival after the turns is accepted");
+            check(!stale(true, after), "a check of the next call with the count after the turns is accepted");
+            check(!stale(true, added_to(count)), "a check of the next call with more steps is accepted");
+            check(stale(false, before), "V15 rejects a check of the arrival before the turns");
+            check(stale(false, added_to(count)), "V15 rejects another count for the call of the loop");
+            check(stale(true, before), "V15 rejects a check of the next call with the count from before the turns");
+            check(stale(true, added_to(ir->insts[count].operands[0])), "V15 rejects a check of the next call that leaves the turns out");
+            // Two ways behind the run, one of them with the old count.
+            check(stale(true, [&](t3::Function& f) {
+                      auto join = f.insts[count];
+                      join.op = t3::Op::Phi;
+                      std::ranges::fill(join.operands, t3::none);
+                      join.extra = static_cast<std::uint32_t>(f.extras.size());
+                      join.count = 2;
+                      f.extras.insert(f.extras.end(), {count, f.insts[count].operands[0]});
+                      f.insts.push_back(join);
+                      return static_cast<std::uint32_t>(f.insts.size() - 1);
+                  }),
+                  "V15 rejects a count joined with the one from before the turns");
+            ++examined;
+        }
+    }
+    check(examined > 0, "a copy loop of an inlined call was examined");
 }
 
 // Two heaps, one allocated by the heap's own operations and the executor's
@@ -2755,6 +3441,221 @@ void heap_checks_are_numbered_removed_and_hoisted(const Environment& environment
 
 NEURA_TEST(tier3, heap_checks_are_numbered_removed_and_hoisted) {
     in_each_mode([&] { heap_checks_are_numbered_removed_and_hoisted(environment); });
+}
+
+NEURA_TEST(tier3, a_conditional_append_can_skip_a_missing_destination_or_trap_at_the_original_use) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "conditional-append.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        // Let the caller see the method after its program settles.
+        same_as_tier_0(image, cache, "first conditional append", {});
+        native_functions(image, cache);  // forms the method's program
+        const auto ready = same_as_tier_0(image, cache, "conditional append", {});
+        check_equal(ready.output, std::string("31200\n400\n"), "the appends reached the destination");
+        bool guarded = false;
+        for (const auto* ir : native_functions(image, cache)) {
+            if (count_ops(*ir, t3::Op::Append) == 0) continue;
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                for (const auto id : block.insts) {
+                    const auto& in = ir->insts[id];
+                    guarded |= in.op == t3::Op::Lookup && in.state < ir->states.size() &&
+                               ir->states[in.state].loop_preflight;
+                }
+            }
+        }
+        if (!nvm::tier_eager()) check(guarded, "checked the destination before the loop");
+        const auto replaced = same_as_tier_0(image, cache, "replace destination field", {"replace"});
+        check_equal(replaced.output, std::string("31200\n400\n404\n6\n"), "a store changes which list receives an append");
+        const auto skipped = same_as_tier_0(image, cache, "skipped nil destination", {"skip"});
+        check_equal(skipped.output, std::string("31200\n400\n780\n"), "the skipped append succeeds");
+        const auto trap = same_as_tier_0(image, cache, "late nil destination", {"late"});
+        check(!trap.result.completed, "nil at a taken append fails");
+        check_equal(trap.output, skipped.output, "the earlier output survives the trap");
+        for (std::uint64_t limit = 48; limit <= ready.result.peak_heap_cells + 5; limit += 17) {
+            same_as_tier_0(image, cache, "growing the list at " + std::to_string(limit), {},
+                           [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+        }
+        for (std::uint64_t steps = 1; steps <= trap.result.steps + 1; steps += 1 + steps / 48) {
+            same_as_tier_0(image, cache, "late append step " + std::to_string(steps), {"late"},
+                           [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    });
+}
+
+NEURA_TEST(tier3, a_list_field_stays_live_across_an_inlined_append_until_the_activation_ends) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "list-field.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, "warm list field copy", {});
+        const auto ready = same_as_tier_0(image, cache, "separate lists", {});
+        check_equal(ready.output, std::string("640\n16\n64\n"), "self-copy follows the growing length");
+        bool lifted = false;
+        bool unrooted = false;
+        for (const auto* ir : native_functions(image, cache)) {
+            if (count_ops(*ir, t3::Op::Append) == 0) continue;
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                std::vector<std::uint32_t> lists;
+                for (const auto id : block.insts) {
+                    const auto& in = ir->insts[id];
+                    if (in.op == t3::Op::LoadField && in.type.type == t3::Type::Ref) lists.push_back(id);
+                }
+                if (lists.size() != 2) continue;
+                lifted = true;
+                // The source length is read first. Remove its owner
+                // throughout the chain, including the outermost caller.
+                const auto list = lists.front();
+                const auto object = ir->insts[ir->insts[list].operands[0]].operands[0];
+                auto broken = *ir;
+                for (auto& state : broken.states) {
+                    for (auto& slot : state.slots) {
+                        if (slot.kind == t3::StateSlot::Kind::Value && slot.value == object) slot = {};
+                    }
+                }
+                const auto errors = t3::verify(image, broken);
+                const auto name = "V7: reference %" + std::to_string(list) + " ";
+                const auto missing = [&](const auto& e) { return e.starts_with(name); };
+                const auto dangling = [](const auto& e) { return e.starts_with("V6: pointer"); };
+                unrooted |= std::ranges::any_of(errors, missing) && std::ranges::any_of(errors, dangling);
+            }
+        }
+        if (!nvm::tier_eager()) {
+            check(lifted, "read both lists before the append loop");
+            check(unrooted, "the list handle and its address require the owner in a frame");
+        }
+        const auto shared = same_as_tier_0(image, cache, "two fields share one list", {"share"});
+        check_equal(shared.output, std::string("640\n64\n112\n"), "aliased copy reads the new length");
+        for (std::uint64_t limit = 32; limit <= shared.result.peak_heap_cells + 4; limit += 19) {
+            same_as_tier_0(image, cache, "inline append with heap limit " + std::to_string(limit), {"share"},
+                           [limit](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+        }
+        for (std::uint64_t steps = 1; steps <= shared.result.steps + 1; steps += 1 + steps / 23) {
+            same_as_tier_0(image, cache, "list copy with step limit " + std::to_string(steps), {"share"},
+                           [steps](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    });
+}
+
+NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-alias.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto distinct = same_as_tier_0(image, cache, "distinct lists", {});
+        check_equal(distinct.output, std::string("3840\n"), "copied into growing lists");
+        std::size_t guards = 0;
+        std::size_t folded = 0;
+        bool checked_length = false;
+        for (const auto* ir : native_functions(image, cache)) {
+            for (const auto& [name, count] : ir->pass_counts) {
+                if (name == "licm.list_disjoint") guards += count;
+                if (name == "fold.same") folded += count;
+            }
+            if (!ir->pass_counts.contains("licm.list_disjoint")) continue;
+            check(t3::verify(image, *ir).empty(), "the guarded append preserves the source length");
+            const auto rejects_length = [&](const t3::Function& broken) {
+                const auto errors = t3::verify(image, broken);
+                return std::ranges::any_of(errors, [](const auto& e) {
+                    return (e.starts_with("V10:") || e.starts_with("V16:")) && e.find("may change") != std::string::npos;
+                });
+            };
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                for (const auto id : block.insts) {
+                    const auto& guard = ir->insts[id];
+                    if (guard.op != t3::Op::Guard) continue;
+                    const auto& test = ir->insts[guard.operands[0]];
+                    if (test.op != t3::Op::Lift || test.lifted.op != lift::Opcode::NotEqual || test.lifted.width != 64)
+                        continue;
+                    auto broken = *ir;
+                    broken.insts[guard.operands[0]].lifted.op = lift::Opcode::Equal;
+                    if (!rejects_length(broken)) continue; // Some iterators retain no checked access.
+                    checked_length = true;
+                    broken = *ir;
+                    for (auto& b : broken.blocks) std::erase(b.insts, id);
+                    check(rejects_length(broken), "without the guard the append may invalidate the bound");
+                    broken = *ir;
+                    for (const auto& in : broken.insts) {
+                        if (in.op != t3::Op::Append || !in.count) continue;
+                        auto& handle = broken.extras[in.extra];
+                        handle = handle == test.operands[0] ? test.operands[1] : test.operands[0];
+                    }
+                    check(rejects_length(broken), "the append helper must use the same destination as the lookup");
+                    broken = *ir;
+                    broken.insts[guard.operands[0]].lifted.width = 32;
+                    check(rejects_length(broken), "half of two handles does not tell the lists apart");
+                    // Only lists: two handles of objects can name one storage.
+                    broken = *ir;
+                    bool named = false;
+                    for (auto& in : broken.insts) {
+                        if (in.op != t3::Op::CheckKind || ir->insts[in.operands[0]].op != t3::Op::Lookup ||
+                            ir->insts[in.operands[0]].operands[0] != test.operands[0]) continue;
+                        auto object = broken.type_tests[in.imm];
+                        object.kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+                        in.imm = broken.type_tests.size();
+                        broken.type_tests.push_back(object);
+                        named = true;
+                    }
+                    check(named && rejects_length(broken), "the source whose length is kept must be a list");
+                }
+            }
+        }
+        check(checked_length, "an element access depends on the list identity guard");
+        check(guards >= 2, "both list loops guard distinct handles");
+        check(folded > 0, "the iterator sees the same version on every turn of the guarded loop");
+        const auto extended = same_as_tier_0(image, cache, "growing source", {"extend"});
+        check_equal(extended.output, std::string("3840\n128\n"), "the indexed loop sees each append");
+        const auto after_extend = cache.statistics().native;
+        check_equal(after_extend.loop_preflight_backoffs, std::uint64_t{1}, "the repeated alias backs off once");
+        const auto copied = same_as_tier_0(image, cache, "changed iterator", {"copy"});
+        check(!copied.result.completed && copied.result.trap.kind == nvm::TrapKind::Program &&
+                  copied.result.trap.reason == 5,
+              "the iterator detects the append to its own list");
+        check(cache.statistics().native.guards > after_extend.guards, "the iterator fails its guard before trapping");
+        same_as_tier_0(image, cache, "distinct lists after backoff", {});
+    });
+}
+
+// Two lists may be told apart before the loop only when nothing else there
+// changes a length (tests/backend/tier3/append-two-lists.nra).
+NEURA_TEST(tier3, a_loop_that_changes_a_second_list_reads_its_source_length_again) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-two-lists.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (int turn = 0; turn < 3; ++turn) {
+            same_as_tier_0(image, cache, "three lists", {});
+            same_as_tier_0(image, cache, "the second list is the source", {"one"});
+        }
+        const auto after = [&](nvm::RunLimits limits) {
+            nvm::Execution execution(image, std::vector<std::string>{"one"}, limits);
+            const auto event = execution.advance();
+            return std::pair{execution.heap_snapshot(), event.kind};
+        };
+        for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{400}, std::uint64_t{700}, std::uint64_t{1500}}) {
+            auto limits = heap_limits(2, &cache);
+            auto reference = heap_limits(0);
+            limits.max_heap_cells = reference.max_heap_cells = cells;
+            check(after(limits) == after(reference), "the heap is tier 0's with " + std::to_string(cells) + " cells");
+        }
+        for (const auto* ir : native_functions(image, cache)) {
+            const auto errors = t3::verify(image, *ir);
+            check(errors.empty(), errors.empty() ? "" : errors.front());
+        }
+    });
+}
+
+NEURA_TEST(tier3, a_loop_that_appends_to_its_own_source_reads_the_length_it_ends_at_again) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-to-end.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        bool distinct = false;
+        for (int turn = 0; turn < 3; ++turn) {
+            const auto run = same_as_tier_0(image, cache, "a source that grows", {});
+            check_equal(run.output, std::string("1344\n"), "39 loops of 32 turns and one of 96");
+        }
+        for (const auto* ir : native_functions(image, cache)) distinct |= ir->pass_counts.contains("licm.list_disjoint");
+        check(distinct, "the loop keeps its source's length");
+    });
 }
 
 // --- The verifier on heap operations --------------------------------------------------------

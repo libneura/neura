@@ -1,0 +1,208 @@
+// Loops with one append of a word or of four bytes, beside something that
+// changes the list, its room or the room for cells between two turns: another
+// append through a second name, a removal, a call that appends or removes, a
+// new list in the field that holds it, an object. The bound that native
+// code keeps on a list's count (docs/runtime/NVM.md, "Tier 3's heap access")
+// may not outlast any of them. It writes nothing but a sum:
+// tests/backend/tier3_heap_tests.cpp compares the heaps the runs leave, and
+// the trap and the heap at every limit.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Program as program;
+
+let Box = class (
+    export let words: List<int64> = new;
+    export let bytes: List<uint8> = new;
+    export let last_word: int64 = 0;
+);
+
+let Small = class (
+    export let value: int64 = 0;
+);
+
+let Tier3AppendBounds = module:program.Entry (
+    let kept: List<Box> = new;
+
+    let four = func(out: List<uint8>, value: int32) {
+        out.append(((value >> 24) & 255) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append((value & 255) as uint8);
+    };
+
+    // The two names are one list in every other call.
+    .NoInline
+    let shared = func(first: Box, second: Box, n: int32) {
+        for (let i = 0; i < n; i++) {
+            first.words.append(i as int64);
+            if (i % 5 == 3) {
+                second.words.append(0 - (i as int64));
+            }
+        }
+        for (let i = 0; i < n; i++) {
+            four(first.bytes, i * 16777619);
+            if (i % 5 == 3) {
+                second.bytes.append(7);
+            }
+        }
+    };
+
+    .NoInline
+    let shrunk = func(first: Box, second: Box, n: int32) {
+        for (let i = 0; i < n; i++) {
+            first.words.append(i as int64);
+            if (i % 3 == 1) {
+                second.words.remove_at(second.words.length - 1);
+            }
+        }
+        for (let i = 0; i < n; i++) {
+            four(first.bytes, i * 65599);
+            if (i % 3 == 1) {
+                second.bytes.remove_at(second.bytes.length - 1);
+            }
+        }
+    };
+
+    .NoInline
+    let more = func(box: Box, i: int32) {
+        if (i % 4 == 0) {
+            box.words.append(i as int64);
+            box.bytes.append((i & 255) as uint8);
+        } else if (box.words.length > 2) {
+            box.words.remove_at(0);
+        }
+    };
+
+    .NoInline
+    let by_a_call = func(box: Box, n: int32) {
+        for (let i = 0; i < n; i++) {
+            box.words.append(i as int64);
+            more(box, i);
+        }
+        for (let i = 0; i < n; i++) {
+            four(box.bytes, i * 131071);
+            more(box, i);
+        }
+    };
+
+    .NoInline
+    let replaced = func(first: Box, second: Box, n: int32) {
+        for (let i = 0; i < n; i++) {
+            first.words.append(i as int64);
+            if (i % 11 == 10) {
+                second.words = new;
+            }
+        }
+        for (let i = 0; i < n; i++) {
+            four(first.bytes, i * 1000003);
+            if (i % 7 == 6) {
+                second.bytes = new;
+            }
+        }
+    };
+
+    // The inner loops start again with a short list after a long one.
+    .NoInline
+    let again = func(n: int32) {
+        for (let k = 0; k < 6; k++) {
+            last box: Box = new;
+            last length = if (k % 2 == 0) n else 3;
+            for (let i = 0; i < length; i++) {
+                box.words.append(i as int64);
+                box.last_word = i as int64;
+            }
+            for (let i = 0; i < length; i++) {
+                four(box.bytes, i * 97);
+            }
+            kept.append(box);
+        }
+    };
+
+    .NoInline
+    let beside_new_ones = func(box: Box, n: int32) {
+        for (let i = 0; i < n; i++) {
+            box.words.append(i as int64);
+            if (i % 6 == 5) {
+                kept.append(new Box());
+            }
+        }
+        for (let i = 0; i < n; i++) {
+            four(box.bytes, i * 31);
+            if (i % 6 == 5) {
+                kept.append(new Box());
+            }
+        }
+    };
+
+    // The one append of each loop stands beside something that only takes
+    // cells: an object that dies in the next turn, and a call that makes one.
+    .NoInline
+    let beside_objects = func(box: Box, n: int32) -> int64 {
+        let small: Small = new;
+        for (let i = 0; i < n; i++) {
+            box.words.append(i as int64);
+            small = new;
+            small.value = i as int64;
+        }
+        let sum = small.value;
+        for (let i = 0; i < n; i++) {
+            four(box.bytes, i * 257);
+            small = new;
+            small.value = i as int64;
+        }
+        return sum + small.value;
+    };
+
+    .NoInline
+    let makes_one = func(i: int32) -> Small {
+        last small: Small = new;
+        small.value = i as int64;
+        return small;
+    };
+
+    .NoInline
+    let beside_calls = func(box: Box, n: int32) -> int64 {
+        let small: Small = new;
+        for (let i = 0; i < n; i++) {
+            box.words.append(i as int64);
+            small = makes_one(i);
+        }
+        return small.value;
+    };
+
+    let total = func(box: Box) -> int64 {
+        let sum = box.last_word + (box.words.length as int64) * 1000 + box.bytes.length as int64;
+        for (let word in box.words) {
+            sum += word;
+        }
+        for (let byte in box.bytes) {
+            sum = sum * 3 % 1000003 + byte as int64;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = if (args.length > 0) result.value_or<int32>(int32s.parse(args[0]), 0) else 24;
+        let sum: int64 = 0;
+        for (let round = 0; round < 4; round++) {
+            kept = new;
+            last one: Box = new;
+            last two: Box = new;
+            last other = if (round % 2 == 0) one else two;
+            // Something to remove.
+            for (let i = 0; i < n; i++) {
+                two.words.append(1);
+                two.bytes.append(1);
+            }
+            shared(one, other, n);
+            shrunk(one, other, n);
+            by_a_call(one, n);
+            beside_new_ones(two, n);
+            replaced(one, other, n);
+            again(n);
+            sum += beside_objects(two, n) + beside_calls(two, n);
+            sum = (sum * 7 + total(one) + total(two)) % 1000003;
+        }
+        return if (sum >= 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

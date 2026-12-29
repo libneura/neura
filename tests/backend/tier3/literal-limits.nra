@@ -1,0 +1,32 @@
+// Lists and arrays made with elements that take cell after cell and handle
+// after handle, for the limits (docs/runtime/NVM.md, "Tier 3's heap access").
+// It writes nothing: tests/backend/tier3_heap_tests.cpp stops it at every
+// number of cells and of handles, inside a literal too, and compares the
+// traps and the heaps.
+import Std.Program as program;
+
+let Tier3LiteralLimits = module:program.Entry (
+    let lists: List<List<int32>> = new;
+    let pairs: List<List<(int32, string)>> = new;
+    let total: int32 = 0;
+
+    let literals = func(rounds: int32) {
+        for (let i = 0; i < rounds; i++) {
+            last first: List<int32> = new([i, i + 1, i + 2, i + 3, i + 4, i + 5, i + 6]);
+            last second: List<int32> = new([i * 2]);
+            last array: int32[] = [i, 5, 6];
+            total += array[0] + array.length;
+            lists.append(first);
+            lists.append(second);
+            last third: List<string> = new(["a", "b"]);
+            pairs.append(new([(i, third[1]), (i + 1, "c")]));
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let round = 0; round < 10; round++) {
+            literals(4);
+        }
+        return program.ExitCode.Ok;
+    };
+);

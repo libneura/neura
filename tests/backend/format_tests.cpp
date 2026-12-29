@@ -1977,7 +1977,7 @@ NEURA_TEST(format, block_validation) {
     mutate_logic([](nvr::Image& i) { i.functions[1].blocks[0].inputs.pop_back(); },
                  "inputs supply 1 lanes but the graph takes 2");
     mutate_logic([](nvr::Image& i) { i.functions[1].blocks[0].inputs[1].kind = nvr::ValueKind::Lanes; },
-                 "only frame slots and constants may supply graph inputs");
+                 "function 1 block 0 input 1: only frame slots and constants may supply graph inputs");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[0].exits.clear(); }, "at least one exit");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[0].selector_start = 1; },
                  "one exit has selector start zero");
@@ -2019,11 +2019,11 @@ NEURA_TEST(format, exit_validation) {
     mutate_logic([](nvr::Image& i) {
         auto& exit = i.functions[0].blocks[1].exits[1];
         exit.assignments = {{1, {ValueKind::Constant, 1, 0}}, {1, {ValueKind::Slot, 1, 1}}};
-    }, "slot 1 is assigned twice");
+    }, "function 0 block 1 exit 1: slot 1 is assigned twice");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[1].assignments = {{8, {ValueKind::Constant, 1, 0}}}; },
-                 "destination slot 8 is out of range");
+                 "function 0 block 1 exit 1: destination slot 8 is out of range");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[6].exits[0].arguments[0] = {ValueKind::Slot, 1, 3}; },
-                 "descriptor type does not match slot 3");
+                 "function 0 block 6 exit 0 argument 0: descriptor type does not match slot 3");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[6].exits[0].arguments[0] = {ValueKind::Constant, 1, 1}; },
                  "descriptor type does not match constant 1");
     mutate_logic([](nvr::Image& i) { i.functions[1].blocks[0].exits[0].arguments[0].index = 1; },

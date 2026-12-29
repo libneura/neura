@@ -1,0 +1,42 @@
+// Loops that start below 0. `known` says so in its text; what `given` starts
+// at is known only when it runs. Both are callees with calls enough for
+// native code of their own.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const known = func(values: List<int>, centre: int) -> int {
+    let sum = 0;
+    for (let k = -4; k <= 4; k += 1) {
+        sum += values[centre + k] * (5 - k);
+    }
+    return sum;
+};
+
+const given = func(values: List<int>, centre: int, from: int) -> int {
+    let sum = 0;
+    for (let k = from; k <= 4; k += 1) {
+        sum += values[centre + k] * (5 - k);
+    }
+    return sum;
+};
+
+export let LoopStarts = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last from = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last values: List<int> = new;
+        for (let i = 0; i < 64; i += 1) {
+            values.append(i * 7 % 31);
+        }
+        let sum = 0;
+        for (let round = 0; round < 40; round += 1) {
+            for (let centre = 4; centre < 60; centre += 1) {
+                sum += if (args[0] == "known") known(values, centre) else given(values, centre, from);
+                sum = sum & 1048575;
+            }
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

@@ -280,6 +280,19 @@ private:
         return text.op == Op::RunConst ? static_cast<std::uint32_t>(text.imm) : t3::none;
     }
 
+    // Whether the end of a TextRun is the length of its own text, or that
+    // length converted: a conversion that reports a failure keeps the value of
+    // a length that fits, and a proven one has a length that fits.
+    bool runs_to_length(const t3::Inst& in) const {
+        auto end = in.operands[3];
+        while (end != t3::none && f_.insts[end].op == Op::Lift &&
+               f_.insts[end].lifted.op == lift::Opcode::ConvertInteger && f_.insts[end].type.type == t3::Type::Int) {
+            end = f_.insts[end].operands[0];
+        }
+        return end != t3::none && f_.insts[end].op == Op::LoadLength &&
+               f_.insts[end].operands[0] == f_.extras[in.extra + 1];
+    }
+
     template <typename F>
     void for_each_value_use(const t3::Inst& in, F&& f) const {
         if (literal_of(in) != t3::none) {
@@ -663,7 +676,7 @@ private:
             if (a.function != b.function || a.block != b.block || a.program != b.program ||
                 a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
                 a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
-                a.input_preflight != b.input_preflight ||
+                a.input_preflight != b.input_preflight || a.start_guard != b.start_guard ||
                 !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
                     return s.kind == t.kind && s.value == t.value;
                 }) ||
@@ -1067,6 +1080,20 @@ private:
         for (const auto b : order_) {
             const auto& insts = f_.blocks[b].insts;
             if (insts.empty()) continue;
+            // Keep the owner and index in registers until the load. Require
+            // adjacent reads so no widening, growth or collection can
+            // intervene between the original reads and the combined one.
+            for (std::size_t i = 2; i < insts.size(); ++i) {
+                const auto& load = f_.insts[insts[i]];
+                if (load.op != Op::LoadElement || load.imm == 8) continue;
+                const auto data = insts[i - 2], storage = insts[i - 1];
+                if (load.operands[0] == data && load.operands[2] == storage &&
+                    uses_[data] == 1 && uses_[storage] == 1 && f_.insts[data].op == Op::LoadData &&
+                    f_.insts[storage].op == Op::LoadStorage &&
+                    f_.insts[data].operands[0] == f_.insts[storage].operands[0]) {
+                    fused_[data] = fused_[storage] = 1;
+                }
+            }
             for (const auto id : insts) {
                 if (const auto r = match_rotate(f_.insts[id])) {
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
@@ -1415,27 +1442,36 @@ private:
         return insts.back();
     }
 
-    // The state uses of a check: every value its frame state names, one use
-    // per virtual register.
+    // Each emitted step has a distinct opcode. Stamp the original
+    // value and the canonical value separately. Several names can map
+    // to one register, and every name must still be recoverable.
+    struct StateUse {
+        std::uint32_t named = t3::none;
+        std::uint32_t used = t3::none;
+        std::uint32_t index = 0;
+    };
+    std::vector<StateUse> state_uses_;
+
     void add_state(mir::Inst& inst, std::uint32_t s) {
         auto& step = out_.steps[inst.opcode];
         step.state = s;
-        std::vector<std::uint32_t> named;
-        std::vector<std::uint32_t> registers;
+        if (state_uses_.empty()) state_uses_.resize(f_.insts.size());
         for_each_state_value(s, [&](std::uint32_t v) {
-            if (std::find(named.begin(), named.end(), v) != named.end()) return;
-            named.push_back(v);
-            if (known(v)) {
-                step.state_constants.emplace_back(v, known_value(v));
+            if (v >= state_uses_.size()) refuse("a missing state value");
+            if (state_uses_[v].named == inst.opcode) return;
+            state_uses_[v].named = inst.opcode;
+            const auto value = canon(v);
+            if (known_[value]) {
+                step.state_constants.emplace_back(v, known_value(value));
                 return;
             }
-            const auto r = vreg(v).id;
-            auto use = static_cast<std::uint32_t>(std::find(registers.begin(), registers.end(), r) - registers.begin());
-            if (use == registers.size()) {
-                registers.push_back(r);
-                inst.state_uses.push_back(any(vreg(v)));
+            auto& use = state_uses_[value];
+            if (use.used != inst.opcode) {
+                use.used = inst.opcode;
+                use.index = static_cast<std::uint32_t>(inst.state_uses.size());
+                inst.state_uses.push_back(any(vreg(value)));
             }
-            step.state_values.emplace_back(use, v);
+            step.state_values.emplace_back(use.index, v);
         });
     }
 
@@ -2086,6 +2122,7 @@ private:
         case Op::LoadData:
         case Op::LoadStorage:
         case Op::LoadVersion: {
+            if (fused_[id]) return;
             step.kind = in.op == Op::LoadTag      ? Kind::LoadTag
                         : in.op == Op::LoadField  ? Kind::LoadField
                         : in.op == Op::LoadLength ? Kind::LoadLength
@@ -2106,6 +2143,14 @@ private:
             const bool fixed_storage =
                 in.imm == 8 || (known(in.operands[2]) && known_value(in.operands[2]) == in.imm);
             step.b_constant = fixed_storage;
+            if (in.op == Op::LoadElement && fused_[in.operands[0]]) {
+                step.from_entry = true;
+                auto& inst = emit(std::move(step));
+                inst.uses.push_back(reg(value(f_.insts[in.operands[0]].operands[0])));
+                use(inst, 1);
+                def(inst);
+                return;
+            }
             auto& inst = emit(std::move(step));
             use(inst, 0);
             use(inst, 1);
@@ -2172,6 +2217,7 @@ private:
             use(inst, 1);
             def(inst);
             inst.temps_gpr = 2;
+            inst.temps_xmm = 1;
             return;
         }
         case Op::TextKernel: {
@@ -2241,6 +2287,7 @@ private:
                 inst.clobbers_xmm = allocatable_xmm;
                 return;
             }
+            out_.steps[inst.opcode].to_length = runs_to_length(in);
             use(inst, 3);
             for (std::uint32_t i = 0; i < 2; ++i) inst.uses.push_back(reg(value(f_.extras[in.extra + i])));
             if (in.operands[1] != t3::none) use(inst, 1);
@@ -2303,7 +2350,7 @@ private:
                                      (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
-                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U
@@ -2965,6 +3012,12 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
             shape.a = U::Rax;
             shape.def = D::Rax;
             shape.clobbers = bit(rdx);
+            return shape;
+        }
+        if (!in.is_signed && w <= 32 && fits && c && v != 0) {
+            // The range check reads a before the three-operand imul.
+            shape.def = D::Register;
+            shape.b = U::Immediate;
             return shape;
         }
         if (!in.is_signed || w == 64 || (w == 32 && fits)) {

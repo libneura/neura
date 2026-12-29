@@ -67,14 +67,13 @@ def main(compiler, runner, sdk):
                 build(compiler, TESTS / (path + ".nra"), images[path])
             return images[path]
 
-        def run(path, mode, cells, args=(), options=(), env=env):
-            policy = [] if mode is None else ["--gc=" + mode]
-            command = [runner, "--stats", "--tier-stats", *policy, "--tier=" + str(tier),
+        def run(path, mode, cells, args=(), options=(), env=env, before=()):
+            command = [runner, "--stats", "--tier-stats", *before, "--gc=" + mode, "--tier=" + str(tier),
                        "--max-heap-cells", str(cells), *options, image(path), "--", *args]
             return subprocess.run(command, env=env, capture_output=True, timeout=30)
 
-        def pair(path, cells, args=(), options=(), trap=None, expected=None):
-            baseline = run(path, "serial", cells, args, options)
+        def pair(path, cells, args=(), options=(), trap=None, expected=None, env=env):
+            baseline = run(path, "serial", cells, args, options, env=env)
             require(not SUMMARY.search(baseline.stderr), baseline.stderr)
             if trap:
                 require(baseline.returncode > 0 and trap in baseline.stderr, baseline.stderr)
@@ -82,7 +81,7 @@ def main(compiler, runner, sdk):
                 require(baseline.returncode == 0 and b"stats: steps " in baseline.stderr, baseline.stderr)
             if expected is not None:
                 require(baseline.stdout == expected, baseline.stdout)
-            result = run(path, "concurrent", cells, args, options)
+            result = run(path, "concurrent", cells, args, options, env=env)
             require(outcome(result) == outcome(baseline), (result.args, baseline.stderr, result.stderr))
             native = rb"steps in native code [1-9]"
             if path == retained and re.search(native, baseline.stderr) and cells == 7500:
@@ -111,8 +110,8 @@ def main(compiler, runner, sdk):
                 require(baseline.returncode > 0 and trap in baseline.stderr, baseline.stderr)
             else:
                 require(baseline.returncode == 0, baseline.stderr)
-            for mode in (None, "auto"):
-                result = run(path, mode, cells, args, options)
+            for before in ((), ("--gc=concurrent",)):
+                result = run(path, "auto", cells, args, options, before=before)
                 require(outcome(result) == outcome(baseline), (result.args, baseline.stderr, result.stderr))
                 label = b"serial 0, concurrent 1" if promote else b"serial 1, concurrent 0"
                 require(b"tier: GC auto: " + label in result.stderr, result.stderr)
@@ -146,8 +145,8 @@ def main(compiler, runner, sdk):
                 programs = native.findall(baseline.stderr)
                 require(not programs or (tier and child is env), baseline.stderr)
                 promote = not programs and not single
-                for mode in (None, "auto"):
-                    result = run(path, mode, cells, args, env=child)
+                for before in ((), ("--gc=concurrent",)):
+                    result = run(path, "auto", cells, args, env=child, before=before)
                     require(outcome(result) == outcome(baseline), (result.args, baseline.stderr, result.stderr))
                     label = b"serial 0, concurrent 1" if promote else b"serial 1, concurrent 0"
                     require(b"tier: GC auto: " + label in result.stderr, result.stderr)
@@ -160,6 +159,42 @@ def main(compiler, runner, sdk):
                 result = run(path, "concurrent", cells, args, env=child)
                 require(outcome(result) == outcome(baseline) and SUMMARY.search(result.stderr) and
                         not native.search(result.stderr), result.stderr)
+
+        def unflagged():
+            """Without --gc a command has the serial collector: it makes no
+            choice, starts no helper and tracks no write.
+
+            Native code shows the last: with tracked writes it is longer, so
+            its size has to be that of --gc=serial and not that of --gc=auto.
+            """
+            suite = TESTS / (retained + "-tests.nra")
+            size = re.compile(rb"native programs [1-9]\d* \((\d+) bytes of code")
+            for command, target, cells in (([compiler, "run"], image(retained), 7500),
+                                           ([runner], image(retained), 7500),
+                                           ([compiler, "test"], suite, 7500)):
+                def under(*policy):
+                    result = subprocess.run([*command, "--stats", "--tier-stats", *policy, "--tier=" + str(tier),
+                                             "--max-heap-cells", str(cells), target],
+                                            env=env, capture_output=True, timeout=30)
+                    require(result.returncode == 0, (result.args, result.stdout, result.stderr))
+                    return result
+
+                serial, default = under("--gc=serial"), under()
+                automatic_runs = under("--gc=auto"), under("--gc=concurrent", "--gc=auto")
+                for result in (serial, default):
+                    require(b"tier: GC auto:" not in result.stderr and not SUMMARY.search(result.stderr),
+                            (result.args, result.stderr))
+                for result in (default, *automatic_runs):
+                    require(outcome(result) == outcome(serial), (result.args, serial.stderr, result.stderr))
+                require(size.findall(default.stderr) == size.findall(serial.stderr), (serial.stderr, default.stderr))
+                for result in automatic_runs:
+                    promoted = b"serial 1, concurrent 0" if single else b"serial 0, concurrent 1"
+                    require(b"tier: GC auto: " + promoted in result.stderr and
+                            bool(SUMMARY.search(result.stderr)) != single, (result.args, result.stderr))
+                    # A platform without native programs has no code to compare.
+                    if size.search(serial.stderr) and not single:
+                        require(size.findall(result.stderr) != size.findall(serial.stderr),
+                                (serial.stderr, result.stderr))
 
         def minimum(path, args):
             low, high = 0, 16384
@@ -207,8 +242,16 @@ def main(compiler, runner, sdk):
             # Write the only reference to a young node after automatic
             # promotion and a fallback with detached reclamation.
             automatic("backend/concurrent-gc/auto-aged", 80000, True)
+            # Every entry a collection reaches survives it, in whatever order
+            # it marks.
+            pair("backend/programs/collector-mark-order", 100000)
+            automatic("backend/programs/collector-mark-order", 100000, True)
+            # Tier 0 leaves the helper time to mark this chain to its end.
+            deep = pair("backend/concurrent-gc/deep", 1000000)
+            print(f"tier {tier} deep", SUMMARY.search(deep.stderr).group().decode())
             automatic(sweep, 11556, True)
             automatic(sweep, 11555, True, trap=b"heap limit exceeded")
+            unflagged()
             beside_tasks(9500)
             tight = minimum("concurrency/programs/linked-work", ("long",))
             beside_tasks(tight)
@@ -255,6 +298,11 @@ def main(compiler, runner, sdk):
             # in an invalid handle. These limits leave room to adopt traces.
             for cells in (40000, 60000) if tier else (40000,):
                 stores = pair("backend/concurrent-gc/barrier", cells)
+                require(int(SUMMARY.search(stores.stderr)[1]) > 0, stores.stderr)
+            if tier == 2:
+                # Tier 3's interpreter keeps the same record for its stores.
+                stores = pair("backend/concurrent-gc/barrier", 40000,
+                              env=dict(env, NEURA_TIER3="interp", NEURA_TIER_EAGER="1"))
                 require(int(SUMMARY.search(stores.stderr)[1]) > 0, stores.stderr)
             # Only native code appends in place, so tier 0 adds nothing here.
             for cells in (20000, 30000, 60000) if tier else ():

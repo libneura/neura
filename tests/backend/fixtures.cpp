@@ -5,6 +5,7 @@
 #include "decompiler/assembly.hpp"
 #include "lift/hints.hpp"
 #include "nvm/tier1.hpp"
+#include "nvm/tier3.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -484,6 +485,45 @@ nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<f
     auto image = backend::build(lower_files(files, roots), options).image;
     // Every image a test runs goes through the encoder and the loader first.
     return nvr::load(nvr::encode(image));
+}
+
+nvr::Image without_tasks(nvr::Image image) {
+    if (!image.transferable_layouts) throw std::logic_error("the image has no tasks");
+    for (auto& function : image.functions) {
+        for (auto& block : function.blocks) {
+            const bool schedules = std::ranges::any_of(
+                block.exits, [](const nvr::Exit& exit) { return exit.kind == nvr::ExitKind::Scheduler; });
+            for (auto& exit : block.exits) {
+                if (schedules) {
+                    exit = {};
+                    exit.kind = nvr::ExitKind::Trap;
+                    exit.reason = static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure);
+                }
+                exit.poll = false;
+            }
+        }
+    }
+    image.transferable_layouts.reset();
+    return nvr::load(nvr::encode(image));
+}
+
+void check_native_form(const nvr::Image& image, nvm::TierCache& cache, const std::string& label) {
+    if (nvm::tier_ceiling() < 2 || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+    const bool tasks = image.transferable_layouts.has_value();
+    const auto form = label + (tasks ? ", with tasks" : ", without tasks");
+    std::size_t same = 0, other = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto* program = cache.program(function, 0).region;
+        if (!program) continue;
+        for (unsigned i = 0; i < nvm::tier3::variant_count; ++i) {
+            const auto variant = static_cast<nvm::tier3::Variant>(i);
+            if (!nvm::tier3::task_variant(variant) && !nvm::tier3::standard_variant(variant)) continue;
+            if (cache.native_code(*program, variant)) ++(nvm::tier3::task_variant(variant) == tasks ? same : other);
+        }
+    }
+    check(cache.statistics().native.entered > 0, form + ": native code was entered");
+    check(same > 0 && other == 0, form + ": " + std::to_string(same) + " programs of its form and " + std::to_string(other) +
+                                      " of the other");
 }
 
 void at_every_tier(const nvr::Image& image, nvm::RunLimits limits,

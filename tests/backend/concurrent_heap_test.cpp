@@ -58,6 +58,31 @@ void charges_after_a_sweep(Marks marks, bool large) {
     check(heap.check().empty(), "invariants after both sweeps");
 }
 
+// The dead blocks of a detached sweep that end where the next allocation
+// takes its block go to the free list like all others: the owner may be
+// taking blocks from that range, so only its own allocations move it.
+void merge_leaves_the_bump_range() {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    heap.track_gc_writes();
+    heap.create_object(1, 1);
+    // The last entries of the class, up to the block it takes next.
+    const auto dead = heap.create_object(1, 1);
+    for (int i = 0; i < 300; ++i) heap.create_object(1, 1);
+    heap.mark_page(1);
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(1));
+    const auto* pool = heap.native_allocator();
+    const auto* next = pool->next[c];
+    const auto* end = pool->end[c];
+    Heap::SweepBatch batch;
+    check(heap.sweep_pages(batch) == 301 * 2 && batch.pages() != 0 && !heap.find(dead), "the detached entries");
+    batch.sweep();
+    batch.merge(heap);
+    check(pool->next[c] == next && pool->end[c] == end, "a detached sweep moved the owner's bump range");
+    check(pool->free[c] != nullptr, "a detached sweep's blocks are on the free list");
+    check(heap.check().empty(), "invariants after a sweep up to the bump range");
+}
+
 void mutations() {
     Heap heap;
     const auto object = heap.find(heap.create_object(0, 65));
@@ -368,6 +393,7 @@ void page_boundaries() {
 } // namespace
 
 int main() {
+    merge_leaves_the_bump_range();
     mutations();
     reserve();
     detached_old_generation();

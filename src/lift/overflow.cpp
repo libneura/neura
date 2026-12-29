@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -206,6 +207,120 @@ public:
 
     const nvr::Node& node(std::uint32_t wire) const { return graph_->nodes[wire - graph_->input_lanes]; }
 
+#ifndef __EMSCRIPTEN__
+    // Native launches pay for case analysis on the execution thread.
+    // The browser proves in idle intervals and omits these extra bounds.
+    // Bound both the size of each merge and the number of folds per node.
+    static constexpr std::size_t local_terms = 16;
+    nvr::Node residual_, remainder_;
+
+    // Merge two lists in source order, canceling equal and opposite
+    // coefficients. This is an auxiliary bound, computed only after the
+    // products and partial sums in the image's own order have been checked.
+    static bool combine(nvr::Node& out, std::span<const nvr::Edge> left, std::span<const nvr::Edge> right,
+                        bool subtract) {
+        out.edges.clear();
+        std::size_t i = 0;
+        for (auto edge : right) {
+            while (i < left.size() && left[i].source < edge.source) out.edges.push_back(left[i++]);
+            if (subtract) {
+                if (edge.weight == std::numeric_limits<std::int64_t>::min()) return false;
+                edge.weight = -edge.weight;
+            }
+            if (i < left.size() && left[i].source == edge.source) {
+                if (!add_fits(edge.weight, left[i++].weight, edge.weight)) return false;
+            }
+            if (edge.weight != 0) out.edges.push_back(edge);
+        }
+        while (i < left.size()) out.edges.push_back(left[i++]);
+        return true;
+    }
+
+    // ReLU(x) + ReLU(y) = max(0, x, y, x + y). If each is a bit and
+    // their unclamped sums together cannot exceed 1, they are exclusive.
+    bool exclusive(std::uint32_t a, std::uint32_t b) {
+        if (!within_bits(proof_->wires[a]) || !within_bits(proof_->wires[b])) return false;
+        const auto& x = node(a);
+        const auto& y = node(b);
+        if (x.activation != nvr::Activation::Relu || y.activation != nvr::Activation::Relu ||
+            x.edges.size() > local_terms || y.edges.size() > local_terms ||
+            !add_fits(x.bias, y.bias, residual_.bias) || !combine(residual_, x.edges, y.edges, false)) return false;
+        const auto both = grouped_sum(residual_);
+        return both && both->hi <= 1;
+    }
+
+    // An input q shared with a later sum. The last term of that sum
+    // is k * ReLU(q), or the last two together are k * [q >= 1].
+    // The latter identity requires the same edges and a unit bias gap.
+    bool ends_in_step(const nvr::Node& at, const nvr::Edge& last, const nvr::Edge& prior) const {
+        if (prior.source < graph_->input_lanes || prior.weight != -last.weight) return false;
+        const auto& below = node(prior.source);
+        return below.activation == nvr::Activation::Relu && below.bias == at.bias - 1 && below.edges == at.edges;
+    }
+
+    // For integer q in [low, high] (including zero), m >= 2:
+    //   q - m * ReLU(q) lies in [min(low, (1-m)*high), 0].
+    //   q - m * [q >= 1] lies in [min(low, 1-m), max(0, high-m)].
+    // Subtract q's input terms from the rest of the sum (add for a
+    // positive coefficient) so the shared part is counted just once.
+    // Return to ordinary interval analysis on any uncertain arithmetic.
+    std::optional<Interval> shared_sum(const nvr::Node& top) {
+        if (top.edges.size() < 2 || top.edges.size() > local_terms ||
+            std::ranges::none_of(top.edges, [](const auto& e) { return e.weight < -1 || e.weight > 1; })) {
+            return std::nullopt;
+        }
+        auto& terms = residual_.edges;
+        terms = top.edges;
+        Interval sum{top.bias, top.bias};
+        const auto add = [&](std::int64_t weight, Interval range) {
+            const auto value = scale(weight, range);
+            return value && add_fits(sum.lo, value->lo, sum.lo) && add_fits(sum.hi, value->hi, sum.hi);
+        };
+        while (!terms.empty()) {
+            const auto last = terms.back();
+            terms.pop_back();
+            if (terms.empty() || last.source < graph_->input_lanes ||
+                node(last.source).activation != nvr::Activation::Relu ||
+                node(last.source).edges.size() > local_terms ||
+                last.weight == std::numeric_limits<std::int64_t>::min() ||
+                node(last.source).bias == std::numeric_limits<std::int64_t>::min()) {
+                if (!add(last.weight, proof_->wires[last.source])) return std::nullopt;
+                continue;
+            }
+            const auto& at = node(last.source);
+            const bool step = ends_in_step(at, last, terms.back());
+            if (step) terms.pop_back();
+            const bool positive = last.weight > 0;
+            const auto m = positive ? last.weight : -last.weight;
+            const auto extent = proof_->negative_extent[last.source - graph_->input_lanes];
+            // Each fold must leave fewer terms. If it cannot, the last
+            // term (or step pair) can still contribute its ordinary range.
+            if (m < 2 || extent == 255 || !combine(remainder_, terms, at.edges, !positive) ||
+                remainder_.edges.size() > terms.size()) {
+                if (!add(last.weight, step ? Interval{0, 1} : proof_->wires[last.source])) return std::nullopt;
+                continue;
+            }
+
+            // The clamped wire bounds q above and includes its positive
+            // values. In particular high - m cannot underflow.
+            const auto high = std::max<std::int64_t>(0, proof_->wires[last.source].hi);
+            Interval value{-static_cast<std::int64_t>(extent), 0};
+            if (step) {
+                value.lo = std::min(value.lo, 1 - m);
+                value.hi = std::max(value.hi, high - m);
+            } else {
+                std::int64_t end;
+                if (!multiply_fits(1 - m, high, end)) return std::nullopt;
+                value.lo = std::min(value.lo, end);
+            }
+            if (!add_fits(value.lo, -at.bias, value.lo) || !add_fits(value.hi, -at.bias, value.hi) ||
+                !add(positive ? -1 : 1, value)) return std::nullopt;
+            terms.swap(remainder_.edges);
+        }
+        return sum;
+    }
+#endif
+
     // The wires the advice names as bounding the gadget instances of
     // `wires`: the instance's input signals, where a signal of one wire is
     // that wire and a signal summing several is replaced by the inputs of the
@@ -247,6 +362,9 @@ public:
     // The range of the virtual sum `sum` of wires a and b from the cut the
     // advice names for both, or nothing without one.
     std::optional<Interval> pair_range(const nvr::Node& sum, std::uint32_t a, std::uint32_t b) {
+#ifndef __EMSCRIPTEN__
+        if (decisive_ && exclusive(a, b)) return Interval{0, 1};
+#endif
         const auto cut = advice_cut(a, b);
         if (!cut) return std::nullopt;
         return range(sum, advice_budget, decisive_ ? 1 : advice_rounds, cut);
@@ -1259,14 +1377,13 @@ private:
                                          [&](std::size_t v) { return !fixed[v]; });
             s.keyed.emplace_back(it == term_variables[k].end() ? variables.size() : root(*it), k);
         }
-        std::stable_sort(s.keyed.begin(), s.keyed.end(),
-                         [](const auto& x, const auto& y) { return x.first < y.first; });
+        // At depth zero the term indices are consecutive. Sorting by
+        // (root, index) preserves their order within each recursive group.
+        std::sort(s.keyed.begin(), s.keyed.end());
         // The free variables by root, ascending within a root.
         s.members.clear();
-        std::sort(s.touched.begin(), s.touched.end());
         for (const auto v : s.touched) s.members.emplace_back(root(v), v);
-        std::stable_sort(s.members.begin(), s.members.end(),
-                         [](const auto& x, const auto& y) { return x.first < y.first; });
+        std::sort(s.members.begin(), s.members.end());
         Interval total{0, 0};
         std::size_t member = 0;
         for (std::size_t begin = 0; begin < s.keyed.size();) {
@@ -1327,18 +1444,96 @@ private:
         return total;
     }
 
+    // A full advice cut of eight bits has 256 assignments. Evaluate
+    // them in parallel, one column per wire, in the same order as the
+    // scalar odometer. Bound every product and partial sum before the
+    // narrow arithmetic. On any miss nothing has been charged or written
+    // to values_, so the checked evaluator can take the original cut.
+    using Column = std::array<std::int16_t, 256>;
+    std::optional<Interval> bit_range(const nvr::Node& top, const std::vector<std::size_t>& terms,
+                                      const std::vector<std::size_t>& free, const std::vector<Variable>& variables) {
+        // Bound the extra scratch to 64 node columns and the final sum.
+        std::array<std::int32_t, 64> bounds;
+        if (needed_.size() > bounds.size()) return std::nullopt;
+        for (const auto v : free) {
+            if (variables[v].lo != 0 || variables[v].hi != 1) return std::nullopt;
+        }
+        static constexpr auto bits = [] {
+            std::array<Column, 8> result{};
+            for (std::size_t i = 0; i < result.size(); ++i) {
+                for (std::size_t j = 0; j < 256; ++j) result[i][j] = (j >> i) & 1;
+            }
+            return result;
+        }();
+        const auto count = needed_.size();
+        if (columns_.size() <= count) columns_.resize(count + 1);
+        // Absolute values of a source, weight and preceding sum are at
+        // most 32767, so the next bound itself fits in signed 32 bits.
+        constexpr auto max = std::numeric_limits<std::int16_t>::max();
+        for (std::size_t i = 0; i <= count; ++i) {
+            auto& sums = columns_[i];
+            const auto bias = i == count ? 0 : node(needed_[i]).bias;
+            if (bias < -max || bias > max) return std::nullopt;
+            auto bound = std::abs(static_cast<std::int32_t>(bias));
+            sums.fill(static_cast<std::int16_t>(bias));
+            const auto add = [&](const nvr::Edge& edge) {
+                if (edge.weight < -max || edge.weight > max) return false;
+                const auto w = static_cast<std::int32_t>(edge.weight);
+                const auto p = needed_position_[edge.source];
+                const auto f = free_index_[edge.source];
+                if (p < 0 && f < 0) {
+                    const auto value = values_[edge.source];
+                    if (value < -max || value > max) return false;
+                    const auto term = static_cast<std::int32_t>(value) * w;
+                    bound += std::abs(term);
+                    if (bound > max) return false;
+                    for (auto& sum : sums) sum = static_cast<std::int16_t>(sum + term);
+                } else {
+                    // Graph order puts a needed source before its user.
+                    const auto index = static_cast<std::size_t>(p < 0 ? f : p);
+                    bound += std::abs(w) * (p < 0 ? 1 : bounds[index]);
+                    if (bound > max) return false;
+                    const auto& input = p < 0 ? bits[index] : columns_[index];
+                    for (std::size_t j = 0; j < 256; ++j) {
+                        sums[j] = static_cast<std::int16_t>(sums[j] + input[j] * w);
+                    }
+                }
+                return true;
+            };
+            if (i == count) {
+                for (const auto k : terms) {
+                    if (!add(top.edges[k])) return std::nullopt;
+                }
+                const auto lo = *std::min_element(sums.begin(), sums.end());
+                const auto hi = *std::max_element(sums.begin(), sums.end());
+                return Interval{lo, hi};
+            }
+            const auto& n = node(needed_[i]);
+            for (const auto& edge : n.edges) {
+                if (!add(edge)) return std::nullopt;
+            }
+            if (n.activation == nvr::Activation::Relu) {
+                for (auto& sum : sums) sum = std::max<std::int16_t>(sum, 0);
+            }
+            bounds[i] = bound;
+        }
+        return std::nullopt;
+    }
+
     // The range of the sum of `terms` over every assignment of `free`, with
     // other variables at their current values. The nodes between are those
     // of range()'s cone (cone_marks_ 2) that the terms read.
     //
     // Each assignment costs the work of evaluating every such node, as
     // charged to work_, which bounds this range() call and so decides what
-    // it finds. The evaluation itself is incremental: the free variables
+    // it finds. The scalar evaluation is incremental: the free variables
     // advance as an odometer, the first fastest, and after the first
     // assignment only the nodes that depend on a variable that changed are
     // evaluated again; every other node keeps the value it had, which is
     // the value evaluating it again would give, without overflow. The
-    // caller's work (budget_) is charged for the nodes evaluated.
+    // caller's work (budget_) is charged for these scalar evaluations,
+    // even when bit_range evaluates a column of assignments at once or
+    // an earlier enumeration supplies part of the range.
     //
     // Results are kept by a key that states the whole computation with the
     // wires renamed, so that isomorphic gadget instances (the cells of a
@@ -1408,6 +1603,7 @@ private:
             key.push_back(variables[v].lo);
             key.push_back(variables[v].hi);
         }
+        const auto last_upper = key.size() - 1;
         auto& others = others_;
         others.clear();
         const auto name = [&](std::uint32_t wire) -> std::int64_t {
@@ -1500,6 +1696,18 @@ private:
                 }
             }
         }
+        // The scalar odometer visits a node of level i once per
+        // 2^i assignments, including the first. Retain both work accounts.
+        if (assignments == 256 && variables_free == 8 && work_ >= assignments * per_assignment &&
+            (!budget_ || *budget_ >= assignments * per_assignment)) {
+            if (const auto result = bit_range(top, terms, free, variables)) {
+                work_ -= assignments * per_assignment;
+                spent = assignments;
+                for (const auto i : level) spent += assignments >> i;
+                if (budget_) *budget_ -= spent;
+                return keep(result);
+            }
+        }
         if (changed_.size() < variables_free) changed_.resize(variables_free);
         for (std::size_t j = 0; j < variables_free; ++j) {
             changed_[j].clear();
@@ -1511,8 +1719,36 @@ private:
         std::iota(all_.begin(), all_.end(), 0U);
         std::int64_t lo = std::numeric_limits<std::int64_t>::max();
         std::int64_t hi = std::numeric_limits<std::int64_t>::min();
+        // Successive cuts often widen one variable by one or two values.
+        // Look for the exact same computation on a shorter interval. A
+        // failed proof cannot supply a prefix. With little work left,
+        // follow the scalar path to stop at exactly the same assignment.
+        std::uint64_t first = 0;
+        if (variables_free == 1 && assignments >= 8 && work_ >= assignments * per_assignment &&
+            (!budget_ || *budget_ >= assignments * per_assignment)) {
+            const auto& variable = variables[free.front()];
+            for (unsigned extra = 1; extra <= 2; ++extra) {
+                key[last_upper] = variable.hi - extra;
+                const auto index = memo_.find(key, memo_.hash_of(key));
+                key[last_upper] = variable.hi;
+                if (index == memo_.none || !memo_[index].range) continue;
+                const auto& prefix = *memo_[index].range;
+                lo = prefix.lo;
+                hi = prefix.hi;
+                first = assignments - extra;
+                choice[0] = variable.hi - extra + 1;
+                assign(variable, choice[0]);
+                // Recompute every node at the first remaining value.
+                // That pays the one full evaluation, so the skipped
+                // values each pay the incremental charge.
+                work_ -= first * per_assignment;
+                spent += first * (changed_[0].size() + 1);
+                if (budget_) *budget_ -= spent;
+                break;
+            }
+        }
         const std::vector<std::uint32_t>* evaluate = &all_;
-        for (std::uint64_t count = 0; count < assignments; ++count) {
+        for (std::uint64_t count = first; count < assignments; ++count) {
             if (work_ < per_assignment) {
                 unkept_ = true;
                 return std::nullopt;
@@ -1834,6 +2070,7 @@ private:
     std::vector<std::int32_t> needed_position_;
     std::vector<std::int64_t> key_;
     std::vector<std::size_t> level_;
+    std::vector<Column> columns_;
     std::vector<std::vector<std::uint32_t>> changed_;
     std::vector<std::uint32_t> all_;
     std::vector<std::int32_t> other_index_;
@@ -1980,6 +2217,10 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
     if (use == AdviceUse::none) advice = nullptr;
     if (!advice || !refine) use = AdviceUse::none;
     proof.advice_use = use;
+#ifndef __EMSCRIPTEN__
+    const bool local = !refine || use == AdviceUse::decisive;
+    if (local && resume && resume->negative_extent.size() != resume->node) resume = nullptr;
+#endif
     const bool resuming = refine && resume && resume->exhausted && resume->advice_use == use &&
                           resume->node <= graph.nodes.size() &&
                           resume->wires.size() == std::size_t{graph.input_lanes} + resume->node &&
@@ -1990,6 +2231,12 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         return proof;
     }
     std::size_t first = 0;
+#ifndef __EMSCRIPTEN__
+    if (local) {
+        proof.negative_extent.reserve(graph.nodes.size());
+        if (resuming) proof.negative_extent = resume->negative_extent;
+    }
+#endif
     if (resuming) {
         proof.wires = resume->wires;
         proof.groups = resume->groups;
@@ -2099,6 +2346,15 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             lo = std::max(lo, grouped->lo);
             hi = std::min(hi, grouped->hi);
         }
+#ifndef __EMSCRIPTEN__
+        if (local && (lo < 0 || hi > 1)) {
+            if (const auto shared = analysis.shared_sum(node)) {
+                lo = std::max(lo, shared->lo);
+                hi = std::min(hi, shared->hi);
+            }
+        }
+        const auto before_activation = lo;
+#endif
         if (node.activation == nvr::Activation::Relu) {
             lo = std::max<std::int64_t>(lo, 0);
             hi = std::max<std::int64_t>(hi, 0);
@@ -2148,7 +2404,17 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             proof.exhausted = true;
             return proof;
         }
+#ifndef __EMSCRIPTEN__
+        if (local) {
+            // The wire already bounds the positive side. Remember only
+            // the negative side of the input, using 255 to decline a fold.
+            proof.negative_extent.push_back(static_cast<std::uint8_t>(-std::clamp<std::int64_t>(before_activation, -255, 0)));
+        }
+#endif
     }
+#ifndef __EMSCRIPTEN__
+    std::vector<std::uint8_t>{}.swap(proof.negative_extent);
+#endif
     proof.safe = true;
     return proof;
 }

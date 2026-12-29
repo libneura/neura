@@ -180,6 +180,9 @@ public:
     // imul r, r/m (sizes 16, 32, 64), and imul r, r/m, imm.
     void imul(Size size, Gpr to, const Rm& from);
     void imul(Size size, Gpr to, const Rm& from, Imm32 value);
+    // The place of the lowest bit set in `from`; "equal" and no value of its
+    // own in `to` when `from` is 0.
+    void bsf(Size size, Gpr to, const Rm& from);
     // mul, imul1, div, idiv: rdx:rax (edx:eax, dx:ax, ax) by r/m, any size.
     void mul(Size size, const Rm& value);
     void imul1(Size size, const Rm& value);
@@ -187,6 +190,8 @@ public:
     void idiv(Size size, const Rm& value);
     void neg(Size size, const Rm& value);
     void not_(Size size, const Rm& value);
+    // Reverse the bytes of one 32- or 64-bit register.
+    void bswap(Size size, Gpr value);
     // edx:eax = eax sign-extended; rdx:rax = rax sign-extended.
     void cdq();
     void cqo();
@@ -221,6 +226,9 @@ public:
     void ret();
     void push(Gpr value);
     void pop(Gpr value);
+
+    void pcmpeqb(Xmm to, const XmmRm& from);
+    void pmovmskb(Gpr to, Xmm from);
 
     // Floats. movq and movd move between a general and an XMM register.
     void movq(Xmm to, Gpr from);

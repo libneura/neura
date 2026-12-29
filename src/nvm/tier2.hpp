@@ -93,7 +93,9 @@ enum class Code : std::uint8_t {
     // The state operation of exits[index] on arguments operands[other,
     // other + width), its result into dst (none when dst is `absent`);
     // deoptimize to `block` when it traps. The operation is one of
-    // inline_state_operation's.
+    // inline_state_operation's, or, in a function program, a task
+    // operation completed without a poll or a task switch. What such an
+    // operation refuses goes to tier 1.
     State,
     // One poll of a continue exit (counted toward the scheduler's quantum);
     // the exit resumes at the image's block `index`, which a task dump names.
@@ -254,7 +256,7 @@ struct Region {
         // arrive here to have in Region::tracked, one vector for each
         // combination, in that order (no_value where it knows nothing, or where
         // nothing reads the slot before it is written).
-        std::vector<std::vector<std::uint64_t>> arrivals;
+        std::vector<std::vector<std::uint64_t>> arrivals{};
         // By slot, what every frame that arrives at this block has of the
         // slot's initialized flag (Builder::analyse_flags): 0 or 1 when the
         // flag is that on every path from block 0, a number above 1 shared by
@@ -263,7 +265,7 @@ struct Region {
         // when no such fact is proven (including every slot when the
         // analysis gives up). A sparse frame can have 0 for a dead slot
         // whatever the fact says. Empty for a region that is not a program.
-        std::vector<std::uint32_t> flags;
+        std::vector<std::uint32_t> flags{};
         // A back edge in the function program reaches this entry.
         bool loop_header = false;
     };
@@ -318,6 +320,11 @@ bool inline_state_operation(const nvr::Exit& exit);
 // wakes nobody, and leaves every queue as it is. A function program runs it as
 // a helper, like a state operation.
 bool scheduler_read(const nvr::Exit& exit);
+
+// Whether a program can make the scheduler operation before its block commits,
+// without a poll or a task switch (Code::State). Which of these it does make
+// so also depends on the types of the values.
+bool task_operation_in_place(const nvr::Exit& exit);
 
 // Whether `exit` moves a value through a channel or takes a received one. It
 // can fail, wake another task and, when it waits, park its own: a function
@@ -403,9 +410,11 @@ Formation form_region(const nvr::Image& image, std::uint32_t function, std::uint
 // as Call and Return ops (as deoptimizations when `checkable`, the region
 // check of NEURA_TIER_CHECK=1, is on). No program, with the reason, when a
 // block is not lifted, wired or empty (pending: one is not settled yet), or
-// an exit is one a program cannot run yet.
+// an exit is one a program cannot run yet. With `channels_wait` a send or a
+// receive is expected to wait each time, and none is tried in place.
 Formation form_program(const nvr::Image& image, std::uint32_t function,
-                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable);
+                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable,
+                       bool channels_wait = false);
 
 // A readable listing of a region program, for tests and debugging.
 std::string describe(const Region& region);

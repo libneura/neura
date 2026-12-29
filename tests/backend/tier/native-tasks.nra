@@ -113,6 +113,29 @@ const receive_all = func(incoming: channels.Receiver<int>, count: int) -> int {
     return total;
 };
 
+.Immutable
+let Ticket = class (
+    export last value: int;
+    export const init = func(number: int) { value = number; };
+);
+
+const send_tickets = func(out: channels.Sender<Ticket>, count: int) -> void {
+    for (let i: int = 0; i < count; i++) {
+        out.send(new Ticket(twice(i)));
+    }
+};
+
+const receive_tickets = func(incoming: channels.Receiver<Ticket>, count: int) -> int {
+    let total = 0;
+    for (let i: int = 0; i < count; i++) {
+        match (incoming.receive()) {
+            channels.Received.Value(ticket) => { total = total + mix(ticket.value); },
+            _ => { total = total - 1; },
+        }
+    }
+    return total;
+};
+
 const run_mode = func(mode: string) -> int {
     let answer = 0;
     if (mode == "loops") {
@@ -160,6 +183,48 @@ const run_mode = func(mode: string) -> int {
             answer = spin(1, 8);
         }
         answer = answer + guard.with<int>(func(state: Box) -> int => state.n);
+    } else if (mode == "buffered") {
+        let (out, incoming, closer) = channels.open<int>(2);
+        for (let i: int = 0; i < 12; i++) {
+            send_all(out, 2);
+            answer = answer + receive_all(incoming, 2);
+        }
+        closer.close();
+    } else if (mode == "tickets") {
+        let (out, incoming, closer) = channels.open<Ticket>(8);
+        for (let i: int = 0; i < 12; i++) {
+            send_tickets(out, 8);
+            answer = answer + receive_tickets(incoming, 8);
+        }
+        closer.close();
+    } else if (mode == "unbuffered") {
+        let (out, incoming, closer) = channels.open<int>(0);
+        scope {
+            spawn send_all(out, 40);
+            answer = receive_all(incoming, 40);
+        }
+        closer.close();
+    } else if (mode == "filled") {
+        let (out, incoming, closer) = channels.open<int>(256);
+        send_all(out, 200);
+        answer = receive_all(incoming, 200);
+        closer.close();
+    } else if (mode == "rendezvous" || mode == "refill" || mode == "cancel-send") {
+        // With a buffered channel open too, the operations are tried in place.
+        let (spare_out, spare_in, spare) = channels.open<int>(1);
+        let (out, incoming, closer) = channels.open<int>(if (mode == "refill") 2 else 0);
+        scope (group) {
+            spawn send_all(out, 9);
+            spawn send_all(out, 5);
+            let other = spawn until_cancelled(18);
+            let count = if (mode == "cancel-send") 7 else 14;
+            for (let i = 0; i < count; i++) {
+                answer = (answer * 31 + value_of(incoming.receive())) % 100003;
+            }
+            if (count < 14) { group.cancel(); }
+            answer = answer + other.join();
+        }
+        closer.close();
     } else if (mode == "channels") {
         let (out, incoming, closer) = channels.open<int>(2);
         scope {
@@ -177,6 +242,28 @@ const run_mode = func(mode: string) -> int {
         scope {
             let a = spawn failing(20, 7);
             answer = spin(1, 30) + a.join();
+        }
+    } else if (mode == "cancel-receive" || mode == "close-receive") {
+        let (spare_out, spare_in, spare) = channels.open<int>(1);
+        let (out, incoming, closer) = channels.open<int>(0);
+        scope (group) {
+            let first = spawn receive_all(incoming, 4);
+            let second = spawn receive_all(incoming, 4);
+            send_all(out, 3);
+            if (mode == "cancel-receive") {
+                group.cancel();
+            } else {
+                closer.close();
+            }
+            answer = first.join() + second.join();
+        }
+        if (mode == "cancel-receive") { closer.close(); }
+    } else if (mode == "close-send") {
+        let (out, incoming, closer) = channels.open<int>(1);
+        scope {
+            spawn send_all(out, 9);
+            answer = receive_all(incoming, 3);
+            closer.close();
         }
     }
     return answer;

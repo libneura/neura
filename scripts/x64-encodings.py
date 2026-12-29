@@ -289,6 +289,7 @@ def gen_imul():
     for size in (16, 32, 64):
         for d, s in pairs():
             add("imul", f"imul {reg(d, size)}, {reg(s, size)}", f"a.imul({S[size]}, {GPR64[d]}, {GPR64[s]});")
+            add("bsf", f"bsf {reg(d, size)}, {reg(s, size)}", f"a.bsf({S[size]}, {GPR64[d]}, {GPR64[s]});")
         for m, r in with_mems(mems_small()):
             add("imul", f"imul {reg(r, size)}, {PTR[size]} ptr {{m}}", f"a.imul({S[size]}, {GPR64[r]}, {{m}});", m)
         values = [1, -1, 5, 127, -128, 128, -129, 1000, 32767, -32768]
@@ -310,6 +311,9 @@ def gen_unary():
                 add(op, f"{op} {reg(r, size)}", f"a.{fn}({S[size]}, {GPR64[r]});")
             for m in mems_tiny():
                 add(op, f"{op} {PTR[size]} ptr {{m}}", f"a.{fn}({S[size]}, {{m}});", m)
+    for size in (32, 64):
+        for r in range(16):
+            add("bswap", f"bswap {reg(r, size)}", f"a.bswap({S[size]}, {GPR64[r]});")
     add("cdq", "cdq", "a.cdq();")
     add("cqo", "cqo", "a.cqo();")
 
@@ -504,7 +508,9 @@ def gen_sse():
     for m, x in with_mems(mems_small()):
         add("movups", f"movups xmm{x}, xmmword ptr {{m}}", f"a.movups(xmm{x}, {{m}});", m)
         add("movups", f"movups xmmword ptr {{m}}, xmm{x}", f"a.movups({{m}}, xmm{x});", m)
-    for mn, fn in (("andpd", "andpd"), ("andnpd", "andnpd"), ("xorpd", "xorpd")):
+    for x, g in gpairs:
+        add("pmovmskb", f"pmovmskb {reg(g, 32)}, xmm{x}", f"a.pmovmskb({GPR64[g]}, xmm{x});")
+    for mn, fn in (("andpd", "andpd"), ("andnpd", "andnpd"), ("xorpd", "xorpd"), ("pcmpeqb", "pcmpeqb")):
         for x, y in xpairs:
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")
         for m, r in with_mems(mems_tiny()):

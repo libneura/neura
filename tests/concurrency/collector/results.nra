@@ -1,0 +1,97 @@
+// The collector's helper beside finished tasks, selects and a list. Chains
+// wait as the results of tasks that nobody has joined yet, and in the send arm
+// of selects that nobody has served yet, while the root overwrites elements of
+// a retained list. Everything is then moved into that list and read from it.
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
+
+// One link of a chain. Tasks may share it because it never changes.
+.Immutable
+let Message = class (
+    export last id: int;
+    export last next: Message?;
+
+    export let init = func(number: int, rest: Message?) {
+        id = number;
+        next = rest;
+    };
+);
+
+const Links = 12;
+const Slots = 200;
+const Rounds = 12;
+const Each = 10;
+
+const chain = func(first: int) -> Message {
+    let head = new Message(first + Links - 1, nil);
+    for (let i = Links - 2; i >= 0; i -= 1) {
+        head = new Message(first + i, head);
+    }
+    return head;
+};
+
+const sum = func(head: Message) -> int {
+    let total = 0;
+    let cursor: Message? = head;
+    while (cursor != nil) {
+        last node = cursor as Message;
+        total += node.id;
+        cursor = node.next;
+    }
+    return total;
+};
+
+const make = func(first: int) -> Message {
+    return chain(first);
+};
+
+const offer = func(out: channels.Sender<Message>, first: int) -> void {
+    select {
+        let sent = out.send(chain(first)) => {
+            if (sent != channels.SendOutcome.Sent) {
+                console.print_line("not sent");
+            }
+        },
+    }
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let slots: List<Message> = new;
+        for (let i = 0; i < Slots; i += 1) {
+            slots.append(chain(i));
+        }
+        let (out, incoming, closer) = channels.open<Message>(0);
+        for (let round = 0; round < Rounds; round += 1) {
+            scope {
+                let made: List<tasks.Task<Message>> = new;
+                for (let i = 0; i < Each; i += 1) {
+                    made.append(spawn make(round * 100 + i));
+                    spawn offer(out, round * 100 + 50 + i);
+                }
+                for (let i = 0; i < 400; i += 1) {
+                    slots[(round * 7 + i) % Slots] = chain(round + i);
+                }
+                for (let i = 0; i < Each; i += 1) {
+                    slots[(round * 20 + i) % Slots] = made[i].join();
+                    match (incoming.receive()) {
+                        channels.Received.Value(message) => {
+                            slots[(round * 20 + Each + i) % Slots] = message;
+                        },
+                        _ => {
+                            console.print_line("unexpected end");
+                        },
+                    }
+                }
+            }
+        }
+        let total = 0;
+        for (let i = 0; i < Slots; i += 1) {
+            total += sum(slots[i]);
+        }
+        console.print_line("kept " + total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

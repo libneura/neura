@@ -15,6 +15,7 @@
 #include <set>
 #include <memory_resource>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -178,8 +179,9 @@ public:
     }
 
     std::string text(std::string_view what) {
-        const auto data = bytes(what);
-        std::string result(data.begin(), data.end());
+        const auto n = count(1, what);
+        std::string result(reinterpret_cast<const char*>(data_.data() + position_), n);
+        position_ += n;
         if (!valid_utf8(result)) {
             fail(Kind::Malformed, section_ + ": " + std::string(what) + " is not valid UTF-8");
         }
@@ -187,7 +189,15 @@ public:
     }
 
     std::vector<std::uint32_t> indices(std::string_view what) {
+        // count() has checked the entire byte range, including on 32-bit hosts.
         const auto n = count(4, what);
+        if constexpr (std::endian::native == std::endian::little) {
+            std::vector<std::uint32_t> result(n);
+            const auto size = n * sizeof(std::uint32_t);
+            if (size != 0) std::memcpy(result.data(), data_.data() + position_, size);
+            position_ += size;
+            return result;
+        }
         std::vector<std::uint32_t> result;
         result.reserve(n);
         for (std::uint32_t i = 0; i < n; ++i) {
@@ -496,6 +506,36 @@ const KnownSection* known(const std::array<char, 4>& tag) {
     return nullptr;
 }
 
+// A diagnostic path follows the validation call stack. Its labels are
+// literals and each child borrows its parent until the check returns.
+// Only a failed check needs the text, e.g. "function 2 block 7 exit 0".
+struct ValidationSite {
+    std::string_view label;
+    std::size_t index;
+    const ValidationSite* parent = nullptr;
+
+    // A table count can never reach the reserved index.
+    static constexpr auto unnumbered = std::string_view::npos;
+    ValidationSite child(std::string_view part, std::size_t i = unnumbered) const & {
+        return {part, i, this};
+    }
+    ValidationSite child(std::string_view, std::size_t = unnumbered) const && = delete;
+
+    std::string operator+(std::string_view suffix) const {
+        std::string text;
+        append_to(text);
+        text += suffix;
+        return text;
+    }
+
+private:
+    void append_to(std::string& text) const {
+        if (parent) parent->append_to(text);
+        text += label;
+        if (index != unnumbered) text += std::to_string(index);
+    }
+};
+
 // Checks the decoded records against each other: references, types,
 // graph topology, layouts, continuations, and the entry signature.
 class Validator {
@@ -508,14 +548,14 @@ public:
 private:
     [[noreturn]] void invalid(const std::string& message) const { fail(Kind::Invalid, message); }
 
-    const Type& type(std::uint32_t index, const std::string& where) const {
+    const Type& type(std::uint32_t index, const ValidationSite& where) const {
         if (index >= image_.types.size()) {
             invalid(where + ": type " + std::to_string(index) + " is out of range");
         }
         return image_.types[index];
     }
 
-    void value_type(std::uint32_t index, const std::string& where) const {
+    void value_type(std::uint32_t index, const ValidationSite& where) const {
         const auto kind = type(index, where).kind;
         if (kind == TypeKind::Void) {
             invalid(where + ": void is not a value type");
@@ -528,7 +568,7 @@ private:
 
     // A type that is not void and not an aggregate, as an import or kernel
     // result may be void only where its table says so.
-    void not_aggregate(std::uint32_t index, const std::string& where) const {
+    void not_aggregate(std::uint32_t index, const ValidationSite& where) const {
         if (type(index, where).kind == TypeKind::Aggregate) {
             invalid(where + ": an aggregate is valid only as the element of an array or list");
         }
@@ -552,15 +592,15 @@ private:
     bool kernel_type(std::uint32_t type, kernels::Kind kind, bool list_only) const;
     void functions();
     void block(std::uint32_t function, std::uint32_t index);
-    void value(const Function& function, const Block& block, const Value& item, const std::string& where) const;
-    void assign(std::uint32_t actual, std::uint32_t expected, const std::string& where) const;
-    void result(const Function& function, std::uint32_t slot, std::uint32_t produced, const std::string& where) const;
+    void value(const Function& function, const Block& block, const Value& item, const ValidationSite& where) const;
+    void assign(std::uint32_t actual, std::uint32_t expected, const ValidationSite& where) const;
+    void result(const Function& function, std::uint32_t slot, std::uint32_t produced, const ValidationSite& where) const;
     void call_result(const Function& function, std::uint32_t slot, const Function& callee,
-                     const std::string& where) const;
-    void state(const Function& function, const Exit& exit, const std::string& where) const;
-    void append_run_loop(const Function& function, const Exit& exit, const std::string& where) const;
-    void scheduler(const Function& function, const Exit& exit, const std::string& where) const;
-    void continuation(const Function& function, std::uint32_t target, const std::string& where) const;
+                     const ValidationSite& where) const;
+    void state(const Function& function, const Exit& exit, const ValidationSite& where) const;
+    void append_run_loop(const Function& function, const Exit& exit, const ValidationSite& where) const;
+    void scheduler(const Function& function, const Exit& exit, const ValidationSite& where) const;
+    void continuation(const Function& function, std::uint32_t target, const ValidationSite& where) const;
     void entry();
     void source_map();
 
@@ -593,7 +633,7 @@ void Validator::callbacks() {
     std::set<std::pair<std::string, std::uint32_t>> seen;
     for (std::size_t i = 0; i < image_.callbacks.size(); ++i) {
         const auto& callback = image_.callbacks[i];
-        const auto where = "callback " + std::to_string(i);
+        const ValidationSite where{"callback ", i};
         if (callback.name.empty() || callback.interface_version == 0) {
             invalid(where + ": a callback needs a name and a positive version");
         }
@@ -644,7 +684,7 @@ void Validator::transferable_layouts() const {
         const auto layout = cell.cell_layout;
         if (layout >= image_.layouts.size() || std::ranges::binary_search(marks, layout))
             invalid("TRNS: invalid retained Cell layout " + std::to_string(layout));
-        const auto where = "TRNS: retained Cell layout " + std::to_string(layout);
+        const ValidationSite where{"TRNS: retained Cell layout ", layout};
         const auto& fields = image_.layouts[layout].fields;
         if (cell.box_layout == absent) {
             for (const auto field : fields)
@@ -673,7 +713,7 @@ void Validator::transferable_layouts() const {
     for (const auto index : marks) {
         if (index >= image_.layouts.size()) invalid("TRNS: layout " + std::to_string(index) + " is out of range");
         const auto& layout = image_.layouts[index];
-        const auto where = "TRNS: layout " + std::to_string(index);
+        const ValidationSite where{"TRNS: layout ", index};
         if (layout.parent != absent && !std::ranges::binary_search(marks, layout.parent)) {
             invalid(where + ": parent layout " + std::to_string(layout.parent) + " is not marked");
         }
@@ -692,14 +732,14 @@ void Validator::types() {
     std::vector<std::uint8_t> state(count, 0);
     for (std::size_t i = 0; i < count; ++i) {
         const auto& t = image_.types[i];
-        const auto where = "type " + std::to_string(i);
+        const ValidationSite where{"type ", i};
         if ((t.kind == TypeKind::Object || t.kind == TypeKind::Aggregate) && t.reference >= image_.layouts.size()) {
             invalid(where + ": layout " + std::to_string(t.reference) + " is out of range");
         }
         if (t.kind == TypeKind::Array || t.kind == TypeKind::List) {
             // The one place an aggregate may appear.
-            if (type(t.reference, where + " element").kind != TypeKind::Aggregate) {
-                value_type(t.reference, where + " element");
+            if (type(t.reference, where.child(" element")).kind != TypeKind::Aggregate) {
+                value_type(t.reference, where.child(" element"));
             }
         }
     }
@@ -731,7 +771,7 @@ void Validator::layouts() {
     std::vector<std::size_t> dependencies(count);
     for (std::size_t i = 0; i < count; ++i) {
         const auto& layout = image_.layouts[i];
-        const auto where = "layout " + std::to_string(i);
+        const ValidationSite where{"layout ", i};
         if (layout.parent != absent && layout.parent >= count) {
             invalid(where + ": parent " + std::to_string(layout.parent) + " is out of range");
         }
@@ -749,7 +789,7 @@ void Validator::layouts() {
             ++dependencies[i];
         }
         for (auto field : layout.fields) {
-            value_type(field, where + " field");
+            value_type(field, where.child(" field"));
         }
     }
     // An aggregate's layout lists the words of one element: no parent, no
@@ -813,7 +853,7 @@ void Validator::layouts() {
 void Validator::constants() {
     for (std::size_t i = 0; i < image_.constants.size(); ++i) {
         const auto& constant = image_.constants[i];
-        const auto where = "constant " + std::to_string(i);
+        const ValidationSite where{"constant ", i};
         const auto& t = type(constant.type, where);
         const auto size = constant.payload.size();
         switch (t.kind) {
@@ -867,7 +907,7 @@ void Validator::constants() {
 void Validator::globals() {
     for (std::size_t i = 0; i < image_.globals.size(); ++i) {
         const auto& global = image_.globals[i];
-        const auto where = "global " + std::to_string(i);
+        const ValidationSite where{"global ", i};
         value_type(global.type, where);
         if (global.initializer == absent) {
             continue;
@@ -884,7 +924,7 @@ void Validator::globals() {
 void Validator::graphs() {
     for (std::size_t g = 0; g < image_.graphs.size(); ++g) {
         const auto& graph = image_.graphs[g];
-        const auto where = "graph " + std::to_string(g);
+        const ValidationSite where{"graph ", g};
         const std::uint64_t wires = std::uint64_t{graph.input_lanes} + graph.nodes.size();
         if (wires >= absent) {
             invalid(where + ": too many wires");
@@ -918,18 +958,18 @@ void Validator::imports() {
     std::set<std::pair<std::string, std::uint32_t>> seen;
     for (std::size_t i = 0; i < image_.imports.size(); ++i) {
         const auto& import = image_.imports[i];
-        const auto where = "import " + std::to_string(i);
+        const ValidationSite where{"import ", i};
         if (!seen.emplace(import.name, import.interface_version).second) {
             invalid(where + ": duplicate import " + import.name + " version " +
                     std::to_string(import.interface_version));
         }
         for (auto parameter : import.parameter_types) {
-            value_type(parameter, where + " parameter");
+            value_type(parameter, where.child(" parameter"));
         }
-        type(import.success_type, where + " success");
-        type(import.error_type, where + " error");
-        not_aggregate(import.success_type, where + " success");
-        not_aggregate(import.error_type, where + " error");
+        type(import.success_type, where.child(" success"));
+        type(import.error_type, where.child(" error"));
+        not_aggregate(import.success_type, where.child(" success"));
+        not_aggregate(import.error_type, where.child(" error"));
     }
 }
 
@@ -957,13 +997,13 @@ void Validator::kernel_entries() {
     std::set<std::pair<std::string, std::uint32_t>> seen;
     for (std::size_t i = 0; i < image_.kernels.size(); ++i) {
         const auto& entry = image_.kernels[i];
-        const auto where = "KERN: kernel " + std::to_string(i);
+        const ValidationSite where{"KERN: kernel ", i};
         if (!seen.emplace(entry.name, entry.abi_version).second) {
             invalid(where + ": duplicate kernel " + entry.name + " version " + std::to_string(entry.abi_version));
         }
-        for (auto parameter : entry.parameter_types) value_type(parameter, where + " parameter");
-        type(entry.result_type, where + " result");
-        not_aggregate(entry.result_type, where + " result");
+        for (auto parameter : entry.parameter_types) value_type(parameter, where.child(" parameter"));
+        type(entry.result_type, where.child(" result"));
+        not_aggregate(entry.result_type, where.child(" result"));
         const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
         if (!info) {
             fail(Kind::Unsupported, where + ": this runtime has no kernel " + entry.name + " version " +
@@ -1005,7 +1045,7 @@ void Validator::kernel_entries() {
     }
 }
 
-void Validator::assign(std::uint32_t actual, std::uint32_t expected, const std::string& where) const {
+void Validator::assign(std::uint32_t actual, std::uint32_t expected, const ValidationSite& where) const {
     if (!system_->assignable(actual, expected)) {
         invalid(where + ": type " + std::to_string(actual) + " is not assignable to type " +
                 std::to_string(expected));
@@ -1013,7 +1053,7 @@ void Validator::assign(std::uint32_t actual, std::uint32_t expected, const std::
 }
 
 void Validator::value(const Function& function, const Block& block, const Value& item,
-                      const std::string& where) const {
+                      const ValidationSite& where) const {
     value_type(item.type, where);
     switch (item.kind) {
     case ValueKind::Slot:
@@ -1045,7 +1085,7 @@ void Validator::value(const Function& function, const Block& block, const Value&
 }
 
 void Validator::result(const Function& function, std::uint32_t slot, std::uint32_t produced,
-                       const std::string& where) const {
+                       const ValidationSite& where) const {
     if (image_.types[produced].kind == TypeKind::Void) {
         if (slot != absent) {
             invalid(where + ": a void result requires an absent slot");
@@ -1055,11 +1095,11 @@ void Validator::result(const Function& function, std::uint32_t slot, std::uint32
     if (slot == absent || slot >= function.frame_types.size()) {
         invalid(where + ": a nonvoid result requires a slot in the frame");
     }
-    assign(produced, function.frame_types[slot], where + " result");
+    assign(produced, function.frame_types[slot], where.child(" result"));
 }
 
 void Validator::call_result(const Function& function, std::uint32_t slot, const Function& callee,
-                            const std::string& where) const {
+                            const ValidationSite& where) const {
     if (callee.more_results.empty()) {
         result(function, slot, callee.result_type, where);
         return;
@@ -1072,20 +1112,20 @@ void Validator::call_result(const Function& function, std::uint32_t slot, const 
     if (slot >= function.frame_types.size() || callee.more_results.size() >= function.frame_types.size() - slot) {
         invalid(where + ": the result words do not fit the frame from slot " + std::to_string(slot));
     }
-    assign(callee.result_type, function.frame_types[slot], where + " result word 0");
+    assign(callee.result_type, function.frame_types[slot], where.child(" result word 0"));
     for (std::size_t i = 0; i < callee.more_results.size(); ++i) {
         assign(callee.more_results[i], function.frame_types[slot + 1 + i],
-               where + " result word " + std::to_string(i + 1));
+               where.child(" result word ", i + 1));
     }
 }
 
-void Validator::continuation(const Function& function, std::uint32_t target, const std::string& where) const {
+void Validator::continuation(const Function& function, std::uint32_t target, const ValidationSite& where) const {
     if (target >= function.blocks.size()) {
         invalid(where + ": block " + std::to_string(target) + " is out of range");
     }
 }
 
-void Validator::scheduler(const Function& function, const Exit& exit, const std::string& where) const {
+void Validator::scheduler(const Function& function, const Exit& exit, const ValidationSite& where) const {
     const auto arity = [&](std::size_t count) {
         if (exit.arguments.size() != count) invalid(where + ": expects " + std::to_string(count) + " argument(s)");
     };
@@ -1247,7 +1287,7 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
         }
         arity(3);
         if (callee.parameter_count != 1) invalid(where + ": a parallel item's function takes one argument");
-        assign(exit.arguments[0].type, callee.frame_types[0], where + " argument 0");
+        assign(exit.arguments[0].type, callee.frame_types[0], where.child(" argument 0"));
         if (!is_transferable(image_, exit.arguments[0].type) || !is_transferable(image_, callee.frame_types[0])) {
             invalid(where + ": a parallel item's argument is not transferable");
         }
@@ -1285,7 +1325,7 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
         const auto& import = image_.imports[exit.target];
         arity(import.parameter_types.size());
         for (std::size_t a = 0; a < exit.arguments.size(); ++a) {
-            assign(exit.arguments[a].type, import.parameter_types[a], where + " argument " + std::to_string(a));
+            assign(exit.arguments[a].type, import.parameter_types[a], where.child(" argument ", a));
         }
         if (!is_unsigned(import.error_type, 32)) {
             invalid(where + ": request-start: the import's error type must be uint32");
@@ -1307,7 +1347,7 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
         if (exit.target >= image_.types.size()) {
             invalid(where + ": request-take: type " + std::to_string(exit.target) + " is out of range");
         }
-        result(function, exit.result_slot, exit.target, where + " request-take");
+        result(function, exit.result_slot, exit.target, where.child(" request-take"));
         break;
     case SchedulerOp::RequestCancel:
     case SchedulerOp::RequestDrop:
@@ -1375,7 +1415,7 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
         for (std::size_t i = 0; i < exit.arguments.size(); ++i) {
             const auto actual = exit.arguments[i].type;
             const auto expected = callee.frame_types[i];
-            const auto argument = where + " argument " + std::to_string(i);
+            const auto argument = where.child(" argument ", i);
             assign(actual, expected, argument);
             if (!is_transferable(image_, actual) || !is_transferable(image_, expected)) {
                 invalid(argument + ": spawn argument is not transferable");
@@ -1414,7 +1454,7 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
 // them other steps, which the element-wise path (under a block observer, a
 // scheduler or a fleet) would not. The graphs' arithmetic (the head's test,
 // the latch's increment) is not checked.
-void Validator::append_run_loop(const Function& function, const Exit& exit, const std::string& where) const {
+void Validator::append_run_loop(const Function& function, const Exit& exit, const ValidationSite& where) const {
     const auto& index = exit.arguments[1];
     const auto& end = exit.arguments[2];
     if (index.kind != ValueKind::Slot || exit.result_slot != index.index) {
@@ -1483,7 +1523,7 @@ void Validator::append_run_loop(const Function& function, const Exit& exit, cons
 }
 
 void Validator::state(const Function& function, const Exit& exit,
-                      const std::string& where) const {
+                      const ValidationSite& where) const {
     const auto& args = exit.arguments;
     auto arity = [&](std::size_t expected) {
         if (args.size() != expected) {
@@ -1563,7 +1603,7 @@ void Validator::state(const Function& function, const Exit& exit,
         if (write) {
             if (args.size() - 2 > words->size() - exit.immediate) invalid(where + ": component write exceeds element");
             for (std::size_t i = 2; i < args.size(); ++i)
-                assign(args[i].type, (*words)[exit.immediate + i - 2], where + " component value");
+                assign(args[i].type, (*words)[exit.immediate + i - 2], where.child(" component value"));
             no_result();
         } else {
             result_of((*words)[exit.immediate]);
@@ -1640,7 +1680,7 @@ void Validator::state(const Function& function, const Exit& exit,
         }
         for (std::size_t i = first; i < args.size(); ++i) {
             const auto expected = words ? (*words)[(i - first) % width] : collection.reference;
-            assign(args[i].type, expected, where + " element " + std::to_string(i));
+            assign(args[i].type, expected, where.child(" element ", i));
         }
         result_of(exit.immediate);
         break;
@@ -1660,7 +1700,7 @@ void Validator::state(const Function& function, const Exit& exit,
         const auto& kernel = image_.kernels[exit.immediate];
         arity(kernel.parameter_types.size());
         for (std::size_t i = 0; i < args.size(); ++i) {
-            assign(args[i].type, kernel.parameter_types[i], where + " argument " + std::to_string(i));
+            assign(args[i].type, kernel.parameter_types[i], where.child(" argument ", i));
         }
         result_of(kernel.result_type);
         break;
@@ -1719,7 +1759,7 @@ void Validator::state(const Function& function, const Exit& exit,
         if (exit.immediate >= field_types(0).size()) {
             invalid(where + ": field " + std::to_string(exit.immediate) + " is out of range");
         }
-        if (extended) assign(args[1].type, field_types(0)[exit.immediate], where + " fallback");
+        if (extended) assign(args[1].type, field_types(0)[exit.immediate], where.child(" fallback"));
         result_of(field_types(0)[exit.immediate]);
         break;
     case StateOp::WriteField:
@@ -1730,7 +1770,7 @@ void Validator::state(const Function& function, const Exit& exit,
         }
         if (args.size() - 1 > field_types(0).size() - exit.immediate) invalid(where + ": field write exceeds layout");
         for (std::size_t i = 1; i < args.size(); ++i)
-            assign(args[i].type, field_types(0)[exit.immediate + i - 1], where + " field value");
+            assign(args[i].type, field_types(0)[exit.immediate + i - 1], where.child(" field value"));
         no_result();
         break;
     case StateOp::FreeObject:
@@ -1744,7 +1784,7 @@ void Validator::state(const Function& function, const Exit& exit,
         if (exit.immediate >= image_.globals.size()) {
             invalid(where + ": global " + std::to_string(exit.immediate) + " is out of range");
         }
-        if (extended) assign(args[0].type, image_.globals[exit.immediate].type, where + " fallback");
+        if (extended) assign(args[0].type, image_.globals[exit.immediate].type, where.child(" fallback"));
         result_of(image_.globals[exit.immediate].type);
         break;
     case StateOp::WriteGlobal:
@@ -1754,7 +1794,7 @@ void Validator::state(const Function& function, const Exit& exit,
         }
         if (args.size() > image_.globals.size() - exit.immediate) invalid(where + ": global write exceeds table");
         for (std::size_t i = 0; i < args.size(); ++i)
-            assign(args[i].type, image_.globals[exit.immediate + i].type, where + " global value");
+            assign(args[i].type, image_.globals[exit.immediate + i].type, where.child(" global value"));
         no_result();
         break;
     case StateOp::RepeatCollection:
@@ -1780,7 +1820,7 @@ void Validator::state(const Function& function, const Exit& exit,
         }
         for (std::size_t i = first; i < args.size(); ++i) {
             const auto expected = words ? (*words)[(i - first) % width] : collection.reference;
-            assign(args[i].type, expected, where + " element " + std::to_string(i));
+            assign(args[i].type, expected, where.child(" element ", i));
         }
         result_of(exit.immediate);
         break;
@@ -1809,7 +1849,7 @@ void Validator::state(const Function& function, const Exit& exit,
         require_kind(0, {TypeKind::Array, TypeKind::List});
         single_words(0, "write-element");
         require_index(1);
-        assign(args[2].type, element_type(0), where + " element value");
+        assign(args[2].type, element_type(0), where.child(" element value"));
         no_result();
         break;
     case StateOp::AppendElement: {
@@ -1820,11 +1860,11 @@ void Validator::state(const Function& function, const Exit& exit,
         if (const auto* words = components(0)) {
             arity(1 + words->size());
             for (std::size_t i = 0; i < words->size(); ++i) {
-                assign(args[1 + i].type, (*words)[i], where + " component value " + std::to_string(i));
+                assign(args[1 + i].type, (*words)[i], where.child(" component value ", i));
             }
         } else {
             arity(2);
-            assign(args[1].type, element_type(0), where + " element value");
+            assign(args[1].type, element_type(0), where.child(" element value"));
         }
         no_result();
         break;
@@ -1844,11 +1884,11 @@ void Validator::state(const Function& function, const Exit& exit,
             if (const auto* words = components(0)) {
                 arity(3 + words->size());
                 for (std::size_t i = 0; i < words->size(); ++i) {
-                    assign(args[3 + i].type, (*words)[i], where + " component value " + std::to_string(i));
+                    assign(args[3 + i].type, (*words)[i], where.child(" component value ", i));
                 }
             } else {
                 arity(4);
-                assign(args[3].type, element_type(0), where + " element value");
+                assign(args[3].type, element_type(0), where.child(" element value"));
             }
             break;
         case AppendRunKind::ByteRange:
@@ -1981,7 +2021,8 @@ void Validator::state(const Function& function, const Exit& exit,
 void Validator::block(std::uint32_t function_index, std::uint32_t index) {
     const auto& function = image_.functions[function_index];
     const auto& item = function.blocks[index];
-    const auto where = "function " + std::to_string(function_index) + " block " + std::to_string(index);
+    const ValidationSite owner{"function ", function_index};
+    const auto where = owner.child(" block ", index);
     const auto& tokens = token_slots_[function_index];
     if (item.graph >= image_.graphs.size()) {
         invalid(where + ": graph " + std::to_string(item.graph) + " is out of range");
@@ -1990,7 +2031,7 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
     std::uint64_t lanes = 0;
     for (std::size_t i = 0; i < item.inputs.size(); ++i) {
         const auto& input = item.inputs[i];
-        const auto input_where = where + " input " + std::to_string(i);
+        const auto input_where = where.child(" input ", i);
         if (input.kind == ValueKind::Lanes) {
             invalid(input_where + ": only frame slots and constants may supply graph inputs");
         }
@@ -2014,7 +2055,7 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
 
     for (std::size_t e = 0; e < item.exits.size(); ++e) {
         const auto& exit = item.exits[e];
-        const auto exit_where = where + " exit " + std::to_string(e);
+        const auto exit_where = where.child(" exit ", e);
         std::set<std::uint32_t> destinations;
         if ((exit.kind == ExitKind::Trap || exit.kind == ExitKind::MessageTrap) && !exit.assignments.empty()) {
             invalid(exit_where + ": a trap exit has no assignments");
@@ -2026,11 +2067,12 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
             if (!destinations.insert(assignment.slot).second) {
                 invalid(exit_where + ": slot " + std::to_string(assignment.slot) + " is assigned twice");
             }
-            value(function, item, assignment.value, exit_where + " assignment");
-            assign(assignment.value.type, function.frame_types[assignment.slot], exit_where + " assignment");
+            const auto destination = exit_where.child(" assignment");
+            value(function, item, assignment.value, destination);
+            assign(assignment.value.type, function.frame_types[assignment.slot], destination);
         }
         for (std::size_t a = 0; a < exit.arguments.size(); ++a) {
-            value(function, item, exit.arguments[a], exit_where + " argument " + std::to_string(a));
+            value(function, item, exit.arguments[a], exit_where.child(" argument ", a));
         }
         if (exit.kind == ExitKind::Scheduler) {
             // A region token belongs to the task that entered the region: it
@@ -2058,7 +2100,7 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
                 invalid(exit_where + ": expects " + std::to_string(callee.parameter_count) + " argument(s)");
             }
             for (std::size_t a = 0; a < exit.arguments.size(); ++a) {
-                assign(exit.arguments[a].type, callee.frame_types[a], exit_where + " argument " + std::to_string(a));
+                assign(exit.arguments[a].type, callee.frame_types[a], exit_where.child(" argument ", a));
             }
             call_result(function, exit.result_slot, callee, exit_where);
             continuation(function, exit.resume, exit_where);
@@ -2067,11 +2109,11 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
         case ExitKind::Return:
             // The reader took one value per result word.
             if (!exit.arguments.empty()) {
-                assign(exit.arguments.front().type, function.result_type, exit_where + " value");
+                assign(exit.arguments.front().type, function.result_type, exit_where.child(" value"));
             }
             for (std::size_t i = 0; i < function.more_results.size(); ++i) {
                 assign(exit.arguments[i + 1].type, function.more_results[i],
-                       exit_where + " value " + std::to_string(i + 1));
+                       exit_where.child(" value ", i + 1));
             }
             break;
         case ExitKind::State:
@@ -2089,12 +2131,12 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
             }
             for (std::size_t a = 0; a < exit.arguments.size(); ++a) {
                 assign(exit.arguments[a].type, import.parameter_types[a],
-                       exit_where + " argument " + std::to_string(a));
+                       exit_where.child(" argument ", a));
             }
-            result(function, exit.result_slot, import.success_type, exit_where + " success");
-            result(function, exit.error_slot, import.error_type, exit_where + " error");
-            continuation(function, exit.resume, exit_where + " success");
-            continuation(function, exit.error_resume, exit_where + " error");
+            result(function, exit.result_slot, import.success_type, exit_where.child(" success"));
+            result(function, exit.error_slot, import.error_type, exit_where.child(" error"));
+            continuation(function, exit.resume, exit_where.child(" success"));
+            continuation(function, exit.error_resume, exit_where.child(" error"));
             break;
         }
         case ExitKind::Trap: {
@@ -2121,12 +2163,12 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
 void Validator::functions() {
     for (std::size_t f = 0; f < image_.functions.size(); ++f) {
         const auto& function = image_.functions[f];
-        const auto where = "function " + std::to_string(f);
+        const ValidationSite where{"function ", f};
         if (function.parameter_count > function.frame_types.size()) {
             invalid(where + ": more parameters than frame slots");
         }
         for (auto slot : function.frame_types) {
-            value_type(slot, where + " frame slot");
+            value_type(slot, where.child(" frame slot"));
         }
         if (function.blocks.empty()) {
             invalid(where + ": a function needs an entry block");
@@ -2197,7 +2239,7 @@ void Validator::source_map() {
     const auto& entries = *image_.source_map;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto& entry = entries[i];
-        const auto where = "source map entry " + std::to_string(i);
+        const ValidationSite where{"source map entry ", i};
         if (entry.function >= image_.functions.size() ||
             entry.block >= image_.functions[entry.function].blocks.size()) {
             invalid(where + ": block reference is out of range");

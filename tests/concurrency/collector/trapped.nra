@@ -1,0 +1,86 @@
+// The collector's helper when a run ends in a trap. Two tasks replace links
+// in rings of their own; one divides by zero after enough collections, while
+// the other still runs and a third is parked with a chain.
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+const Links = 24;
+
+const ring = func(length: int) -> Node {
+    last head = new Node(0);
+    let tail = head;
+    for (let i = 1; i < length; i += 1) {
+        last node = new Node(i);
+        tail.next = node;
+        tail = node;
+    }
+    tail.next = head;
+    return head;
+};
+
+const chain = func(first: int) -> Node {
+    last head = new Node(first);
+    let tail = head;
+    for (let i = 1; i < Links; i += 1) {
+        last node = new Node(first + i);
+        tail.next = node;
+        tail = node;
+    }
+    return head;
+};
+
+const sum = func(head: Node) -> int {
+    let total = 0;
+    let cursor: Node? = head;
+    while (cursor != nil) {
+        last node = cursor as Node;
+        total += node.id;
+        cursor = node.next;
+    }
+    return total;
+};
+
+// Leaves one short-lived node behind each link of the ring.
+const turn = func(head: Node, steps: int) -> Node {
+    let cursor = head;
+    for (let i = 0; i < steps; i += 1) {
+        last fresh = new Node(i);
+        fresh.next = cursor;
+        cursor.extra = fresh;
+        cursor = cursor.next as Node;
+    }
+    return cursor;
+};
+
+const wait = func(incoming: channels.Receiver<int>) -> int {
+    last own = chain(0);
+    incoming.receive();
+    return sum(own);
+};
+
+const divide = func(steps: int, by: int) -> int {
+    last head = ring(200);
+    last end = turn(head, steps);
+    return end.id / by;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (out, incoming, closer) = channels.open<int>(0);
+        scope {
+            spawn wait(incoming);
+            let other = spawn divide(20000, 1);
+            console.print_line("before");
+            let task = spawn divide(6000, 0);
+            task.join();
+            console.print_line("never");
+        }
+        return program.ExitCode.Ok;
+    };
+);

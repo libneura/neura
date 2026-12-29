@@ -769,7 +769,7 @@ struct RunLimits {
     const char* tier_check_off = nullptr;
     // Auto starts serial and promotes only after repeated productive
     // collections. The diagnostic policies below suppress auto placement.
-    GCMode gc = GCMode::Serial; // CLI run/test select Auto by default.
+    GCMode gc = GCMode::Serial;
     // Native, opt-in: free eligible storage on a helper after the VM has
     // already reclaimed its handles and cells. The mark/sweep and all VM
     // accounting remain deterministic. No helper for parallel items,
@@ -1550,6 +1550,12 @@ public:
     Held held() const;
     // Test-only: Heap::check() of the kept state; empty without one.
     std::string check_held() const;
+    // Test-only: starts the scheduler of the kept state over, as the next run
+    // does, and names the members that differed from those of a new one
+    // before and after. It then changes each member by itself and starts over
+    // again; the second text also names those that stayed changed. Both are
+    // empty without a kept state with tasks.
+    std::pair<std::string, std::string> check_start_over();
 
 private:
     struct Cached;

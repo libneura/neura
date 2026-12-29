@@ -115,6 +115,8 @@ struct Step {
     // TextRun: the bytes of the text constant it appends (the function's
     // literals), when the text is one; its uses are the index, the list and K.
     const std::string* literal = nullptr;
+    // TextRun: its end is the length of its text.
+    bool to_length = false;
     // The frame state a stub materializes or a write-back writes.
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).
@@ -142,6 +144,8 @@ struct Step {
     bool sign_index = false;
     // StoreField, StoreElement, Append: whether the written field/element can hold a reference.
     bool ref_write = false;
+    // LoadElement reads the data and storage directly from the entry.
+    bool from_entry = false;
     // Gather: one run of lanes for each use (gather_runs.hpp).
     std::vector<GatherRun> runs;
     // AllocObject, Append: the uses that are the helper's arguments (the

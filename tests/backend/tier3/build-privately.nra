@@ -1,0 +1,46 @@
+import Std.Program as program;
+
+// Recursions that build only objects of one size, whose results are kept
+// while later ones are built beside them. Nothing is printed: a test compares
+// the heap that the run leaves.
+export let BuildPrivately = module:program.Entry (
+    let Link = class (
+        export let next: Link? = nil;
+        export let amount: int = 0;
+    );
+
+    let Branch = class (
+        export let first: Branch? = nil;
+        export let second: Branch? = nil;
+        export let third: Branch? = nil;
+    );
+
+    let chain = func(depth: int) -> Link {
+        last node = new Link();
+        if (depth > 0) {
+            node.next = chain(depth - 1);
+        }
+        node.amount = depth;
+        return node;
+    };
+
+    let grow = func(depth: int) -> Branch {
+        last branch = new Branch();
+        if (depth > 0) {
+            branch.first = grow(depth - 1);
+            branch.second = grow(depth - 1);
+            branch.third = grow(depth - 1);
+        }
+        return branch;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let branches: Branch[] = [grow(1), grow(2), grow(3), grow(1)];
+        let links: Link[] = [chain(1), chain(2), chain(3)];
+        for (let turn = 0; turn < 60; turn += 1) {
+            branches[turn & 3] = grow(1 + turn % 3);
+            links[turn % 3] = chain(turn % 9);
+        }
+        return program.ExitCode.Ok;
+    };
+);

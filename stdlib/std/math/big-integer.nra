@@ -1,3 +1,4 @@
+import Std.Collections.Lists as lists;
 import * from Std.Core.Comparable;
 import Std.Core.Hash as hashing;
 import Std.Core.Internal.IntegerText as integer_text;
@@ -24,6 +25,9 @@ export let BigInteger = module (
     const Base: uint64 = 4294967296;
     /// @brief Both operands of a product need this many limbs for Karatsuba.
     const KaratsubaLimbs: int = 48;
+    /// @brief A product of this many limbs or more starts as one filled run of zeros. Appending the zeros one by
+    /// one is cheaper below it.
+    const FilledLimbs: int = 16;
 
     /// @brief An immutable signed integer with a normalized little-endian magnitude.
     .[NoDiscard]
@@ -445,6 +449,9 @@ export let BigInteger = module (
         return limbs;
     };
 
+    /// @brief `zeros` for a long product: `Lists.filled` appends them in one run.
+    let long_zeros = func(count: int) -> List<uint32> => lists.filled<uint32>(count, 0);
+
     /// @brief Copies a limb list into independent storage.
     let copy_limbs = func(a: List<uint32>) -> List<uint32> {
         last limbs: List<uint32> = new;
@@ -565,9 +572,8 @@ export let BigInteger = module (
 
     /// @brief Dispatches to the schoolbook or Karatsuba multiplication algorithm.
     let multiply_magnitudes = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
-        last empty: List<uint32> = new;
         if (a.length == 0 || b.length == 0) {
-            return empty;
+            return new;
         }
         if (a.length + b.length - 1 > MaxLimbs) {
             trap_with_message("invalid argument: magnitude too large");
@@ -580,7 +586,8 @@ export let BigInteger = module (
 
     /// @brief Multiplies magnitudes using the schoolbook algorithm.
     let schoolbook = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
-        last product = zeros(a.length + b.length);
+        last count = a.length + b.length;
+        last product = if (count >= FilledLimbs) long_zeros(count) else zeros(count);
         for (let i = 0; i < a.length; i++) {
             last ai = a[i] as uint64;
             if (ai != 0) {
@@ -612,7 +619,7 @@ export let BigInteger = module (
         last z2 = multiply_magnitudes(a1, b1);
         last middle = multiply_magnitudes(add_magnitudes(a0, a1), add_magnitudes(b0, b1));
         last z1 = subtract_magnitudes(subtract_magnitudes(middle, z0), z2);
-        last product = zeros(a.length + b.length + 1);
+        last product = long_zeros(a.length + b.length + 1);
         add_into(product, z0, 0);
         add_into(product, z1, half);
         add_into(product, z2, 2 * half);
@@ -737,7 +744,6 @@ export let BigInteger = module (
 
     /// @brief [a / b, a % b] for b nonzero.
     let divide_magnitudes = func(a: List<uint32>, b: List<uint32>) -> (List<uint32>, List<uint32>) {
-        last empty: List<uint32> = new;
         if (b.length == 0) {
             // Unreachable from the public members, which divide by the
             // divisor's sign first; this division traps the same way.
@@ -745,11 +751,13 @@ export let BigInteger = module (
         }
         last c = compare_magnitudes(a, b);
         if (c < 0) {
-            return (empty, a);
+            last none: List<uint32> = new;
+            return (none, a);
         }
         if (c == 0) {
             last unit: List<uint32> = new([1]);
-            return (unit, empty);
+            last none: List<uint32> = new;
+            return (unit, none);
         }
         if (b.length == 1) {
             let (quotient, rest) = divide_by_limb(a, b[0]);
@@ -792,14 +800,11 @@ export let BigInteger = module (
                 last p = qhat * (v[i] as uint64) + carry;
                 carry = p >> 32;
                 last low = (p & Mask) + borrow;
-                last x = u[i + j] as uint64;
-                if (x >= low) {
-                    u[i + j] = (x - low) as uint32;
-                    borrow = 0;
-                } else {
-                    u[i + j] = (x + Base - low) as uint32;
-                    borrow = 1;
-                }
+                // low is at most Base, so t is not negative, and its bit 32
+                // is set exactly when nothing is borrowed.
+                last t = (u[i + j] as uint64) + Base - low;
+                u[i + j] = (t & Mask) as uint32;
+                borrow = 1 - (t >> 32);
             }
             last x = u[j + n] as uint64;
             last needed = carry + borrow;

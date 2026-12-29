@@ -98,7 +98,8 @@ std::string display_path(const fs::path& path);
 
 // Runs a program and waits for it, in `directory` when given. Returns its
 // exit status, 128 + signal (on Windows the exit code, or the NTSTATUS of a
-// crash; the child runs in a job that ends with this process).
+// crash; the child runs in a job that ends with this process). On POSIX the
+// child starts with no signal held back, whatever this process holds.
 int spawn_and_wait(const std::vector<std::string>& arguments, const std::optional<fs::path>& directory = std::nullopt);
 
 // `neura run <bundle directory> [-- arguments]`: validate, then run a server

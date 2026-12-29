@@ -507,6 +507,67 @@ NEURA_TEST(vm, host_compound_values_are_copied_in_both_directions) {
           "a tuple completion must have all fields");
 }
 
+// Entries inside entries: what the inner ones needed while they were built is
+// no part of the outer ones, whichever follow them, also when the heap
+// collects between two parts of an answer.
+NEURA_TEST(vm, nested_host_answers_arrive_whole) {
+    using Kind = nvr::TypeKind;
+    using nvm::HostValue;
+    auto image = garbage_collection_image();
+    // Row = (List<int32>, int32, (text, int32), text); the answer is a list of rows.
+    image.types.push_back({Kind::List, 0, 1});    // 8
+    image.types.push_back({Kind::Object, 0, 1});  // 9
+    image.types.push_back({Kind::Object, 0, 2});  // 10
+    image.types.push_back({Kind::List, 0, 10});   // 11
+    image.layouts.push_back({nvr::absent, {2, 1}});
+    image.layouts.push_back({nvr::absent, {8, 1, 9, 2}});
+    image.imports = {{"neura.test.get_rows", 1, {}, 11, 7}, {"neura.test.take_rows", 1, {11}, 0, 7}};
+    auto& function = image.functions.front();
+    function.frame_types = {3, 11, 7};
+    nvr::Exit get;
+    get.kind = nvr::ExitKind::Host;
+    get.result_slot = 1;
+    get.resume = 1;
+    get.error_slot = 2;
+    get.error_resume = 2;
+    nvr::Exit take;
+    take.kind = nvr::ExitKind::Host;
+    take.target = 1;
+    take.arguments = {{ValueKind::Slot, 11, 1}};
+    take.resume = 2;
+    take.error_slot = 2;
+    take.error_resume = 2;
+    const auto done = function.blocks.back();
+    function.blocks = {one_exit(get), one_exit(take), done};
+    image = nvr::load(nvr::encode(image));
+
+    const auto number = [](std::uint64_t bits) { return HostValue{bits, {}, {}}; };
+    const auto text = [](std::string bytes) { return HostValue{0, std::move(bytes), {}}; };
+    for (const std::size_t rows : {1, 2, 40}) {
+        HostValue expected;
+        for (std::size_t row = 0; row < rows; ++row) {
+            HostValue numbers;
+            for (std::size_t i = 0; i < row % 5; ++i) numbers.elements.push_back(number(100 * row + i));
+            const HostValue pair{0, {}, {text("inner " + std::to_string(row)), number(7000 + row)}};
+            expected.elements.push_back(HostValue{0, {}, {numbers, number(row), pair, text(std::string(row % 7, 'x'))}});
+        }
+        for (const std::uint64_t window : {std::uint64_t{1}, std::uint64_t{32768}}) {
+            const auto what = std::to_string(rows) + " rows, window " + std::to_string(window);
+            nvm::RunLimits limits;
+            limits.soft_heap_window = window;
+            nvm::Execution execution(image, std::vector<std::string>{}, limits);
+            auto event = execution.advance();
+            check(event.kind == nvm::Event::Kind::HostRequest && event.request.import == 0, what + ": asked for");
+            execution.complete(nvm::HostCompletion::ok(expected));
+            event = execution.advance();
+            check(event.kind == nvm::Event::Kind::HostRequest && event.request.import == 1, what + ": handed back");
+            check(event.request.arguments == std::vector{expected}, what + ": every part is where it was");
+            execution.complete(nvm::HostCompletion::ok());
+            check(execution.advance().kind == nvm::Event::Kind::Completed, what + ": completed");
+        }
+    }
+}
+
 NEURA_TEST(vm, terminal_host_completions_record_and_replay) {
     using Kind = nvr::TypeKind;
     auto image = garbage_collection_image();
@@ -606,6 +667,77 @@ NEURA_TEST(vm, garbage_collection_reclaims_cycles_after_a_return) {
     check_equal(first.result.steps, second.result.steps, "collection does not change the step count");
     limits.max_handles = 4; // the second cycle still requires a fresh fifth handle
     expect_trap(image, TrapKind::HandleLimit, {}, limits);
+}
+
+// A slice of more than a pooled block whose copy precedes the collection
+// (machine.cpp, copy_text). Every tier runs that code, so comparing tiers
+// cannot show a wrong charge or a limit checked late: the numbers here are
+// fixed ones. The program joins two constants of 1,500 bytes and slices all
+// but the first byte out of the join. With `dies` the slice's exit also
+// assigns the constant to the join's slot, so the slice's own collection can
+// free the join. A second join of the same size follows.
+nvr::Image large_slice_image(bool dies) {
+    using Kind = nvr::TypeKind;
+    using Op = nvr::StateOp;
+    nvr::Image image;
+    image.types = {{Kind::Void}, {Kind::Signed, 32}, {Kind::Text}, {Kind::Array, 0, 2}, {Kind::Unsigned, 64}};
+    image.constants = {{2, std::vector<std::uint8_t>(1500, 'a')}, {4, {1, 0, 0, 0, 0, 0, 0, 0}}, {4, {0xb8, 0x0b, 0, 0, 0, 0, 0, 0}},
+                       {1, {0, 0, 0, 0}}};
+    image.graphs = {nvr::Graph{}};
+    const nvr::Value half{ValueKind::Constant, 2, 0};
+    nvr::Exit done;
+    done.kind = nvr::ExitKind::Return;
+    done.arguments = {{ValueKind::Constant, 1, 3}};
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 1;
+    entry.frame_types = {3, 2, 2, 2, 4};
+    entry.blocks = {
+        state_block(Op::ConcatText, 1, 1, {half, half}),
+        state_block(Op::TextSlice, 2, 2,
+                    {{ValueKind::Slot, 2, 1}, {ValueKind::Constant, 4, 1}, {ValueKind::Constant, 4, 2}}),
+        state_block(Op::ConcatText, 3, 3, {half, half}),
+        state_block(Op::ReadLength, 4, 4, {{ValueKind::Slot, 2, 2}}),
+        one_exit(done),
+    };
+    if (dies) entry.blocks[1].exits[0].assignments = {{1, half}};
+    image.functions = {std::move(entry)};
+    return nvr::load(nvr::encode(image));
+}
+
+NEURA_TEST(vm, a_large_slice_copied_before_its_collection_is_charged_and_limited_exactly) {
+    // A text charges one cell and one for each byte: the empty argument array
+    // 1, the constant 1,501, a join 3,001 and the slice 3,000.
+    constexpr std::uint64_t until_slice = 1 + 1501 + 3001 + 3000;
+    // The array, the constant, a join and the slice; a second join is one more.
+    constexpr std::uint64_t handles_until_slice = 4;
+    const auto stops = [](const nvr::Image& image, TrapKind kind, std::uint32_t block, std::uint64_t cells, std::uint64_t handles,
+                          const std::string& label) {
+        nvm::RunLimits limits;
+        limits.max_heap_cells = cells;
+        limits.max_handles = handles;
+        const auto run = run_captured(image, limits);
+        check(!run.result.completed && run.result.trap.kind == kind, label + ": " + describe_trap(run.result, image));
+        check_equal(run.result.trap.block, block, label + ": the exit that traps");
+    };
+    constexpr std::uint64_t many = 1000;
+
+    // The first join stays: the slice needs room beside it.
+    const auto kept = large_slice_image(false);
+    stops(kept, TrapKind::HeapLimit, 1, until_slice - 1, many, "one cell too few for the slice");
+    stops(kept, TrapKind::HeapLimit, 2, until_slice, many, "just enough for the slice");
+    stops(kept, TrapKind::HandleLimit, 1, until_slice - 1, handles_until_slice - 1, "handles and cells both too few");
+
+    // The first join dies at the slice, which has one cell too few until the
+    // collection. The second join then needs what the first one did, less the
+    // cell that is missing: a slice charged for one cell less would let it in.
+    const auto dies = large_slice_image(true);
+    stops(dies, TrapKind::HeapLimit, 2, until_slice - 1, many, "the slice is charged in full");
+    stops(dies, TrapKind::HandleLimit, 1, until_slice - 1, handles_until_slice - 1, "one handle too few for the slice");
+    stops(dies, TrapKind::HandleLimit, 2, until_slice - 1, handles_until_slice, "just enough handles for the slice");
+    const auto free = run_captured(dies);
+    check(free.result.completed, describe_trap(free.result, dies));
+    check_equal(free.result.peak_heap_cells, until_slice + 3001, "nothing collects without a limit");
 }
 
 NEURA_TEST(vm, garbage_collection_preserves_references_during_parallel_assignment) {

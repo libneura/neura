@@ -714,9 +714,10 @@ private:
 class Compiler {
 public:
     Compiler(const nvr::Image& image, std::uint32_t function, const std::vector<std::uint32_t>& blocks,
-             const std::vector<BlockForm>& forms, bool program = false, bool checkable = false)
+             const std::vector<BlockForm>& forms, bool program = false, bool checkable = false,
+             bool channels_wait = false)
         : image_(image), function_(image.functions[function]), blocks_(blocks), forms_(forms), program_(program),
-          checkable_(checkable) {
+          checkable_(checkable), channels_wait_(channels_wait) {
         region_.function = function;
         const auto uses = [&](nvr::StateOp operation) {
             return std::ranges::any_of(function_.blocks, [&](const nvr::Block& block) {
@@ -855,9 +856,58 @@ private:
     // edge of the program.
     bool stub(std::uint32_t local) const { return program_ && forms_[local].kind == BlockForm::Kind::None; }
 
+    // Whether the function, or one it calls, takes a received reference. The
+    // operand of a receive has the same type for every channel, and a channel
+    // of references refuses the plain operation each time. The standard
+    // library takes the value in the function that receives it or in a callee
+    // of that one. A wrong guess costs time only: the operation itself checks
+    // the channel's type.
+    bool takes_reference() const {
+        if (!takes_reference_) {
+            const auto takes = [&](const nvr::Function& function) {
+                return std::ranges::any_of(function.blocks, [&](const nvr::Block& block) {
+                    return std::ranges::any_of(block.exits, [&](const nvr::Exit& exit) {
+                        return exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Take &&
+                               exit.result_slot < function.frame_types.size() &&
+                               nvr::is_reference(image_.types[function.frame_types[exit.result_slot]].kind);
+                    });
+                });
+            };
+            takes_reference_ = takes(function_) || std::ranges::any_of(function_.blocks, [&](const nvr::Block& block) {
+                return std::ranges::any_of(block.exits, [&](const nvr::Exit& exit) {
+                    return exit.kind == nvr::ExitKind::Call && takes(image_.functions[exit.target]);
+                });
+            });
+        }
+        return *takes_reference_;
+    }
+
+    // The native task variant can do these operations without switching tasks
+    // or leaving a poll behind. The program does so before the block commits,
+    // and deoptimizes when the operation refuses: a blocking operation goes
+    // back to the scheduler before anything changes. The result slot's type is
+    // kept for the check of a Take. Every other task operation is a Helper.
+    bool plain_task_operation(const nvr::Exit& exit) const {
+#ifdef NEURA_WASM_RUNTIME
+        static_cast<void>(exit);
+        return false;
+#else
+        if (!task_operation_in_place(exit) || exit.result_slot >= function_.frame_types.size()) return false;
+        switch (exit.scheduler) {
+        case nvr::SchedulerOp::ChannelSend: return !channels_wait_ && !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
+        case nvr::SchedulerOp::ChannelReceive: return !channels_wait_ && !takes_reference();
+        case nvr::SchedulerOp::Take: {
+            const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
+            return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
+        }
+        default: return true;
+        }
+#endif
+    }
+
     // A state operation a program runs as a Helper: one that is not inline.
     bool helper(const nvr::Exit& exit) const {
-        return program_ && !checkable_ &&
+        return program_ && !checkable_ && !plain_task_operation(exit) &&
                (scheduler_read(exit) || channel_transfer(exit) ||
                 (exit.kind == nvr::ExitKind::State && !inline_state_operation(exit)));
     }
@@ -1954,10 +2004,10 @@ private:
         std::vector<std::uint32_t> arguments;
         for (const auto& argument : exit.arguments) arguments.push_back(value_register(argument, lanes, image_block));
         std::uint32_t result = none;
-        if (exit.kind == nvr::ExitKind::State && !helper(exit)) {
-            // The operation reads only its arguments and heap or global
-            // storage, never a slot, so it can run before the assignments
-            // commit, while a trap can still deoptimize.
+        if ((exit.kind == nvr::ExitKind::State || exit.kind == nvr::ExitKind::Scheduler) && !helper(exit)) {
+            // These operations read no frame slots beyond their explicit
+            // operands. They can run before the assignments commit, while
+            // a trap can still deoptimize.
             Op op;
             op.code = Code::State;
             op.index = static_cast<std::uint32_t>(region_.exits.size());
@@ -2131,11 +2181,13 @@ private:
     // A function program (Region::program), compiled for the region check.
     bool program_ = false;
     bool checkable_ = false;
+    bool channels_wait_ = false;
     bool opens_hook_ = false;
     std::map<std::uint32_t, std::uint32_t> local_;
     Region region_;
     std::map<std::uint32_t, std::uint32_t> slot_registers_;
     std::map<std::pair<std::uint32_t, unsigned>, std::uint32_t> constant_registers_;
+    mutable std::optional<bool> takes_reference_;
     std::uint32_t next_register_ = 0;
     std::vector<std::vector<std::uint8_t>> assigned_in_;
     std::vector<std::uint32_t> checkpoint_of_;
@@ -2147,6 +2199,18 @@ private:
 bool scheduler_read(const nvr::Exit& exit) {
     return exit.kind == nvr::ExitKind::Scheduler &&
            (exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline);
+}
+
+bool task_operation_in_place(const nvr::Exit& exit) {
+    if (exit.kind != nvr::ExitKind::Scheduler || exit.poll || !exit.assignments.empty()) return false;
+    switch (exit.scheduler) {
+    case nvr::SchedulerOp::ChannelSend: return exit.arguments.size() == 2;
+    case nvr::SchedulerOp::ChannelReceive: return exit.arguments.size() == 1;
+    case nvr::SchedulerOp::Take:
+    case nvr::SchedulerOp::TaskCancelled:
+    case nvr::SchedulerOp::TaskDeadline: return exit.arguments.empty();
+    default: return false;
+    }
 }
 
 bool channel_transfer(const nvr::Exit& exit) {
@@ -2245,7 +2309,7 @@ const Region::Entry* Region::entry_at(std::uint32_t block) const {
 }
 
 Formation form_program(const nvr::Image& image, std::uint32_t function,
-                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable) {
+                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable, bool channels_wait) {
     Formation result;
     const auto& decoded = image.functions.at(function);
     if (decoded.blocks.empty() || decoded.blocks.size() > 4096 || decoded.frame_types.size() > 65535) {
@@ -2270,7 +2334,7 @@ Formation form_program(const nvr::Image& image, std::uint32_t function,
                                               : "the entry block of the function is not lifted, wired, or empty";
         return result;
     }
-    Compiler compiler(image, function, blocks, forms, true, checkable);
+    Compiler compiler(image, function, blocks, forms, true, checkable, channels_wait);
     result.region = compiler.compile();
     return result;
 }
@@ -2585,6 +2649,45 @@ void TierCache::add_region_events(const RegionCounts& counts, std::span<const Re
 }
 
 TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint64_t arrivals) {
+    return program(function, arrivals, false);
+}
+
+#ifndef NEURA_WASM_RUNTIME
+std::optional<std::uint64_t> TierCache::can_form_open(std::uint32_t function) {
+    const auto& blocks = image_.functions[function].blocks;
+    if (blocks.size() > std::min<std::size_t>(max_open_blocks, options_.program_proofs)) return std::nullopt;
+    const std::lock_guard lock(mutex_);
+    if (programs_[function].state != RegionEntry::State::Unknown || programs_[function].open_tried) return std::nullopt;
+    std::uint64_t to_prove = 0;
+    for (std::uint32_t b = 0; b < blocks.size(); ++b) {
+        const auto nodes = image_.graphs[blocks[b].graph].nodes.size();
+        if (nodes == 0 || entry(function, b).state == Entry::State::Settled) continue;
+        if (!hinted(function, b)) return std::nullopt;
+        to_prove += nodes;
+    }
+    return to_prove;
+}
+
+const tier2::Region* TierCache::form_open(std::uint32_t function) {
+    return can_form_open(function) ? program(function, 0, true).region : nullptr;
+}
+
+TierCache::WaitingCallers TierCache::waiting_callers(std::uint32_t function) const {
+    WaitingCallers callers;
+    for (const auto& code : native_owned_) {
+        const auto& pending = code->pending_callees;
+        const bool waits = std::any_of(pending.begin(), pending.end(), [&](const auto& call) {
+            return call.first == function || call.second == function;
+        });
+        if (waits && !code->rebuild_attempted && nothing_to_wait_for(pending, code->ir.function)) {
+            callers.emplace_back(code->ir.region, code->ir.variant);
+        }
+    }
+    return callers;
+}
+#endif
+
+TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint64_t arrivals, bool open) {
     if (const auto* fast = fast_programs_[function].load(std::memory_order_acquire); fast != nullptr) {
         return {fast == no_program() ? nullptr : fast, true, 0};
     }
@@ -2613,7 +2716,12 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
             // return into it.
             found.refreshing = true;
         } else {
-            if (arrivals < found.next_attempt) return {nullptr, false, found.next_attempt};
+            if (open) {
+                if (found.open_tried) return {nullptr, false, found.next_attempt};
+                found.open_tried = true;
+            } else if (arrivals < found.next_attempt) {
+                return {nullptr, false, found.next_attempt};
+            }
             found.state = RegionEntry::State::Forming;
         }
     }
@@ -2661,7 +2769,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
         }
         return result;
     };
-    auto formation = tier2::form_program(image_, function, form, options_.checkable);
+    auto formation = tier2::form_program(image_, function, form, options_.checkable, channels_wait());
 
     std::unique_lock lock(mutex_);
     auto& found = programs_[function];
@@ -2699,25 +2807,25 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
 #endif
         return {found.region.get(), true, found.refresh_at};
     }
+    if (open && (formation.pending || !formation.region)) {
+        // Not whole: the function gets its program by running, as without
+        // this attempt. What was proved for it stays.
+        found.state = RegionEntry::State::Unknown;
+        return {nullptr, false, found.next_attempt};
+    }
     if (!formation.region && formation.pending && arrivals < patience) {
         found.state = RegionEntry::State::Unknown;
         found.next_attempt = std::max<std::uint64_t>(arrivals * 2, 2);
         return {nullptr, false, found.next_attempt};
     }
     found.state = RegionEntry::State::Settled;
+    found.open = open;
     const auto settled = [&](RegionResolution result) {
 #ifndef NEURA_WASM_RUNTIME
-        if (native_enabled() && options_.native_inlining) {
+        if (!open && native_enabled() && options_.native_inlining) {
             // Initial settlement is a cold path. Consult the recorded
             // dependencies here, with no poll on interpreted or native calls.
-            std::vector<std::pair<const tier2::Region*, tier3::Variant>> callers;
-            for (const auto& code : native_owned_) {
-                const auto& pending = code->pending_callees;
-                if (!code->rebuild_attempted && std::binary_search(pending.begin(), pending.end(), function) &&
-                    std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                        return programs_[callee].state == RegionEntry::State::Settled;
-                    })) callers.emplace_back(code->ir.region, code->ir.variant);
-            }
+            const auto callers = waiting_callers(function);
             lock.unlock();
             for (const auto& [caller, variant] : callers) compile_native(*caller, variant);
         }
@@ -2761,7 +2869,7 @@ const jit::Program* TierCache::native(const tier2::Region& region) {
     // Compiled once, synchronously, by the first run that enters the region
     // with native code enabled; every other run waits for the lock and
     // shares the result.
-    auto compiled = jit::compile(region);
+    auto compiled = jit::compile(region, code_room_);
     if (compiled.program) {
         ++statistics_.jit_compiled;
         statistics_.jit_bytes += compiled.program->size();

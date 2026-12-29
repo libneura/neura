@@ -1052,6 +1052,34 @@ int text_suite() {
     CHECK_EQ(neura_k_text_compare(text("abc"), text("ab")), 1);
     CHECK_EQ(neura_k_text_compare(text(""), text("")), 0);
     CHECK_EQ(neura_k_text_compare(text("\xc3\xa9"), text("z")), 1);  // bytes compare unsigned
+    // The first byte that differs decides, whatever follows it: every length
+    // and place around the words that are compared at once, in buffers of
+    // exactly the texts' lengths.
+    for (std::size_t length = 0; length <= 34; ++length) {
+        for (std::size_t other = 0; other <= 34; ++other) {
+            const auto shorter = std::min(length, other);
+            for (std::size_t place = 0; place <= shorter; ++place) {
+                for (const auto& [low, high] : {std::pair{'\x00', '\x01'}, {'a', 'b'}, {'\x7f', '\x80'}, {'\x00', '\xff'}}) {
+                    std::vector<char> a(length, 'm'), b(other, 'm');
+                    if (place < shorter) {
+                        a[place] = low;
+                        b[place] = high;
+                    }
+                    for (auto i = place + 1; i < shorter; ++i) {
+                        a[i] = high;
+                        b[i] = low;
+                    }
+                    a.shrink_to_fit();
+                    b.shrink_to_fit();
+                    const neura_text x{reinterpret_cast<const std::uint8_t*>(a.data()), a.size()};
+                    const neura_text y{reinterpret_cast<const std::uint8_t*>(b.data()), b.size()};
+                    const int expected = place < shorter ? -1 : length < other ? -1 : length > other ? 1 : 0;
+                    CHECK_EQ(neura_k_text_compare(x, y), expected);
+                    CHECK_EQ(neura_k_text_compare(y, x), -expected);
+                }
+            }
+        }
+    }
     CHECK_EQ(count_of("aaaa", "aa"), 2);
     CHECK_EQ(count_of("aaaaa", "aa"), 2);
     CHECK_EQ(count_of(s, euro), 2);
@@ -1587,6 +1615,26 @@ std::vector<std::vector<std::int64_t>> sort_shapes(std::size_t n, std::mt19937_6
             start = end;
         }
         shapes.push_back(std::move(keys));
+    }
+    // Falling runs, with and without equal keys in them, among rising ones: one
+    // to ten in turn, of any lengths and of lengths about that from which one
+    // is turned round.
+    for (std::size_t runs = 1; runs <= 10; ++runs) {
+        for (const std::int64_t step : {1, 3}) {
+            std::vector<std::int64_t> keys(n);
+            std::size_t start = 0;
+            for (std::size_t run = 0; run < runs; ++run) {
+                const auto end = run + 1 == runs ? n : std::min(n, start + (runs % 2 == 0 ? 6 + random() % 5 : random() % (2 * n / runs + 1)));
+                const auto first = signed_word() % 1000;
+                const bool falls = run % 2 == runs % 3 % 2;
+                for (std::size_t i = start; i < end; ++i) {
+                    const auto far = static_cast<std::int64_t>(i - start) / step;
+                    keys[i] = falls ? first - far : first + far;
+                }
+                start = end;
+            }
+            shapes.push_back(std::move(keys));
+        }
     }
     // Each key near its place: blocks turned round and shuffled, up to and past
     // the distance a key is moved back by; and one such list with a key far off.

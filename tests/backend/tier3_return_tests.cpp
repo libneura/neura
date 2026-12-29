@@ -838,6 +838,95 @@ NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_rea
     check(now() - begun < 60'000'000'000, "it stops soon after its deadline");
 }
 
+// Loops whose turns native code takes in groups: every length and place near
+// the size of a group, and values that only the code after the loop reads.
+NEURA_TEST(tier3, loops_taken_in_groups_leave_what_their_turns_would) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "grouped-loops.nra"});
+    const std::vector<std::string> modes{"reduce", "history", "find", "trail", "clear", "fill", "mark", "narrow"};
+    for (const auto& mode : modes) {
+        const bool places = mode == "find" || mode == "trail";
+        const auto label = [&](const Arguments& arguments) { return named(arguments); };
+        for (const auto native_after : {1U, 40U}) {
+            Pair pair(image, native_after);
+            for (int warm = 0; warm < 2; ++warm) pair.compare(mode, {mode, "100", "-1", "60"});
+            for (int length = 0; length <= 68; ++length) {
+                const Arguments arguments{mode, std::to_string(length), "-1", "9"};
+                pair.compare(label(arguments), arguments);
+            }
+            for (int place = 0; places && place < 52; ++place) {
+                const Arguments arguments{mode, "52", std::to_string(place), "9"};
+                pair.compare(label(arguments), arguments);
+            }
+            // A step limit at each step of a few turns of a group.
+            const Arguments arguments{mode, "300", places ? "290" : "-1", "3"};
+            const auto whole = pair.compare(label(arguments), arguments).result.steps;
+            for (auto steps = whole / 2; steps < whole / 2 + 90; steps += 7) {
+                pair.compare(label(arguments) + " with " + std::to_string(steps) + " steps", arguments,
+                             [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3, loops_taken_in_groups_keep_the_interval_between_clock_reads) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "grouped-loops.nra"});
+    for (const std::string mode : {"reduce", "find", "clear", "fill", "mark"}) {
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        for (int warm = 0; warm < 3; ++warm) run_captured(image, limits_at(2, &cache), std::nullopt, {mode, "100", "-1", "60"});
+        const Arguments arguments{mode, "30000", "-1", "6"};
+        struct Run {
+            std::vector<std::uint64_t> reads;
+            std::uint64_t steps = 0;
+            std::string error;
+        };
+        const auto run = [&](std::uint8_t tier, std::int64_t deadline) {
+            Run made;
+            const std::atomic<bool> cancelled{false};
+            const nvm::Execution* running = nullptr;
+            const std::function<std::int64_t()> clock = [&] {
+                made.reads.push_back(running ? running->steps() : 0);
+                return static_cast<std::int64_t>(made.reads.back());
+            };
+            auto limits = limits_at(tier, tier == 0 ? nullptr : &cache);
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = deadline;
+            limits.request_clock = &clock;
+            nvm::Execution execution(image, arguments, limits);
+            running = &execution;
+            try {
+                while (execution.advance().kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
+            } catch (const std::exception& thrown) {
+                made.error = thrown.what();
+            }
+            made.steps = execution.steps();
+            return made;
+        };
+        const auto never = std::numeric_limits<std::int64_t>::max();
+        // Only one step that is itself longer, a kernel's, makes the interval
+        // longer at tier 0: then native code reads the clock after it too.
+        const auto longest = [](const Run& made) {
+            std::uint64_t most_steps = 0;
+            for (std::size_t i = 1; i < made.reads.size(); ++i) most_steps = std::max(most_steps, made.reads[i] - made.reads[i - 1]);
+            return most_steps;
+        };
+        const auto whole = run(0, never);
+        const auto native = run(2, never);
+        check_equal(native.steps, whole.steps, mode + ": steps");
+        check_equal(native.error, std::string(), mode + ": the run ends by itself");
+        check(longest(native) <= std::max(longest(whole), interval),
+              mode + ": the clock is read within an interval, not after " + std::to_string(longest(native)));
+        for (auto deadline = whole.steps / 10; deadline < whole.steps - whole.steps / 20; deadline += whole.steps / 10) {
+            const auto label = mode + ", deadline " + std::to_string(deadline);
+            const auto reference = run(0, static_cast<std::int64_t>(deadline));
+            const auto stopped = run(2, static_cast<std::int64_t>(deadline));
+            check_equal(reference.error, std::string("request deadline passed"), label + ": how tier 0 ends");
+            check_equal(stopped.error, reference.error, label + ": how the run ends");
+            check(stopped.steps <= reference.steps + interval,
+                  label + ": the run stops within an interval, not at " + std::to_string(stopped.steps) + ", tier 0 at " + std::to_string(reference.steps));
+        }
+    }
+}
+
 NEURA_TEST(tier3, a_clock_read_in_native_code_keeps_values_and_counts) {
     // The clock is read inside a loop: with more running values than
     // registers, with floating-point values and NaN payloads, with the steps of
@@ -1454,11 +1543,14 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         std::size_t depth;
         const char* top;
     } work{0, nullptr};
-    // As a chain of native calls: a return address at least every 2 KiB.
+    // As a chain of native calls: a return address at least every 2 KiB. Which
+    // byte of a frame is written is known only at run time, so that a compiler
+    // keeps all of it.
     static const std::function<int(std::size_t)> down = [](std::size_t depth) -> int {
         volatile char frame[1024];
-        frame[0] = static_cast<char>(depth);
-        return depth == 0 ? 0 : down(depth - 1) + frame[0];
+        const auto byte = depth % sizeof frame;
+        frame[byte] = static_cast<char>(depth);
+        return depth == 0 ? 0 : down(depth - 1) + frame[byte];
     };
     RequestStack stack;
     const auto call = [&](std::size_t depth) {
@@ -1482,6 +1574,32 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         stack.trim();
         check(below() <= few, "after a deep call: " + std::to_string(below()));
         check(resident(work.top - 8 * kib, 8 * kib) > 0, "the top is kept");
+    }
+}
+
+// Whichever word of the page below the kept part a call left something in: what
+// lies below is given back. With nothing there, it stays.
+NEURA_TEST(tier3, a_request_stack_sees_every_word_of_the_page_it_looks_at) {
+    using server::http::RequestStack;
+    if (!RequestStack::supported()) return;
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    RequestStack stack;
+    const char* inside = nullptr; // In the stack's highest page.
+    stack.prepare([](void* argument) noexcept {
+        *static_cast<const char**>(argument) = static_cast<const char*>(__builtin_frame_address(0));
+    }, &inside);
+    check(stack.resume(), "the call ends");
+    const auto top = (reinterpret_cast<std::uintptr_t>(inside) + page - 1) / page * page;
+    auto* const looked = reinterpret_cast<volatile std::uint64_t*>(top - RequestStack::kept_bytes - page);
+    auto* const below = reinterpret_cast<volatile char*>(top - RequestStack::kept_bytes - 2 * page);
+    const auto words = page / sizeof(std::uint64_t);
+    for (std::size_t word = 0; word <= words; ++word) {
+        *below = 1;
+        // One bit of it, another each time; and no word at the end.
+        if (word < words) looked[word] = std::uint64_t{1} << (word % 64);
+        stack.trim();
+        check((*below == 0) == (word < words), "after a value in word " + std::to_string(word));
+        if (word < words) check(looked[word] == 0, "the page itself is given back, word " + std::to_string(word));
     }
 }
 #endif
@@ -1513,6 +1631,60 @@ NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
                           late.frames[i].return_block == reference.frames[i].return_block,
                       label + ": frame " + std::to_string(i));
             }
+        }
+    }
+}
+
+// Recursions that keep no frames of the run while they go down: the clock is
+// read in them as often as elsewhere, and a run that a deadline or a
+// cancellation ends there has the frames and the heap it has at tier 0.
+NEURA_TEST(tier3, a_deadline_or_a_cancellation_inside_a_recursion_is_seen_in_time) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "watched-recursion.nra"});
+    const auto limits = [](std::uint8_t tier, nvm::TierCache* cache = nullptr) {
+        auto deep = limits_at(tier, cache);
+        deep.max_frames = 100'000;
+        return deep;
+    };
+    for (const std::string kind : {"count", "spread", "rotate", "total", "grow"}) {
+        const Arguments arguments{kind};
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        for (int i = 0; i < 3; ++i) run_captured(image, limits(2, &cache), std::nullopt, arguments);
+        const auto same_state = [&](const Watched& run, const std::string& label) {
+            Watched reference;
+            reference.stop(image, limits(0), arguments, run.steps);
+            check(run.frames.size() == reference.frames.size() && run.heap == reference.heap, label + ": the state at its end");
+            for (std::size_t i = 0; i < run.frames.size() && i < reference.frames.size(); ++i) {
+                check(run.frames[i].function == reference.frames[i].function && run.frames[i].block == reference.frames[i].block &&
+                          run.frames[i].return_block == reference.frames[i].return_block,
+                      label + ": frame " + std::to_string(i));
+            }
+        };
+        Watched whole;
+        whole.run(image, limits(2, &cache), arguments);
+        check(whole.finished && whole.reads.size() > 5, kind + ": the clock is read: " + std::to_string(whole.reads.size()));
+        for (std::size_t i = 1; i < whole.reads.size(); ++i) {
+            check(whole.reads[i] - whole.reads[i - 1] <= interval, kind + ": an interval at most between two readings");
+        }
+        check(whole.steps - whole.reads.back() <= interval, kind + ": and after the last one");
+        for (std::uint64_t at = interval / 2; at < whole.steps; at += whole.steps / 9) {
+            Watched late;
+            late.run(image, limits(2, &cache), arguments, static_cast<std::int64_t>(at));
+            const auto label = kind + " with a deadline at " + std::to_string(at);
+            if (whole.reads.back() < at) {
+                check(late.finished, label + ": no reading is left to see it");
+                continue;
+            }
+            check_equal(late.error, std::string("request deadline passed"), label);
+            check(late.steps >= at && late.steps - at <= interval, label + ": it stops at " + std::to_string(late.steps));
+            same_state(late, label);
+        }
+        for (std::size_t reading = 1; reading <= whole.reads.size(); reading += 1 + whole.reads.size() / 9) {
+            Watched stopped;
+            stopped.cancelled_after = reading;
+            stopped.run(image, limits(2, &cache), arguments);
+            const auto label = kind + " cancelled at reading " + std::to_string(reading);
+            check(stopped.steps - whole.reads[reading - 1] <= interval, label + ": it stops at " + std::to_string(stopped.steps));
+            if (!stopped.finished) same_state(stopped, label);
         }
     }
 }

@@ -199,6 +199,21 @@ let StringsKernelOracle = module (
         }
     };
 
+    // Single-byte separators use a direct scan up to 256 bytes. Exercise
+    // both sides of the cutoff, including empty pieces and an unsplit tail.
+    export let test_split_short_scan_boundary = func {
+        last nul = strings.from_scalars(new([0]));
+        for (let length in [255, 256, 257]) {
+            for (let sep in [",", nul]) {
+                last s = sep + reference.repeat("x", length - 7) + sep + sep + "猫" + sep;
+                for (let limit in [1, 2, 3, 4, 5, 2147483647]) {
+                    test.assert_equal<List<string>>(reference.split_limit(s, sep, limit),
+                        strings.split_limit(s, sep, limit));
+                }
+            }
+        }
+    };
+
     // Texts longer than the first index_of window of 128 bytes, so searches
     // cross window ends, some of them inside a multi-byte character. Each
     // needle is searched for from several offsets and as a separator.

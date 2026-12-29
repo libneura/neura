@@ -1787,6 +1787,7 @@ public:
         const bool programs_run = tier3_ && !(tier_->tier3_implicit() && !jit_);
         choose_collector(programs_run && tier3_tasks_allowed());
         tier3_tasks_ = programs_run && tier3_tasks_allowed();
+        task_operations_in_place_ = ordinary_task_run();
         if (tier3_ && tier_->tier3_implicit() && (!jit_ || (image_.transferable_layouts && !item_ && !tier3_tasks_))) {
             tier3_ = tier3_tasks_ = false;
             programs_ = tier_->programs_without_tier3();
@@ -2228,7 +2229,7 @@ public:
         fleet_heap_ = &heap;
 #ifndef NEURA_WASM_RUNTIME
         // Native code adds a frame's cells to the run's count alone.
-        tier3_tasks_ = false;
+        tier3_tasks_ = task_operations_in_place_ = false;
         if (tier3_ && tier_->tier3_implicit() && image_.transferable_layouts && !item_) {
             tier3_ = false;
             programs_ = tier_->programs_without_tier3();
@@ -2955,6 +2956,7 @@ private:
             else if (steps >= budgets.back().deadline - charged) return;
             budgets.push_back({size(), steps, charged + steps});
         }
+        bool has_budget() const { return !budgets.empty() || charged != 0; }
         std::uint64_t remaining_steps() const {
             return budgets.empty() ? std::numeric_limits<std::uint64_t>::max() : budgets.back().deadline - charged;
         }
@@ -3204,6 +3206,64 @@ private:
         std::uint64_t runnable_ticks = 0;
         std::uint64_t channel_ticks = 0;
         std::uint64_t host_ticks = 0;
+
+#ifndef NEURA_WASM_RUNTIME
+        // Test-only: the members that differ from those of a new root task.
+        // Every member is bound here, so a new one does not compile until it
+        // is compared.
+        std::string differs_from_new() {
+            const Task made{};
+            auto& [parent, parent_scope, context, unjoinable, spawn_function, spawn_block, result_type, result,
+                   state, continuation, scopes, waiting_for, join_slot, close_on_wake, wait_value, wait_value_type,
+                   select, selects, armed_timers, armed_timers_pruned, stashed, stash, stash_type, pending,
+                   cancellable, cancel_sent, started_wait, deferred_fault, deferred_kind, deferred_detail,
+                   fault_block, started, steps, since_tick, runnable_ticks, channel_ticks, host_ticks] = *this;
+            auto& frames = continuation.suspended();
+            std::string out;
+            const auto same = [&](const char* name, bool equal) {
+                if (!equal) out += std::string(" root.") + name;
+            };
+            same("parent", parent == made.parent);
+            same("parent_scope", parent_scope == made.parent_scope);
+            same("context", context == made.context);
+            same("unjoinable", unjoinable == made.unjoinable);
+            same("spawn_function", spawn_function == made.spawn_function);
+            same("spawn_block", spawn_block == made.spawn_block);
+            same("result_type", result_type == made.result_type);
+            same("result", result == made.result);
+            same("state", state == made.state);
+            same("continuation", frames.size() == 0 && frames.slot_count() == 0 && frames.regions.empty() && frames.hooks.empty() &&
+                                     !frames.record()->headers && !frames.record()->slots && !frames.has_budget());
+            same("scopes", scopes.empty());
+            same("waiting_for", waiting_for == made.waiting_for);
+            same("join_slot", join_slot == made.join_slot);
+            same("close_on_wake", close_on_wake == made.close_on_wake);
+            same("wait_value", wait_value == made.wait_value);
+            same("wait_value_type", wait_value_type == made.wait_value_type);
+            same("select", select.empty());
+            same("selects", selects == made.selects);
+            same("armed_timers", armed_timers == made.armed_timers);
+            same("armed_timers_pruned", armed_timers_pruned == made.armed_timers_pruned);
+            same("stashed", stashed == made.stashed);
+            same("stash", stash == made.stash);
+            same("stash_type", stash_type == made.stash_type);
+            same("pending", pending == made.pending);
+            same("cancellable", cancellable == made.cancellable);
+            same("cancel_sent", cancel_sent == made.cancel_sent);
+            same("started_wait", started_wait == made.started_wait);
+            same("deferred_fault", deferred_fault == made.deferred_fault);
+            same("deferred_kind", deferred_kind == made.deferred_kind);
+            same("deferred_detail", deferred_detail == made.deferred_detail);
+            same("fault_block", fault_block == made.fault_block);
+            same("started", started == made.started);
+            same("steps", steps == made.steps);
+            same("since_tick", since_tick == made.since_tick);
+            same("runnable_ticks", runnable_ticks == made.runnable_ticks);
+            same("channel_ticks", channel_ticks == made.channel_ticks);
+            same("host_ticks", host_ticks == made.host_ticks);
+            return out;
+        }
+#endif
     };
 
     // A parked select arm's generation is the owner's commit count at
@@ -3357,6 +3417,133 @@ private:
         // What released tasks did, by spawn site in order of first spawn.
         std::vector<TaskSiteProfile> sites;
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> site_index;
+
+#ifndef NEURA_WASM_RUNTIME
+        // Back to a new scheduler with the root task, for the next run of a
+        // kept state. After a run that had no other task, scope, channel,
+        // timer, guard or overlapping request, the containers are as they
+        // were made, so they stay, and only the numbers and the root's record
+        // start again. After any other run everything is made anew, and no
+        // storage it grew stays. Every member is named here: a new one does
+        // not compile until it has its place in both lists.
+        void start_over() {
+            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope, scopes,
+                   budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued, peak_queued, requests,
+                   peak_requests, started, held, held_answer_cells, over_limit_records, deadlines, cancellations, sites,
+                   site_index] = *this;
+            const bool root_only = tasks.size() == 1 && tasks.begin()->first == 0 && next_id == 1 && live == 1 && peak_live == 1;
+            const bool untouched = next_scope == 1 && next_channel == 1 && next_timer == 1 && next_guard == 1 &&
+                                   peak_queued == 0 && peak_requests == 0 && runnable.empty() && scopes.empty() &&
+                                   budgets.empty() && channels.empty() && timers.empty() && guards.empty() &&
+                                   requests.empty() && started.empty() && deadlines.empty() && cancellations.empty() &&
+                                   sites.empty() && site_index.empty();
+            if (!root_only || !untouched) {
+                *this = Scheduler{};
+                tasks.try_emplace(0);
+                return;
+            }
+            tasks.begin()->second = Task{};
+            current = polls = ticks = queued = held = held_answer_cells = over_limit_records = 0;
+            deciding = polled = false;
+        }
+
+        // Test-only: the members that differ from those of a new scheduler
+        // with its root task, bound as in start_over().
+        std::string differs_from_new() {
+            const Scheduler made{};
+            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
+                   scopes, budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued,
+                   peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
+                   deadlines, cancellations, sites, site_index] = *this;
+            std::string out;
+            const auto same = [&](const char* name, bool equal) {
+                if (!equal) out += std::string(" ") + name;
+            };
+            const auto root = tasks.find(0);
+            same("tasks", tasks.size() == 1 && root != tasks.end());
+            if (root != tasks.end()) out += root->second.differs_from_new();
+            same("runnable", runnable.empty());
+            same("current", current == made.current);
+            same("next_id", next_id == made.next_id);
+            same("live", live == made.live);
+            same("peak_live", peak_live == made.peak_live);
+            same("polls", polls == made.polls);
+            same("ticks", ticks == made.ticks);
+            same("deciding", deciding == made.deciding);
+            same("polled", polled == made.polled);
+            same("next_scope", next_scope == made.next_scope);
+            same("scopes", scopes.empty());
+            same("budgets", budgets.empty());
+            same("channels", channels.empty());
+            same("timers", timers.empty());
+            same("guards", guards.empty());
+            same("next_channel", next_channel == made.next_channel);
+            same("next_timer", next_timer == made.next_timer);
+            same("next_guard", next_guard == made.next_guard);
+            same("queued", queued == made.queued);
+            same("peak_queued", peak_queued == made.peak_queued);
+            same("requests", requests.empty());
+            same("peak_requests", peak_requests == made.peak_requests);
+            same("started", started.empty());
+            same("held", held == made.held);
+            same("held_answer_cells", held_answer_cells == made.held_answer_cells);
+            same("over_limit_records", over_limit_records == made.over_limit_records);
+            same("deadlines", deadlines.empty());
+            same("cancellations", cancellations.empty());
+            same("sites", sites.empty());
+            same("site_index", site_index.empty());
+            return out;
+        }
+
+        // Test-only: changes one member of a new scheduler, or its root
+        // task, and names it; empty past the last.
+        std::string change_member(std::size_t index) {
+            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
+                   scopes, budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued,
+                   peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
+                   deadlines, cancellations, sites, site_index] = *this;
+            std::string changed;
+            const auto change = [&](const char* name, auto&& apply) {
+                if (index-- == 0) {
+                    apply();
+                    changed = name;
+                }
+            };
+            change("tasks", [&] { tasks.try_emplace(7); });
+            change("runnable", [&] { runnable.push_back(7); });
+            change("current", [&] { current += 7; });
+            change("next_id", [&] { next_id += 7; });
+            change("live", [&] { live += 7; });
+            change("peak_live", [&] { peak_live += 7; });
+            change("polls", [&] { polls += 7; });
+            change("ticks", [&] { ticks += 7; });
+            change("deciding", [&] { deciding = true; });
+            change("polled", [&] { polled = true; });
+            change("next_scope", [&] { next_scope += 7; });
+            change("scopes", [&] { scopes[7] = {}; });
+            change("budgets", [&] { budgets[7] = {}; });
+            change("channels", [&] { channels[7] = {}; });
+            change("timers", [&] { timers[7] = {}; });
+            change("guards", [&] { guards[7] = {}; });
+            change("next_channel", [&] { next_channel += 7; });
+            change("next_timer", [&] { next_timer += 7; });
+            change("next_guard", [&] { next_guard += 7; });
+            change("queued", [&] { queued += 7; });
+            change("peak_queued", [&] { peak_queued += 7; });
+            change("requests", [&] { requests[7] = {}; });
+            change("peak_requests", [&] { peak_requests += 7; });
+            change("started", [&] { started[7] = {}; });
+            change("held", [&] { held += 7; });
+            change("held_answer_cells", [&] { held_answer_cells += 7; });
+            change("over_limit_records", [&] { over_limit_records += 7; });
+            change("deadlines", [&] { deadlines.emplace(7, Deadline{}); });
+            change("cancellations", [&] { cancellations.push_back(7); });
+            change("sites", [&] { sites.emplace_back(); });
+            change("site_index", [&] { site_index[{7, 7}] = 7; });
+            change("root.stash", [&] { tasks.at(0).stash = 7; });
+            return changed;
+        }
+#endif
     };
 
     // Whether `completion`, a process exit, is a valid answer of `import`: the
@@ -6651,8 +6838,39 @@ private:
             fault(TrapKind::HandleLimit);
         }
         const auto cells = Heap::text_cells(bytes.size());
-        ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        if (allocates_quietly(cells)) {
+            unsigned char* data = nullptr;
+            if (const auto handle = heap_.try_fast_create_text(kind, type_index, bytes.size(), data)) {
+                if (!bytes.empty()) std::memcpy(data, bytes.data(), bytes.size());
+                return insert_allocation(handle, cells);
+            }
+        } else {
+            ensure_heap_cells(cells, "allocation of ", temporary_roots);
+        }
         return insert_allocation(heap_.create_text(kind, type_index, bytes), cells);
+    }
+
+    // A validated view into the heap. The source can die at this very
+    // allocation, so take the copy before a possible collection without
+    // adding the source to the root set.
+    std::uint64_t copy_text(std::uint32_t type, std::string_view bytes) {
+        const auto cells = Heap::text_cells(bytes.size());
+        if (cells <= next_collection_ - std::min(live_cells_, next_collection_)) {
+            return allocate_text(EntryKind::Text, type, bytes);
+        }
+        auto text = Heap::Builder::text(EntryKind::Text, type);
+        if (bytes.size() <= Heap::allocator_largest()) {
+            text.append(bytes);
+            return allocate(std::move(text));
+        }
+        if (bytes.size() > max_text_bytes) fault(TrapKind::InvalidText, "text exceeds the int32 byte length limit");
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        // Keep the same builder boundary for the collector. A text builder
+        // has no outgoing edges, regardless of where its bytes are held.
+        const auto handle = heap_.create_large_text(type, bytes, [&] {
+            ensure_heap_cells(cells, "allocation of ", {}, &text);
+        });
+        return insert_allocation(handle, cells);
     }
 
     // As allocate(), for an object with all its fields. The roots name the
@@ -6827,10 +7045,13 @@ private:
         }
         const auto arguments = allocate(std::move(array));
         initialize_globals();
-        initial_handles_ = heap_.last_handle();
+        initial_heap_ = heap_.watermark();
+#ifndef NEURA_WASM_RUNTIME
+        if (reusable_mode_) heap_.save_pool_for_reuse();
         initial_arguments_handle_ = arguments;
         initial_live_cells_ = live_cells_;
         initial_stack_cells_ = live_stack_cells_;
+#endif
         push_frame(entry, std::vector<std::uint64_t>{arguments}, nvr::absent, 0);
     }
 
@@ -6843,13 +7064,13 @@ private:
     bool regions_fit_reuse() const noexcept {
         return region_serial_ == 0 ||
                (frames_.regions.empty() && peak_stack_cells_ <= soft_window_floor_ &&
-                heap_.last_handle() - initial_handles_ <= soft_window_floor_);
+                heap_.last_handle() - initial_heap_.last <= soft_window_floor_);
     }
 
     // Whether a finished run with tasks left only its root behind: no other
-    // task, and no host request that is under way or whose answer waits. The
-    // next run gets a new scheduler, so channels, guards, timers and numbers
-    // need no look.
+    // task, and no host request that is under way or whose answer waits. For
+    // the next run the scheduler starts over (Scheduler::start_over), so
+    // channels, guards, timers and numbers need no look.
     bool tasks_fit_reuse() const noexcept {
         return !scheduler_ || (limits_.scheduler_execution == SchedulerExecution::Reference &&
                                scheduler_->tasks.size() == 1 && scheduler_->scopes.empty() &&
@@ -6862,15 +7083,15 @@ private:
                finished_->kind == Event::Kind::Completed && collections_ == 0 && !used_reuse_blocker_ &&
                regions_fit_reuse() && !heap_.has_storage_aliases() && heap_.last_identity() == 0 &&
                soft_cells_.empty() && frames_.empty() &&
-               (!concurrent_gc_ || auto_waiting_) && initial_handles_ != 0 && heap_.last_handle() >= initial_handles_;
+               (!concurrent_gc_ || auto_waiting_) && initial_heap_.last != 0 && heap_.last_handle() >= initial_heap_.last;
     }
 
     void reset_for_reuse(const RunLimits& limits) {
-        heap_.reset_above(initial_handles_, text_baseline_);
+        heap_.reset_above(initial_heap_, text_baseline_);
         // Static initializers of the last run added their arrays to the static
         // region. Only the image's own objects stay: a handle left here would
         // name whatever the next run creates under it.
-        static_handles_.erase(std::ranges::upper_bound(static_handles_, initial_handles_), static_handles_.end());
+        static_handles_.erase(std::ranges::upper_bound(static_handles_, initial_heap_.last), static_handles_.end());
         frames_.clear();
         frames_.regions.clear();
 #ifndef NEURA_WASM_RUNTIME
@@ -6934,8 +7155,7 @@ private:
         ceiling_steps_ = limits.max_steps;
         const auto entry = entry_.value_or(image_.entry);
         if (scheduler_) {
-            *scheduler_ = Scheduler{};
-            scheduler_->tasks.try_emplace(0);
+            scheduler_->start_over();
             tier3_alone_ = false;
             // The frame of a task counts as heap cells.
             push_frame(entry, std::vector<std::uint64_t>{initial_arguments_handle_}, nvr::absent, 0);
@@ -8034,6 +8254,22 @@ private:
         }
     }
 
+    // Commit a buffered send after the room, message and heap checks.
+    void buffer_message(Channel& target, std::uint64_t value) {
+        target.buffer.push_back(value);
+        add_live_cells(1);
+        scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
+    }
+
+    // Pop and account for a message when no waiting sender refills its cell.
+    std::uint64_t unbuffer_message(Channel& source) {
+        const auto value = source.buffer.front();
+        source.buffer.pop_front();
+        --scheduler_->queued;
+        remove_live_cells(1);
+        return value;
+    }
+
     // Sends without parking. A parked receiver takes the value directly;
     // otherwise it is buffered if there is room.
     Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value,
@@ -8115,9 +8351,7 @@ private:
             const std::array<std::uint64_t, 2> roots{handle, value};
             const auto count = nvr::is_reference(type(target.type).kind) ? 2U : 1U;
             ensure_heap_cells(1, "channel message of ", std::span(roots).first(count));
-            target.buffer.push_back(value);
-            add_live_cells(1);
-            scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
+            buffer_message(target, value);
             emit(TaskEvent::Kind::Send, turn.id, target.number);
             channel_commit(ChannelCommitKind::BufferedSend, target, turn.id, value);
             return Attempt::Done;
@@ -8154,18 +8388,18 @@ private:
             require_no_channel_observer("checked channel does not represent reverse or buffered delivery");
         discard_stale_selections(source.senders);
         if (!source.buffer.empty()) {
-            if (!source.senders.empty()) require_no_channel_observer("unrepresented receive/refill transaction");
-            const auto value = source.buffer.front();
-            source.buffer.pop_front();
+            std::uint64_t value;
             if (!source.senders.empty()) {
+                require_no_channel_observer("unrepresented receive/refill transaction");
+                value = source.buffer.front();
+                source.buffer.pop_front();
                 const auto waiter = source.senders.front();
                 source.senders.pop_front();
                 source.buffer.push_back(offered_value(waiter));
                 emit(TaskEvent::Kind::Send, waiter.task, source.number);
                 complete_waiter(waiter, nvr::SchedulerOutcome::Done);
             } else {
-                --scheduler_->queued;
-                remove_live_cells(1);
+                value = unbuffer_message(source);
             }
             stash(turn.task, value, source.type);
             emit(TaskEvent::Kind::Receive, turn.id, source.number);
@@ -9361,6 +9595,21 @@ private:
         }
     }
 
+    // The selected task has already tested cancellation and set its
+    // continuation. Publish the wait before handing it to the scheduler.
+    void park_waiter(const ReferenceTurn& turn, std::uint64_t handle, std::uint32_t slot, TaskState state,
+                     std::deque<Waiter>& queue) {
+        turn.task.waiting_for = handle;
+        turn.task.join_slot = slot;
+        const auto generation = resident_channel_mode() ? scheduler_->ticks : 0;
+        if (resident_close_park_) {
+            if (state != TaskState::Receiving) std::terminate();
+            queue.swap(*resident_close_park_);
+            resident_close_park_.reset();
+        } else queue.push_back({turn.id, nvr::absent, generation});
+        park(turn, state);
+    }
+
     void scheduler_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
         if (!nvr::is_request_operation(exit.scheduler)) {
             scheduler_exit(reference_turn(), exit, arguments);
@@ -9435,15 +9684,7 @@ private:
                 outcome(Outcome::Cancelled);
                 return;
             }
-            task.waiting_for = arguments.front();
-            task.join_slot = exit.result_slot;
-            const auto generation = resident_channel_mode() ? scheduler_->ticks : 0;
-            if (resident_close_park_) {
-                if (state != TaskState::Receiving) std::terminate();
-                queue.swap(*resident_close_park_);
-                resident_close_park_.reset();
-            } else queue.push_back({self, nvr::absent, generation});
-            park(turn, state);
+            park_waiter(turn, arguments.front(), exit.result_slot, state, queue);
         };
         switch (exit.scheduler) {
         case Op::ScopeEnter: {
@@ -9588,6 +9829,7 @@ private:
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
             opened.capacity = arguments[1];
+            if (tier_) tier_->note_channel(opened.capacity);
             add_live_cells(channel_record_cells);
             break;
         }
@@ -21608,8 +21850,12 @@ private:
         return event;
     }
 
+    [[noreturn]] NEURA_HEAP_OUT_OF_LINE void host_cell_failure() {
+        fault(TrapKind::HeapLimit, "host value exceeds the copy budget");
+    }
+
     void consume_host_cells(std::size_t cells, std::uint64_t& remaining) {
-        if (cells > remaining) fault(TrapKind::HeapLimit, "host value exceeds the copy budget");
+        if (cells > remaining) host_cell_failure();
         remaining -= cells;
     }
 
@@ -21734,47 +21980,19 @@ private:
     // list, elements for a tuple and any other list or array. The empty
     // value is valid for every type but a tuple, which holds one element per
     // field.
-    std::uint64_t host_to_value(const HostValue& value, std::uint32_t type_index,
-                                std::vector<std::uint64_t>& temporary_roots, std::uint64_t& remaining,
-                                unsigned depth) {
+    NEURA_HEAP_INLINE std::uint64_t host_to_value(const HostValue& value, std::uint32_t type_index,
+                                                  std::vector<std::uint64_t>& temporary_roots,
+                                                  std::uint64_t& remaining, unsigned depth) {
         if (depth > 128) fault(TrapKind::InvalidCompletion, "host value nesting exceeds 128");
         const auto& t = type(type_index);
         if (depth == 0) host_cells_.clear();
-        // Refuses the parts of the value that the type does not use.
-        const auto refuse = [&](bool bits, bool bytes, bool elements) {
-            if (!(bits && value.bits != 0) && !(bytes && !value.bytes.empty()) && !(elements && !value.elements.empty()))
-                return;
-            const char* held = bits && value.bits != 0             ? "a number"
-                               : bytes && !value.bytes.empty()       ? "text"
-                               : elements && !value.elements.empty() ? "a list"
-                                                                     : nullptr;
-            if (held)
-                fault(TrapKind::InvalidCompletion, "host completion for " + host_type_name(type_index) + " holds " + held);
+        const auto unexpected = [&](const char* part) {
+            fault(TrapKind::InvalidCompletion, "host completion for " + host_type_name(type_index) + " holds " + part);
         };
         switch (t.kind) {
         case nvr::TypeKind::Bool:
-        case nvr::TypeKind::Unsigned:
-        case nvr::TypeKind::Signed:
-        case nvr::TypeKind::Float:
-        case nvr::TypeKind::BFloat:
-            refuse(false, true, true);
-            break;
-        case nvr::TypeKind::Text:
-        case nvr::TypeKind::Bytes:
-            refuse(true, false, true);
-            break;
-        case nvr::TypeKind::Object:
-        case nvr::TypeKind::Array:
-        case nvr::TypeKind::List:
-            // The collection checks below refuse bytes where elements belong
-            // and elements where bytes belong.
-            refuse(true, false, false);
-            break;
-        default:
-            break;
-        }
-        switch (t.kind) {
-        case nvr::TypeKind::Bool:
+            if (!value.bytes.empty()) unexpected("text");
+            if (!value.elements.empty()) unexpected("a list");
             if (value.bits > 1) {
                 fault(TrapKind::InvalidCompletion, "Boolean completion is not zero or one");
             }
@@ -21783,12 +22001,16 @@ private:
         case nvr::TypeKind::Signed:
         case nvr::TypeKind::Float:
         case nvr::TypeKind::BFloat:
+            if (!value.bytes.empty()) unexpected("text");
+            if (!value.elements.empty()) unexpected("a list");
             if ((value.bits & ~mask(t.width)) != 0) {
                 fault(TrapKind::InvalidCompletion, "numeric completion exceeds its width");
             }
             return value.bits;
         case nvr::TypeKind::Text:
         case nvr::TypeKind::Bytes: {
+            if (value.bits != 0) unexpected("a number");
+            if (!value.elements.empty()) unexpected("a list");
             if (t.kind == nvr::TypeKind::Text && !nvr::valid_utf8(value.bytes)) {
                 fault(TrapKind::InvalidCompletion, "text completion is not valid UTF-8");
             }
@@ -21799,58 +22021,68 @@ private:
         }
         case nvr::TypeKind::Object:
         case nvr::TypeKind::Array:
-        case nvr::TypeKind::List: {
-            const bool tuple = t.kind == nvr::TypeKind::Object;
-            const bool bytes = !tuple && byte_element(t.reference);
-            const auto count = bytes ? value.bytes.size() : value.elements.size();
-            consume_host_cells(count, remaining);
-            host_passed_ += bytes ? count : count * sizeof(HostValue);
-            if (tuple && image_.layouts[t.reference].fields.size() != count)
-                fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
-            if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
-                fault(TrapKind::InvalidCompletion, "host completion uses the wrong collection representation");
-            if (bytes && collection_width(type_index) == ElementWidth::W1) {
-                return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
-                                                type_index, value.bytes, temporary_roots);
-            }
-            // The cells of the entry, on the stack that host_cells_ is for the
-            // entries being built around it.
-            const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
-            const auto first = host_cells_.size();
-            const auto root_start = temporary_roots.size();
-            for (std::size_t i = 0; i < count; ++i) {
-                if (bytes) {
-                    host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
-                    continue;
-                }
-                const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
-                const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
-                host_cells_.push_back(cell);
-                if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
-            }
-            const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
-            std::uint64_t result = 0;
-            if (allocates_quietly(1 + std::uint64_t{count})) {
-                result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)
-                                                 : heap_.create_collection(kind, type_index, collection_width(type_index), cells),
-                                           1 + std::uint64_t{count});
-            } else {
-                auto item = tuple ? Heap::Builder::object(t.reference, count)
-                                  : Heap::Builder::collection(kind, type_index, collection_width(type_index));
-                if (!tuple) item.reserve(count);
-                for (std::size_t i = 0; i < count; ++i) {
-                    if (tuple) item.set_field(static_cast<std::uint32_t>(i), cells[i]);
-                    else item.push(cells[i]);
-                }
-                result = allocate(std::move(item), temporary_roots);
-            }
-            host_cells_.resize(first);
-            temporary_roots.resize(root_start);
-            return result;
-        }
+        case nvr::TypeKind::List:
+            // The collection checks below distinguish bytes from elements.
+            if (value.bits != 0) unexpected("a number");
+            return host_collection(value, type_index, temporary_roots, remaining, depth);
         default:
             fault(TrapKind::InvalidCompletion, "host results cannot have this type");
         }
+    }
+
+    // Only aggregates need stack space for nested cells and roots. A
+    // scalar or string field can be checked and converted directly.
+    NEURA_HEAP_OUT_OF_LINE std::uint64_t host_collection(const HostValue& value, std::uint32_t type_index,
+                                                          std::vector<std::uint64_t>& temporary_roots,
+                                                          std::uint64_t& remaining, unsigned depth) {
+        const auto& t = type(type_index);
+        const bool tuple = t.kind == nvr::TypeKind::Object;
+        const bool bytes = !tuple && byte_element(t.reference);
+        const auto count = bytes ? value.bytes.size() : value.elements.size();
+        consume_host_cells(count, remaining);
+        host_passed_ += bytes ? count : count * sizeof(HostValue);
+        if (tuple && image_.layouts[t.reference].fields.size() != count)
+            fault(TrapKind::InvalidCompletion, "host tuple completion has the wrong number of elements");
+        if ((bytes && !value.elements.empty()) || (!bytes && !value.bytes.empty()))
+            fault(TrapKind::InvalidCompletion, "host completion uses the wrong collection representation");
+        if (bytes && collection_width(type_index) == ElementWidth::W1) {
+            return allocate_byte_collection(t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List,
+                                            type_index, value.bytes, temporary_roots);
+        }
+        // The cells of the entry, on the stack that host_cells_ is for the
+        // entries being built around it.
+        const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
+        const auto first = host_cells_.size();
+        const auto root_start = temporary_roots.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            if (bytes) {
+                host_cells_.push_back(static_cast<unsigned char>(value.bytes[i]));
+                continue;
+            }
+            const auto element_type = tuple ? image_.layouts[t.reference].fields[i] : t.reference;
+            const auto cell = host_to_value(value.elements[i], element_type, temporary_roots, remaining, depth + 1);
+            host_cells_.push_back(cell);
+            if (nvr::is_reference(type(element_type).kind)) temporary_roots.push_back(cell);
+        }
+        const auto cells = std::span<const std::uint64_t>(host_cells_).subspan(first);
+        std::uint64_t result = 0;
+        if (allocates_quietly(1 + std::uint64_t{count})) {
+            result = insert_allocation(tuple ? heap_.create_object(t.reference, cells)
+                                             : heap_.create_collection(kind, type_index, collection_width(type_index), cells),
+                                       1 + std::uint64_t{count});
+        } else {
+            auto item = tuple ? Heap::Builder::object(t.reference, count)
+                              : Heap::Builder::collection(kind, type_index, collection_width(type_index));
+            if (!tuple) item.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                if (tuple) item.set_field(static_cast<std::uint32_t>(i), cells[i]);
+                else item.push(cells[i]);
+            }
+            result = allocate(std::move(item), temporary_roots);
+        }
+        host_cells_.resize(first);
+        temporary_roots.resize(root_start);
+        return result;
     }
 
     std::size_t length(Heap::Ref item) const {
@@ -22612,43 +22844,21 @@ private:
                 fault(TrapKind::InvalidText, "text slice endpoints must be on UTF-8 boundaries");
             }
             const auto bytes = source.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start));
-            // If this fits before the next collection, copy straight into
-            // the result. Otherwise keep the original collector roots and
-            // accounting: the source need not survive this exit.
-            const auto cells = Heap::text_cells(bytes.size());
-            if (live_cells_ <= next_collection_ && cells <= next_collection_ - live_cells_)
-                return allocate_text(EntryKind::Text, types[0].type, bytes);
-            auto text = Heap::Builder::text(EntryKind::Text, types[0].type);
-            text.append(bytes);
-            return allocate(std::move(text));
+            return copy_text(types[0].type, bytes);
         }
         case nvr::StateOp::TextFromUtf8: {
             const auto source = typed_entry(args[0], types[0].type);
             const auto text_type = image_.layouts[exit.immediate].fields[1];
             bool valid = heap_.length(source) <= max_text_bytes;
             std::uint64_t handle = 0;
-            // Bytes kept one to an element are checked where they are and,
-            // if the text fits before the next collection, copied straight
-            // into it (as TextSlice does). Otherwise the text is built
-            // outside the heap first, which keeps the collector's roots and
-            // accounting: the source need not survive this exit.
+            // When the source holds bytes, validate them once, in place.
             const auto elements = heap_.elements(source);
-            bool direct = false;
             if (elements.width == ElementWidth::W1) {
-                std::string_view bytes(static_cast<const char*>(elements.data), valid ? elements.length : 0);
-                if (valid && !nvr::valid_utf8(bytes)) {
-                    valid = false;
-                    bytes = {};
-                }
-                const auto cells = Heap::text_cells(bytes.size());
-                if (live_cells_ <= next_collection_ && cells <= next_collection_ - live_cells_) {
-                    handle = allocate_text(EntryKind::Text, text_type, bytes);
-                    direct = true;
-                }
-            }
-            if (!direct) {
+                const std::string_view bytes(static_cast<const char*>(elements.data), valid ? elements.length : 0);
+                valid = valid && nvr::valid_utf8(bytes);
+                handle = copy_text(text_type, valid ? bytes : std::string_view{});
+            } else {
                 auto text = Heap::Builder::text(EntryKind::Text, text_type);
-                valid = heap_.length(source) <= max_text_bytes;
                 if (valid) {
                     text = Heap::Builder::text_of_elements(EntryKind::Text, text_type, heap_, source);
                     valid = nvr::valid_utf8(text.bytes());
@@ -22865,11 +23075,11 @@ private:
     std::unique_ptr<PersistentHostFrames> persistent_host_frames_;
     std::unique_ptr<RendezvousRoots> verify_root_world_;
     std::optional<detail::GcJournal> gc_journal_;
-#endif
-    std::uint64_t initial_handles_ = 0;
     std::uint64_t initial_arguments_handle_ = 0;
     std::uint64_t initial_live_cells_ = 0;
     std::uint64_t initial_stack_cells_ = 0;
+#endif
+    Heap::Watermark initial_heap_;
     bool used_reuse_blocker_ = false;
     bool reusable_mode_ = false;
     // Build scanning plans only when a layout or frame participates in GC.
@@ -23088,6 +23298,8 @@ private:
     // The run has a scheduler and uses the Tasks variant beside it, and
     // whether the running task was alone when the room was last computed.
     bool tier3_tasks_ = false;
+    // tier3_task_operation, also from the program interpreter.
+    bool task_operations_in_place_ = false;
     bool tier3_alone_ = false;
 #endif
     // Whether blocks form function programs: the cache's setting, less the
@@ -23110,13 +23322,17 @@ private:
         std::vector<tier3::LoopSite> sites;
         std::size_t compiled_sites = 0;
         // Tier 2 keeps retired regions alive for callers that resume them.
-        // Keep one checked build per region for the current exclusion set.
+        // The cache's checked code of each for the current exclusion set.
         // With deferred proofs off, Tier 2 forms one region plus at most four
         // refreshes. With deferred proofs on, its block count bounds refreshes.
         // No shipped preset enables both deferred proofs and Tier 3.
-        std::map<const tier2::Region*, std::unique_ptr<tier3::Program>> versions;
+        std::map<const tier2::Region*, const tier3::Program*> versions;
     };
     std::map<std::pair<std::uint32_t, tier3::LoopSite>, unsigned> tier3_preflight_failures_;
+    // Exits at left-out calls by function, and the functions whose code the
+    // next entry replaces for them.
+    std::map<std::uint32_t, unsigned> tier3_call_exits_;
+    std::set<std::uint32_t> tier3_retiring_;
     std::map<std::uint32_t, CheckedNativeLoops> tier3_checked_loops_;
     const tier2::Region* tier3_plan_region_ = nullptr;
     BlockPlan* tier3_plan_ = nullptr;
@@ -24392,6 +24608,24 @@ ReusableRunner::Held ReusableRunner::held() const {
 
 std::string ReusableRunner::check_held() const {
     return cached_ && cached_->execution ? cached_->execution->state_->heap_.check() : std::string();
+}
+
+std::pair<std::string, std::string> ReusableRunner::check_start_over() {
+    if (!cached_ || !cached_->execution || !cached_->execution->state_->scheduler_) return {};
+    auto& scheduler = *cached_->execution->state_->scheduler_;
+    auto before = scheduler.differs_from_new();
+    scheduler.start_over();
+    auto after = scheduler.differs_from_new();
+    // A request seldom changes one member alone, and some it cannot change
+    // while the scheduler stays in place, so each is changed by itself too.
+    for (std::size_t index = 0;; ++index) {
+        const auto name = scheduler.change_member(index);
+        if (name.empty()) break;
+        if (scheduler.differs_from_new() != " " + name) after += " unseen:" + name;
+        scheduler.start_over();
+        if (const auto left = scheduler.differs_from_new(); !left.empty()) after += " kept:" + name;
+    }
+    return {std::move(before), std::move(after)};
 }
 
 RunResult ReusableRunner::run(const nvr::Image& image, const Bindings& bindings, RunLimits limits, TaskClock* clock) {

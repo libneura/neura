@@ -450,7 +450,8 @@ nvr::Image swap_loop_image() {
 
 // A slot written back and then assigned its entry value again: function 0 has
 //   0: r = 9
-//   1: s = r, r = 7, allocate a list into t (a helper: its write-back stores r)
+//   1: s = r, r = 7, allocate a list into t, of more elements than a fast
+//      operation takes (a helper: its write-back stores r)
 //   2: r = s
 //   3: a trap exit (a deoptimization), where tier 1 must find r as it was.
 nvr::Image overwritten_slot_image() {
@@ -474,7 +475,7 @@ nvr::Image overwritten_slot_image() {
     allocate.kind = nvr::ExitKind::State;
     allocate.operation = nvr::StateOp::AllocateCollection;
     allocate.immediate = 5;
-    allocate.arguments = {{ValueKind::Constant, 4, 1}};
+    allocate.arguments.assign(t3::max_fast_elements + 1, {ValueKind::Constant, 4, 1});
     allocate.assignments = {{2, {ValueKind::Slot, 1, 1}}, {1, {ValueKind::Constant, 1, 2}}};
     allocate.result_slot = 3;
     allocate.resume = 2;
@@ -511,7 +512,7 @@ nvm::tier2::Region overwritten_slot_program(const nvr::Image& image) {
     region.block_labels = {100, 0, 4, 7};
     region.checkpoints = {{1, 3, 0}};
     region.exits = {&image.functions[0].blocks[1].exits[0]};
-    region.operands = {5};
+    region.operands.assign(t3::max_fast_elements + 1, 5);
     const auto op = [](Code code) {
         nvm::tier2::Op o;
         o.code = code;
@@ -527,7 +528,7 @@ nvm::tier2::Region overwritten_slot_program(const nvr::Image& image) {
     auto helper = op(Code::Helper);
     helper.index = 0;
     helper.other = 0;
-    helper.width = 1;
+    helper.width = t3::max_fast_elements + 1;
     helper.dst = 3;
     helper.target = 4;
     auto restore = op(Code::Store);
@@ -594,8 +595,8 @@ NEURA_TEST(tier3, every_function_program_builds_verified_ir) {
     check(!refused.program && !refused.reason.empty(), "a region that is not a program is refused with a reason");
 }
 
-NEURA_TEST(tier3, the_builder_makes_exact_ssa_for_a_hand_built_loop_with_a_swap) {
-    const auto image = swap_loop_image();
+namespace {
+void check_swap_ssa(const nvr::Image& image) {
     const auto region = hand_program(image, 0);
     check_equal(region->entries.size(), std::size_t{2}, "the function entry and the loop head are entries");
     const auto built = t3::build(image, *region, true);
@@ -659,6 +660,23 @@ NEURA_TEST(tier3, the_builder_makes_exact_ssa_for_a_hand_built_loop_with_a_swap)
               state.slots[2].kind == t3::StateSlot::Kind::Value && state.slots[2].value == loads.at(2),
           "the state names the slots' values at the head, before the swap");
     check(state.slots[0].kind == t3::StateSlot::Kind::Unchanged, "the parameter, never assigned, is the frame's own");
+    check_equal(state.slots.size(), image.functions[0].frame_types.size(), "the state covers the whole frame");
+    if (state.slots.size() > 3) {
+        check(state.slots.back().kind == t3::StateSlot::Kind::Unchanged, "extra slots retain their entry values");
+    }
+}
+} // namespace
+
+NEURA_TEST(tier3, the_builder_makes_exact_ssa_for_a_hand_built_loop_with_a_swap) {
+    check_swap_ssa(swap_loop_image());
+}
+
+NEURA_TEST(tier3, sparse_block_entry_values_keep_the_same_phis_and_recovery_state) {
+    auto image = swap_loop_image();
+    // At least five IR blocks and 65,538 frame variables exceed the
+    // indexed cache bound. Only the original two slots are assigned.
+    image.functions[0].frame_types.resize(32768, 1);
+    check_swap_ssa(image);
 }
 
 NEURA_TEST(tier3, a_call_in_hand_built_ir_has_its_commit_state_write_back_and_counter_reload) {
@@ -715,6 +733,10 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
     const auto built = t3::build(image, region, true);
     check(built.program != nullptr, "the function builds and verifies: " + built.reason);
     const auto& ir = built.program->ir;
+    // What follows needs one: the literal of block 1 has one element more
+    // than native code makes without it.
+    check(locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::WriteBack; }).found(),
+          "the program writes the frame back");
     // The deoptimization at block 3 names r as a value: the write-back of
     // block 1 stored 7, and r = s gave it its entry value back.
     const auto deopt = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::Deopt; });
@@ -751,7 +773,6 @@ NEURA_TEST(tier3, a_slot_assigned_its_entry_value_after_a_write_back_is_written_
     // flag alone, so the word may stay unchanged, and the flag may not.
     auto flag_alone = ir;
     const auto back = locate(flag_alone, [](const t3::Inst& in) { return in.op == t3::Op::WriteBack; });
-    check(back.found(), "the program writes the frame back");
     auto& stored = flag_alone.states[flag_alone.insts[back.id].state];
     auto& last = flag_alone.states[flag_alone.insts[deopt.id].state];
     check(stored.flags[1].kind != t3::StateFlag::Kind::Unchanged && last.flags[1].kind != t3::StateFlag::Kind::Unchanged,
@@ -1333,19 +1354,19 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
     }
 }
 
-// A scheduler operation that only reads is a helper, and so is one that moves
-// a value through a channel; its exit has no state operation, and no other
-// scheduler operation is a helper.
+// A scheduler operation that only reads or moves a value through a channel can
+// be a helper; its exit has no state operation, and no other scheduler
+// operation is a helper. Fewer of them are made in place.
 NEURA_TEST(tier3, the_verifier_ties_a_helper_to_an_exit_it_can_run) {
     Everything all;
-    all.corpora.push_back(corpus_of(environment, "tier", "native-tasks", {{"cancel"}, {"heap"}}, t3::Variant::Tasks));
+    all.corpora.push_back(corpus_of(environment, "tier", "native-tasks", {{"cancel"}, {"heap"}, {"tickets"}}, t3::Variant::Tasks));
     const auto question = [](const t3::Function& ir) {
         return locate(ir, [&](const t3::Inst& in) {
-            return in.op == t3::Op::Helper && nvm::tier2::scheduler_read(*ir.exits.at(in.aux));
+            return in.op == t3::Op::Helper && nvm::tier2::channel_transfer(*ir.exits.at(in.aux));
         });
     };
     const auto found = find_ir(all, [&](const t3::Function& ir) { return question(ir).found(); });
-    check(found.ir != nullptr, "an IR that asks for its task's cancellation");
+    check(found.ir != nullptr, "an IR that moves a reference through a channel");
     const auto& ir = *found.ir;
     auto parks = *ir.exits[ir.insts[question(ir).id].aux];
     const std::set helpers{nvr::SchedulerOp::TaskCancelled,  nvr::SchedulerOp::TaskDeadline, nvr::SchedulerOp::Take,
@@ -1362,6 +1383,31 @@ NEURA_TEST(tier3, the_verifier_ties_a_helper_to_an_exit_it_can_run) {
         auto copy = ir;
         change(copy);
         check(!reports_rule(t3::verify(*found.image, copy), "V2"), label + " is one");
+    }
+    const auto in_place = [](const t3::Function& f) {
+        return locate(f, [&](const t3::Inst& in) {
+            return in.op == t3::Op::StateCall && (in.flags & t3::CheckReference) == 0 &&
+                   nvm::tier2::scheduler_read(*f.exits.at(in.aux));
+        });
+    };
+    const auto asks = find_ir(all, [&](const t3::Function& f) { return in_place(f).found(); });
+    check(asks.ir != nullptr, "an IR that asks for its task's cancellation");
+    auto asked = *asks.ir->exits[asks.ir->insts[in_place(*asks.ir).id].aux];
+    const std::set quiet{nvr::SchedulerOp::TaskCancelled, nvr::SchedulerOp::TaskDeadline, nvr::SchedulerOp::Take};
+    const auto other = [&](t3::Function& broken) { broken.exits[broken.insts[in_place(broken).id].aux] = &asked; };
+    for (const bool polls : {false, true}) {
+        asked.poll = polls;
+        for (std::uint8_t number = 0; number < nvr::scheduler_op_count; ++number) {
+            asked.scheduler = static_cast<nvr::SchedulerOp>(number);
+            const auto label = std::string(nvr::scheduler_op_names[number]) + " in place" + (polls ? " with a poll" : "");
+            if (polls || !quiet.contains(asked.scheduler)) {
+                expect_rejected(*asks.image, *asks.ir, "V2", label, other);
+                continue;
+            }
+            auto copy = *asks.ir;
+            other(copy);
+            check(!reports_rule(t3::verify(*asks.image, copy), "V2"), label + " is accepted");
+        }
     }
     const auto allocation = find_ir(all, [](const t3::Function& f) { return has_op(f, t3::Op::AllocObject); });
     check(allocation.ir != nullptr, "an IR that allocates");

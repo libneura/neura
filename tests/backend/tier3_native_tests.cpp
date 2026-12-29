@@ -13,6 +13,7 @@
 #include "decompiler/assembly.hpp"
 #include "jit/tier3_lower.hpp"
 #include "jit/tier3_native.hpp"
+#include "nvm/compile_observer.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_frame_liveness.hpp"
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cfenv>
 #include <chrono>
 #include <csignal>
@@ -485,6 +487,139 @@ NEURA_TEST(tier3, guards_of_a_loops_inputs_stand_for_the_overflow_checks_of_its_
             check_equal(stats.native.guards, stats.native.loop_preflight_backoffs, label + ": guards that failed");
         }
     }
+}
+
+// A loop that starts below 0 would fail the guard that says it does not, at
+// each call.
+NEURA_TEST(tier3, a_loop_known_to_start_below_zero_has_no_guard_of_its_start) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    struct Case {
+        const char* mode;
+        const char* from;
+        std::uint64_t guards;
+    };
+    for (const auto& c : {Case{"known", "0", 0}, Case{"given", "0", 0}}) {
+        const std::vector<std::string> arguments{c.mode, c.from};
+        const auto label = std::string(c.mode) + " " + c.from;
+        const auto expected = run_at(image, 0, nullptr, arguments, serial);
+        check(expected.result.completed, label + ": the run ends");
+        auto options = machine_options();
+        options.native_inlining = false;
+        nvm::TierCache cache(image, options);
+        check_same(run_at(image, 2, &cache, arguments, serial), expected, label);
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        const auto stats = cache.statistics();
+        check(stats.native.steps > 0, label + ": machine code ran");
+        check_equal(stats.native.guards, c.guards, label + ": guards that failed");
+    }
+}
+
+// Runs that share a cache share the program a loop gets after its preflights
+// failed: no run builds it again. A run whose preflights hold keeps them.
+NEURA_TEST(tier3, runs_on_one_cache_share_the_program_without_a_failed_preflight) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "value-ranges.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::string> holding{"arms", "0", "0", "200", "30"};
+    const std::vector<std::string> failing{"arms", "0", "-4", "90", "30"};
+    const auto held = run_at(image, 0, nullptr, holding, serial);
+    const auto failed = run_at(image, 0, nullptr, failing, serial);
+    check(held.result.completed && failed.result.completed, "both runs end");
+    for (const unsigned threads : {1U, 4U}) {
+        auto options = machine_options();
+        options.native_inlining = false;
+        nvm::TierCache cache(image, options);
+        const auto round = [&] {
+            for (const bool holds : {false, true, false}) {
+                std::vector<Captured> seen(threads);
+                std::vector<std::thread> runs;
+                for (auto& one : seen) {
+                    runs.emplace_back([&] { one = run_at(image, 2, &cache, holds ? holding : failing, serial); });
+                }
+                for (auto& run : runs) run.join();
+                for (const auto& one : seen) check_same(one, holds ? held : failed, holds ? "preflights that hold" : "preflights that fail");
+            }
+        };
+        for (int i = 0; i < 8; ++i) round();
+        const auto settled = cache.statistics();
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        check(settled.native.loop_preflight_backoffs > 0, "a loop got its checks back");
+        for (int i = 0; i < 12; ++i) round();
+        const auto stats = cache.statistics();
+        check(stats.native.loop_preflight_backoffs > settled.native.loop_preflight_backoffs, "in later runs, too");
+        check_equal(stats.native_programs, settled.native_programs, "no later run builds a program");
+        const auto guards = stats.native.guards;
+        check_same(run_at(image, 2, &cache, holding, serial), held, "preflights that hold, last");
+        check_equal(cache.statistics().native.guards, guards, "and no guard fails where they do");
+    }
+}
+
+// Where the start is an argument, a guard of it can fail. A run's third
+// failure is its last one, and the runs after it start with the checked code,
+// which is made once. Now and then a run starts with the guard again.
+NEURA_TEST(tier3, a_guard_of_a_loops_start_stops_after_three_failures_and_builds_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::string> below{"given", "-4"};
+    const std::vector<std::string> zero{"given", "0"};
+    const auto from_below = run_at(image, 0, nullptr, below, serial);
+    const auto from_zero = run_at(image, 0, nullptr, zero, serial);
+    check(from_below.result.completed && from_zero.result.completed, "both runs end");
+    auto options = machine_options();
+    options.native_inlining = false;
+    struct Builds final : nvm::CompileObserver {
+        std::uint64_t checked = 0;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            checked += event.kind == "backoff_rebuild";
+        }
+    } builds;
+    nvm::TierCache cache(image, options);
+    cache.observe_compilation(&builds);
+    std::uint64_t guards = 0;
+    for (std::uint64_t i = 0; i < 100; ++i) {
+        // Run 32 starts with the guard again, and it fails. So does run 64,
+        // where it holds: run 65 starts with it, too. Then 97 and 98 likewise.
+        const bool holds = i % 3 == 1;
+        const bool fails = i == 0 || i == 32 || i == 65 || i == 98;
+        check_same(run_at(image, 2, &cache, holds ? zero : below, serial), holds ? from_zero : from_below, holds ? "from 0" : "from below 0");
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        const auto stats = cache.statistics();
+        check_equal(stats.native.guards - guards, fails ? std::uint64_t{3} : std::uint64_t{0},
+                    "guards that failed in run " + std::to_string(i));
+        guards = stats.native.guards;
+        check_equal(builds.checked, std::uint64_t{1}, "one build with the checks serves every run");
+    }
+    // A worker of a server gets a cache with the proofs of another one alone.
+    nvm::TierCache fresh(cache, options);
+    check_same(run_at(image, 2, &fresh, below, serial), from_below, "from below 0 on a fresh cache");
+    if (machine_code_runs() && t3::passes_enabled()) {
+        check_equal(fresh.statistics().native.guards, std::uint64_t{3}, "a fresh cache knows of no failure");
+    }
+}
+
+// One function with more failing loops than builds: the last build leaves out
+// the preflights of every loop, and no guard fails after it.
+NEURA_TEST(tier3, a_function_with_many_failing_loops_is_built_a_bounded_number_of_times) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-many-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    auto options = machine_options();
+    options.native_inlining = false;
+    const auto after = [&](const std::string& loops) {
+        nvm::TierCache cache(image, options);
+        const std::vector<std::string> arguments{loops, "-4"};
+        const auto expected = run_at(image, 0, nullptr, arguments, serial);
+        check(expected.result.completed, "the run ends");
+        check_same(run_at(image, 2, &cache, arguments, serial), expected, loops + " loops");
+        return cache.statistics();
+    };
+    const auto fifteen = after("15");
+    const auto eighteen = after("18");
+    const auto twenty = after("20");
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    check_equal(fifteen.native.guards, std::uint64_t{45}, "three failures for each loop below the limit");
+    check_equal(eighteen.native.guards, std::uint64_t{51}, "none for the loops after the last build");
+    check_equal(twenty.native.guards, eighteen.native.guards, "however many there are");
+    check_equal(twenty.native_programs, eighteen.native_programs, "and no build for them");
 }
 
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
@@ -1085,6 +1220,544 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
     check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "with refused entries");
 }
 
+// A run enters a nest at its inner loop, in code whose outer loop has no place
+// in front of the inner one. Once the nest has run for long, the next entry
+// gets the outermost loop its own graph, and the inner loop one that ends at
+// that loop's head. A run that enters the nest once compiles nothing for it.
+NEURA_TEST(tier3_osr, a_nest_entered_at_its_inner_loop_moves_out_to_the_outermost_one) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-nest.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    // The native programs of main with their nests. Only main is asked for:
+    // to settle a function it calls would form main's native program again.
+    const auto main = run_at(image, 0, nullptr, {"leaves", "20"}, serial).result.trap.function;
+    const auto nests = [&](nvm::TierCache& cache) {
+        std::vector<const t3::Program*> found;
+        const auto* region = cache.program(main, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto variant = static_cast<t3::Variant>(v);
+            const auto* code = cache.native_code(*region, variant);
+            if (code && code->lazy_entries && !code->nest_of.empty()) found.push_back(code);
+            // The code that runs start with after a loop's preflights failed.
+            if (!code || !cache.starts_checked(main)) continue;
+            code = cache.checked_native(*region, variant, {}).code;
+            if (code && code->lazy_entries && !code->nest_of.empty()) found.push_back(code);
+        }
+        return found;
+    };
+    const auto moved = [&](nvm::TierCache& cache) {
+        std::size_t inner = 0;
+        std::ptrdiff_t deepest = 0;
+        for (const auto* code : nests(cache)) {
+            for (std::uint32_t e = 0; e < code->nest_of.size(); ++e) {
+                const auto outermost = code->nest_of[e];
+                if (outermost == t3::Program::index_none) continue;
+                deepest = std::max(deepest, std::ranges::count(code->nest_of, outermost));
+                const auto* outward = code->lazy_entries[e].outward.load();
+                if (!outward) continue;
+                const auto block = code->ir.region->entries[outermost].block;
+                const auto ends = std::ranges::any_of(outward->ir.blocks, [&](const auto& b) {
+                    return !b.insts.empty() && outward->ir.insts[b.insts.back()].op == t3::Op::Leave &&
+                           outward->ir.insts[b.insts.back()].imm == block;
+                });
+                check_equal(ends, e != outermost, "only the graph of an inner entry ends at the outermost head");
+                check(code->lazy_entries[outermost].outward.load() != nullptr, "the outermost loop has its code first");
+                check(!code->nest_due(e), "an entry moves once");
+                if (e != outermost) ++inner;
+            }
+        }
+        check_equal(deepest, std::ptrdiff_t{3}, "the three loops of a nest have one outermost entry");
+        return inner;
+    };
+    // The steps counted for the nests: of runs that left them, or of one
+    // that a budget stopped inside.
+    const auto counted = [&](nvm::TierCache& cache, bool held) {
+        std::uint64_t steps = 0;
+        for (const auto* code : nests(cache)) {
+            for (std::size_t e = 0; e < code->nest_of.size(); ++e) {
+                const auto& entry = code->lazy_entries[e];
+                steps += held ? entry.nest_held.load() : entry.nest_ran.load();
+            }
+        }
+        return steps;
+    };
+    // Main has machine code only for the entries that run often, as in a warm
+    // process: with machine_options its second run enters at its first block.
+    const auto usual_options = [] {
+        auto options = machine_options();
+        options.region_after = options.native_after = 1000;
+        return options;
+    };
+    // As if the nests had run for long.
+    const auto make_due = [&](nvm::TierCache& cache) {
+        for (const auto* code : nests(cache)) {
+            for (const auto outermost : code->nest_of) {
+                if (outermost != t3::Program::index_none) code->lazy_entries[outermost].nest_ran.store(code->nest_steps);
+            }
+        }
+    };
+    for (const auto& [mode, size] : {std::pair{"few", "60000"}, {"nest", "60"}, {"once", "20000"}, {"leaves", "120"}}) {
+        const std::string label = mode;
+        const auto reference = run_at(image, 0, nullptr, {mode, size}, serial);
+        check(reference.result.completed == (label != "leaves"), label + ": tier 0 completes, or traps in the last turn");
+        for (const std::uint32_t after : {1U, 20U, 1000U}) {
+            const auto what = label + " after " + std::to_string(after);
+            auto options = after == 1000 ? usual_options() : machine_options();
+            options.native_after = after;
+            nvm::TierCache cache(image, options);
+            const auto run = [&](const std::string& name) {
+                check_same(run_at(image, 2, &cache, {mode, size}, serial), reference, what + ": " + name);
+            };
+            run("first run");
+            const auto first = cache.statistics().native;
+            // The middle loop of `nest` turns 3,600 times: few turns change code.
+            check(first.entered + first.continued < 400, what + ": the run does not go back and forth");
+            if (after != 1) check_equal(moved(cache), std::size_t{0}, what + ": the first run keeps its code");
+            if (after == 1000 && label == "few") {
+                check(counted(cache, false) > 2'500'000, what + ": the steps of the nest are counted");
+            }
+            run("second run");
+            if (after == 1000) check_equal(moved(cache), std::size_t{0}, what + ": short runs keep their code");
+            make_due(cache);
+            run("a run into a nest that is due");
+            if (after == 1000 && label != "nest") check(moved(cache) > 0, what + ": the inner entry moved out");
+            run("a run in the nest's other code");
+        }
+        // The hand-over at any step limit, and a trap by it.
+        const auto options = usual_options();
+        const auto steps = reference.result.steps;
+        for (std::uint64_t limit = steps / 2; limit < steps / 2 + 12; ++limit) {
+            nvm::TierCache limited(image, options);
+            check_same(run_at(image, 2, &limited, {mode, size}, serial), reference, label + ": before the limited run");
+            make_due(limited);
+            compare(image, limited, label + " at step limit " + std::to_string(limit), {mode, size},
+                    [limit, &serial](nvm::RunLimits& limits) { serial(limits); limits.max_steps = limit; });
+        }
+    }
+    const auto reference = run_at(image, 0, nullptr, {"few", "60000"}, serial);
+    // Shortly before its step limit a run leaves the machine code for the
+    // interpreter and comes back, still in the nest.
+    {
+        nvm::TierCache cache(image, usual_options());
+        compare(image, cache, "a run stopped in the nest", {"few", "60000"}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = reference.result.steps - reference.result.steps / 8;
+        });
+        check_equal(counted(cache, false), std::uint64_t{0}, "a run stopped in the nest has not left it");
+        check(counted(cache, true) > 2'000'000, "the steps of the stopped run are held");
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "after the stopped run");
+        check(counted(cache, false) > 4'500'000 && counted(cache, true) == 0, "the held steps count with the next run's");
+    }
+    // Another run has asked for the outermost loop's code and not made it yet:
+    // the run at the inner loop makes both.
+    {
+        nvm::TierCache cache(image, usual_options());
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "before");
+        make_due(cache);
+        for (const auto* code : nests(cache)) {
+            for (const auto outermost : code->nest_of) {
+                if (outermost != t3::Program::index_none) code->lazy_entries[outermost].outward_tried.store(true);
+            }
+        }
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "beside a run that asked first");
+        check(moved(cache) > 0, "the inner entry moved out");
+    }
+    // An outermost loop that can have no code of its own: the inner entries
+    // keep theirs, and no graph ends there.
+    {
+        nvm::TierCache cache(image, usual_options());
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "before");
+        make_due(cache);
+        const auto codes = nests(cache);
+        check(!codes.empty(), "a native program with a nest");
+        for (const auto* code : codes) {
+            for (const auto outermost : code->nest_of) {
+                if (outermost != t3::Program::index_none) {
+                    code->lazy_entries[outermost].outward_tried.store(true);
+                    code->lazy_entries[outermost].outward_made = true;
+                }
+            }
+        }
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "without the outermost loop's code");
+        check_equal(moved(cache), std::size_t{0}, "no inner entry moved");
+    }
+}
+
+// What the other code of a nest knows, it has from the graph and not from the
+// run that had it made: later runs bring other limits, starts, lengths, lists
+// and values, and slots that the inner loop does not read hold what the
+// interpreter left there. The code is made for each run in turn and then
+// entered by all the others.
+NEURA_TEST(tier3_osr, the_code_of_a_nest_runs_with_other_values_than_the_first) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-nest-values.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::vector<std::string>> runs{
+        {"one", "600", "600", "0", "3"},                  // one list, read and written
+        {"one", "600", "600", "1", "3"},                  // two lists
+        {"one", "500", "700", "0", "-9007199254740993"},  // a longer list, elements below 0
+        {"one", "600", "599", "0", "3"},                  // reads past the list
+        {"one", "600", "600", "-1", "3"},                 // begins before the list
+        {"one", "600", "600", "600", "3"},                // no turn of the inner loop
+        {"one", "40", "40", "38", "7"},                   // few turns
+    };
+    std::vector<Captured> references;
+    for (const auto& arguments : runs) references.push_back(run_at(image, 0, nullptr, arguments, serial));
+    const auto main = references[3].result.trap.function;
+    check(!references[3].result.completed && !references[4].result.completed, "two runs leave their list");
+    const auto nests = [&](nvm::TierCache& cache, auto&& visit) {
+        const auto* region = cache.program(main, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code && code->lazy_entries && !code->nest_of.empty()) visit(*code);
+        }
+    };
+    const auto make_due = [&](nvm::TierCache& cache) {
+        nests(cache, [](const t3::Program& code) {
+            for (const auto outermost : code.nest_of) {
+                if (outermost != t3::Program::index_none) code.lazy_entries[outermost].nest_ran.store(code.nest_steps);
+            }
+        });
+    };
+    // An entry with its other code needs no better one, and holds none.
+    const auto moved = [&](nvm::TierCache& cache) {
+        std::size_t made = 0;
+        nests(cache, [&](const t3::Program& code) {
+            std::uint64_t held = 0;
+            for (std::size_t e = 0; e < code.entry_code.size(); ++e) {
+                const auto& slot = code.lazy_entries[e];
+                if (slot.candidate) held += slot.candidate->ir.insts.size();
+                if (!slot.outward.load()) continue;
+                ++made;
+                check(!slot.waiting.load() && !slot.candidate, "an entry with its other code waits for none");
+            }
+            check_equal(code.waiting_graphs->held.load(), held, "what the waiting graphs hold");
+        });
+        return made;
+    };
+    auto options = machine_options();
+    options.region_after = options.native_after = 1000;
+    for (const std::size_t first : {0U, 2U, 3U, 4U}) {
+        const auto label = "made for run " + std::to_string(first) + ", entered by run ";
+        nvm::TierCache cache(image, options);
+        // Until the inner loop has code, and the nest is known.
+        for (int i = 0; i < 3; ++i) check_same(run_at(image, 2, &cache, runs[0], serial), references[0], "before");
+        make_due(cache);
+        for (int i = 0; i < 2; ++i) check_same(run_at(image, 2, &cache, runs[first], serial), references[first], label + "itself");
+        if (first != 4) check(moved(cache) >= 2, label + "itself: both loops have their code");
+        const auto programs = moved(cache);
+        for (int round = 0; round < 2; ++round) {
+            for (std::size_t k = 0; k < runs.size(); ++k) {
+                check_same(run_at(image, 2, &cache, runs[k], serial), references[k], label + std::to_string(k));
+            }
+        }
+        if (first != 4) check_equal(moved(cache), programs, label + "the others: no further code");
+    }
+}
+
+// Runs that fail in a nest after its other code is in use: in the inner loop of
+// a late turn, or at a step limit or a heap limit anywhere. Once as runs go,
+// through the outermost loop's graph, and once with that one hidden, so that
+// each turn runs in the inner loop's graph and is handed over at its end.
+NEURA_TEST(tier3_osr, runs_fail_in_the_code_of_a_nest_as_at_tier_0) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-nest-fails.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto arguments = [](const char* mode) { return std::vector<std::string>{mode, "60", "60", "0", "3"}; };
+    const auto clean = run_at(image, 0, nullptr, arguments("clean"), serial);
+    check(clean.result.completed, "tier 0 completes");
+    const auto main = run_at(image, 0, nullptr, arguments("divide"), serial).result.trap.function;
+    auto options = machine_options();
+    options.region_after = options.native_after = 1000;
+    nvm::TierCache cache(image, options);
+    for (int i = 0; i < 4; ++i) check_same(run_at(image, 2, &cache, arguments("clean"), serial), clean, "warming up");
+    // Every nest gets both kinds of code, and keeps it whatever runs next.
+    struct Nest {
+        const t3::Program* code;
+        std::uint32_t outermost;
+        const t3::Program* outward;
+    };
+    std::vector<Nest> nests;
+    std::size_t inner = 0;
+    const auto* region = cache.program(main, 0).region;
+    for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+        const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+        if (!code || !code->lazy_entries) continue;
+        for (std::uint32_t e = 0; e < code->nest_of.size(); ++e) {
+            const auto outermost = code->nest_of[e];
+            if (outermost == t3::Program::index_none || outermost == e) continue;
+            std::uint64_t bytes = 0;
+            code->lazy_entries[e].outward_tried.store(true);
+            check(code->leave_nest(image, e, bytes) != nullptr && bytes != 0, "the inner loop has a graph that ends outside");
+            nests.push_back({code, outermost, code->lazy_entries[outermost].outward.load()});
+            check(nests.back().outward != nullptr, "and the outermost loop its own");
+            ++inner;
+        }
+    }
+    check(inner > 0, "main has a nest");
+    const auto peak = clean.result.peak_heap_cells;
+    const auto steps = clean.result.steps;
+    for (const bool hidden : {false, true}) {
+        const std::string label = hidden ? "each turn handed over: " : "outermost loop's code: ";
+        const auto compare_next = [&](const std::string& what, const char* mode, const Adjust& adjust) {
+            for (const auto& nest : nests) {
+                auto& outer = nest.code->lazy_entries[nest.outermost];
+                outer.outward.store(hidden ? nullptr : nest.outward);
+                // So that it does not get the code of any other entry either.
+                outer.arrivals.store(0);
+            }
+            compare(image, cache, label + what, arguments(mode), adjust);
+        };
+        for (const char* mode : {"divide", "overflow", "index", "clean", "overflow", "divide", "index"}) {
+            compare_next(mode, mode, serial);
+        }
+        for (std::uint64_t k = 0; k < 20; ++k) {
+            const auto limit = steps * (k + 2) / 23 + k % 7;
+            compare_next("step limit " + std::to_string(limit), "clean",
+                         [&](nvm::RunLimits& limits) { serial(limits); limits.max_steps = limit; });
+        }
+        for (std::uint64_t under = 0; under < 24; under += 2) {
+            compare_next("heap limit " + std::to_string(peak - under), "clean",
+                         [&](nvm::RunLimits& limits) { serial(limits); limits.max_heap_cells = peak - under; });
+        }
+        if (!hidden) continue;
+        for (const auto& nest : nests) {
+            check(nest.code->lazy_entries[nest.outermost].address.load() == nullptr, "the outermost loop had no other code");
+        }
+    }
+}
+
+// Eighteen nests in one function each ask for a graph. Those that come after
+// the limit keep the code they have.
+NEURA_TEST(tier3_osr, a_function_with_many_nests_gets_code_for_some_of_them) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-nest-values.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto main = run_at(image, 0, nullptr, {"one", "20", "19", "0", "3"}, serial).result.trap.function;
+    auto options = machine_options();
+    options.region_after = options.native_after = 1000;
+    nvm::TierCache cache(image, options);
+    const auto codes = [&] {
+        std::vector<const t3::Program*> found;
+        const auto* region = cache.program(main, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code && code->lazy_entries && !code->nest_of.empty()) found.push_back(code);
+        }
+        return found;
+    };
+    // A graph entered at one nest has all that follow it, so each run has only
+    // one of them.
+    std::vector<std::vector<std::string>> runs;
+    std::vector<Captured> references;
+    for (int nest = 0; nest < 18; ++nest) {
+        runs.push_back({std::to_string(nest), "600", "600", "0", "3"});
+        references.push_back(run_at(image, 0, nullptr, runs.back(), serial));
+        check(references.back().result.completed, "tier 0 completes");
+    }
+    for (int round = 0; round < 8; ++round) {
+        // The first rounds give every nest its code, the later ones ask for the other.
+        if (round >= 5) {
+            for (const auto* code : codes()) {
+                for (const auto outermost : code->nest_of) {
+                    if (outermost != t3::Program::index_none) code->lazy_entries[outermost].nest_ran.store(code->nest_steps);
+                }
+            }
+        }
+        for (std::size_t k = 0; k < runs.size(); ++k) {
+            check_same(run_at(image, 2, &cache, runs[k], serial), references[k],
+                       "nest " + std::to_string(k) + ", round " + std::to_string(round));
+        }
+    }
+    std::size_t most = 0, asked = 0;
+    for (const auto* code : codes()) {
+        std::size_t made = 0, tried = 0;
+        for (std::size_t e = 0; e < code->nest_of.size(); ++e) {
+            made += code->lazy_entries[e].outward.load() != nullptr;
+            tried += code->lazy_entries[e].outward_tried.load();
+        }
+        check(made <= t3::Program::max_nest_attempts, "no more graphs than the limit");
+        most = std::max(most, made);
+        asked = std::max(asked, tried);
+    }
+    check_equal(most, std::size_t{t3::Program::max_nest_attempts}, "the nests before the limit have their code");
+    check(asked > most, "nests behind the limit asked too");
+}
+
+// All machine code of a cache maps no more than its limit. What has none runs
+// in the tiers below with the same results, steps and traps, the statistics
+// say why, and nothing is compiled any more once some code did not fit.
+NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const std::string reason(neura::jit::no_code_room);
+    std::uint64_t rebuilds = 0, nests = 0;
+    // The second one replaces the code of an entry by better code later on.
+    // The fourth has the code of regions, and no native programs. The last one
+    // is a nest of loops that gets code for its outermost loop.
+    struct Sample {
+        const char* file;
+        std::vector<std::string> arguments;
+        bool traps;
+        std::uint32_t after;
+        bool regions = false, nest = false;
+    };
+    for (const auto& sample : {Sample{"many-entries.nra", {"40"}, false, 1},
+                               Sample{"osr-deferred.nra", {"2000"}, false, 100},
+                               Sample{"osr-preheader.nra", {"late"}, true, 1},
+                               Sample{"many-entries.nra", {"40"}, false, 1, true},
+                               Sample{"osr-nest.nra", {"few", "60000"}, false, 1000, false, true}}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / sample.file});
+        const auto reference = run_at(image, 0, nullptr, sample.arguments, serial);
+        check_equal(reference.result.completed, !sample.traps, std::string(sample.file) + " ends as meant");
+        const auto refused_entry = "an entry: " + reason;
+        struct Held { std::uint64_t mapped, refused, entries, rebuilds; };
+        const auto held = [&](std::uint64_t limit, bool replacements = true) {
+            auto options = machine_options();
+            if (!replacements) options.waiting_graph_instructions = 0;
+            options.native_code_bytes = limit;
+            options.native_after = sample.after;
+            if (sample.nest) options.region_after = sample.after;
+            if (sample.regions) {
+                options.tier3 = nvm::TierOptions::Tier3::Off;
+                options.programs = nvm::TierOptions::Programs::Off;
+            }
+            nvm::TierCache cache(image, options);
+            // The runs are serial, so whatever ends once no more code may be
+            // made began before, but for a compilation that should not be.
+            struct Late final : nvm::CompileObserver {
+                explicit Late(const nvm::TierCache& cache) : cache(cache) {}
+                void compilation(const nvm::CompileEvent& event) noexcept override {
+                    if (event.kind == "nest" && event.outcome == "published") ++nests;
+                    if (event.kind == "initial" && event.outcome == "published") {
+                        published.push_back(event);
+                    }
+                    if (event.kind == "lock_wait" || !cache.code_room().closed()) return;
+                    if (closed && event.start > *closed) ++compilations;
+                    if (!closed) closed = event.end;
+                }
+                const nvm::TierCache& cache;
+                std::optional<std::chrono::steady_clock::time_point> closed;
+                std::uint64_t compilations = 0, nests = 0;
+                std::vector<nvm::CompileEvent> published;
+            } late(cache);
+            cache.observe_compilation(&late);
+            const auto label = std::string(sample.file) + ", limit " + std::to_string(limit);
+            for (int run = 0; run < 3; ++run) {
+                check_same(run_at(image, 2, &cache, sample.arguments, serial), reference, label);
+                if (!sample.nest) continue;
+                // As if the nest had run for long.
+                for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+                    const auto* program = cache.program(function, 0).region;
+                    for (unsigned v = 0; program && v < t3::variant_count; ++v) {
+                        const auto* code = cache.native_code(*program, static_cast<t3::Variant>(v));
+                        if (!code || !code->lazy_entries) continue;
+                        for (const auto outermost : code->nest_of) {
+                            if (outermost != t3::Program::index_none) code->lazy_entries[outermost].nest_ran.store(code->nest_steps);
+                        }
+                        // A run that comes to one of its loops later asks too.
+                        for (std::uint32_t e = 0; run == 2 && e < code->nest_of.size(); ++e) {
+                            t3::EntryWork work;
+                            if (code->in_nest(e)) code->entry(image, e, work);
+                        }
+                    }
+                }
+            }
+            nests += late.nests;
+            check_equal(late.compilations, std::uint64_t{0}, label + ": nothing is compiled once the limit is reached");
+            const auto mapped = cache.code_room().held();
+            check(mapped <= limit, label + ": within the limit");
+            const auto statistics = cache.statistics();
+            check(statistics.native_bytes + statistics.jit_bytes <= mapped, label + ": all the code is counted");
+            std::uint64_t refused = 0;
+            for (const auto& [why, count] : statistics.native_rejections) {
+                if (why.ends_with(reason)) refused += count;
+            }
+            for (const auto& [why, count] : statistics.jit_failures) {
+                if (why == reason) refused += count;
+            }
+            if (refused != 0) check(cache.code_room().closed(), label + ": only a closed cache refuses");
+            if (refused != 0) check(nvm::describe(statistics).find(reason) != std::string::npos, label + ": in the statistics' text");
+            // A program that waits for its callees is built again for them.
+            // Where there is no room for that, it keeps the code it has.
+            for (const auto& event : late.published) {
+                const auto* program = cache.program(event.function, 0).region;
+                if (!program || program->program_id != event.program) continue;
+                check(cache.native_code(*program, static_cast<t3::Variant>(event.variant)) != nullptr,
+                      label + ": published code stays published");
+            }
+            const auto count = [&](const std::string& why) {
+                const auto found = statistics.native_rejections.find(why);
+                return found == statistics.native_rejections.end() ? 0 : found->second;
+            };
+            return Held{mapped, refused, count(refused_entry), count("rebuild: " + reason)};
+        };
+        const auto whole = held(std::uint64_t{1} << 30);
+        check(whole.mapped != 0 && whole.refused == 0, std::string(sample.file) + ": everything fits a large limit");
+        if (sample.nest) {
+            check(nests != 0, "a nest whose outermost loop has its code");
+        } else if (sample.after != 1) {
+            check(held(std::uint64_t{1} << 30, false).mapped < whole.mapped, "the better code of an entry counts too");
+        }
+        check_equal(held(whole.mapped).mapped, whole.mapped, std::string(sample.file) + ": and one of its size");
+        check(held(whole.mapped - 1).mapped < whole.mapped, std::string(sample.file) + ": one byte less is too little");
+        check(held(0).refused != 0, std::string(sample.file) + ": a refusal is reported");
+        check_equal(held(0).mapped, std::uint64_t{0}, std::string(sample.file) + ": no room, no code");
+        std::uint64_t entries = 0;
+        const auto step = std::max<std::uint64_t>(whole.mapped / 16, 4096);
+        for (auto limit = step; limit < whole.mapped; limit += step) {
+            const auto some = held(limit);
+            entries += some.entries;
+            rebuilds += some.rebuilds;
+        }
+        check(sample.regions || sample.nest || entries != 0, std::string(sample.file) + ": a program whose later entries have no code");
+    }
+    check(rebuilds != 0, "a program that is not built again");
+}
+
+// Threads that take room at once never hold more than the limit, one that
+// asks for too much takes nothing from another, and code gives back its
+// share when it goes.
+NEURA_TEST(tier3, threads_share_the_room_for_machine_code) {
+    if (!machine_code_runs()) return;
+    for (int round = 0; round < 20; ++round) {
+        neura::jit::CodeRoom room(700'003);
+        std::atomic<std::uint64_t> taken = 0;
+        std::atomic<int> ready = 0;
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&] {
+                // All start together: alone, one could take it all.
+                ++ready;
+                while (ready.load() != 4) std::this_thread::yield();
+                std::uint64_t mine = 0;
+                while (room.take(7)) mine += 7;
+                taken += mine;
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        check_equal(taken.load(), std::uint64_t{700'000}, "all that fits is taken, and no more");
+        check_equal(room.held(), std::uint64_t{700'000}, "and counted");
+        check(room.closed() && !room.take(1), "a refusal closes the room");
+    }
+    const auto room = std::make_shared<neura::jit::CodeRoom>(std::uint64_t{1} << 20);
+    const std::vector<std::uint8_t> code(5000, 0xc3);
+    std::string failure;
+    {
+        const auto one = neura::jit::Program::load(code, failure, room);
+        check(one != nullptr, "the code is loaded: " + failure);
+        check(room->held() >= code.size(), "whole pages are counted");
+    }
+    check_equal(room->held(), std::uint64_t{0}, "and given back");
+    check(neura::jit::Program::load(std::vector<std::uint8_t>(std::size_t{2} << 20, 0xc3), failure, room) == nullptr,
+          "code over the limit is refused");
+    check_equal(failure, std::string(neura::jit::no_code_room), "for that reason");
+    check_equal(room->held(), std::uint64_t{0}, "and holds nothing");
+}
+
 // The graphs that wait hold no more than the cache's limit, give back what
 // they held when they go, and an entry whose graph does not fit runs its
 // generic code.
@@ -1094,7 +1767,7 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     const auto reference = run_at(image, 0, nullptr, {"2000"}, serial);
     // What waits after three runs, and what the cache says it holds.
-    std::size_t replaced = 0;
+    std::size_t replaced = 0, left = 0;
     const auto waiting = [&](std::uint64_t limit, std::uint32_t after) {
         auto options = machine_options();
         options.native_after = after;
@@ -1104,6 +1777,7 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
         for (int run = 0; run < 3; ++run) check_same(run_at(image, 2, &cache, {"2000"}, serial), reference, label);
         std::vector<std::uint64_t> graphs;
         std::shared_ptr<t3::WaitingGraphs> held;
+        std::vector<std::pair<const t3::Program*, std::uint32_t>> in_nests;
         for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
             const auto* region = cache.program(f, 0).region;
             if (!region) continue;
@@ -1115,6 +1789,7 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
                     const auto& slot = code->lazy_entries[e];
                     check_equal(slot.waiting.load(), slot.candidate != nullptr, label + ": only an entry with a graph waits");
                     if (slot.candidate) graphs.push_back(slot.candidate->ir.insts.size());
+                    if (slot.candidate && code->in_nest(static_cast<std::uint32_t>(e))) in_nests.emplace_back(code, e);
                     if (slot.replacement.load()) ++replaced;
                 }
             }
@@ -1123,10 +1798,22 @@ NEURA_TEST(tier3, graphs_that_wait_for_their_code_stay_within_the_limit) {
         check(held != nullptr, label + ": native code with lazy entries");
         check(sum <= limit, label + ": within the limit");
         check_equal(held->held.load(), sum, label + ": what the waiting graphs hold");
+        // An entry of a nest that gets its other code needs no better one.
+        auto rest = sum;
+        for (const auto& [code, e] : in_nests) {
+            const auto size = code->lazy_entries[e].candidate->ir.insts.size();
+            std::uint64_t bytes = 0;
+            if (!code->leave_nest(image, e, bytes)) continue;
+            ++left;
+            rest -= size;
+            check(!code->lazy_entries[e].candidate && !code->lazy_entries[e].waiting.load(), label + ": waits no more");
+            check_equal(held->held.load(), rest, label + ": its graph is given back");
+        }
         return graphs;
     };
     const auto all = waiting(std::uint64_t{1} << 15, 5000);
     check(!all.empty(), "a graph waits");
+    check(left > 0, "a graph waits at a nest");
     const auto sum = std::accumulate(all.begin(), all.end(), std::uint64_t{0});
     check(waiting(sum - 1, 5000).size() < all.size(), "a graph over the limit is dropped");
     check(waiting(0, 5000).empty(), "no graph waits without room");
@@ -2055,6 +2742,92 @@ NEURA_TEST(tier3, a_graph_with_every_entry_omits_dead_slots) {
     check(needed != 0, "a graph with several entries names a slot that is read");
 }
 
+// The graph that serves the later entries of a program omits dead scalars as
+// the code of its first entry does: no check names one, so an entry loads only
+// slots that a way on from it reads, not the whole frame.
+NEURA_TEST(tier3, the_graph_of_every_entry_loads_no_slot_that_nothing_reads) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "spent-slots.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    const auto main = std::ranges::find(names->functions, "SpentSlots.main");
+    check(main != names->functions.end(), "one of them is main");
+    const auto own = static_cast<std::uint32_t>(main - names->functions.begin());
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto whole = run_at(image, 0, nullptr, {"40"}, serial).result;
+    const t3::detail::FrameLiveness liveness(image, own);
+
+    // Beside the code of the first entry, and in the place of that code when it is refused.
+    for (const auto failure : {t3::EntryFailure::None, t3::EntryFailure::Code}) {
+        const bool alone = failure != t3::EntryFailure::None;
+        const std::string label = alone ? "one graph: " : "beside the first entry: ";
+        struct Refusal {
+            explicit Refusal(t3::EntryFailure failure) { t3::set_function_entry_failure_for_testing(failure); }
+            ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+        } refusal(failure);
+        nvm::TierCache cache(image, machine_options());
+        for (const auto* rounds : {"0", "1", "40", "300"}) {
+            for (int i = 0; i < 3; ++i) compare(image, cache, label + rounds, {rounds}, serial);
+        }
+        for (const auto steps : limits_from(1, whole.steps + 1, 400)) {
+            compare(image, cache, label + std::to_string(steps) + " steps", {"40"}, [&](nvm::RunLimits& limits) {
+                serial(limits);
+                limits.max_steps = steps;
+            });
+        }
+        if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) continue;
+        const auto resolved = cache.program(own, std::uint64_t{1} << 40);
+        check(resolved.region != nullptr, label + "main has a program");
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        check(code != nullptr && (code->function_entry == nullptr) == alone, label + "the graph main has");
+        const auto& ir = code->generic(image).ir;
+        check(ir.entries.size() > 6, label + "it serves the loops");
+        const auto violations = t3::verify(image, ir);
+        check(violations.empty(), label + (violations.empty() ? "" : violations.front()));
+
+        // Only the states of checks: those of steps that go on after their
+        // exit can need a slot that is dead at their block.
+        std::set<std::uint32_t> other;
+        std::set<std::uint32_t> checks;
+        for (const auto& block : ir.blocks) {
+            for (const auto id : block.insts) {
+                const auto& in = ir.insts[id];
+                if (in.state != t3::none) (t3::detail::precommit_deopt(in) ? checks : other).insert(in.state);
+            }
+        }
+        for (const auto& state : ir.states) other.insert(state.caller);
+        std::size_t omitted = 0;
+        std::size_t needed = 0;
+        for (const auto s : checks) {
+            const auto& state = ir.states[s];
+            if (other.contains(s) || state.function != own) continue;
+            for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                const auto kind = state.slots[slot].kind;
+                omitted += kind == t3::StateSlot::Kind::Dead ? 1 : 0;
+                if (kind != t3::StateSlot::Kind::Value) continue;
+                ++needed;
+                check(!liveness.dead_scalar(state.block, slot), label + "the state at block " + std::to_string(state.block) +
+                                                                    " names slot " + std::to_string(slot) + " for nothing");
+            }
+        }
+        check(omitted > 0 && needed > 0, label + "checks omit some slots and name others");
+
+        std::size_t spent = 0;
+        for (const auto& entry : ir.entries) {
+            for (const auto id : ir.blocks[entry.ir_block].insts) {
+                const auto& in = ir.insts[id];
+                if (in.op != t3::Op::EntryLoad) continue;
+                check(!liveness.dead_scalar(entry.block, static_cast<std::uint32_t>(in.imm)),
+                      label + "the entry at block " + std::to_string(entry.block) + " loads slot " + std::to_string(in.imm) +
+                          " for nothing");
+            }
+            for (std::uint32_t slot = 0; slot < image.functions[own].frame_types.size(); ++slot) {
+                spent += liveness.dead_scalar(entry.block, slot) ? 1 : 0;
+            }
+        }
+        check(spent > ir.entries.size(), label + "the entries have slots that nothing reads");
+    }
+}
+
 // A caller suspended at an inlined call omits what neither the call's block
 // nor the block its callee returns to reads, also when the callee goes on to
 // a host request, which reads no frame. A poll in the callee reads them all:
@@ -2274,7 +3047,8 @@ NEURA_TEST(tier3, an_old_word_in_an_omitted_slot_does_not_keep_a_frame_out_of_na
 NEURA_TEST(tier3, no_program_entry_reads_a_slot_that_a_sparse_frame_may_omit) {
     std::size_t reads = 0, narrow = 0;
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "nan-slots", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         compare(image, cache, name, {}, [](nvm::RunLimits& limits) { limits.profile = false; });
         for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
@@ -2343,7 +3117,8 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
           "NEURA_TIER3_VERIFY and NEURA_TIER3_TEST_SPARSE_FRAMES are set in a build with frame test hooks");
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         for (int i = 0; i < 2; ++i) compare(image, cache, name, {}, serial);
         if (std::string_view(name) == "resumed-slots") check_omitted_slots(image, cache);

@@ -124,8 +124,9 @@ enum class Op : std::uint8_t {
     // `guard`, and the guard dominates the operation (V10).
     Guard,
     // Effects.
-    StateCall,     // an inline state operation of exits[imm] on the extras (Fault: StateTraps), or, with
+    StateCall,     // an inline state or task operation of exits[aux] on the extras (Fault: StateTraps), or, with
                    // CheckReference, a reference check of operands[0] against type imm (Fault: References)
+                   // Take's only extra is the receiving slot's type index.
     WriteBack,     // writes the physical frame from the state: its slots, flags and block
     Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K.
                    // A Host exit (behind its HostReady) is the request served in place: the value is 1 when it
@@ -317,7 +318,7 @@ enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,
     ConcatText = 3,
-    AllocEmptyCollection = 4,
+    AllocCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
     // The removal of a list's last element: operands[1] is the checked list
@@ -338,6 +339,10 @@ inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
     return operation == nvr::StateOp::EnterRegion || operation == nvr::StateOp::ReleaseRegion ||
            operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
 }
+
+// The most words of elements a list or array is made with by AllocCollection.
+// More go through the reference operation.
+inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,
@@ -469,6 +474,12 @@ struct FrameState {
     // limit of a product in guard_heap_bounds). It is backed off by itself:
     // the loop keeps its other preflights.
     bool input_preflight = false;
+    // A guard of the value a loop's variable starts with. It is no heap
+    // preflight, and is backed off by itself as well.
+    bool start_guard = false;
+    // A rarely taken call in an inlined callee resumes here before
+    // committing. Repeated hits retire the speculation for this run.
+    bool outlined_call = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -491,8 +502,12 @@ struct LoopSite {
     std::uint32_t block;
     // Which of the loop's preflights: FrameState::input_preflight.
     bool inputs = false;
+    // Or its guards of start values: FrameState::start_guard.
+    bool starts = false;
     auto operator<=>(const LoopSite&) const = default;
 };
+// Stands for every loop and every kind of preflight.
+inline constexpr LoopSite every_loop{0xFFFFFFFFU, 0xFFFFFFFFU};
 
 // The kind and type an entry must have: the static type of a reference
 // (typed_entry's check, machine.cpp), or for a class test the layouts that
@@ -687,7 +702,7 @@ struct Function {
     // sites given class tests from recorded tags.
     std::uint64_t inlined_calls = 0;
     std::uint64_t class_tested_dispatches = 0;
-    // AppendRun edges lowered to precommit exits for inlining.
+    // Helper and call edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
     // The bytes of the text constants that a TextRun appends without reading
     // their entries, by image constant index.
@@ -716,6 +731,9 @@ struct Function {
     // frame state holds. Without them K is not an SSA value at all, and the
     // context's K stays what the activation chain has charged.
     bool inline_kernels = false;
+    // K is a value only for a kernel that a callee is expected to bring:
+    // the function has none itself (expects_inline_kernel).
+    bool kernel_steps_ahead = false;
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
     // regions, which the return helper releases. In the Tasks variant also a
@@ -737,6 +755,15 @@ struct Function {
     // canonicalizes a phi of a deferred value and of such an entry value.
     std::vector<std::vector<std::uint32_t>> clean_slots;
 };
+
+// Whether an operation charges the run steps besides those of its block, which
+// no Budget before it covers: a helper that runs a kernel or an append run.
+inline bool charges_own_steps(const Function& function, const Inst& in) {
+    if (in.op != Op::Helper || in.aux >= function.exits.size()) return false;
+    const auto& exit = *function.exits[in.aux];
+    return exit.kind == nvr::ExitKind::State &&
+           (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
+}
 
 struct Context;
 
@@ -823,6 +850,8 @@ struct Program {
     CompileObserver* compile_observer = nullptr;
     // The cache's: what the graphs that wait for their code may hold.
     std::shared_ptr<WaitingGraphs> waiting_graphs;
+    // The cache's too: what its machine code may map.
+    std::shared_ptr<jit::CodeRoom> code_room;
 
     struct EntryCode {
         const Program* program;
@@ -830,11 +859,19 @@ struct Program {
         std::uint32_t index;
         // Whether `program` is a specialization of the entry.
         bool osr = false;
+        // The program and the entry of it that were asked for.
+        const Program* owner = nullptr;
+        std::uint32_t entry = 0;
     };
     // A lazy entry can have its own single-entry program. Its IR, address,
     // and local entry index always travel together. A null address means
     // code could not be made. `work` reports what was done here.
     EntryCode entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const;
+    // The code an entry in a nest of loops gets when it is entered after the
+    // nest's code has run for `nest_steps`, or null: the outermost loop's own
+    // graph for its entry, and for the others a graph that ends at that
+    // loop's head.
+    const Program* leave_nest(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
     // The chain ends at `stack_floor` (Context::stack_floor), which has to
@@ -862,6 +899,17 @@ struct Program {
         std::atomic<bool> waiting = false;
         std::atomic<std::uint64_t> ran = 0;
         std::atomic<const Program*> replacement = nullptr;
+        // What leave_nest made for this entry, set at most once, and whether
+        // a run has asked for it. At the entry of a nest's outermost loop,
+        // under lazy_mutex: whether leave_nest has been here.
+        std::atomic<const Program*> outward = nullptr;
+        std::atomic<bool> outward_tried = false;
+        bool outward_made = false;
+        // At the entry of a nest's outermost loop: the steps run in code
+        // entered at the nest's loops, and those of them run since the code
+        // was last left for good.
+        std::atomic<std::uint64_t> nest_ran = 0;
+        std::atomic<std::uint64_t> nest_held = 0;
         // The arrivals counted while the entry had no code (wants_entry).
         std::atomic<std::uint64_t> arrivals = 0;
         // The run that arrived last, 0 before the first.
@@ -874,6 +922,26 @@ struct Program {
         auto& slot = entries[index];
         if (slot.waiting.load(std::memory_order_relaxed)) slot.ran.fetch_add(blocks, std::memory_order_relaxed);
     }
+    // Whether the entry at `index` is to get the nest's other code
+    // (leave_nest) when it is entered next.
+    bool nest_due(std::uint32_t index) const {
+        return in_nest(index) && !lazy_entries[index].outward_tried.load(std::memory_order_relaxed) &&
+               lazy_entries[nest_of[index]].nest_ran.load(std::memory_order_relaxed) >= nest_steps;
+    }
+    bool in_nest(std::uint32_t index) const { return lazy_entries && index < nest_of.size() && nest_of[index] != index_none; }
+    // Counts steps run in code entered at `index`. `stays`: a budget ended
+    // the code, so the activation is still in the nest and comes back. It is
+    // not to pay for other code then, perhaps for its last steps.
+    void count_nest(std::uint32_t index, std::uint64_t steps, bool stays) const {
+        if (!in_nest(index)) return;
+        auto& nest = lazy_entries[nest_of[index]];
+        if (stays) {
+            nest.nest_held.fetch_add(steps, std::memory_order_relaxed);
+        } else {
+            steps += nest.nest_held.exchange(0, std::memory_order_relaxed);
+            nest.nest_ran.fetch_add(steps, std::memory_order_relaxed);
+        }
+    }
     // Whether an activation at entry `index` should go on in native code:
     // the entry's code is made, could not be made, or is worth making now.
     // Counts one arrival at an entry whose code is not made. Until they pay
@@ -884,7 +952,9 @@ struct Program {
     bool wants_entry(std::uint32_t index, std::uint64_t run) const {
         const auto& code = for_entry(index);
         return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
-               code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr || code.count_arrival(index, run);
+               code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr ||
+               code.lazy_entries[index].outward.load(std::memory_order_relaxed) != nullptr || code.nest_due(index) ||
+               code.count_arrival(index, run);
     }
     bool count_arrival(std::uint32_t index, std::uint64_t run) const;
     // The arrivals that make the code of a lazy entry worth its compilation.
@@ -912,14 +982,28 @@ struct Program {
     // entry's generic code has run this many blocks for each instruction of
     // the graph, so that a short run does not pay for a second compilation.
     std::uint64_t osr_blocks = 0;
+    // By entry: the entry of the outermost loop round its loop, that loop's
+    // own entry included, or index_none; empty without nests.
+    static constexpr std::uint32_t index_none = 0xFFFFFFFFU;
+    std::vector<std::uint32_t> nest_of;
+    std::uint64_t nest_steps = 0;
+    // leave_nest makes at most this many graphs; the entries after them keep
+    // the code they have.
+    static constexpr unsigned max_nest_attempts = 16;
+    mutable unsigned nest_attempts = 0;
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 
-    // Unsettled Tier 2 callee programs seen by the first inlining pass.
+    // Calls the first inlining pass left because the callee's Tier 2 program
+    // was not settled: the callee, and the function whose body has the call.
     // Only the cache's publication path reads or writes this metadata,
     // under its mutex. The IR and machine code of both versions stay live.
-    std::vector<std::uint32_t> pending_callees;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
     mutable bool rebuild_attempted = false;
+    // Whether a call left out of this code runs often after all
+    // (TierCache::retire_call_exits), and a rebuild without such exits was
+    // tried. Under the cache's mutex.
+    mutable bool call_exits_retired = false;
 };
 
 // The speculation record of one Dispatch op of a function program: the first
@@ -942,12 +1026,24 @@ struct DispatchRecord {
 // What the inliner reads from the cache: each function's Tier 2 program and
 // readiness, and the speculation record of a dispatch table (if any).
 struct InlineSource {
+    // Not settled with a region: an open callee, whose program was formed for
+    // a caller before the callee had run often enough for one.
     struct CalleeProgram {
         const tier2::Region* region = nullptr;
         bool settled = true;
+        // An observed call target still well below native warm-up.
+        bool cold = false;
     };
 
-    std::function<CalleeProgram(std::uint32_t function)> program;
+    // The program of `function` for a call in the body of `within`.
+    std::function<CalleeProgram(std::uint32_t function, std::uint32_t within)> program;
+    // The inlining left a call in the body of `within` of a callee that is
+    // not settled.
+    std::function<void(std::uint32_t function, std::uint32_t within)> left;
+    // What an open callee needs for a program now, in graph nodes to prove
+    // (nothing: it can have none), and that program.
+    std::function<std::optional<std::uint64_t>(std::uint32_t function)> can_form;
+    std::function<const tier2::Region*(std::uint32_t function)> form;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
     std::map<std::string, std::uint64_t>& refusals;
 };
@@ -958,6 +1054,15 @@ struct InlineSource {
 // any inlined graph and returns a violation if it is unsuitable to publish.
 // In verification mode, always checks the result and aborts on a violation.
 std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify);
+
+// Whether inlining into `program` is likely to bring an inline kernel into a
+// function that has none. Its graph is then built with K from the start. The
+// inliner builds it again when this was wrong, so the guess changes no code.
+bool expects_inline_kernel(const nvr::Image& image, const tier2::Region& program, const InlineSource& source);
+
+// Whether `program` itself has a kernel that is inline wherever it is
+// inlined: a square root or a text kernel.
+bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program);
 
 struct BuildResult {
     std::unique_ptr<Program> program;
@@ -977,7 +1082,7 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ve
 // Builds a callee clone in its caller's variant. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps = false);
+                                bool carry_kernel_steps = false, std::span<const std::uint32_t> cold_blocks = {});
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.
@@ -1302,6 +1407,9 @@ struct Context {
     // dispatcher's own allowance, without a request's next clock read), or 0
     // where only the dispatcher renews it.
     std::uint64_t allowance_limit = 0;
+    // The steps that the turns of a TextRun need from C, where they do not fit
+    // the room: for renew_room, which takes them. 0 at any other Budget.
+    std::uint64_t run_steps = 0;
     bool float_default = true;
     // The program running (the innermost activation's), for statistics.
     const tier2::Region* region = nullptr;
@@ -1385,7 +1493,8 @@ struct Context {
         // At a Budget that does not fit the room, with C and K in the
         // context: 1 when a request's clock was read there and the room
         // renewed, 0 when the Budget has to deoptimize, as it always does
-        // unless the executor says otherwise. It touches no frame.
+        // unless the executor says otherwise. It touches no frame. With
+        // `run_steps`, 1 only when the room then holds them.
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
         // Stops the process with a report that the peak is below `most_cells`.
         void (*check_peak)(Context*);
@@ -1597,6 +1706,7 @@ inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
 inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
+inline constexpr std::int32_t run_steps = static_cast<std::int32_t>(offsetof(Context, run_steps));
 inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
@@ -1639,7 +1749,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
-// The same inside an append run, whose steps take a fraction of a block's time.
+// The same inside an append run or the turns of a TextRun, whose steps take a
+// fraction of a block's time.
 inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {

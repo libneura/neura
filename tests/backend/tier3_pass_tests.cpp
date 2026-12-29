@@ -1295,6 +1295,35 @@ bool keeps_entries(t3::Op op) {
     return op == t3::Op::AllocObject || op == t3::Op::Append || op == t3::Op::FastOp || op == t3::Op::TextRun;
 }
 
+NEURA_TEST(tier3, a_bounds_check_on_an_invariant_length_is_repeated_after_a_possible_resize) {
+    for (const auto op : {t3::Op::Append, t3::Op::TextRun, t3::Op::AllocObject, t3::Op::FastOp,
+                          t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        Straight s(2, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        kind_check_of(ir, s.body, entry, list_test(ir), s.state);
+        const auto length = entry_read(ir, s.body, t3::Op::LoadLength, {t3::Type::Int, 64}, entry);
+        t3::Inst bounds;
+        bounds.op = t3::Op::CheckIndex;
+        bounds.operands[0] = s.entry.slot[1];
+        bounds.operands[1] = length;
+        bounds.flags = t3::Checked;
+        bounds.state = s.state;
+        const auto first = ir.add(s.body, bounds);
+        ir.effect(s.body, op, s.state, op == t3::Op::StateCall ? t3::none : s.entry.counter);
+        const auto next = ir.block(2);
+        ir.jump(s.body, next);
+        const auto after = ir.add(next, bounds);
+        const auto redundant = ir.add(next, bounds);
+        ir.deopt(next, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        check(ir.present(first) && ir.present(after), "each side of a possible resize keeps a check");
+        check(!ir.present(redundant), "one check suffices after the resize");
+    }
+}
+
 // An entry never moves and its kind and type are written once, and an
 // inline allocation, append or fast op frees no entry a frame names: a
 // lookup, a kind check and a tag read made before one hold after it. Its
@@ -2927,6 +2956,28 @@ NEURA_TEST(tier3, an_index_over_a_variable_that_starts_at_an_entry_value_gets_a_
           "and the step count the preheader's");
     check(ir.violations().empty(), "V10 and the other rules hold");
     check_equal(ir.count_of("guard.init_nonnegative"), std::uint64_t{1}, "counted");
+}
+
+NEURA_TEST(tier3, a_loop_whose_start_guards_are_backed_off_keeps_its_checks) {
+    for (const bool starts : {false, true}) {
+        auto l = counted_loop(LoopOptions{}, [](Loop& loop) {
+            loop.index = loop.ir.lift(loop.body, Opcode::Index, true, loop.i, t3::none, true, loop.body_state);
+            increment(loop, 32);
+        });
+        auto& ir = l->ir;
+        const auto& header = ir.f.blocks[l->head];
+        // Another kind of preflight of the same loop says nothing about its start.
+        const std::array<t3::LoopSite, 1> sites{
+            t3::LoopSite{header.origin_function, header.origin_block, !starts, starts}};
+        d3::eliminate_checks(ir.image, ir.f, ir.counts, sites);
+        check_equal(guards_in(ir).size(), starts ? std::size_t{0} : std::size_t{1}, "whether the start is guarded");
+        check_equal(ir.checked(l->index), starts, "whether the index is checked");
+        check(ir.violations().empty(), "the rules hold");
+        for (const auto id : guards_in(ir)) {
+            const auto& state = ir.f.states[ir.f.insts[id].state];
+            check(state.start_guard && !state.loop_preflight, "the guard's state says what it guards");
+        }
+    }
 }
 
 NEURA_TEST(tier3, a_variable_that_starts_at_zero_and_is_never_entered_in_the_middle_needs_no_guard) {
@@ -4563,11 +4614,13 @@ NEURA_TEST(tier3, a_branch_tests_the_bits_that_it_alone_reads) {
         bool mask;    // Op::Mask of `bits` bits instead of an and
         bool first;   // the constant is the first operand of the and
         std::uint64_t test;
+        unsigned width = 64;
     };
     for (const auto& c : {
              Case{"the lowest bit", 1, Opcode::Equal, 0, Reader::TheBranch, false, false, 1},
              Case{"the constant first", 6, Opcode::NotEqual, 0, Reader::TheBranch, false, true, 6},
              Case{"32 bits", 0xFFFFFFFF, Opcode::Equal, 0, Reader::TheBranch, false, false, 0xFFFFFFFF},
+             Case{"8 of 9 bits", 0x106, Opcode::Equal, 0, Reader::TheBranch, false, false, 0, 8},
              Case{"33 bits", 0x1FFFFFFFF, Opcode::Equal, 0, Reader::TheBranch, false, false, 0},
              Case{"a mask of 8 bits", 8, Opcode::Equal, 0, Reader::TheBranch, true, false, 0xFF},
              Case{"a mask of 33 bits", 33, Opcode::Equal, 0, Reader::TheBranch, true, false, 0},
@@ -4594,7 +4647,7 @@ NEURA_TEST(tier3, a_branch_tests_the_bits_that_it_alone_reads) {
             masked = ir.add(head, in);
         } else {
             const auto bits = ir.konst(head, c.bits);
-            masked = ir.lift(head, Opcode::BitAnd, false, c.first ? bits : x, c.first ? x : bits);
+            masked = ir.lift(head, Opcode::BitAnd, false, c.first ? bits : x, c.first ? x : bits, false, t3::none, c.width);
         }
         const auto against = ir.konst(head, c.against);
         if (c.reader != Reader::ALaterBlock) {
@@ -5097,6 +5150,55 @@ NEURA_TEST(tier3, a_path_that_decided_a_branch_gets_a_copy_of_the_block_that_mak
     ir.expect_valid("folded");
     check_equal(ir.all_of(t3::Op::Branch).size(), std::size_t{2}, "each test is made once, and no third");
     check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
+}
+
+NEURA_TEST(tier3, dispatch_threading_requires_the_same_word_and_an_unambiguous_incoming_tag) {
+    for (const auto mode : {"unique", "shared", "other", "effect"}) {
+        const std::string label = mode;
+        Ir ir;
+        const auto head = ir.block(1);
+        const auto left = ir.block(2);
+        const auto right = ir.block(3);
+        const auto join = ir.block(4);
+        const auto yes = ir.block(5);
+        const auto no = ir.block(6);
+        const auto entry = ir.entry(1, head);
+        // The fallback can carry an arbitrary tag, including 19. A
+        // shared arm (3 or 8) also leaves the second dispatch undecided.
+        ir.f.dispatch_tables.push_back({{{3, 0}}, 1});
+        if (label == "shared") ir.f.dispatch_tables.front().exits.emplace_back(8, 0);
+        ir.f.dispatch_tables.push_back({{{3, 1}, {8, 0}, {19, 1}}, 0});
+        t3::Inst dispatch;
+        dispatch.op = t3::Op::Dispatch;
+        dispatch.operands[0] = entry.slot[0];
+        dispatch.imm = 0;
+        ir.add(head, dispatch);
+        ir.link(head, left);
+        ir.link(head, right);
+        const auto first = ir.konst(left, 4, 32);
+        const auto second = ir.konst(right, 5, 32);
+        ir.jump(left, join);
+        ir.jump(right, join);
+        const auto merged = ir.phi(join, 32, 2);
+        ir.set_phi(merged, 0, first);
+        ir.set_phi(merged, 1, second);
+        if (label == "effect") ir.effect(join, t3::Op::WriteBack, ir.state(4, entry.counter), entry.counter);
+        dispatch.imm = 1;
+        if (label == "other") dispatch.operands[0] = entry.slot[1];
+        ir.add(join, dispatch);
+        ir.link(join, yes);
+        ir.link(join, no);
+        for (const auto exit : {yes, no})
+            ir.deopt(exit, entry.counter, ir.state(ir.f.blocks[exit].origin_block, entry.counter, {{0, merged}}));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        check_equal(d3::thread_branches(ir.f, ir.counts), label == "unique", label + " thread only a known tag");
+        d3::simplify(ir.f, ir.counts);
+        ir.finish();
+        ir.expect_valid(label + " after");
+        check_equal(ir.count_of("fold.dispatch"), std::uint64_t{label == "unique"}, label + " folded tags");
+        check_equal(ir.all_of(t3::Op::Dispatch).size(), std::size_t{2}, label + " retain the fallback dispatch");
+    }
 }
 
 NEURA_TEST(tier3, a_join_with_an_effect_or_without_a_decided_path_keeps_every_path) {
@@ -5926,7 +6028,7 @@ NEURA_TEST(tier3, every_comparison_with_zero_is_a_branch_on_a_comparison) {
 // A quotient and a remainder of 8 bits, for every pair of operands: the graph
 // fails after the pass where it failed before it, and gives the same values.
 NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_operands) {
-    enum class Shape { Quotient, Remainder, Before, Beside, Later, Turned, Narrow, Mixed, Proof };
+    enum class Shape { Quotient, Remainder, Known, Before, Beside, Later, Turned, Narrow, Wide, Mixed, Proof };
     struct Case {
         const char* what;
         Shape shape;
@@ -5947,11 +6049,13 @@ NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_
              Case{"the signed remainder first", Shape::Remainder, true, std::nullopt, false},
              Case{"the remainder first, by 10", Shape::Remainder, true, 10, true},
              Case{"the remainder first, by -1", Shape::Remainder, true, 255, false},
+             Case{"the remainder first, and no check of its own at the quotient", Shape::Known, false, std::nullopt, true},
              Case{"the quotient in a block before", Shape::Before, true, std::nullopt, true},
              Case{"the quotient on another way", Shape::Beside, false, std::nullopt, false},
              Case{"the quotient in a block after", Shape::Later, false, std::nullopt, false},
              Case{"b / a", Shape::Turned, false, std::nullopt, false},
              Case{"a remainder of 7 bits", Shape::Narrow, false, std::nullopt, false},
+             Case{"a remainder of 16 bits", Shape::Wide, false, std::nullopt, false},
              Case{"a signed and an unsigned one", Shape::Mixed, false, std::nullopt, false},
              Case{"a remainder that is a proof", Shape::Proof, false, std::nullopt, false},
          }) {
@@ -5966,17 +6070,18 @@ NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_
         std::uint32_t quotient = 0, remainder = 0;
         const auto divide = [&](std::uint32_t b) {
             const bool turned = c.shape == Shape::Turned;
-            quotient = ir.lift(b, Opcode::Divide, c.is_signed, turned ? y : x, turned ? x : y, true, start);
+            quotient = ir.lift(b, Opcode::Divide, c.is_signed, turned ? y : x, turned ? x : y, c.shape != Shape::Known, start);
         };
         const auto rest = [&](std::uint32_t b) {
-            const unsigned width = c.shape == Shape::Narrow ? 7 : 8;
+            const unsigned width = c.shape == Shape::Narrow ? 7 : c.shape == Shape::Wide ? 16 : 8;
             remainder = ir.lift(b, Opcode::Remainder, c.is_signed != (c.shape == Shape::Mixed), x, y, true, other, width);
         };
         const bool splits = c.shape == Shape::Beside || c.shape == Shape::Before || c.shape == Shape::Later;
-        if (c.shape == Shape::Remainder) rest(head);
+        const bool first = c.shape == Shape::Remainder || c.shape == Shape::Known;
+        if (first) rest(head);
         if (c.shape == Shape::Later) rest(head);
         if (c.shape != Shape::Beside && c.shape != Shape::Later) divide(head);
-        if (!splits && c.shape != Shape::Remainder) rest(head);
+        if (!splits && !first) rest(head);
         if (splits) {
             ir.branch(head, ir.lift(head, Opcode::Less, false, x, entry.slot[1]), side, end);
             if (c.shape != Shape::Before) divide(side);
@@ -6034,7 +6139,7 @@ NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_
         check_equal(ir.count_of("share.division"), std::uint64_t{c.shares ? 1U : 0U}, what + ": counted");
         check_equal(division(), divisions - (c.shares ? 1 : 0), what + ": divisions left");
         // The check that is left leaves with the frame of the one that came first.
-        const bool moved = c.shares && c.shape == Shape::Remainder;
+        const bool moved = c.shares && first;
         check_equal(ir.f.insts[quotient].state, moved ? other : start, what + ": the frame of the first check");
         if (!runs) continue;
         ir.finish();
@@ -6162,6 +6267,66 @@ NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_w
     for (const auto* kind : {"elim.index", "elim.add", "elim.convert", "guard.init_nonnegative",
                              "guard.init_bounded", "licm.check", "licm.pure", "gvn.value", "fold.counter", "copy.mask", "state.written_value"}) {
         check(total[kind] > 0, std::string("the passes did `") + kind + "` somewhere");
+    }
+}
+
+NEURA_TEST(tier3, a_repeated_branch_follows_only_a_decisive_path) {
+    for (const std::string label : {"yes", "no", "join", "other"}) {
+        Ir ir;
+        const auto head = ir.block(1);
+        const auto via = ir.block(2);
+        const auto again = ir.block(3);
+        const auto yes = ir.block(4);
+        const auto no = ir.block(5);
+        const auto e = ir.entry(1, head);
+        const auto test = ir.lift(head, Opcode::Less, true, e.slot[0], e.slot[1]);
+        const auto other = ir.lift(head, Opcode::Equal, true, e.slot[0], e.slot[1]);
+        if (label == "no") ir.branch(head, test, yes, via);
+        else ir.branch(head, test, via, label == "join" ? again : no);
+        ir.jump(via, again);
+        const auto branch = ir.branch(again, label == "other" ? other : test, yes, no);
+        ir.deopt(yes, e.counter, ir.state(4, e.counter));
+        ir.deopt(no, e.counter, ir.state(5, e.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const bool known = label == "yes" || label == "no";
+        check_equal(d3::imply_tests(ir.f, ir.counts), known, label + " decisive path");
+        if (known) {
+            const auto& value = ir.f.insts[ir.f.insts[branch].operands[0]];
+            check(value.op == t3::Op::Const && value.imm == (label == "yes"), label + " selected edge");
+        }
+        ir.expect_valid(label + " after");
+    }
+}
+
+NEURA_TEST(tier3, only_a_lookup_that_rejects_nil_decides_a_later_nil_test) {
+    for (const std::string label : {"equal", "different", "nullable", "other"}) {
+        Ir ir(2, 64);
+        const auto head = ir.block(1);
+        const auto after = ir.block(2);
+        const auto yes = ir.block(3);
+        const auto no = ir.block(4);
+        const auto e = ir.entry(1, head);
+        for (unsigned i = 0; i < 2; ++i) make_reference(ir, i, {e.slot[i]});
+        const auto state = ir.state(1, e.counter);
+        const auto ptr = lookup_of(ir, head, e.slot[0], state);
+        if (label == "nullable") ir.f.insts[ptr].imm = 1;
+        kind_check_of(ir, head, ptr, list_test(ir), state);
+        ir.jump(head, after);
+        const auto op = label == "different" ? Opcode::NotEqual : Opcode::Equal;
+        const auto test = ir.lift(after, op, false, e.slot[label == "other"], ir.konst(after, 0));
+        const auto branch = ir.branch(after, test, yes, no);
+        ir.deopt(yes, e.counter, ir.state(3, e.counter));
+        ir.deopt(no, e.counter, ir.state(4, e.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const bool known = label == "equal" || label == "different";
+        check_equal(d3::imply_tests(ir.f, ir.counts), known, label + " checked handle");
+        if (known) {
+            const auto& value = ir.f.insts[ir.f.insts[branch].operands[0]];
+            check(value.op == t3::Op::Const && value.imm == (label == "different"), label + " nil comparison");
+        }
+        ir.expect_valid(label + " after");
     }
 }
 

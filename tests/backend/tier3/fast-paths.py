@@ -1,4 +1,14 @@
-"""Compare the native shortcuts with the original image at Tier 0."""
+"""Compare the native shortcuts with the original image at Tier 0.
+
+Usage: fast-paths.py <neura> [--byte-loops | --sums | --overflowing-sums | --allocations | --regions]
+                     [--check-paths]
+
+--byte-loops compares the loops that native code takes several elements of at a
+time, --sums the sums it groups, --overflowing-sums those that overflow or that
+a mask keeps from it, --allocations the objects and lists that it allocates and
+grows under each collector, and --regions its storage regions; without one of
+them, the script compares every other shortcut.
+"""
 
 import os
 from pathlib import Path
@@ -11,6 +21,9 @@ HERE = Path(__file__).resolve().parent
 NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
+PARTS = ("--byte-loops", "--sums", "--overflowing-sums", "--allocations", "--regions")
+PART = next((part for part in PARTS if part in sys.argv), None)
+ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
 
@@ -22,17 +35,22 @@ def run(image, args, tier, options=(), **env):
     return result.returncode, result.stdout, result.stderr
 
 
-def compare(image, args, options=(), trap=None):
+# Native code that tracks its stores for the automatic collector is code of its own.
+VERIFIED = (((), {}), ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"}),
+            ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}),
+            (("--gc=auto",), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"}))
+
+
+def compare(image, args, options=(), trap=None, modes=VERIFIED):
     expected = run(image, args, 0, options)
     if trap is not None and (not expected[0] or trap not in expected[2]):
         raise AssertionError((image, args, trap, expected))
     if not options and trap is None and expected[0]:
         raise AssertionError((image, args, expected))
-    for settings in ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"},
-                     {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}):
-        observed = run(image, args, 2, options, **settings)
+    for collector, settings in modes:
+        observed = run(image, args, 2, (*options, *collector), **settings)
         if observed != expected:
-            raise AssertionError((image, args, options, settings, expected, observed))
+            raise AssertionError((image, args, options, collector, settings, expected, observed))
     return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
 
 
@@ -48,34 +66,355 @@ with tempfile.TemporaryDirectory() as directory:
                        check=True, env=ENV, timeout=TIMEOUT)
         return image
 
-    for name in ("budget-dispatch", "budget-reentry"):
+    if PART == "--sums":
+        image = build("grouped-sums")
+        scalar = ("pairs", "indexed", "chained", "divided", "both", "escaping")
+        for kind in ("products", "swapped", "rows", "column", "scaled", "factor", "masked", "gapped", "narrow",
+                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", "tail", "backwards", "inclusive", "doubled",
+                     "shifted", "descending", "detour", "running", "stepping", "carried", "rising", "mirrored", *scalar):
+            args = [kind, "41" if kind == "skips" else "21", "-1", "0"]
+            steps = compare(image, args)
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
+                if (b"strided reduction" in dump) == (kind in scalar):
+                    raise AssertionError((kind, "strided reduction"))
+                if (b"from a constant" in dump) != (kind not in (*scalar, "fixed", "tail", "rising", "mirrored")):
+                    raise AssertionError((kind, "the start of the index"))
+        for kind in ("products", "narrow_row"):
+            # No turn, one or some are left after the last group.
+            for side in (8, 17, 18, 24, 25):
+                steps = compare(image, [kind, str(side), "-1", "0"])
+            # Consecutive budgets end in every turn of a group.
+            for limit in range(steps * 3 // 4, steps * 3 // 4 + 90, 9):
+                compare(image, [kind, "25", "-1", "0"], ["--max-steps", str(limit)], trap=b"step limit")
+        sys.exit()
+
+    if PART == "--overflowing-sums":
+        # Sums that have native code before a number overflows. Each position
+        # is another turn of a group, for the product and for the addition.
+        image = build("grouped-sums")
+        most = 2 ** 63 - 1
+        for kind, numbers in (("products", (most, 2 ** 62 - 1)), ("scaled", (most, 2 ** 61)), ("factor", (most, most // 5)),
+                              ("column", (most,)), ("narrow", (2 ** 31 - 1, 2 ** 28 - 1)), ("masked", (most,)),
+                              ("narrow_row", (2 ** 31 - 1,)), ("fixed", (most,)), ("divided", (-100,))):
+            for number in numbers:
+                for position in range(11, 19) if kind == "products" else (12, 17):
+                    # The column goes down the list, the others along a row.
+                    row = 0 if kind in ("fixed", "divided") else 20
+                    at = position * 21 + 20 if kind == "column" else row * 21 + position
+                    compare(image, [kind, "21", str(at), str(number)], trap=b"arithmetic")
+        # Subscripts that leave the list, or 32 bits, in the middle of a group,
+        # in the first turn or in the last one, and some that just fit.
+        for kind, starts, trap in (("shifted", (420,), None), ("shifted", (421, 430, -1), b"bounds"),
+                                   ("descending", (20, 440), None), ("descending", (10, 19, 441), b"bounds"),
+                                   ("doubled", (400,), None), ("doubled", (401, 419, -1), b"bounds"),
+                                   ("inclusive", (20,), None), ("inclusive", (21, 220), b"bounds"),
+                                   ("running", (0,), None), ("running", (1, 220), b"bounds"),
+                                   ("stepping", (60, 420), None), ("stepping", (33, 59, 421), b"bounds"),
+                                   ("mirrored", (0, 420), None), ("mirrored", (421, -1), b"bounds"),
+                                   ("detour", (2 ** 31 - 21,), None), ("detour", (2 ** 31 - 5, 2 ** 31 - 12, 2 ** 31 - 20), b"arithmetic"),
+                                   ("escaping", (2 ** 31 // 5, 2 ** 31 // 12), b"arithmetic")):
+            for start in starts:
+                compare(image, [kind, "21", "-2", str(start)], trap=trap)
+        # Native code from the start holds other values in registers.
+        early = (((), {"NEURA_TIER3_AFTER": "1"}), (("--gc=auto",), {"NEURA_TIER3_AFTER": "1"}))
+        for kind, start, trap in (("crowded", 0, None), ("crowded", 22, b"bounds"), ("crowded", 220, b"bounds"),
+                                  ("packed", 0, None), ("packed", 1, b"bounds"), ("packed", 220, b"bounds"),
+                                  ("rising", 0, None), ("rising", 1, b"bounds"), ("rising", 220, b"bounds")):
+            compare(image, [kind, "21", "-2", str(start)], trap=trap, modes=(((), {}), *early))
+        # Large sums that the mask keeps small.
+        for position in (6, 7, 15):
+            compare(image, ["masked", "21", str(420 + position), str(2 ** 60 - 2 ** 21)])
+        # The mask makes a large sum of a negative one, which a later turn of
+        # the same group or of the next one pushes over the top: a trap that
+        # the sum without the mask would not see. Or it cuts off what would
+        # overflow without it: no trap.
+        image = build("masked-sums")
+        # The program is short, so it has native code only when that is made
+        # at once. The verifier has every turn write its frame, and then no
+        # turns are grouped.
+        for kind, bits in (("row", 31), ("high", 31), ("product", 31), ("wide", 63), ("wide_product", 63), ("gap", 63),
+                           ("unsigned_row", 32), ("wide_unsigned", 63)):
+            most = 2 ** bits - 1
+            args = [kind, "1", "1", "1", "1"]
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
+                if b"strided reduction" not in dump:
+                    raise AssertionError((kind, "strided reduction"))
+            if kind == "high":
+                pairs = ((-1000, 1005, b"arithmetic"), (-1000, 900, None))
+            elif "unsigned" in kind:
+                pairs = ((most - 100, most - 70000, None), (most - 100, most - 10, b"arithmetic" if bits == 32 else None))
+            else:
+                pairs = ((-70000, most - 10, b"arithmetic"), (most - 100, most - 2 ** 21, None))
+            for position in range(16, 24):
+                for distance in (1, 8):
+                    for first, second, trap in pairs:
+                        compare(image, [kind, str(position), str(distance), str(first), str(second)], trap=trap, modes=early)
+            for limit in range(2000, 2030, 3):
+                compare(image, args, ["--max-steps", str(limit)], trap=b"step limit", modes=early)
+        sys.exit()
+
+    for name in ("budget-dispatch", "budget-reentry") if PART is None else ():
         image = build(name)
         compare(image, [])
         compare(image, ["trap"], trap=b"steps per call")
         if not re.search(rb"steps in native code [1-9]", run(image, [], 2, ["--tier-stats"])[2]):
             raise AssertionError(f"{name} did not execute outside the call budget in native code")
 
-    for name, args, feature in (
+    text = "abcà♢éФζ" * 1000
+    stride = ["24577", "0", "3", "24576"]
+    byte_loops = (
+        ("byte-reduction", [text], b"byte reduction"),
+        ("byte-reduction-dependent", [text], None),
+        ("byte-reduction-history", [text], None),
+        ("byte-search", [text + ":end"], b"byte search"),
+        ("byte-search-dependent", [text + "xy:end"], None),
+        ("strided-fill", stride, b"strided fill"),
+        ("strided-dependent", stride, None),
+        ("strided-dot", ["19", "-1", "ok"], b"strided reduction"),
+    )
+    others = (
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
+        ("recursive-register", [], b"read-only recursion"),
+        ("recursive-inputs", [], b"read-only recursion"),
+        ("recursive-fields", [], b"read-only recursion"),
+        ("recursive-build", [], b"allocating recursion"),
         ("recursive-write", [], None),
-    ):
+        ("zero-fields", [], b"zero constructor"),
+    )
+    for name, args, feature in {"--byte-loops": byte_loops, None: others}.get(PART, ()):
         image = build(name)
         steps = compare(image, args)
         for limit in (steps // 2, steps - 1, steps):
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
-            for marker in (b"scalar suffix table", b"read-only recursion"):
-                if (marker in dump) != (feature == marker):
+            dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+            for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion", b"zero constructor",
+                           b"byte reduction", b"byte search", b"strided fill", b"strided reduction"):
+                # Its objects are also made with their zeros.
+                both = name == "recursive-build" and marker == b"zero constructor"
+                if (marker in dump) != (feature == marker or both):
                     raise AssertionError((name, marker, feature))
+            if (b"read-only reuse" in dump) != (name == "recursive-fields"):
+                raise AssertionError((name, "read-only reuse"))
+            if name in ("recursive-register", "recursive-inputs"):
+                if (b"recursive register argument" in dump) != (name == "recursive-register"):
+                    raise AssertionError((name, "recursive register argument"))
+        if name == "byte-reduction":
+            compare(image, [text, "overflow"], trap=b"arithmetic")
+            for length in (0, 1, 8, 9, 256, 257):
+                compare(image, ["x" * length])
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)])
+        # One turn, or a few, are left after the last group.
+        if name in ("byte-reduction-dependent", "byte-reduction-history"):
+            for length in (9, 10, 17, 25):
+                compare(image, [(ALPHABET * 2)[:length]])
+        if name == "byte-search-dependent":
+            for length in (32, 46, 47, 61):
+                compare(image, [(ALPHABET * 3)[:length]])
+                compare(image, [(ALPHABET * 3)[:length] + ":"])
+        if name == "byte-search":
+            for length in (0, 1, 15, 16, 30, 31, 32, 33, 45, 63, 1024):
+                compare(image, ["x" * length + ":y:" + "z" * 40])
+            # Without the byte, whatever is left after the last group.
+            for length in (0, 1, 15, *range(16, 50), 63, 1024):
+                compare(image, ["x" * length])
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)])
+        if name == "byte-search":
+            # The branch is on bits of the byte, or of a 64-bit value.
+            image = build("bit-search")
+            for bits, others in ((1, 6), (6, 9), (128, 127)):
+                for kind, fill, hit in ((f"some {bits}", bits & -bits, others), (f"none {bits}", others, bits & -bits)):
+                    for at in (0, 15, 16, 77, 191, 199, 200):
+                        compare(image, [kind, "200", str(fill), str(at), str(hit), "400"])
+            for at in (77, 200):
+                compare(image, ["value", "200", "3", str(at), "0", "400"])
+            compare(image, ["descend", "1", "3000"])
+        if name == "strided-fill":
+            # Consecutive budgets stop at the test, write and increment.
+            for limit in (84001, 84002, 84003):
+                compare(image, args, ["--max-steps", str(limit)], trap=b"step limit")
+            for count in (0, 1, 8, 9, 17):
+                compare(image, ["128", "2", "5", str(5 * count)])
+            compare(image, ["8192", "0", "0", "8191"], ["--max-steps", "41000"], trap=b"step limit")
+            compare(image, ["8192", "8191", "-1", "8191"], trap=b"bounds")
+            compare(image, ["8192", "0", "1", "8192"], trap=b"bounds")
+            # The end is far outside: the first element outside traps.
+            for step, bound in ((1, 9000), (3, 20000), (5, 2147483647)):
+                compare(image, ["8192", "0", str(step), str(bound)], trap=b"bounds")
+            compare(image, ["8192", "1", "2147483647", "8191"])
+        if name == "strided-dot":
+            for side in (0, 1, 4, 5, 8, 9, 16, 17):
+                compare(image, [str(side), "-1", "ok"])
+            for mode in ("mul", "add"):
+                for position in (1, 3, 7, 8, 16):
+                    compare(image, ["19", str(position), mode], trap=b"arithmetic")
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)], trap=b"step limit")
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
+        if name == "recursive-register":
+            # A probe that always fails gives the right answer slowly.
+            # Its calls are then counted as calls with native frames.
+            if "--check-paths" in sys.argv:
+                stats = run(image, args, 2, ["--tier-stats"], NEURA_TIER_PROOFS="inline")[2]
+                inside = re.search(rb"from callee cells (\d+)", stats)
+                outside = re.search(rb"with native frames (\d+)", stats)
+                if int(inside[1]) <= (int(outside[1]) if outside else 0):
+                    raise AssertionError((name, "the recursive calls left the probe", stats))
+            # Entry, main and 251 invocations of sum_down, including the base
+            # case: deep enough that a probe with room for too many frames
+            # goes past the limit, whatever few frames its bound leaves spare.
+            compare(image, args, ["--max-frames", "252"], trap=b"frame depth limit")
+            for frames in (253, 254):
+                if compare(image, args, ["--max-frames", str(frames)]) != steps:
+                    raise AssertionError((name, frames, "frame limit changed steps"))
+        if name in ("recursive-inputs", "recursive-fields", "recursive-build"):
+            compare(image, ["overflow"], trap=b"arithmetic")
+            compare(image, args, ["--max-frames", "30"])
+
+    if PART == "--byte-loops":
+        # The same loops as functions called often, whose code is inlined.
+        image = build("grouped-loops")
+        for mode, feature in (("reduce", b"byte reduction"), ("history", None), ("find", b"byte search"), ("trail", None),
+                              ("clear", b"strided fill"), ("fill", b"strided fill"), ("mark", b"strided fill"),
+                              ("narrow", b"strided fill")):
+            compare(image, [mode, "200", "150", "4000"])
+            if "--check-paths" in sys.argv:
+                dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                for marker in (b"byte reduction", b"byte search", b"strided fill", b"strided reduction"):
+                    if (marker in dump) != (feature == marker):
+                        raise AssertionError((mode, marker, feature))
+        sys.exit()
+
+    if PART == "--allocations":
+        # Allocations that collect while a chain is alive go to the runtime. The
+        # zeros they leave out are marked as written there too.
+        image = build("zero-fields")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            steps = compare(image, ["3000"], [gc])
+            for cells in (9000, 18500, 21000):
+                compare(image, ["3000"], [gc, "--max-heap-cells", str(cells)],
+                        trap=b"heap limit" if cells == 9000 else None)
+            compare(image, ["3000"], [gc, "--max-steps", str(steps - 20011)], trap=b"step limit")
+            stats = run(image, ["3000"], 2, [gc, "--tier-stats"])[2]
+            slow = re.search(rb"allocations fast (\d+), slow (\d+)", stats)
+            if "--check-paths" in sys.argv and (not slow or not int(slow[1]) or not int(slow[2])):
+                raise AssertionError((gc, "zero-fields allocates on both ways", stats))
+
+        # A full list, a four-byte run that straddles a grow, and an
+        # alternating destination that cannot keep a bound across turns.
+        image = build("append-room")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            args = ["256"]
+            steps = compare(image, args, [gc])
+            compare(image, args, [gc, "--max-steps", str(steps * 3 // 4)], trap=b"step limit")
+            for cells in (1198, 1199, 1200, 1201):
+                compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+            if compare(image, args, [gc, "--max-heap-cells", "1750"]) != steps:
+                raise AssertionError((args, gc, "collection changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                if b"append room " not in dump:
+                    raise AssertionError((args, gc, "append room"))
+
+        # Each narrow storage width can reuse room. Exhaust the cell budget
+        # in each loop, then give it enough to collect between calls.
+        image = build("append-narrow")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            args = ["256"]
+            steps = compare(image, args, [gc])
+            compare(image, args, [gc, "--max-steps", str(steps // 2)], trap=b"step limit")
+            for cells in (350, 530, 710):
+                compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+            if compare(image, args, [gc, "--max-heap-cells", "820"]) != steps:
+                raise AssertionError((args, gc, "narrow append changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+                if len(set(re.findall(rb"append room f\d+ head \d+", dump))) < 3:
+                    raise AssertionError((args, gc, "narrow append room"))
+
+        # Filtering with a scalar field update, then appending from a
+        # snapshot of the same list's length. Growth can relocate its data.
+        image = build("append-references")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            args = ["256"]
+            steps = compare(image, args, [gc])
+            compare(image, args, [gc, "--max-steps", str(steps // 2)], trap=b"step limit")
+            compare(image, args, [gc, "--max-heap-cells", "1800"], trap=b"heap limit")
+            if compare(image, args, [gc, "--max-heap-cells", "2100"]) != steps:
+                raise AssertionError((args, gc, "reference append changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                if b"append room " not in dump:
+                    raise AssertionError((args, gc, "reference append room"))
+        sys.exit()
+
+    if PART == "--regions":
+        # Storage regions in native code: every way they are entered, made and
+        # released, then a trap with some open, and each limit in the middle.
+        image = build("region-paths")
+        for depth in ("8", "9", "60"):
+            steps = compare(image, ["100", depth, "-1"])
+        compare(image, ["100", "9", "99"], trap=b"bounds")
+        for limit in range(steps // 2, steps // 2 + 80, 11):
+            compare(image, ["100", "60", "-1"], ["--max-steps", str(limit)])
+        for cells in (3, 4, 9, 20, 38, 39, 182, 183):
+            compare(image, ["100", "60", "-1"], ["--max-stack-cells", str(cells)])
+        for frames in (14, 61, 62):
+            compare(image, ["100", "60", "-1"], ["--max-frames", str(frames)])
+        if "--check-paths" in sys.argv:
+            compare(image, ["3000", "9", "-1"])
+            stats = run(image, ["3000", "9", "-1"], 2, ["--tier-stats"])[2]
+            made = int(re.search(rb"region operations (\d+)", stats)[1])
+            # About sixty operations a turn, less those before the code is
+            # native. An AddressSanitizer build has no native allocation
+            # (Heap::native_allocation) and none of them. The program file says
+            # which it is, not the heap: a heap that lost it by mistake fails.
+            if made if address_sanitizer() else made < 50000:
+                raise AssertionError(("region-paths", "region operations in native code", stats))
+        sys.exit()
+
+    # Three calls make more objects than the room is estimated for, so many
+    # constructions begin that do not fit and have to stop at the last object
+    # there is room for: exactly there with a heap limit around the peak.
+    image = build("recursive-branches")
+    if "--check-paths" in sys.argv and b"allocating recursion" not in run(
+            image, [], 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]:
+        raise AssertionError("recursive-branches does not build privately")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        steps = compare(image, [], [gc])
+        compare(image, [], [gc, "--max-steps", str(steps * 3 // 5)], trap=b"step limit")
+        peak = int(re.search(rb"peak heap cells (\d+)", run(image, [], 0, [gc])[2])[1])
+        for cells in (2000, peak - 5, peak - 4, peak - 1, peak, peak + 1):
+            compare(image, [], [gc, "--max-heap-cells", str(cells)])
+        compare(image, [], [gc, "--max-heap-cells", "300"], trap=b"heap limit")
+
+    # An allocation can use the rest of a page only when the whole call
+    # succeeds. Check the retry with unequal branches, a collection, and
+    # limits that interrupt construction. The counters must match as well.
+    image = build("leaf-path")
+    for args in (["grow", "10"], ["staggered", "24"]):
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            steps = compare(image, args, [gc])
+            compare(image, args, [gc, "--max-steps", str(steps * 4 // 5)], trap=b"step limit")
+            compare(image, args, [gc, "--max-heap-cells", "5000"], trap=b"heap limit")
+            compare(image, args, [gc, "--max-frames", "8"], trap=b"frame depth limit")
+            if compare(image, args, [gc, "--max-heap-cells", "18000"]) != steps:
+                raise AssertionError((args, gc, "collection changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                if b"allocating recursion" not in dump:
+                    raise AssertionError((args, gc, "allocating recursion"))
 
     # Counters that start below zero, in loops hot enough for the default
     # settings: a guard the range pass took out again proves nothing.
@@ -104,26 +443,3 @@ with tempfile.TemporaryDirectory() as directory:
     compare(image, ["utf8", "1200"])
     for cells in (304, 307, 308, 309, 311, 312, 400, 4095, 4096):
         compare(image, ["utf8", "1200"], ["--max-heap-cells", str(cells)])
-
-    # Storage regions in native code: every way they are entered, made and
-    # released, then a trap with some open, and each limit in the middle.
-    image = build("region-paths")
-    for depth in ("8", "9", "60"):
-        steps = compare(image, ["100", depth, "-1"])
-    compare(image, ["100", "9", "99"], trap=b"bounds")
-    for limit in range(steps // 2, steps // 2 + 80, 11):
-        compare(image, ["100", "60", "-1"], ["--max-steps", str(limit)])
-    for cells in (3, 4, 9, 20, 38, 39, 182, 183):
-        compare(image, ["100", "60", "-1"], ["--max-stack-cells", str(cells)])
-    for frames in (14, 61, 62):
-        compare(image, ["100", "60", "-1"], ["--max-frames", str(frames)])
-    if "--check-paths" in sys.argv:
-        compare(image, ["3000", "9", "-1"])
-        stats = run(image, ["3000", "9", "-1"], 2, ["--tier-stats"])[2]
-        made = int(re.search(rb"region operations (\d+)", stats)[1])
-        # About sixty operations a turn, less those before the code is
-        # native. An AddressSanitizer build has no native allocation
-        # (Heap::native_allocation) and none of them. The program file says
-        # which it is, not the heap: a heap that lost it by mistake fails.
-        if made if address_sanitizer() else made < 50000:
-            raise AssertionError(("region-paths", "region operations in native code", stats))

@@ -283,34 +283,40 @@ bool remove_unreachable(Function& f) {
 void compact(Function& f) {
     const auto n = f.insts.size();
     std::vector<std::uint32_t> renumber(n, none);
-    std::vector<Inst> insts;
-    // Block order, so that a listing reads in the order the blocks do.
-    std::vector<std::uint32_t> order;
+    // Mark directly in the numbering tables. Preserve id order when
+    // assigning the new numbers, including for shared caller states.
+    std::size_t live = 0;
     for (const auto& block : f.blocks) {
-        for (const auto id : block.insts) order.push_back(id);
+        for (const auto id : block.insts) {
+            if (renumber[id] == none) ++live;
+            renumber[id] = 0;
+        }
     }
-    // Values in id order keep their relative order (deterministic and close
-    // to the listing the builder gave).
-    std::vector<std::uint8_t> kept(n, 0);
-    for (const auto id : order) kept[id] = 1;
+    std::vector<Inst> insts;
+    insts.reserve(live);
+    std::vector<std::uint32_t> state_number(f.states.size(), none);
+    std::size_t used = 0, extra_count = 0;
     for (std::uint32_t id = 0; id < n; ++id) {
-        if (!kept[id]) continue;
+        if (renumber[id] == none) continue;
         renumber[id] = static_cast<std::uint32_t>(insts.size());
         insts.push_back(std::move(f.insts[id]));
+        const auto& in = insts.back();
+        extra_count += in.count;
+        for (auto s = in.state; s != none && state_number[s] == none; s = f.states[s].caller) {
+            state_number[s] = 0;
+            ++used;
+        }
     }
-    std::vector<std::uint8_t> state_used(f.states.size(), 0);
-    for (const auto& in : insts) {
-        for (auto s = in.state; s != none && !state_used[s]; s = f.states[s].caller) state_used[s] = 1;
-    }
-    std::vector<std::uint32_t> state_number(f.states.size(), none);
     std::vector<FrameState> states;
+    states.reserve(used);
     for (std::uint32_t s = 0; s < f.states.size(); ++s) {
-        if (!state_used[s]) continue;
+        if (state_number[s] == none) continue;
         state_number[s] = static_cast<std::uint32_t>(states.size());
         states.push_back(std::move(f.states[s]));
     }
     const auto map = [&](std::uint32_t v) { return v == none ? none : renumber[v]; };
     std::vector<std::uint32_t> extras;
+    extras.reserve(extra_count);
     for (auto& in : insts) {
         for (auto& operand : in.operands) operand = map(operand);
         if (in.state != none) in.state = state_number[in.state];
@@ -1155,9 +1161,9 @@ public:
     // may free an entry the frames still name changes them: a helper, a call
     // or a state call (a destroy, the end of a storage region, another
     // task's turn). An inline allocation, append or fast op frees nothing
-    // but what its own collection finds unreachable, and every reference
-    // native code reads after one is in a frame there (verifier rules V6 and
-    // V7), so a lookup or a kind check made before one holds after it.
+    // but what its own collection finds unreachable. Every reference
+    // read after a collection that resumes the activation is in a frame
+    // there (V6 and V7). A prior lookup or kind check therefore holds.
     static constexpr std::uint64_t identity = std::uint64_t{7} << 56;
     // Reference-typed heap reads (V7 forbids extending an unrooted ref across a safepoint).
     static constexpr std::uint64_t ref_reads = std::uint64_t{8} << 56;
@@ -1275,6 +1281,10 @@ std::uint64_t depends_on(const Inst& in) {
     // (including the one implied by a store) survives allocation and
     // append. Destruction, calls and unknown effects still kill identity.
     case Op::CheckInit: return Memory::identity;
+    // The length operand may itself be invariant, for example when a
+    // guard proves an append targets a different list. V10 still requires
+    // the bounds check and its access to follow the same last resize.
+    case Op::CheckIndex:
     case Op::CheckGlobalInit:
     case Op::LoadLength:
     case Op::LoadVersion:
@@ -1916,6 +1926,7 @@ bool remove_dead(Function& f, Counts& counts) {
         case Op::Phi:
         case Op::Mask:
         case Op::Gather:
+        case Op::RunByte:
         case Op::Select: return true;
         case Op::Lift: return (in.flags & Checked) == 0;
         default: return is_heap_read(in.op);
@@ -2006,7 +2017,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
             merge_blocks(f, counts);
         });
     }
-    run("check elimination", [&] { eliminate_checks(image, f, counts); });
+    run("check elimination", [&] { eliminate_checks(image, f, counts, checked_loops); });
     run("fold and propagate", [&] { simplify(f, counts); });
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] {
@@ -2035,7 +2046,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     bool heap_guarded = false;
     run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });
     if (heap_guarded) {
-        run("check elimination", [&] { eliminate_checks(image, f, counts); });
+        run("check elimination", [&] { eliminate_checks(image, f, counts, checked_loops); });
         run("fold and propagate", [&] { simplify(f, counts); });
     }
     if (guard_value_ranges(f, counts, checked_loops)) {

@@ -1,0 +1,90 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tally = class (
+    export let visits: int = 0;
+    export let extras: int = 0;
+);
+
+.NoInline
+const bonus = func(value: int) -> int {
+    // More blocks than the inliner takes of a function that has hardly run,
+    // and few enough for one that is warm: until then the calls stay calls.
+    let sum = value + 7;
+    if (sum == -1) {
+        sum += 1;
+    }
+    if (sum == -2) {
+        sum += 2;
+    }
+    if (sum == -3) {
+        sum += 3;
+    }
+    if (sum == -4) {
+        sum += 4;
+    }
+    if (sum == -5) {
+        sum += 5;
+    }
+    if (sum == -6) {
+        sum += 6;
+    }
+    if (sum == -7) {
+        sum += 7;
+    }
+    if (sum == -8) {
+        sum += 8;
+    }
+    if (sum == -9) {
+        sum += 9;
+    }
+    if (sum == -10) {
+        sum += 10;
+    }
+    if (sum == -11) {
+        sum += 11;
+    }
+    if (sum == -12) {
+        sum += 12;
+    }
+    if (sum == -13) {
+        sum += 13;
+    }
+    if (sum == -14) {
+        sum += 14;
+    }
+    return sum;
+};
+
+.NoInline
+const update = func(tally: Tally, value: int, extra: bool) -> int {
+    tally.visits += 1;
+    if (extra) {
+        // Deoptimizing at the call must preserve both prior writes.
+        tally.extras += 1;
+        return bonus(value);
+    }
+    return value + 1;
+};
+
+.NoInline
+const accumulate = func(tally: Tally, start: int, count: int, extras_from: int) -> int {
+    let total = start;
+    for (let i = 0; i < count; i += 1) {
+        total = update(tally, total, i == 0 || i >= extras_from);
+    }
+    return total;
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last tally: Tally = new;
+        last overflow = args.length > 0 && args[0] == "overflow";
+        last hot = args.length > 0 && args[0] == "hot";
+        last start = if (overflow) 2147483647 else 0;
+        last count = if (args.length > 0) 96 else 3000;
+        last value = accumulate(tally, start, count, if (hot) 0 else count - 1);
+        console.println("{} {} {}", value, tally.visits, tally.extras);
+        return program.ExitCode.Ok;
+    };
+);

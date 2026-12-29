@@ -17,6 +17,7 @@ public:
         }
         check(!bind_generation || accepted_generation.has_value(),"owner has no generation to bind");
         owner_ = std::jthread([this, &service, gate, timeout, accepted_generation, socket = std::move(accepted)]() mutable {
+            (void)accepted_generation;  // read only where a service has generations
             const auto fd = socket.take();
             http::ConnectionLimits limits;
             limits.request_timeout = timeout;

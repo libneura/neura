@@ -72,13 +72,15 @@ with tempfile.TemporaryDirectory() as directory:
         image = build("grouped-sums")
         scalar = ("pairs", "backwards", "indexed", "chained", "divided", "both")
         for kind in ("products", "swapped", "rows", "column", "scaled", "factor", "masked", "gapped", "narrow",
-                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", *scalar):
+                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", "tail", *scalar):
             args = [kind, "41" if kind == "skips" else "21", "-1", "0"]
             steps = compare(image, args)
             if "--check-paths" in sys.argv:
                 dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
                 if (b"strided reduction" in dump) == (kind in scalar):
                     raise AssertionError((kind, "strided reduction"))
+                if (b"from a constant" in dump) != (kind not in (*scalar, "fixed", "tail")):
+                    raise AssertionError((kind, "the start of the index"))
         for kind in ("products", "narrow_row"):
             # No turn, one or some are left after the last group.
             for side in (8, 17, 18, 24, 25):

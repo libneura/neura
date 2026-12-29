@@ -180,6 +180,19 @@ export let GroupedSums = module:program.Entry (
         }
     };
 
+    // Starts at a number the code does not know.
+    let tail = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = i; k < side; k += 1) {
+                    sum += a[i * side + k] * b[k * side + j];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
     let triangle = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
         for (let i = 0; i < side; i += 1) {
             for (let j = 0; j < side; j += 1) {
@@ -320,6 +333,8 @@ export let GroupedSums = module:program.Entry (
                 widened(narrow_a, narrow_b, sums, side);
             } else if (kind == "skips") {
                 skips(wide_a, wide_b, sums, side);
+            } else if (kind == "tail") {
+                tail(wide_a, wide_b, sums, side);
             } else if (kind == "triangle") {
                 triangle(wide_a, wide_b, sums, side);
             } else if (kind == "pairs") {

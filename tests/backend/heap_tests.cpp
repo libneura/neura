@@ -167,6 +167,29 @@ NEURA_TEST(heap, the_handle_table_stays_small_while_the_live_entries_do) {
                                              std::to_string(heap.last_handle()) + " handles");
         }
     }
+    // The first stretch of 2 MiB stays until the handles have left it: a table
+    // that ends within it is written again for the next heap.
+    {
+        constexpr std::uint64_t stretch = (std::uint64_t{2} << 20) / sizeof(std::uint64_t);
+        Heap heap;
+        heap.prepare_native_handles();
+        const auto collect = [&] {
+            const auto last = heap.last_handle();
+            heap.mark_in_page(last, live(heap, last));
+            heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        };
+        while (heap.last_handle() + 1 < stretch) {
+            for (int i = 0; i < 4096 && heap.last_handle() + 1 < stretch; ++i) heap.create_object(1, 2);
+            collect();
+        }
+        check_equal(resident_table_bytes(heap), std::size_t{2} << 20, "the first stretch stays");
+        for (int i = 0; i < 1024; ++i) heap.create_object(1, 2);
+        collect();
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto resident = resident_table_bytes(heap);
+        check(resident <= 2 * page, std::to_string(resident) + " bytes of the handle table in memory past the first stretch");
+        check_equal(heap.check(), std::string(), "consistent past the first stretch");
+    }
     // Entries that live on far apart hold a page of the system's each, and not
     // the stretch between them: 300 of them, over several stretches of 2 MiB.
     for (const auto way : {Way::Pages, Way::Single}) {

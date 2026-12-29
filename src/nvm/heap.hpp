@@ -3483,9 +3483,34 @@ private:
     // handle pages and goes with the last of them, whichever collections or
     // frees they went in, so that it stays only while one of them has an entry
     // or is still being filled. Its slots are null before and after.
+    //
+    // A table within its first stretch of 2 MiB keeps its pages: the heap's end
+    // would write them all again to hand the table on (release_flat_table).
+    // Once the handles have left that stretch, what is free in it goes back
+    // together, and from then on each part as it becomes free.
     void release_flat_pages(std::size_t start, std::size_t end) noexcept {
 #ifdef NEURA_HEAP_FLAT_TABLE
         if (!flat_) return;
+        if (!flat_returns_) {
+            if ((blocks_.native.last >> page_bits) < flat_first_stretch) return;
+            flat_returns_ = true;
+            for (std::size_t page = 0; page < flat_first_stretch;) {
+                auto until = page;
+                while (until < flat_first_stretch && !pages_[until]) ++until;
+                if (until > page) return_flat_pages(page, until);
+                page = until + 1;
+            }
+            if (end <= flat_first_stretch) return;
+        }
+        return_flat_pages(start, end);
+#else
+        static_cast<void>(start);
+        static_cast<void>(end);
+#endif
+    }
+
+#ifdef NEURA_HEAP_FLAT_TABLE
+    void return_flat_pages(std::size_t start, std::size_t end) noexcept {
         static const std::size_t together =
             std::max<std::size_t>(1, static_cast<std::size_t>(std::max(0L, ::sysconf(_SC_PAGESIZE))) / (page_size * sizeof(Entry*)));
         const auto gone = [this](std::size_t from, std::size_t to) {
@@ -3502,7 +3527,7 @@ private:
         if (last > first) {
             // The system joins the pages of a stretch that asks for huge
             // pages again, those that went back included.
-            constexpr std::size_t stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
+            constexpr std::size_t stretch = flat_first_stretch;
             if (last > flat_small_until_) {
                 const auto until = (last + stretch - 1) & ~(stretch - 1);
                 ::madvise(flat_ + (flat_small_until_ << page_bits),
@@ -3511,11 +3536,8 @@ private:
             }
             ::madvise(flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*), MADV_DONTNEED);
         }
-#else
-        static_cast<void>(start);
-        static_cast<void>(end);
-#endif
     }
+#endif
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
@@ -3818,7 +3840,9 @@ private:
     // The start of the table takes small pages: this much at first, then all
     // of it up to the last page that went back (in handle pages).
     static constexpr std::size_t flat_small_page_bytes = std::size_t{2} << 20;
-    std::size_t flat_small_until_ = flat_small_page_bytes / (page_size * sizeof(Entry*));
+    static constexpr std::size_t flat_first_stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
+    std::size_t flat_small_until_ = flat_first_stretch;
+    bool flat_returns_ = false;
     Entry** flat_ = nullptr;
     // The largest flat_limit ever published: no entry at or above it was written.
     std::uint64_t flat_high_ = 0;

@@ -146,6 +146,15 @@ public:
         } while (!held_.compare_exchange_weak(held, held + bytes, std::memory_order_relaxed));
         return true;
     }
+    // Takes `bytes` for a room of its own. Refused, where they do not leave
+    // half of this room free, it closes nothing.
+    bool set_aside(std::uint64_t bytes) {
+        auto held = held_.load(std::memory_order_relaxed);
+        do {
+            if (closed() || bytes > limit_ / 2 || held > limit_ / 2 - bytes) return false;
+        } while (!held_.compare_exchange_weak(held, held + bytes, std::memory_order_relaxed));
+        return true;
+    }
     void give_back(std::uint64_t bytes) { held_.fetch_sub(bytes, std::memory_order_relaxed); }
 
 private:

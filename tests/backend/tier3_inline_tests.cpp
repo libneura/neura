@@ -388,8 +388,22 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
         return found == stats.native_deopts.end() ? std::uint64_t{0} : found->second;
     };
     const auto before = exits();
+    const auto* published = [&]() -> const t3::Program* {
+        const auto resolved = cache.program(caller, std::uint64_t{1} << 40);
+        if (!resolved.region) return nullptr;
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        return code ? code : cache.native_code(*resolved.region, t3::Variant::Standard);
+    }();
+    check(!cache.pays_for_early_rebuild(1), "the runs so far pay for no early build");
     compare_with_tier_0(image, cache, "the rare call becomes hot", {"hot"});
     if (off != nvr::absent) {
+        // The build that keeps the call was made all the same, and is paid
+        // back before an early one.
+        const auto operations = published->ir.insts.size();
+        cache.note_run_steps(operations * nvm::TierCache::steps_per_rebuilt_operation);
+        check(!cache.pays_for_early_rebuild(1), "the build that keeps the call counts");
+        cache.note_run_steps(nvm::TierCache::steps_per_rebuilt_operation);
+        check(cache.pays_for_early_rebuild(1), "with its own operations and no more");
         const auto hits = exits() - before;
         check(hits != 0 && hits < 64, "the run stopped repeatedly deoptimizing at the hot edge");
         const auto* kept = native_ir(cache, caller);

@@ -816,6 +816,14 @@ struct WaitingGraphs {
 enum class EntryFailure : std::uint8_t { None, Size, Code, Every, Throws, EveryThrows };
 void set_function_entry_failure_for_testing(EntryFailure failure);
 
+// Tests: from now on every build of this kind for a loop entry throws at its
+// end; returns how many have thrown since the last call. Own: the graph
+// specialized to one entry. Nest: the graphs of a nest's loops. Generic: the
+// entry's code in the graph with every entry. Later: the code of a
+// specialized graph that had waited.
+enum class EntryBuild : std::uint8_t { None, Own, Nest, Generic, Later };
+std::uint64_t throw_in_entry_builds_for_testing(EntryBuild kind);
+
 // What making the code of an entry took (Program::entry): the size of the
 // code, why none could be made, and what the passes did to the generic graph
 // if that was made for it (the graph's own counts, else null).

@@ -1313,6 +1313,63 @@ NEURA_TEST(tier3, a_refused_entry_leaves_the_other_entries_their_code) {
     check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "with refused entries");
 }
 
+// A build for a loop entry that ends in an exception is refused: the run goes
+// on in the code that the entry has without it, or in the interpreter, and the
+// build is not tried again.
+NEURA_TEST(tier3, a_run_goes_on_where_a_build_for_a_loop_entry_throws) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    using Build = t3::EntryBuild;
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    struct Case {
+        const char* label;
+        const char* fixture;
+        std::vector<std::string> arguments;
+        Build build;
+        std::uint64_t native_after;
+        bool inlining = true;
+    };
+    for (const auto& c : {Case{"with a preflight", "osr-preheader.nra", {"pass"}, Build::Own, 7, false},
+                          Case{"without one", "osr-deferred.nra", {"2000"}, Build::Own, 100},
+                          Case{"generic", "osr-deferred.nra", {"2000"}, Build::Generic, 100},
+                          Case{"later", "osr-deferred.nra", {"2000"}, Build::Later, 100},
+                          Case{"nest", "osr-nest.nra", {"nest", "60"}, Build::Nest, 1000}}) {
+        const std::string label = c.label;
+        const auto image = build_program({backend_dir(environment) / "tier3" / c.fixture});
+        const auto reference = run_at(image, 0, nullptr, c.arguments, serial);
+        check(reference.result.completed, label + ": tier 0 completes");
+        struct Throwing {
+            explicit Throwing(Build build) { t3::throw_in_entry_builds_for_testing(build); }
+            ~Throwing() { t3::throw_in_entry_builds_for_testing(Build::None); }
+        } throwing(c.build);
+        auto options = machine_options();
+        options.native_after = c.native_after;
+        options.native_inlining = c.inlining;
+        if (c.build == Build::Nest) options.region_after = c.native_after;
+        nvm::TierCache cache(image, options);
+        std::uint64_t thrown = 0;
+        std::uint64_t last = 0;
+        for (int run = 0; run < 16; ++run) {
+            check_same(run_at(image, 2, &cache, c.arguments, serial), reference, label + ": run " + std::to_string(run));
+            last = t3::throw_in_entry_builds_for_testing(c.build);
+            thrown += last;
+            // As if the nests had run for long.
+            for (std::uint32_t f = 0; c.build == Build::Nest && run == 0 && f < image.functions.size(); ++f) {
+                const auto* region = cache.program(f, 0).region;
+                for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+                    const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                    if (!code || !code->lazy_entries) continue;
+                    for (const auto outermost : code->nest_of) {
+                        if (outermost != t3::Program::index_none) code->lazy_entries[outermost].nest_ran.store(code->nest_steps);
+                    }
+                }
+            }
+        }
+        check(thrown > 0, label + ": a build throws");
+        check_equal(last, std::uint64_t{0}, label + ": and is not tried in every run");
+        check(cache.statistics().native.entered > 0, label + ": native code runs");
+    }
+}
+
 // A run enters a nest at its inner loop, in code whose outer loop has no place
 // in front of the inner one. Once the nest has run for long, the next entry
 // gets the outermost loop its own graph, and the inner loop one that ends at

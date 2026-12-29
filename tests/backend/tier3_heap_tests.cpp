@@ -746,12 +746,10 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
     }
 }
 
-// Every allocation of a run on machine code is refused once, among them the
-// chunks that lists of tuples with floats (whose registers the code keeps over
-// the growth) grow into. The run ends by the exception, and the next one, with
-// the same machine code, leaves the heap tier 0 leaves.
-NEURA_TEST(tier3, a_refused_allocation_leaves_machine_code_by_the_exception) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "append-elements.nra"});
+// Refuses every allocation of a run on machine code once. The run ends by the
+// exception, and the next one, with the same machine code, leaves the heap
+// tier 0 leaves.
+void refuse_each_allocation(const nvr::Image& image) {
     const auto expected = heap_after(image, heap_limits(0));
     // NEURA_TIER3_VERIFY=1 calls the heap's consistency check from machine
     // code. The check allocates and has no way out of there, so only the
@@ -796,6 +794,17 @@ NEURA_TEST(tier3, a_refused_allocation_leaves_machine_code_by_the_exception) {
             check((native.fast_growths > 0) == nvm::Heap::native_allocation(), mode + ": lists grew in them");
         }
     });
+}
+
+// Among the allocations are the chunks that lists of tuples with floats (whose
+// registers the code keeps over the growth) grow into.
+NEURA_TEST(tier3, a_refused_allocation_leaves_machine_code_by_the_exception) {
+    refuse_each_allocation(build_program({backend_dir(environment) / "tier3" / "append-elements.nra"}));
+}
+
+// Here the list with floats asks for its buffer itself at most growths.
+NEURA_TEST(tier3, a_refused_growth_gives_back_the_registers_it_saved) {
+    refuse_each_allocation(build_program({backend_dir(environment) / "tier3" / "append-refused.nra"}));
 }
 
 // A loop with one append keeps a bound on the list's count, and four bytes of

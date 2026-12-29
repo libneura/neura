@@ -1,5 +1,4 @@
 import Std.Collections.ArrayList as array_list;
-import Std.Core.Cell as cell;
 import Std.Collections.Map as hash_map;
 import Std.Collections.Set as hash_set;
 import * from Std.Collections.Iterable;
@@ -8,405 +7,200 @@ import Std.Core.Optional as optional;
 import Std.Core.Ordering as ordering;
 import Std.Collections.Sorting as sorting;
 
-/// @brief Lazy, single-use pipelines composed from an availability check and an element pull.
-/// Traversal is sequential and pull-based. An intermediate operation claims its input immediately
+/// @brief Lazy, single-use pipelines of a source, intermediate operations and a terminal operation.
+/// Traversal is sequential, one element at a time. An intermediate operation claims its input immediately
 /// but defers evaluation until elements are requested. A second traversal operation on the same
 /// sequence traps with `invalid state: sequence already used`. Equality and hashing use identity.
 /// @see [Std.Collections.Sequence](https://github.com/libneura/neura/wiki/Stdlib-Collections-Sequence)
 .Since("0.1.0")
 export let Sequence = module (
-    /// @brief The argument of the library's own availability checks and element pulls. Their function types take
-    /// it, so no closure the library makes has the type `func() -> T` that a program gives to `Guarded.create`
-    /// (Concurrency.md section 8, "Restriction: guard functions are checked by type").
-    const Pull = enum (
-        Next,
+    /// @brief What a stage hands its elements to.
+    let Visitor = interface<T> (
+        /// @brief Takes the next element. Returns whether it wants another one.
+        let visit = func(value: T) -> bool;
+    );
+
+    /// @brief What answers whether a pipeline has another element.
+    let Asker = interface (
+        /// @brief Whether another element remains. May evaluate stages of the pipeline to find it.
+        let more = func -> bool;
+    );
+
+    /// @brief A source or an intermediate operation over the stage before it, with the state of its traversal.
+    /// Its elements are asked for one by one, with `more` of its Asker and then `pull`, or `drive` hands them
+    /// all to a visitor. Both have the same effects in the same order. A stage that gives one element for each
+    /// of the stage before it has that stage's Asker, so the question is not passed on from stage to stage.
+    let Stage = interface<T> (
+        /// @brief The next element. Traps with `no such element` at exhaustion, as an iterator does.
+        let pull = func -> T;
+        /// @brief Hands the elements to `visitor` until the end or until `visitor` wants no more. The caller
+        /// does not use the stage while it runs.
+        let drive = func(visitor: Visitor<T>);
+        /// @brief Whether asking `more` again before the next `pull` has no effect that a program can see.
+        let may_ask_twice = func -> bool;
     );
 
     /// @brief A lazy traversal that can be handed to a downstream operation only once.
     .[NoDiscard, NotThreadSafe]
     export const Sequence = class<T> implements Iterable<T> (
-        /// @brief The availability check for the next output, which may fill a buffer from the upstream source.
-        last has_next: func(Pull) -> bool;
-        /// @brief The callback that pulls and consumes the next output.
-        last next: func(Pull) -> T;
-        /// @brief Whether the pipeline has already been handed to an operation or iterator.
-        let consumed: bool = false;
+        /// @brief Answers whether `stage` has another element.
+        last asker: Asker;
+        /// @brief The last operation of the pipeline, nil once the sequence is handed to an operation or iterator.
+        let unused: Stage<T>?;
 
         /// @brief Constructs a lazy sequence from an availability check and an element pull.
         /// @param more Reports whether an element remains without consuming the next output.
         /// @param pull Returns the next element and advances. It follows the iterator exhaustion contract.
         export const init = func(more: func() -> bool, pull: func() -> T) {
-            has_next = new func(request: Pull) -> bool => more();
-            next = new func(request: Pull) -> T => pull();
-        } or func(more: func(Pull) -> bool, pull: func(Pull) -> T, request: Pull) {
-            has_next = more;
-            next = pull;
+            last called = new Called<T>(more, pull);
+            asker = called;
+            unused = called;
+        } or func(from: Asker, source: Stage<T>) {
+            asker = from;
+            unused = source;
         };
 
         /// @brief Uses the sequence up and returns an iterator over its elements, so
         /// that for-each can visit a sequence once.
         export const iterator = func -> Iterator<T> {
-            begin();
-            return new SequenceIterator<T>(has_next, next);
+            last stage = begin();
+            return new SequenceIterator<T>(asker, stage);
         };
 
         /// @brief Returns a lazy sequence applying `f` once to each element as it is pulled.
         export const map = func<U>(f: func(T) -> U) -> Sequence<U> {
-            begin();
-            last pull = next;
-            return new Sequence<U>(has_next, new func(request: Pull) -> U {
-                return f(pull(Pull.Next));
-            }, Pull.Next);
+            last stage = begin();
+            return new Sequence<U>(asker, new Mapped<T, U>(stage, f));
         };
 
         /// @brief The elements that pass `keep`.
         export const filter = func(keep: func(T) -> bool) -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            // The accepted elements that have not been given out, in order.
-            // There are several only when `keep` asks this sequence for
-            // elements. next takes its element out, so none is held longer.
-            last accepted: List<T> = new;
-            let ready = new func(request: Pull) -> bool {
-                if (accepted.length > 0) {
-                    return true;
-                }
-                while (more(Pull.Next)) {
-                    last value = pull(Pull.Next);
-                    if (keep(value)) {
-                        accepted.append(value);
-                        return true;
-                    }
-                }
-                // `keep` may have asked this sequence, which queued one.
-                return accepted.length > 0;
-            };
-            return new Sequence<T>(ready, new func(request: Pull) -> T {
-                if (accepted.length == 0 && !ready(Pull.Next)) {
-                    trap_with_message("no such element");
-                }
-                last value = accepted[0];
-                accepted.remove_at(0);
-                return value;
-            }, Pull.Next);
+            last stage = begin();
+            last next = new Filtered<T>(asker, stage, keep);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief The elements of each list `f` returns, in order.
         export const flat_map = func<U>(f: func(T) -> List<U>) -> Sequence<U> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last buffer: List<U> = new;
-            return buffered<U>(buffer, new func(request: Pull) -> bool {
-                while (more(Pull.Next)) {
-                    last items = f(pull(Pull.Next));
-                    last count = items.length;
-                    if (count > 0) {
-                        let i = 0;
-                        while (i < count) {
-                            buffer.append(items[i]);
-                            i += 1;
-                        }
-                        return true;
-                    }
-                }
-                return false;
-            });
+            last stage = begin();
+            last next = new FlatMapped<T, U>(asker, stage, f);
+            return new Sequence<U>(next, next);
         };
 
         /// @brief Returns a sequence of at most the first `n` elements and stops pulling after the last.
         /// Traps with "invalid argument: negative count" for a negative `n`.
         export const take = func(n: int) -> Sequence<T> {
-            begin();
+            last stage = begin();
             if (n < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            last more = has_next;
-            last pull = next;
-            last remaining = cell.of<int>(n);
-            return new Sequence<T>(new func(request: Pull) -> bool {
-                return remaining.value > 0 && more(Pull.Next);
-            }, new func(request: Pull) -> T {
-                if (remaining.value <= 0) {
-                    trap_with_message("no such element");
-                }
-                remaining.value = remaining.value - 1;
-                return pull(Pull.Next);
-            }, Pull.Next);
+            last next = new Taken<T>(asker, stage, n);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief All but the first `n` elements. Traps with "invalid argument:
         /// negative count" for a negative `n`.
         export const skip = func(n: int) -> Sequence<T> {
-            begin();
+            last stage = begin();
             if (n < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            last more = has_next;
-            last pull = next;
-            last skipped = cell.of<bool>(false);
-            let ready = new func(request: Pull) -> bool {
-                if (!skipped.value) {
-                    skipped.value = true;
-                    let i = 0;
-                    while (i < n && more(Pull.Next)) {
-                        pull(Pull.Next);
-                        i += 1;
-                    }
-                }
-                return more(Pull.Next);
-            };
-            return new Sequence<T>(ready, new func(request: Pull) -> T {
-                if (!ready(Pull.Next)) {
-                    trap_with_message("no such element");
-                }
-                return pull(Pull.Next);
-            }, Pull.Next);
+            last next = new Skipped<T>(asker, stage, n);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief Returns a sequence of leading elements accepted by `test` up to the first rejection.
         export const take_while = func(test: func(T) -> bool) -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last done = cell.of<bool>(false);
-            last buffer: List<T> = new;
-            return queued<T>(buffer, new func(request: Pull) -> bool {
-                if (done.value) {
-                    return false;
-                }
-                if (more(Pull.Next)) {
-                    last value = pull(Pull.Next);
-                    if (test(value)) {
-                        buffer.append(value);
-                        return true;
-                    }
-                }
-                done.value = true;
-                return false;
-            });
+            last stage = begin();
+            last next = new TakenWhile<T>(asker, stage, test);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief The elements from the first that fails `test` on.
         export const skip_while = func(test: func(T) -> bool) -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last started = cell.of<bool>(false);
-            last buffer: List<T> = new;
-            return queued<T>(buffer, new func(request: Pull) -> bool {
-                // The skipping ends with the first refused element, not
-                // with the first question: a callback that asks this
-                // sequence meanwhile goes on skipping.
-                while (more(Pull.Next)) {
-                    last value = pull(Pull.Next);
-                    if (started.value || !test(value)) {
-                        started.value = true;
-                        buffer.append(value);
-                        return true;
-                    }
-                }
-                return false;
-            });
+            last stage = begin();
+            last next = new SkippedWhile<T>(asker, stage, test);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief Each element with its position from 0.
         export const enumerate = func -> Sequence<(int, T)> {
-            begin();
-            last pull = next;
-            last position = cell.of<int>(0);
-            return new Sequence<(int, T)>(has_next, new func(request: Pull) -> (int, T) {
-                last value = pull(Pull.Next);
-                last item: (int, T) = (position.value, value);
-                position.value = position.value + 1;
-                return item;
-            }, Pull.Next);
+            last stage = begin();
+            return new Sequence<(int, T)>(asker, new Enumerated<T>(stage));
         };
 
         /// @brief Returns pairs of corresponding elements until either sequence ends.
         /// Uses `other` up as well.
         export const zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last other_more = other.take_has_next();
-            last other_pull = other.take_next();
-            return new Sequence<(T, U)>(new func(request: Pull) -> bool {
-                return more(Pull.Next) && other_more(Pull.Next);
-            }, new func(request: Pull) -> (T, U) {
-                last first = pull(Pull.Next);
-                last item: (T, U) = (first, other_pull(Pull.Next));
-                return item;
-            }, Pull.Next);
+            last stage = begin();
+            last next = new Zipped<T, U>(asker, stage, other.asker, other.begin());
+            return new Sequence<(T, U)>(next, next);
         };
 
         /// @brief This sequence's elements, then those of `other`. Uses `other` up
         /// as well.
         export const chain = func(other: Sequence<T>) -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last other_more = other.take_has_next();
-            last other_pull = other.take_next();
-            return new Sequence<T>(new func(request: Pull) -> bool {
-                return more(Pull.Next) || other_more(Pull.Next);
-            }, new func(request: Pull) -> T {
-                return if (more(Pull.Next)) pull(Pull.Next) else other_pull(Pull.Next);
-            }, Pull.Next);
+            last stage = begin();
+            last next = new Chained<T>(asker, stage, other.asker, other.begin());
+            return new Sequence<T>(next, next);
         };
 
         /// @brief Calls `action` with each element as it passes.
         export const peek = func(action: func(T) -> void) -> Sequence<T> {
-            begin();
-            last pull = next;
-            return new Sequence<T>(has_next, new func(request: Pull) -> T {
-                last value = pull(Pull.Next);
-                action(value);
-                return value;
-            }, Pull.Next);
+            last stage = begin();
+            return new Sequence<T>(asker, new Peeked<T>(stage, action));
         };
 
         /// @brief Returns successive new lists of `n` elements, with a shorter final list when needed.
         /// Traps with "invalid argument: chunk size" when `n` is below 1.
         export const chunked = func(n: int) -> Sequence<List<T>> {
-            begin();
+            last stage = begin();
             if (n < 1) {
                 trap_with_message("invalid argument: chunk size");
             }
-            last more = has_next;
-            last pull = next;
-            last buffer: List<List<T>> = new;
-            return buffered<List<T>>(buffer, new func(request: Pull) -> bool {
-                return unless (more(Pull.Next)) false;
-                last chunk: List<T> = new;
-                while (chunk.length < n && more(Pull.Next)) {
-                    chunk.append(pull(Pull.Next));
-                }
-                buffer.append(chunk);
-                return true;
-            });
+            last next = new Chunked<T>(asker, stage, n);
+            return new Sequence<List<T>>(next, next);
         };
 
         /// @brief Every run of `n` consecutive elements, each a new list, advancing
         /// by one. There are no windows when there are fewer than `n` elements. Traps with "invalid
         /// argument: window size" when `n` is below 1.
         export const windowed = func(n: int) -> Sequence<List<T>> {
-            begin();
+            last stage = begin();
             if (n < 1) {
                 trap_with_message("invalid argument: window size");
             }
-            last more = has_next;
-            last pull = next;
-            last window: List<T> = new;
-            last buffer: List<List<T>> = new;
-            return buffered<List<T>>(buffer, new func(request: Pull) -> bool {
-                if (window.length == n) {
-                    return unless (more(Pull.Next)) false;
-                    window.remove_at(0);
-                    last value = pull(Pull.Next);
-                    // A callback that asked this sequence for elements has
-                    // filled the window in the meantime.
-                    if (window.length == n) {
-                        window.remove_at(0);
-                    }
-                    window.append(value);
-                } else {
-                    while (window.length < n) {
-                        return unless (more(Pull.Next)) false;
-                        last value = pull(Pull.Next);
-                        if (window.length == n) {
-                            window.remove_at(0);
-                        }
-                        window.append(value);
-                    }
-                }
-                last copy: List<T> = new;
-                let i = 0;
-                while (i < n) {
-                    copy.append(window[i]);
-                    i += 1;
-                }
-                buffer.append(copy);
-                return true;
-            });
+            last next = new Windowed<T>(asker, stage, n);
+            return new Sequence<List<T>>(next, next);
         };
 
         /// @brief Returns a sequence that buffers and stably sorts the entire input on first demand.
         /// @pre The comparator defines a total order.
         export const sorted = func(c: func(T, T) -> ordering.Ordering) -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last loaded = cell.of<bool>(false);
-            last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
-                if (loaded.value) {
-                    return false;
-                }
-                loaded.value = true;
-                while (more(Pull.Next)) {
-                    buffer.append(pull(Pull.Next));
-                }
-                sorting.sort<T>(buffer, c);
-                return buffer.length > 0;
-            });
+            last stage = begin();
+            last next = new Sorted<T>(asker, stage, c);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief Returns a sequence that buffers the entire input on first demand, then emits it in reverse order.
         export const reversed = func -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last loaded = cell.of<bool>(false);
-            last buffer: List<T> = new;
-            return buffered<T>(buffer, new func(request: Pull) -> bool {
-                if (loaded.value) {
-                    return false;
-                }
-                loaded.value = true;
-                while (more(Pull.Next)) {
-                    buffer.append(pull(Pull.Next));
-                }
-                let i = 0;
-                let j = buffer.length - 1;
-                while (i < j) {
-                    last value = buffer[i];
-                    buffer[i] = buffer[j];
-                    buffer[j] = value;
-                    i += 1;
-                    j -= 1;
-                }
-                return buffer.length > 0;
-            });
+            last stage = begin();
+            last next = new Reversed<T>(asker, stage);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief Returns a sequence keeping only the first occurrence under the elements' equality and hash.
         export const distinct = func -> Sequence<T> {
-            begin();
-            last more = has_next;
-            last pull = next;
-            last seen = hash_set.create<T>();
-            last buffer: List<T> = new;
-            return queued<T>(buffer, new func(request: Pull) -> bool {
-                while (more(Pull.Next)) {
-                    last value = pull(Pull.Next);
-                    if (seen.add(value)) {
-                        buffer.append(value);
-                        return true;
-                    }
-                }
-                return false;
-            });
+            last stage = begin();
+            last next = new Distinct<T>(asker, stage);
+            return new Sequence<T>(next, next);
         };
 
         /// @brief Consumes the sequence into a new built-in list in traversal order.
         export const to_list = func -> List<T> {
-            begin();
+            last stage = begin();
             last result: List<T> = new;
-            while (has_next(Pull.Next)) {
-                result.append(next(Pull.Next));
-            }
+            stage.drive(new Listing<T>(result));
             return result;
         };
 
@@ -415,11 +209,11 @@ export let Sequence = module (
 
         /// @brief Consumes the sequence into two ArrayLists in input order. The first holds matches and the second holds nonmatches.
         export const partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>) {
-            begin();
+            last stage = begin();
             last passed: List<T> = new;
             last failed: List<T> = new;
-            while (has_next(Pull.Next)) {
-                last value = next(Pull.Next);
+            while (asker.more()) {
+                last value = stage.pull();
                 if (test(value)) {
                     passed.append(value);
                 } else {
@@ -432,38 +226,35 @@ export let Sequence = module (
 
         /// @brief Consumes the sequence by applying `f` to the accumulator and each successive element. Returns `initial` when empty.
         export const fold = func<A>(initial: A, f: func(A, T) -> A) -> A {
-            begin();
+            last stage = begin();
             let accumulator = initial;
-            while (has_next(Pull.Next)) {
-                accumulator = f(accumulator, next(Pull.Next));
+            while (asker.more()) {
+                accumulator = f(accumulator, stage.pull());
             }
             return accumulator;
         };
 
         /// @brief Consumes the sequence and returns the number of elements. Count overflow traps with reason 1.
         export const count = func -> int {
-            begin();
-            let total = 0;
-            while (has_next(Pull.Next)) {
-                next(Pull.Next);
-                total += 1;
-            }
-            return total;
+            last stage = begin();
+            last counting = new Counting<T>();
+            stage.drive(counting);
+            return counting.total;
         };
 
         /// @brief Consumes the sequence and calls `action` on each element in order.
         export const for_each = func(action: func(T) -> void) {
-            begin();
-            while (has_next(Pull.Next)) {
-                action(next(Pull.Next));
+            last stage = begin();
+            while (asker.more()) {
+                action(stage.pull());
             }
         };
 
         /// @brief Returns true at the first element accepted by `test`, or false at exhaustion.
         export const any = func(test: func(T) -> bool) -> bool {
-            begin();
-            while (has_next(Pull.Next)) {
-                if (test(next(Pull.Next))) {
+            last stage = begin();
+            while (asker.more()) {
+                if (test(stage.pull())) {
                     return true;
                 }
             }
@@ -472,18 +263,18 @@ export let Sequence = module (
 
         /// @brief Returns false at the first element rejected by `test`, or true at exhaustion.
         export const all = func(test: func(T) -> bool) -> bool {
-            begin();
-            while (has_next(Pull.Next)) {
-                return unless (test(next(Pull.Next))) false;
+            last stage = begin();
+            while (asker.more()) {
+                return unless (test(stage.pull())) false;
             }
             return true;
         };
 
         /// @brief Returns false at the first element accepted by `test`, or true at exhaustion.
         export const none = func(test: func(T) -> bool) -> bool {
-            begin();
-            while (has_next(Pull.Next)) {
-                if (test(next(Pull.Next))) {
+            last stage = begin();
+            while (asker.more()) {
+                if (test(stage.pull())) {
                     return false;
                 }
             }
@@ -493,11 +284,11 @@ export let Sequence = module (
         /// @brief Combines elements from left to right, starting with the first. Returns `None` when empty.
         .NoDiscard
         export const reduce = func(f: func(T, T) -> T) -> T? {
-            begin();
-            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
-            let accumulator = next(Pull.Next);
-            while (has_next(Pull.Next)) {
-                accumulator = f(accumulator, next(Pull.Next));
+            last stage = begin();
+            return unless (asker.more()) optional.Optional<T>.None;
+            let accumulator = stage.pull();
+            while (asker.more()) {
+                accumulator = f(accumulator, stage.pull());
             }
             return optional.Optional<T>.Some(accumulator);
         };
@@ -505,19 +296,19 @@ export let Sequence = module (
         /// @brief Returns the first element as `Some`, or `None` when empty. Pulls at most one element.
         .NoDiscard
         export const first = func -> T? {
-            begin();
-            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
-            return optional.Optional<T>.Some(next(Pull.Next));
+            last stage = begin();
+            return unless (asker.more()) optional.Optional<T>.None;
+            return optional.Optional<T>.Some(stage.pull());
         };
 
         /// @brief Consumes all elements and returns the last as `Some`, or `None` when empty.
         .NoDiscard
         export const last = func -> T? {
-            begin();
-            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
-            let value = next(Pull.Next);
-            while (has_next(Pull.Next)) {
-                value = next(Pull.Next);
+            last stage = begin();
+            return unless (asker.more()) optional.Optional<T>.None;
+            let value = stage.pull();
+            while (asker.more()) {
+                value = stage.pull();
             }
             return optional.Optional<T>.Some(value);
         };
@@ -525,9 +316,9 @@ export let Sequence = module (
         /// @brief Returns the first element accepted by `test` as `Some`, or `None` at exhaustion.
         .NoDiscard
         export const find = func(test: func(T) -> bool) -> T? {
-            begin();
-            while (has_next(Pull.Next)) {
-                last value = next(Pull.Next);
+            last stage = begin();
+            while (asker.more()) {
+                last value = stage.pull();
                 if (test(value)) {
                     return optional.Optional<T>.Some(value);
                 }
@@ -548,11 +339,9 @@ export let Sequence = module (
         /// @brief A Set of the elements in first-occurrence order, by equals and
         /// hash_code.
         export const to_set = func -> hash_set.Set<T> {
-            begin();
+            last stage = begin();
             last result = hash_set.create<T>();
-            while (has_next(Pull.Next)) {
-                result.add(next(Pull.Next));
-            }
+            stage.drive(new Adding<T>(result));
             return result;
         };
 
@@ -560,10 +349,10 @@ export let Sequence = module (
         /// and hash_code. Traps with "invalid argument: duplicate key" when two
         /// elements give equal keys.
         export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V> {
-            begin();
+            last stage = begin();
             last result = hash_map.create<K, V>();
-            while (has_next(Pull.Next)) {
-                last element = next(Pull.Next);
+            while (asker.more()) {
+                last element = stage.pull();
                 last item_key = key(element);
                 if (result.contains_key(item_key)) {
                     trap_with_message("invalid argument: duplicate key");
@@ -576,11 +365,11 @@ export let Sequence = module (
         /// @brief The elements grouped by key(element), groups in first-seen key
         /// order and each group in sequence order.
         export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>> {
-            begin();
+            last stage = begin();
             last groups = hash_map.create<K, array_list.ArrayList<T>>();
             let make = func -> array_list.ArrayList<T> => array_list.create<T>();
-            while (has_next(Pull.Next)) {
-                last element = next(Pull.Next);
+            while (asker.more()) {
+                last element = stage.pull();
                 groups.get_or_put(key(element), make).add(element);
             }
             return groups;
@@ -589,31 +378,24 @@ export let Sequence = module (
         /// @brief Returns `Sequence` without claiming or evaluating the pipeline.
         export override const to_string = func -> string => "Sequence";
 
-        /// @brief Marks the sequence used and returns its has_next function, for an
-        /// operation of another sequence that consumes this one.
-        const take_has_next = func -> func(Pull) -> bool {
-            begin();
-            return has_next;
-        };
-
-        /// @brief The next function of a sequence take_has_next already used up.
-        const take_next = func -> func(Pull) -> T => next;
-
-        /// @brief Claims the pipeline for an operation. Traps with `invalid state: sequence already used` after the first claim.
-        const begin = func {
-            if (consumed) {
+        /// @brief Claims the pipeline for an operation and returns its last stage. Traps with
+        /// `invalid state: sequence already used` after the first claim.
+        const begin = func -> Stage<T> {
+            last stage = unused;
+            if (stage == nil) {
                 trap_with_message("invalid state: sequence already used");
             }
-            consumed = true;
+            unused = nil;
+            return stage;
         };
 
         /// @brief Scans the sequence for the first comparator minimum or maximum, as selected by `wanted`.
         const extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> T? {
-            begin();
-            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
-            let best = next(Pull.Next);
-            while (has_next(Pull.Next)) {
-                last value = next(Pull.Next);
+            last stage = begin();
+            return unless (asker.more()) optional.Optional<T>.None;
+            let best = stage.pull();
+            while (asker.more()) {
+                last value = stage.pull();
                 if (c(value, best) == wanted) {
                     best = value;
                 }
@@ -624,169 +406,1255 @@ export let Sequence = module (
 
     /// @brief An iterator that owns the remaining traversal of a claimed sequence.
     let SequenceIterator = class<T> implements Iterator<T> (
-        /// @brief The availability check for the next output.
-        last more: func(Pull) -> bool;
-        /// @brief The function that consumes and returns the next output.
-        last pull: func(Pull) -> T;
+        /// @brief Answers whether `stage` has another element.
+        last asker: Asker;
+        /// @brief The last operation of the pipeline.
+        last stage: Stage<T>;
 
-        /// @brief Captures the two callbacks from the claimed sequence.
-        export let init = func(has_more: func(Pull) -> bool, take: func(Pull) -> T) {
-            more = has_more;
-            pull = take;
+        /// @brief Takes the last stage of the claimed sequence.
+        export let init = func(from: Asker, source: Stage<T>) {
+            asker = from;
+            stage = source;
         };
 
         /// @brief Reports whether another output is available. May evaluate upstream elements to prepare that output.
-        export let has_next = func -> bool => more(Pull.Next);
+        export let has_next = func -> bool => asker.more();
 
         /// @brief Returns the next output and advances. Traps with `no such element` at exhaustion.
         export let next = func -> T {
-            if (!more(Pull.Next)) {
+            if (!asker.more()) {
                 trap_with_message("no such element");
             }
-            return pull(Pull.Next);
+            return stage.pull();
         };
 
         /// @brief Names the iterator.
         export override let to_string = func -> string => "SequenceIterator";
     );
 
-    /// @brief A sequence of the elements that `refill` appends to `waiting`, at
-    /// most one at a time unless a callback asks this sequence for elements.
-    /// next takes its element out, so none is held longer. `refill` returns
-    /// whether it appended one.
-    let queued = func<U>(waiting: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
-        return new Sequence<U>(new func(request: Pull) -> bool {
-            // A refill without an element of its own may have run a callback
-            // that asked this sequence, which queued one.
-            return waiting.length > 0 || refill(Pull.Next) || waiting.length > 0;
-        }, new func(request: Pull) -> U {
-            if (waiting.length == 0 && !refill(Pull.Next) && waiting.length == 0) {
+    /// @brief The elements of the two functions a program gave.
+    let Called = class<T> implements Stage<T>, Asker (
+        last has_next: func() -> bool;
+        last next: func() -> T;
+
+        export let init = func(m: func() -> bool, p: func() -> T) {
+            has_next = m;
+            next = p;
+        };
+
+        export let more = func -> bool => has_next();
+
+        export let pull = func -> T => next();
+
+        export let drive = func(visitor: Visitor<T>) {
+            while (more()) {
+                return unless (visitor.visit(pull()));
+            }
+        };
+
+        export let may_ask_twice = func -> bool => false;
+    );
+
+    /// @brief The remaining elements of an iterator.
+    let Iterated = class<T> implements Stage<T>, Asker (
+        last items: Iterator<T>;
+
+        export let init = func(source: Iterator<T>) {
+            items = source;
+        };
+
+        export let more = func -> bool => items.has_next();
+
+        export let pull = func -> T => items.next();
+
+        export let drive = func(visitor: Visitor<T>) {
+            while (more()) {
+                return unless (visitor.visit(pull()));
+            }
+        };
+
+        export let may_ask_twice = func -> bool => false;
+    );
+
+    /// @brief The results of a function called again and again.
+    let Generated = class<T> implements Stage<T>, Asker (
+        last make: func() -> T;
+
+        export let init = func(f: func() -> T) {
+            make = f;
+        };
+
+        export let more = func -> bool => true;
+
+        export let pull = func -> T => make();
+
+        export let drive = func(visitor: Visitor<T>) {
+            while (visitor.visit(make())) {}
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief A seed, then what a function makes of the element before.
+    let Iterating = class<T> implements Stage<T>, Asker (
+        last step: func(T) -> T;
+        let state: T;
+        let started: bool = false;
+
+        export let init = func(seed: T, f: func(T) -> T) {
+            state = seed;
+            step = f;
+        };
+
+        export let more = func -> bool => true;
+
+        export let pull = func -> T {
+            if (started) {
+                state = step(state);
+            } else {
+                started = true;
+            }
+            return state;
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            while (visitor.visit(pull())) {}
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief The integers from a start to an end.
+    let Ranged = class implements Stage<int>, Asker (
+        let position: int;
+        last end: int;
+
+        export let init = func(from: int, to: int) {
+            position = from;
+            end = to;
+        };
+
+        export let more = func -> bool => position < end;
+
+        export let pull = func -> int {
+            if (position < end) {
+            } else {
                 trap_with_message("no such element");
             }
-            last value = waiting[0];
-            waiting.remove_at(0);
+            last value = position;
+            position = value + 1;
             return value;
-        }, Pull.Next);
-    };
+        };
 
-    /// @brief A sequence whose elements come from `buffer`, which `refill` appends
-    /// to when it is used up. `refill` returns false at the end and true only
-    /// after appending at least one element.
-    let buffered = func<U>(buffer: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
-        last position = cell.of<int>(0);
-        let more = new func(request: Pull) -> bool {
-            if (position.value < buffer.length) {
+        export let drive = func(visitor: Visitor<int>) {
+            while (position < end) {
+                last value = position;
+                position = value + 1;
+                return unless (visitor.visit(value));
+            }
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief No elements.
+    let Nothing = class<T> implements Stage<T>, Asker (
+        export let more = func -> bool => false;
+
+        export let pull = func -> T {
+            trap_with_message("no such element");
+        };
+
+        export let drive = func(visitor: Visitor<T>) {};
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief The elements of a list, which must not change structurally meanwhile.
+    let Listed = class<T> implements Stage<T>, Asker (
+        last items: List<T>;
+        last version: uint64;
+        let position: int = 0;
+
+        export let init = func(source: List<T>) {
+            items = source;
+            version = source.version;
+        };
+
+        export let more = func -> bool {
+            if (items.version != version) {
+                trap_with_message("collection modified during iteration");
+            }
+            return position < items.length;
+        };
+
+        export let pull = func -> T {
+            if (items.version != version) {
+                trap_with_message("collection modified during iteration");
+            }
+            if (position < items.length) {
+            } else {
+                trap_with_message("no such element");
+            }
+            last value = items[position];
+            position += 1;
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            while (true) {
+                if (items.version != version) {
+                    trap_with_message("collection modified during iteration");
+                }
+                return unless (position < items.length);
+                last value = items[position];
+                position += 1;
+                return unless (visitor.visit(value));
+            }
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief Each element with a function applied.
+    let Mapped = class<T, U> implements Stage<U> (
+        last source: Stage<T>;
+        last f: func(T) -> U;
+
+        export let init = func(s: Stage<T>, g: func(T) -> U) {
+            source = s;
+            f = g;
+        };
+
+        export let pull = func -> U => f(source.pull());
+
+        export let drive = func(visitor: Visitor<U>) => source.drive(new MapVisitor<T, U>(f, visitor));
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Applies the function on the way.
+    let MapVisitor = class<T, U> implements Visitor<T> (
+        last f: func(T) -> U;
+        last down: Visitor<U>;
+
+        export let init = func(g: func(T) -> U, d: Visitor<U>) {
+            f = g;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            return down.visit(f(value));
+        };
+    );
+
+    /// @brief Each element, shown to a function as it passes.
+    let Peeked = class<T> implements Stage<T> (
+        last source: Stage<T>;
+        last action: func(T) -> void;
+
+        export let init = func(s: Stage<T>, a: func(T) -> void) {
+            source = s;
+            action = a;
+        };
+
+        export let pull = func -> T {
+            last value = source.pull();
+            action(value);
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) => source.drive(new PeekVisitor<T>(action, visitor));
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Shows the element to the function on the way.
+    let PeekVisitor = class<T> implements Visitor<T> (
+        last action: func(T) -> void;
+        last down: Visitor<T>;
+
+        export let init = func(a: func(T) -> void, d: Visitor<T>) {
+            action = a;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            action(value);
+            return down.visit(value);
+        };
+    );
+
+    /// @brief Each element with its position.
+    let Enumerated = class<T> implements Stage<(int, T)> (
+        last source: Stage<T>;
+        let position: int = 0;
+
+        export let init = func(s: Stage<T>) {
+            source = s;
+        };
+
+        export let pull = func -> (int, T) {
+            last value = source.pull();
+            last item: (int, T) = (position, value);
+            position += 1;
+            return item;
+        };
+
+        export let drive = func(visitor: Visitor<(int, T)>) => source.drive(new EnumerateVisitor<T>(position, visitor));
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Adds the position on the way.
+    let EnumerateVisitor = class<T> implements Visitor<T> (
+        let position: int;
+        last down: Visitor<(int, T)>;
+
+        export let init = func(from: int, d: Visitor<(int, T)>) {
+            position = from;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            last item: (int, T) = (position, value);
+            position += 1;
+            return down.visit(item);
+        };
+    );
+
+    /// @brief The elements that pass a test.
+    let Filtered = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last keep: func(T) -> bool;
+        /// The accepted elements that have not been given out, in order. There are several only when `keep`
+        /// asks this sequence for elements. pull takes its element out, so none is held longer.
+        last accepted: List<T> = new;
+
+        export let init = func(a: Asker, s: Stage<T>, k: func(T) -> bool) {
+            asker = a;
+            source = s;
+            keep = k;
+        };
+
+        export let more = func -> bool {
+            if (accepted.length > 0) {
+                return true;
+            }
+            while (asker.more()) {
+                last value = source.pull();
+                if (keep(value)) {
+                    accepted.append(value);
+                    return true;
+                }
+            }
+            // `keep` may have asked this sequence, which queued one.
+            return accepted.length > 0;
+        };
+
+        export let pull = func -> T {
+            if (accepted.length == 0 && !more()) {
+                trap_with_message("no such element");
+            }
+            last value = accepted[0];
+            accepted.remove_at(0);
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) => source.drive(new FilterVisitor<T>(keep, visitor));
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Drops the refused elements on the way.
+    let FilterVisitor = class<T> implements Visitor<T> (
+        last keep: func(T) -> bool;
+        last down: Visitor<T>;
+
+        export let init = func(k: func(T) -> bool, d: Visitor<T>) {
+            keep = k;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            return if (keep(value)) down.visit(value) else true;
+        };
+    );
+
+    /// @brief The elements of the lists a function returns.
+    let FlatMapped = class<T, U> implements Stage<U>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last f: func(T) -> List<U>;
+        /// The elements found and not given out yet, from `position` on.
+        last buffer: List<U> = new;
+        let position: int = 0;
+
+        export let init = func(a: Asker, s: Stage<T>, g: func(T) -> List<U>) {
+            asker = a;
+            source = s;
+            f = g;
+        };
+
+        export let more = func -> bool {
+            if (position < buffer.length) {
                 return true;
             }
             while (buffer.length > 0) {
                 buffer.remove_at(buffer.length - 1);
             }
-            position.value = 0;
-            // As in `queued`: a callback may have put elements here.
-            return refill(Pull.Next) || position.value < buffer.length;
+            position = 0;
+            // A callback may have asked this sequence meanwhile and put elements here.
+            return refill() || position < buffer.length;
         };
-        return new Sequence<U>(more, new func(request: Pull) -> U {
+
+        export let pull = func -> U {
             // Tested in the same direction as in `more`: the image then holds
             // one circuit for both tests.
-            if (position.value < buffer.length) {
-            } else if (!more(Pull.Next)) {
+            if (position < buffer.length) {
+            } else if (!more()) {
                 trap_with_message("no such element");
             }
-            last value = buffer[position.value];
-            position.value = position.value + 1;
+            last value = buffer[position];
+            position += 1;
             return value;
-        }, Pull.Next);
+        };
+
+        export let drive = func(visitor: Visitor<U>) => source.drive(new FlatMapVisitor<T, U>(f, visitor));
+
+        let refill = func -> bool {
+            while (asker.more()) {
+                last items = f(source.pull());
+                last count = items.length;
+                if (count > 0) {
+                    let i = 0;
+                    while (i < count) {
+                        buffer.append(items[i]);
+                        i += 1;
+                    }
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Hands on the elements of each list.
+    let FlatMapVisitor = class<T, U> implements Visitor<T> (
+        last f: func(T) -> List<U>;
+        last down: Visitor<U>;
+        last own: List<U> = new;
+
+        export let init = func(g: func(T) -> List<U>, d: Visitor<U>) {
+            f = g;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            last items = f(value);
+            last count = items.length;
+            // A copy: what comes after may change the list.
+            while (own.length > 0) {
+                own.remove_at(own.length - 1);
+            }
+            let i = 0;
+            while (i < count) {
+                own.append(items[i]);
+                i += 1;
+            }
+            i = 0;
+            while (i < count) {
+                return unless (down.visit(own[i])) false;
+                i += 1;
+            }
+            return true;
+        };
+    );
+
+    /// @brief The first elements up to a count.
+    let Taken = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        let remaining: int;
+
+        export let init = func(a: Asker, s: Stage<T>, n: int) {
+            asker = a;
+            source = s;
+            remaining = n;
+        };
+
+        export let more = func -> bool => remaining > 0 && asker.more();
+
+        export let pull = func -> T {
+            if (remaining <= 0) {
+                trap_with_message("no such element");
+            }
+            remaining -= 1;
+            return source.pull();
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            return unless (remaining > 0);
+            last taking = new TakeVisitor<T>(remaining, visitor);
+            source.drive(taking);
+            remaining = taking.remaining;
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Counts on the way and stops after the last.
+    let TakeVisitor = class<T> implements Visitor<T> (
+        /// How many elements are still to come.
+        export let remaining: int;
+        last down: Visitor<T>;
+
+        export let init = func(n: int, d: Visitor<T>) {
+            remaining = n;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            remaining -= 1;
+            return down.visit(value) && remaining > 0;
+        };
+    );
+
+    /// @brief All but the first elements up to a count.
+    let Skipped = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last count: int;
+        let skipped: bool = false;
+
+        export let init = func(a: Asker, s: Stage<T>, n: int) {
+            asker = a;
+            source = s;
+            count = n;
+        };
+
+        export let more = func -> bool {
+            if (!skipped) {
+                skipped = true;
+                let i = 0;
+                while (i < count && asker.more()) {
+                    source.pull();
+                    i += 1;
+                }
+            }
+            return asker.more();
+        };
+
+        export let pull = func -> T {
+            if (!more()) {
+                trap_with_message("no such element");
+            }
+            return source.pull();
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            // This stage asks the one before it twice for an element.
+            if (!source.may_ask_twice()) {
+                while (more()) {
+                    return unless (visitor.visit(pull()));
+                }
+                return;
+            }
+            skipped = true;
+            source.drive(new SkipVisitor<T>(count, visitor));
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Leaves out the first elements.
+    let SkipVisitor = class<T> implements Visitor<T> (
+        let left: int;
+        last down: Visitor<T>;
+
+        export let init = func(n: int, d: Visitor<T>) {
+            left = n;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            if (left > 0) {
+                left -= 1;
+                return true;
+            }
+            return down.visit(value);
+        };
+    );
+
+    /// @brief The elements up to the first that fails a test.
+    let TakenWhile = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last test: func(T) -> bool;
+        let done: bool = false;
+        /// The elements found and not given out yet. There are several only when a callback asks this sequence
+        /// for elements. pull takes its element out, so none is held longer.
+        last waiting: List<T> = new;
+
+        export let init = func(a: Asker, s: Stage<T>, t: func(T) -> bool) {
+            asker = a;
+            source = s;
+            test = t;
+        };
+
+        export let more = func -> bool {
+            // A refill without an element of its own may have run a callback that
+            // asked this sequence, which queued one.
+            return waiting.length > 0 || refill() || waiting.length > 0;
+        };
+
+        export let pull = func -> T {
+            if (waiting.length == 0 && !refill() && waiting.length == 0) {
+                trap_with_message("no such element");
+            }
+            last value = waiting[0];
+            waiting.remove_at(0);
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            source.drive(new TakeWhileVisitor<T>(test, visitor));
+            done = true;
+        };
+
+        let refill = func -> bool {
+            if (done) {
+                return false;
+            }
+            if (asker.more()) {
+                last value = source.pull();
+                if (test(value)) {
+                    waiting.append(value);
+                    return true;
+                }
+            }
+            done = true;
+            return false;
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief Stops at the first refused element.
+    let TakeWhileVisitor = class<T> implements Visitor<T> (
+        last test: func(T) -> bool;
+        last down: Visitor<T>;
+
+        export let init = func(t: func(T) -> bool, d: Visitor<T>) {
+            test = t;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            return test(value) && down.visit(value);
+        };
+    );
+
+    /// @brief The elements from the first that fails a test on.
+    let SkippedWhile = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last test: func(T) -> bool;
+        let started: bool = false;
+        /// The elements found and not given out yet. There are several only when a callback asks this sequence
+        /// for elements. pull takes its element out, so none is held longer.
+        last waiting: List<T> = new;
+
+        export let init = func(a: Asker, s: Stage<T>, t: func(T) -> bool) {
+            asker = a;
+            source = s;
+            test = t;
+        };
+
+        export let more = func -> bool {
+            // A refill without an element of its own may have run a callback that
+            // asked this sequence, which queued one.
+            return waiting.length > 0 || refill() || waiting.length > 0;
+        };
+
+        export let pull = func -> T {
+            if (waiting.length == 0 && !refill() && waiting.length == 0) {
+                trap_with_message("no such element");
+            }
+            last value = waiting[0];
+            waiting.remove_at(0);
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) => source.drive(new SkipWhileVisitor<T>(test, visitor));
+
+        let refill = func -> bool {
+            // The skipping ends with the first refused element, not with the
+            // first question: a callback that asks this sequence meanwhile goes
+            // on skipping.
+            while (asker.more()) {
+                last value = source.pull();
+                if (started || !test(value)) {
+                    started = true;
+                    waiting.append(value);
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Leaves out the leading elements that pass.
+    let SkipWhileVisitor = class<T> implements Visitor<T> (
+        last test: func(T) -> bool;
+        last down: Visitor<T>;
+        let started: bool = false;
+
+        export let init = func(t: func(T) -> bool, d: Visitor<T>) {
+            test = t;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            if (started || !test(value)) {
+                started = true;
+                return down.visit(value);
+            }
+            return true;
+        };
+    );
+
+    /// @brief The first occurrence of each element.
+    let Distinct = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last seen: hash_set.Set<T>;
+        /// The elements found and not given out yet. There are several only when a callback asks this sequence
+        /// for elements. pull takes its element out, so none is held longer.
+        last waiting: List<T> = new;
+
+        export let init = func(a: Asker, s: Stage<T>) {
+            asker = a;
+            source = s;
+            seen = hash_set.create<T>();
+        };
+
+        export let more = func -> bool {
+            // A refill without an element of its own may have run a callback that
+            // asked this sequence, which queued one.
+            return waiting.length > 0 || refill() || waiting.length > 0;
+        };
+
+        export let pull = func -> T {
+            if (waiting.length == 0 && !refill() && waiting.length == 0) {
+                trap_with_message("no such element");
+            }
+            last value = waiting[0];
+            waiting.remove_at(0);
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) => source.drive(new DistinctVisitor<T>(seen, visitor));
+
+        let refill = func -> bool {
+            while (asker.more()) {
+                last value = source.pull();
+                if (seen.add(value)) {
+                    waiting.append(value);
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Drops the elements seen before.
+    let DistinctVisitor = class<T> implements Visitor<T> (
+        last seen: hash_set.Set<T>;
+        last down: Visitor<T>;
+
+        export let init = func(s: hash_set.Set<T>, d: Visitor<T>) {
+            seen = s;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            return if (seen.add(value)) down.visit(value) else true;
+        };
+    );
+
+    /// @brief Pairs of the elements of two stages.
+    let Zipped = class<T, U> implements Stage<(T, U)>, Asker (
+        last first_asker: Asker;
+        last first: Stage<T>;
+        last second_asker: Asker;
+        last second: Stage<U>;
+
+        export let init = func(ask_a: Asker, a: Stage<T>, ask_b: Asker, b: Stage<U>) {
+            first_asker = ask_a;
+            first = a;
+            second_asker = ask_b;
+            second = b;
+        };
+
+        export let more = func -> bool => first_asker.more() && second_asker.more();
+
+        export let pull = func -> (T, U) {
+            last value = first.pull();
+            last item: (T, U) = (value, second.pull());
+            return item;
+        };
+
+        export let drive = func(visitor: Visitor<(T, U)>) {
+            while (more()) {
+                return unless (visitor.visit(pull()));
+            }
+        };
+
+        export let may_ask_twice = func -> bool => first.may_ask_twice() && second.may_ask_twice();
+    );
+
+    /// @brief The elements of one stage, then those of another.
+    let Chained = class<T> implements Stage<T>, Asker (
+        last first_asker: Asker;
+        last first: Stage<T>;
+        last second_asker: Asker;
+        last second: Stage<T>;
+
+        export let init = func(ask_a: Asker, a: Stage<T>, ask_b: Asker, b: Stage<T>) {
+            first_asker = ask_a;
+            first = a;
+            second_asker = ask_b;
+            second = b;
+        };
+
+        export let more = func -> bool => first_asker.more() || second_asker.more();
+
+        export let pull = func -> T => if (first_asker.more()) first.pull() else second.pull();
+
+        export let drive = func(visitor: Visitor<T>) {
+            while (more()) {
+                return unless (visitor.visit(pull()));
+            }
+        };
+
+        export let may_ask_twice = func -> bool => first.may_ask_twice() && second.may_ask_twice();
+    );
+
+    /// @brief Lists of a number of successive elements.
+    let Chunked = class<T> implements Stage<List<T>>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last size: int;
+        /// The elements found and not given out yet, from `position` on.
+        last buffer: List<List<T>> = new;
+        let position: int = 0;
+
+        export let init = func(a: Asker, s: Stage<T>, n: int) {
+            asker = a;
+            source = s;
+            size = n;
+        };
+
+        export let more = func -> bool {
+            if (position < buffer.length) {
+                return true;
+            }
+            while (buffer.length > 0) {
+                buffer.remove_at(buffer.length - 1);
+            }
+            position = 0;
+            // A callback may have asked this sequence meanwhile and put elements here.
+            return refill() || position < buffer.length;
+        };
+
+        export let pull = func -> List<T> {
+            // Tested in the same direction as in `more`: the image then holds
+            // one circuit for both tests.
+            if (position < buffer.length) {
+            } else if (!more()) {
+                trap_with_message("no such element");
+            }
+            last value = buffer[position];
+            position += 1;
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<List<T>>) {
+            // This stage asks the one before it twice for the first element of a
+            // chunk, and once more after a short last chunk.
+            if (!source.may_ask_twice()) {
+                while (more()) {
+                    return unless (visitor.visit(pull()));
+                }
+                return;
+            }
+            last chunking = new ChunkVisitor<T>(size, visitor);
+            source.drive(chunking);
+            return unless (chunking.chunk.length > 0);
+            return unless (visitor.visit(chunking.chunk));
+            asker.more();
+        };
+
+        let refill = func -> bool {
+            return unless (asker.more()) false;
+            last chunk: List<T> = new;
+            while (chunk.length < size && asker.more()) {
+                chunk.append(source.pull());
+            }
+            buffer.append(chunk);
+            return true;
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Hands on each full list.
+    let ChunkVisitor = class<T> implements Visitor<T> (
+        last size: int;
+        last down: Visitor<List<T>>;
+        export let chunk: List<T> = new;
+
+        export let init = func(n: int, d: Visitor<List<T>>) {
+            size = n;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            chunk.append(value);
+            return unless (chunk.length >= size) true;
+            last full = chunk;
+            chunk = new;
+            return down.visit(full);
+        };
+    );
+
+    /// @brief Every run of a number of successive elements.
+    let Windowed = class<T> implements Stage<List<T>>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last size: int;
+        last window: List<T> = new;
+        /// The elements found and not given out yet, from `position` on.
+        last buffer: List<List<T>> = new;
+        let position: int = 0;
+
+        export let init = func(a: Asker, s: Stage<T>, n: int) {
+            asker = a;
+            source = s;
+            size = n;
+        };
+
+        export let more = func -> bool {
+            if (position < buffer.length) {
+                return true;
+            }
+            while (buffer.length > 0) {
+                buffer.remove_at(buffer.length - 1);
+            }
+            position = 0;
+            // A callback may have asked this sequence meanwhile and put elements here.
+            return refill() || position < buffer.length;
+        };
+
+        export let pull = func -> List<T> {
+            // Tested in the same direction as in `more`: the image then holds
+            // one circuit for both tests.
+            if (position < buffer.length) {
+            } else if (!more()) {
+                trap_with_message("no such element");
+            }
+            last value = buffer[position];
+            position += 1;
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<List<T>>) => source.drive(new WindowVisitor<T>(size, window, visitor));
+
+        let refill = func -> bool {
+            if (window.length == size) {
+                return unless (asker.more()) false;
+                window.remove_at(0);
+                last value = source.pull();
+                // A callback that asked this sequence for elements has
+                // filled the window in the meantime.
+                if (window.length == size) {
+                    window.remove_at(0);
+                }
+                window.append(value);
+            } else {
+                while (window.length < size) {
+                    return unless (asker.more()) false;
+                    last value = source.pull();
+                    if (window.length == size) {
+                        window.remove_at(0);
+                    }
+                    window.append(value);
+                }
+            }
+            buffer.append(copied<T>(window));
+            return true;
+        };
+
+        export let may_ask_twice = func -> bool => source.may_ask_twice();
+    );
+
+    /// @brief Hands on each full window.
+    let WindowVisitor = class<T> implements Visitor<T> (
+        last size: int;
+        last window: List<T>;
+        last down: Visitor<List<T>>;
+
+        export let init = func(n: int, w: List<T>, d: Visitor<List<T>>) {
+            size = n;
+            window = w;
+            down = d;
+        };
+
+        export let visit = func(value: T) -> bool {
+            if (window.length == size) {
+                window.remove_at(0);
+            }
+            window.append(value);
+            return unless (window.length == size) true;
+            return down.visit(copied<T>(window));
+        };
+    );
+
+    /// @brief A new list of the same elements.
+    let copied = func<U>(items: List<U>) -> List<U> {
+        last copy: List<U> = new;
+        let i = 0;
+        while (i < items.length) {
+            copy.append(items[i]);
+            i += 1;
+        }
+        return copy;
     };
+
+    /// @brief The elements in the order of a comparator, all loaded on first demand.
+    let Sorted = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        last c: func(T, T) -> ordering.Ordering;
+        let loaded: bool = false;
+        /// The elements found and not given out yet, from `position` on.
+        last buffer: List<T> = new;
+        let position: int = 0;
+
+        export let init = func(a: Asker, s: Stage<T>, d: func(T, T) -> ordering.Ordering) {
+            asker = a;
+            source = s;
+            c = d;
+        };
+
+        export let more = func -> bool {
+            if (position < buffer.length) {
+                return true;
+            }
+            while (buffer.length > 0) {
+                buffer.remove_at(buffer.length - 1);
+            }
+            position = 0;
+            // A callback may have asked this sequence meanwhile and put elements here.
+            return refill() || position < buffer.length;
+        };
+
+        export let pull = func -> T {
+            // Tested in the same direction as in `more`: the image then holds
+            // one circuit for both tests.
+            if (position < buffer.length) {
+            } else if (!more()) {
+                trap_with_message("no such element");
+            }
+            last value = buffer[position];
+            position += 1;
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            load();
+            let i = 0;
+            while (i < buffer.length) {
+                return unless (visitor.visit(buffer[i]));
+                i += 1;
+            }
+        };
+
+        let refill = func -> bool {
+            if (loaded) {
+                return false;
+            }
+            load();
+            return buffer.length > 0;
+        };
+
+        let load = func {
+            loaded = true;
+            source.drive(new Listing<T>(buffer));
+            sorting.sort<T>(buffer, c);
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief The elements in reverse order, all loaded on first demand.
+    let Reversed = class<T> implements Stage<T>, Asker (
+        last asker: Asker;
+        last source: Stage<T>;
+        let loaded: bool = false;
+        /// The elements found and not given out yet, from `position` on.
+        last buffer: List<T> = new;
+        let position: int = 0;
+
+        export let init = func(a: Asker, s: Stage<T>) {
+            asker = a;
+            source = s;
+        };
+
+        export let more = func -> bool {
+            if (position < buffer.length) {
+                return true;
+            }
+            while (buffer.length > 0) {
+                buffer.remove_at(buffer.length - 1);
+            }
+            position = 0;
+            // A callback may have asked this sequence meanwhile and put elements here.
+            return refill() || position < buffer.length;
+        };
+
+        export let pull = func -> T {
+            // Tested in the same direction as in `more`: the image then holds
+            // one circuit for both tests.
+            if (position < buffer.length) {
+            } else if (!more()) {
+                trap_with_message("no such element");
+            }
+            last value = buffer[position];
+            position += 1;
+            return value;
+        };
+
+        export let drive = func(visitor: Visitor<T>) {
+            load();
+            let i = 0;
+            while (i < buffer.length) {
+                return unless (visitor.visit(buffer[i]));
+                i += 1;
+            }
+        };
+
+        let refill = func -> bool {
+            if (loaded) {
+                return false;
+            }
+            load();
+            return buffer.length > 0;
+        };
+
+        let load = func {
+            loaded = true;
+            source.drive(new Listing<T>(buffer));
+            let i = 0;
+            let j = buffer.length - 1;
+            while (i < j) {
+                last value = buffer[i];
+                buffer[i] = buffer[j];
+                buffer[j] = value;
+                i += 1;
+                j -= 1;
+            }
+        };
+
+        export let may_ask_twice = func -> bool => true;
+    );
+
+    /// @brief Appends the elements to a list.
+    let Listing = class<T> implements Visitor<T> (
+        last items: List<T>;
+
+        export let init = func(to: List<T>) {
+            items = to;
+        };
+
+        export let visit = func(value: T) -> bool {
+            items.append(value);
+            return true;
+        };
+    );
+
+    /// @brief Adds the elements to a set.
+    let Adding = class<T> implements Visitor<T> (
+        last items: hash_set.Set<T>;
+
+        export let init = func(to: hash_set.Set<T>) {
+            items = to;
+        };
+
+        export let visit = func(value: T) -> bool {
+            items.add(value);
+            return true;
+        };
+    );
+
+    /// @brief Counts the elements.
+    let Counting = class<T> implements Visitor<T> (
+        export let total: int = 0;
+
+        export let visit = func(value: T) -> bool {
+            total += 1;
+            return true;
+        };
+    );
 
     /// @brief The list's elements in order. It fails fast with "collection modified
     /// during iteration" when the list changes structurally, as the built-in
     /// for-each does.
     export let from_list = func<T>(items: List<T>) -> Sequence<T> {
-        last position = cell.of<int>(0);
-        last version = items.version;
-        let more = new func(request: Pull) -> bool {
-            if (items.version != version) {
-                trap_with_message("collection modified during iteration");
-            }
-            // A branch, as in next below: the image then holds one circuit for
-            // both tests.
-            if (position.value < items.length) {
-                return true;
-            }
-            return false;
-        };
-        return new Sequence<T>(more, new func(request: Pull) -> T {
-            // The test of `more`, without a call for each element.
-            if (items.version != version) {
-                trap_with_message("collection modified during iteration");
-            }
-            if (position.value < items.length) {
-            } else {
-                trap_with_message("no such element");
-            }
-            last value = items[position.value];
-            position.value = position.value + 1;
-            return value;
-        }, Pull.Next);
+        last source = new Listed<T>(items);
+        return new Sequence<T>(source, source);
     };
 
     /// @brief The remaining elements of an iterator, which keeps its own
     /// modification checks.
     export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T> {
-        return new Sequence<T>(new func(request: Pull) -> bool {
-            return items.has_next();
-        }, new func(request: Pull) -> T {
-            return items.next();
-        }, Pull.Next);
+        last source = new Iterated<T>(items);
+        return new Sequence<T>(source, source);
     };
 
     /// @brief Creates a sequence with no elements.
     export let empty = func<T> -> Sequence<T> {
-        return new Sequence<T>(func(request: Pull) -> bool {
-            return false;
-        }, func(request: Pull) -> T {
-            trap_with_message("no such element");
-        }, Pull.Next);
+        last source = new Nothing<T>();
+        return new Sequence<T>(source, source);
     };
 
     /// @brief An infinite sequence of make(), make(), ...
     export let generate = func<T>(make: func() -> T) -> Sequence<T> {
-        return new Sequence<T>(func() -> bool {
-            return true;
-        }, make);
+        last source = new Generated<T>(make);
+        return new Sequence<T>(source, source);
     };
 
     /// @brief Returns an infinite sequence starting with `seed` and repeatedly applying `step`. The step
     /// runs only when the next element is pulled.
     export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T> {
-        last state = cell.of<T>(seed);
-        last started = cell.of<bool>(false);
-        return new Sequence<T>(func(request: Pull) -> bool {
-            return true;
-        }, new func(request: Pull) -> T {
-            if (started.value) {
-                state.value = step(state.value);
-            } else {
-                started.value = true;
-            }
-            return state.value;
-        }, Pull.Next);
+        last source = new Iterating<T>(seed, step);
+        return new Sequence<T>(source, source);
     };
 
     /// @brief Returns the integers in ascending order from `start` inclusive to `end` exclusive.
     /// The sequence is empty when `end` is at or below `start`.
     .[Pure, ThreadSafe]
     export let range = func(start: int, end: int) -> Sequence<int> {
-        last position = cell.of<int>(start);
-        let more = new func(request: Pull) -> bool => position.value < end;
-        return new Sequence<int>(more, new func(request: Pull) -> int {
-            if (!more(Pull.Next)) {
-                trap_with_message("no such element");
-            }
-            last value = position.value;
-            position.value = value + 1;
-            return value;
-        }, Pull.Next);
+        last source = new Ranged(start, end);
+        return new Sequence<int>(source, source);
     };
 
     /// @brief The strings with `separator` between consecutive ones.

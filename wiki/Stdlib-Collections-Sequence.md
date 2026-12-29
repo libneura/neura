@@ -17,101 +17,101 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Sequence** · [`export const Sequence = class<T> implements Iterable<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L27)
+- **Sequence** · [`export const Sequence = class<T> implements Iterable<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L45)
   A lazy traversal that can be handed to a downstream operation only once. Tagged `.NoDiscard`, `.NotThreadSafe`.
-- **Sequence.Sequence** · [`export const init = func(more: func() -> bool, pull: func() -> T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L38)
+- **Sequence.Sequence** · [`export const init = func(more: func() -> bool, pull: func() -> T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L54)
   Constructs a lazy sequence from an availability check and an element pull.
-- **Sequence.Sequence** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L48)
+- **Sequence.Sequence** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L65)
   Uses the sequence up and returns an iterator over its elements, so that for-each can visit a sequence once.
-- **Sequence.Sequence** · [`export const map = func<U>(f: func(T) -> U) -> Sequence<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L54)
+- **Sequence.Sequence** · [`export const map = func<U>(f: func(T) -> U) -> Sequence<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L71)
   Returns a lazy sequence applying `f` once to each element as it is pulled.
-- **Sequence.Sequence** · [`export const filter = func(keep: func(T) -> bool) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L63)
+- **Sequence.Sequence** · [`export const filter = func(keep: func(T) -> bool) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L77)
   The elements that pass `keep`.
-- **Sequence.Sequence** · [`export const flat_map = func<U>(f: func(T) -> List<U>) -> Sequence<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L96)
+- **Sequence.Sequence** · [`export const flat_map = func<U>(f: func(T) -> List<U>) -> Sequence<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L84)
   The elements of each list `f` returns, in order.
-- **Sequence.Sequence** · [`export const take = func(n: int) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L120)
+- **Sequence.Sequence** · [`export const take = func(n: int) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L92)
   Returns a sequence of at most the first `n` elements and stops pulling after the last. Traps with "invalid argument: negative count" for a negative `n`.
-- **Sequence.Sequence** · [`export const skip = func(n: int) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L141)
+- **Sequence.Sequence** · [`export const skip = func(n: int) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L103)
   All but the first `n` elements. Traps with "invalid argument: negative count" for a negative `n`.
-- **Sequence.Sequence** · [`export const take_while = func(test: func(T) -> bool) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L169)
+- **Sequence.Sequence** · [`export const take_while = func(test: func(T) -> bool) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L113)
   Returns a sequence of leading elements accepted by `test` up to the first rejection.
-- **Sequence.Sequence** · [`export const skip_while = func(test: func(T) -> bool) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L192)
+- **Sequence.Sequence** · [`export const skip_while = func(test: func(T) -> bool) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L120)
   The elements from the first that fails `test` on.
-- **Sequence.Sequence** · [`export const enumerate = func -> Sequence<(int, T)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L215)
+- **Sequence.Sequence** · [`export const enumerate = func -> Sequence<(int, T)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L127)
   Each element with its position from 0.
-- **Sequence.Sequence** · [`export const zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L229)
+- **Sequence.Sequence** · [`export const zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L134)
   Returns pairs of corresponding elements until either sequence ends. Uses `other` up as well.
-- **Sequence.Sequence** · [`export const chain = func(other: Sequence<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L246)
+- **Sequence.Sequence** · [`export const chain = func(other: Sequence<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L142)
   This sequence's elements, then those of `other`. Uses `other` up as well.
-- **Sequence.Sequence** · [`export const peek = func(action: func(T) -> void) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L260)
+- **Sequence.Sequence** · [`export const peek = func(action: func(T) -> void) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L149)
   Calls `action` with each element as it passes.
-- **Sequence.Sequence** · [`export const chunked = func(n: int) -> Sequence<List<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L272)
+- **Sequence.Sequence** · [`export const chunked = func(n: int) -> Sequence<List<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L156)
   Returns successive new lists of `n` elements, with a shorter final list when needed. Traps with "invalid argument: chunk size" when `n` is below 1.
-- **Sequence.Sequence** · [`export const windowed = func(n: int) -> Sequence<List<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L294)
+- **Sequence.Sequence** · [`export const windowed = func(n: int) -> Sequence<List<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L168)
   Every run of `n` consecutive elements, each a new list, advancing by one. There are no windows when there are fewer than `n` elements. Traps with "invalid argument: window size" when `n` is below 1.
-- **Sequence.Sequence** · [`export const sorted = func(c: func(T, T) -> ordering.Ordering) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L337)
+- **Sequence.Sequence** · [`export const sorted = func(c: func(T, T) -> ordering.Ordering) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L179)
   Returns a sequence that buffers and stably sorts the entire input on first demand. The comparator defines a total order.
-- **Sequence.Sequence** · [`export const reversed = func -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L357)
+- **Sequence.Sequence** · [`export const reversed = func -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L186)
   Returns a sequence that buffers the entire input on first demand, then emits it in reverse order.
-- **Sequence.Sequence** · [`export const distinct = func -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L385)
+- **Sequence.Sequence** · [`export const distinct = func -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L193)
   Returns a sequence keeping only the first occurrence under the elements' equality and hash.
-- **Sequence.Sequence** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L404)
+- **Sequence.Sequence** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L200)
   Consumes the sequence into a new built-in list in traversal order.
-- **Sequence.Sequence** · [`export const to_array_list = func -> array_list.ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L414)
+- **Sequence.Sequence** · [`export const to_array_list = func -> array_list.ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L208)
   Consumes the sequence into a new ArrayList in traversal order.
-- **Sequence.Sequence** · [`export const partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L417)
+- **Sequence.Sequence** · [`export const partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L211)
   Consumes the sequence into two ArrayLists in input order. The first holds matches and the second holds nonmatches.
-- **Sequence.Sequence** · [`export const fold = func<A>(initial: A, f: func(A, T) -> A) -> A`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L434)
+- **Sequence.Sequence** · [`export const fold = func<A>(initial: A, f: func(A, T) -> A) -> A`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L228)
   Consumes the sequence by applying `f` to the accumulator and each successive element. Returns `initial` when empty.
-- **Sequence.Sequence** · [`export const count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L444)
+- **Sequence.Sequence** · [`export const count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L238)
   Consumes the sequence and returns the number of elements. Count overflow traps with reason 1.
-- **Sequence.Sequence** · [`export const for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L455)
+- **Sequence.Sequence** · [`export const for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L246)
   Consumes the sequence and calls `action` on each element in order.
-- **Sequence.Sequence** · [`export const any = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L463)
+- **Sequence.Sequence** · [`export const any = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L254)
   Returns true at the first element accepted by `test`, or false at exhaustion.
-- **Sequence.Sequence** · [`export const all = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L474)
+- **Sequence.Sequence** · [`export const all = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L265)
   Returns false at the first element rejected by `test`, or true at exhaustion.
-- **Sequence.Sequence** · [`export const none = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L483)
+- **Sequence.Sequence** · [`export const none = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L274)
   Returns false at the first element accepted by `test`, or true at exhaustion.
-- **Sequence.Sequence** · [`export const reduce = func(f: func(T, T) -> T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L495)
+- **Sequence.Sequence** · [`export const reduce = func(f: func(T, T) -> T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L286)
   Combines elements from left to right, starting with the first. Returns `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const first = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L507)
+- **Sequence.Sequence** · [`export const first = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L298)
   Returns the first element as `Some`, or `None` when empty. Pulls at most one element. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const last = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L515)
+- **Sequence.Sequence** · [`export const last = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L306)
   Consumes all elements and returns the last as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const find = func(test: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L527)
+- **Sequence.Sequence** · [`export const find = func(test: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L318)
   Returns the first element accepted by `test` as `Some`, or `None` at exhaustion. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const min = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L540)
+- **Sequence.Sequence** · [`export const min = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L331)
   Returns the first of the least elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const max = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L545)
+- **Sequence.Sequence** · [`export const max = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L336)
   Returns the first of the greatest elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const to_set = func -> hash_set.Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L550)
+- **Sequence.Sequence** · [`export const to_set = func -> hash_set.Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L341)
   A Set of the elements in first-occurrence order, by equals and hash_code.
-- **Sequence.Sequence** · [`export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L562)
+- **Sequence.Sequence** · [`export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L351)
   A Map from key(element) to value(element), by the keys' equals and hash_code. Traps with "invalid argument: duplicate key" when two elements give equal keys.
-- **Sequence.Sequence** · [`export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L578)
+- **Sequence.Sequence** · [`export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L367)
   The elements grouped by key(element), groups in first-seen key order and each group in sequence order.
-- **Sequence.Sequence** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L590)
+- **Sequence.Sequence** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L379)
   Returns `Sequence` without claiming or evaluating the pipeline.
-- **Sequence** · [`export let from_list = func<T>(items: List<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L704)
+- **Sequence** · [`export let from_list = func<T>(items: List<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1621)
   The list's elements in order. It fails fast with "collection modified during iteration" when the list changes structurally, as the built-in for-each does.
-- **Sequence** · [`export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L735)
+- **Sequence** · [`export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1628)
   The remaining elements of an iterator, which keeps its own modification checks.
-- **Sequence** · [`export let empty = func<T> -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L744)
+- **Sequence** · [`export let empty = func<T> -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1634)
   Creates a sequence with no elements.
-- **Sequence** · [`export let generate = func<T>(make: func() -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L753)
+- **Sequence** · [`export let generate = func<T>(make: func() -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1640)
   An infinite sequence of make(), make(), ...
-- **Sequence** · [`export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L761)
+- **Sequence** · [`export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1647)
   Returns an infinite sequence starting with `seed` and repeatedly applying `step`. The step runs only when the next element is pulled.
-- **Sequence** · [`export let range = func(start: int, end: int) -> Sequence<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L779)
+- **Sequence** · [`export let range = func(start: int, end: int) -> Sequence<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1655)
   Returns the integers in ascending order from `start` inclusive to `end` exclusive. The sequence is empty when `end` is at or below `start`. Tagged `.Pure`, `.ThreadSafe`.
-- **Sequence** · [`export let join = func(s: Sequence<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L793)
+- **Sequence** · [`export let join = func(s: Sequence<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1661)
   The strings with `separator` between consecutive ones.
-- **Sequence** · [`export let sum_int32 = func(s: Sequence<int>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L809)
+- **Sequence** · [`export let sum_int32 = func(s: Sequence<int>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1677)
   Consumes the sequence by adding from zero in order. Overflow traps with reason 1.
-- **Sequence** · [`export let sum_int64 = func(s: Sequence<int64>) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L819)
+- **Sequence** · [`export let sum_int64 = func(s: Sequence<int64>) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1687)
   Consumes the sequence by adding from zero in order. Overflow traps with reason 1.
-- **Sequence** · [`export let sum_float64 = func(s: Sequence<float64>) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L829)
+- **Sequence** · [`export let sum_float64 = func(s: Sequence<float64>) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1697)
   Consumes the sequence by adding left to right starting from the first element. Returns 0.0 when empty.
 <!-- END SOURCE API -->
 
@@ -252,13 +252,14 @@ All of this needs G3.
 
 A class for lazy pipelines, the counterpart of Java's streams. Needs G1; the members that return `Optional` also need G2.
 
-A sequence is two native function values, and each operation is a closure over the previous two.
+A sequence holds its last stage, and each stage holds the one before it.
 
-- **Layout.** `has_next: () → bool`, `next: () → T`, and a `bool` `consumed`.
-- **Why closures fit.** An adapter's state is exactly what a closure captures. `map` captures the upstream pair and the mapping function and needs no state of its own. Operations that do keep state (`take`'s remaining count, `filter`'s buffered element, `enumerate`'s index) hold it in a captured `Cell`, because captured locals are copies ([section 5.6](Stdlib-Design#56-callbacks)).
-- **Single use.** Every operation marks the sequence consumed; a second operation on the same sequence traps with `invalid state: sequence already used`.
+- **Layout.** The last stage, nil once the sequence is used, and the object that answers whether another element remains. A stage that gives one element for each it takes (`map`, `peek`, `enumerate`) keeps the answering object of the stage before it. A stage is an object with the state its operation needs (`take`'s remaining count, `filter`'s accepted elements, a list source's position) and two ways to give its elements: `pull`, which gives one after `more` has said that it remains, and `drive`, which hands every element to a visitor until the end or until the visitor wants no more. Both have the same effects in the same order.
+- **Who drives.** A terminal operation that takes no function and reads all elements (`to_list`, `to_array_list`, `count`, `to_set`) drives, and so do `sorted` and `reversed` when they load their input. One that takes a function asks for each element and calls the function itself. It could drive only by storing the function in a visitor, and then a caller would have to write `new func` for a function that captures ([E0453](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0453.md)).
+- **Questions that are asked twice.** `skip` and `chunked` ask the stage before them again whether an element remains. They drive only over sources where a program cannot see that question: a list, `range`, `iterate`, `generate`, and `empty`. Over an iterator or the functions given to `new Sequence` they ask, as `zip` and `chain` always do.
+- **Single use.** Every operation uses the sequence up; a second operation on the same sequence traps with `invalid state: sequence already used`.
 - **Evaluation.** Pull-based and sequential. Nothing runs until a terminal operation, and each element passes through the whole pipeline before the next is requested.
-- **Sources.** Module functions `from_list<T>(items: List<T>)`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
+- **Sources.** Module functions `from_list<T>(items: List<T>)`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member holds one of its iterator objects, so the pipeline is fail-fast.
 
 | Intermediate | Behavior |
 | --- | --- |

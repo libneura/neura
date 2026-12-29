@@ -868,6 +868,11 @@ private:
     // Shared with the programs, which hold it as long as a graph waits.
     std::shared_ptr<tier3::WaitingGraphs> waiting_graphs_;
     std::shared_ptr<jit::CodeRoom> code_room_ = std::make_shared<jit::CodeRoom>(options_.native_code_bytes);
+    // The stub that enters native code, for the programs whose entries are
+    // all made later, with its offset. Under mutex_; null before the first.
+    std::shared_ptr<jit::Program> native_stub_;
+    std::uint32_t native_stub_offset_ = 0;
+    std::pair<std::shared_ptr<jit::Program>, std::uint32_t> native_stub(std::string& failure);
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

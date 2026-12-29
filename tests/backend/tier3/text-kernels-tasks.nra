@@ -1,0 +1,23 @@
+// The functions of text-kernels.nra in tasks: native code counts steps and
+// polls in one word there. The arguments are its last two.
+import Std.Io.Console as console;
+import Std.Program as program;
+import TextKernelWork as work;
+
+export let TextKernelsTasks = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = work.number(args[0]);
+        let length = work.number(args[1]);
+        let text = work.letters(length);
+        let bytes = work.bytes_of(length);
+        let sum = 0;
+        scope {
+            let one = spawn work.searched(text, rounds);
+            let two = spawn work.cases(text, rounds);
+            let three = spawn work.replaced(text, rounds);
+            sum = work.encoded(bytes, rounds) + work.formatted(rounds, 2) + one.join() + two.join() + three.join();
+        }
+        console.print_line(sum.to_string());
+        return program.ExitCode.Ok;
+    };
+);

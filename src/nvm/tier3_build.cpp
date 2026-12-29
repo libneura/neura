@@ -2059,6 +2059,9 @@ private:
                     fast_spec = pack(FastOpKind::ConstructText, exit.immediate, extra);
                 }
             }
+            if (exit.operation == nvr::StateOp::Kernel && exit.result_slot != none) {
+                fast_spec = detail::text_kernel_spec(image_, exit).value_or(0);
+            }
             if (fast_spec == 0) return false;
         }
         std::uint32_t entry = none;

@@ -1074,6 +1074,11 @@
             if (h) ++context->fast_allocations; // finish counts the other handle.
             return finish(h, cells);
         }
+        case tier3::FastOpKind::KernelText: {
+            const auto h = self.tier3_text_kernel(*context, static_cast<std::uint32_t>(extra & 0xFFU),
+                                                  static_cast<std::uint32_t>(extra >> 8), result_type, {arguments, count}, room);
+            return h.first == 0 ? 0 : finish(h.first, h.second);
+        }
         case tier3::FastOpKind::ConstructText: {
             if (count != 1) return 0;
             const auto ref = self.heap_.find(arguments[0]);
@@ -1117,6 +1122,102 @@
         }
         }
         return 0;
+    }
+
+    // FastOpKind::KernelText: the whole of run_kernel for a kernel that
+    // reads its arguments and writes one text, its entry in at most
+    // `cells_left` cells; the handle and the cells, or 0 and nothing changed.
+    std::pair<std::uint64_t, std::uint64_t> tier3_text_kernel(tier3::Context& context, std::uint32_t index,
+                                                              std::uint32_t bytes_type, std::uint32_t result_type,
+                                                              std::span<const std::uint64_t> args,
+                                                              std::uint64_t cells_left) noexcept {
+        constexpr std::pair<std::uint64_t, std::uint64_t> declined{0, 0};
+        constexpr std::size_t short_text = 2048;
+        // The first call goes to the helper, which makes the plan.
+        if (index >= kernel_plans_.size() || !kernel_plans_[index].binding) return declined;
+        // What charge_kernel_steps does besides adding the steps.
+        if (!frames_.budgets.empty() || limits_.profile || scoped_step_budgets_ || scoped_app_escrow_) return declined;
+#ifndef NEURA_WASM_RUNTIME
+        if (overlapping_escrows_) return declined;
+#endif
+        const auto& plan = kernel_plans_[index];
+        if (!plan.direct || kernel_scratch_.general_only || args.size() != plan.argument_count) return declined;
+        const auto& info = *plan.binding->info;
+        struct alignas(8) Cell {
+            unsigned char bytes[sizeof(neura_bytes)];
+        };
+        Cell cells[detail::max_kernel_params];
+        void* pointers[detail::max_kernel_params];
+        std::uint64_t values[detail::max_kernel_params];
+        std::uint64_t views = 0;
+        for (std::size_t a = 0; a < args.size(); ++a) {
+            const auto [p, width, kind, written] = plan.arguments[a];
+            auto* cell = cells[p].bytes;
+            pointers[p] = cell;
+            if (width == 0) {
+                values[p] = detail::formula_scalar(kind, args[a]);
+                detail::store_scalar(kind, args[a], cell);
+                continue;
+            }
+            const auto ref = heap_.find(args[a]);
+            if (!ref) return declined;
+            if (kind == kernels::Kind::Text ? heap_.kind(ref) != EntryKind::Text : heap_.type(ref) != bytes_type) return declined;
+            const auto view = heap_.elements(ref);
+            if (view.width != ElementWidth::W1) return declined;
+            ::new (static_cast<void*>(cell)) neura_bytes{static_cast<const std::uint8_t*>(view.data), view.length};
+            values[p] = view.length;
+            ++views;
+        }
+        values[plan.value_param] = 0;
+        // Where the longest result does not fit, the helper decides before the
+        // kernel has run. A longer text goes through the buffer that the
+        // helper keeps for this parameter, once a call there made it large
+        // enough.
+        std::uint8_t local[short_text];
+        std::uint8_t* buffer = local;
+        const auto capacity = plan.capacity(values);
+        if (Heap::text_cells(capacity) > cells_left) return declined;
+        if (capacity > short_text) {
+            if (plan.value_param >= kernel_scratch_.buffers.size()) return declined;
+            auto& kept = kernel_scratch_.buffers[plan.value_param];
+            if (kept.size() < capacity) return declined;
+            buffer = reinterpret_cast<std::uint8_t*>(kept.data());
+        }
+        const auto cost = info.cost.compute(values);
+        if (tier3_tasks_) {
+            if (cost >= tier3::packed::kernel_steps || !tier3::packed::fits(context.C + cost, context.room)) return declined;
+        } else if (context.C > context.room || cost > context.room - context.C) {
+            return declined;
+        }
+        neura_out_text out{buffer, 0, capacity};
+        void* place = &out;
+        pointers[plan.value_param] = &place;
+        alignas(8) unsigned char returned[8]{};
+        info.thunk(pointers, returned);
+        neura_status status = NEURA_OK;
+        std::memcpy(&status, returned, sizeof status);
+        if (status != NEURA_OK || out.len > capacity) return declined;
+        const auto length = static_cast<std::size_t>(out.len);
+        const auto made = Heap::text_cells(length);
+        const std::string_view text(reinterpret_cast<const char*>(buffer), length);
+        if (length > max_text_bytes || !nvr::valid_utf8(text)) return declined;
+        unsigned char* to = nullptr;
+        auto handle = heap_.try_fast_create_text(EntryKind::Text, result_type, length, to);
+        if (handle != 0) {
+            std::memcpy(to, buffer, length);
+        } else {
+            try {
+                handle = heap_.create_text(EntryKind::Text, result_type, text);
+            } catch (const std::bad_alloc&) {
+                return declined;
+            }
+        }
+        steps_ += cost;
+        context.room -= cost;
+        tier_steps_.kernel += cost;
+        kernel_scratch_.views_in_place += views;
+        ++kernel_scratch_.direct_calls;
+        return {handle, made};
     }
 
     // Context::HeapFunctions::region_op: what state() does for the operation,

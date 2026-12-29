@@ -28,12 +28,12 @@ def read_dump(path, pid):
     return lines
 
 
-def check(directory):
+def check(directory, *collector):
     compiler, runner = map(Path, sys.argv[1:])
     source = Path(__file__).resolve().parents[2] / "bench-wall/neura/binary-trees.nra"
     image = directory / "trees.nvr"
     subprocess.run([compiler, "build", source, "-o", image], check=True)
-    command = [runner.resolve(), "--stats", "--max-steps", "1000000000", image, "--", "12"]
+    command = [runner.resolve(), "--stats", *collector, "--max-steps", "1000000000", image, "--", "12"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_TIER")}
     ordinary = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, check=True)
     assert "tier3-counts" not in ordinary.stderr and not list(directory.glob("jit-*.dump"))
@@ -53,5 +53,6 @@ def check(directory):
         path.unlink()
 
 
-with tempfile.TemporaryDirectory() as temp:
-    check(Path(temp))
+for collector in ((), ("--gc=auto",)):
+    with tempfile.TemporaryDirectory() as temp:
+        check(Path(temp), *collector)

@@ -67,6 +67,15 @@ foreach(source IN LISTS benchmarks)
         endif()
         stat_value(steps "steps" "${stderr}")
         list(APPEND steps_list ${steps})
+        # The collector is no part of the cost: the automatic choice, which
+        # promotes the larger of these graphs, reports the same figures.
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E env NEURA_GC_WINDOW=256
+                "${NEURA}" run --stats --gc=auto "${TEST_DIR}/${name}.nvr" -- ${size}
+            RESULT_VARIABLE auto_status OUTPUT_VARIABLE auto_stdout ERROR_VARIABLE auto_stderr)
+        if(NOT auto_status STREQUAL status OR NOT auto_stdout STREQUAL stdout OR NOT auto_stderr STREQUAL stderr)
+            message(FATAL_ERROR "${name} ${size} --gc=auto: status ${auto_status}, stdout '${auto_stdout}'\n"
+                                "${auto_stderr}\nand without it\n${stderr}")
+        endif()
         if(size STREQUAL first)
             stat_value(peak "peak heap cells" "${stderr}")
             stat_value(neurons "neurons" "${stderr}")

@@ -28,11 +28,13 @@ def compare(image, args, options=(), trap=None):
         raise AssertionError((image, args, trap, expected))
     if not options and trap is None and expected[0]:
         raise AssertionError((image, args, expected))
-    for settings in ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"},
-                     {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}):
-        observed = run(image, args, 2, options, **settings)
+    # Native code that tracks its stores for the automatic collector is code of its own.
+    for collector, settings in (((), {}), ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"}),
+                                ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}),
+                                (("--gc=auto",), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"})):
+        observed = run(image, args, 2, (*options, *collector), **settings)
         if observed != expected:
-            raise AssertionError((image, args, options, settings, expected, observed))
+            raise AssertionError((image, args, options, collector, settings, expected, observed))
     return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
 
 

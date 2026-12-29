@@ -242,6 +242,10 @@ def main(compiler, runner, sdk):
             # Write the only reference to a young node after automatic
             # promotion and a fallback with detached reclamation.
             automatic("backend/concurrent-gc/auto-aged", 80000, True)
+            # Every entry a collection reaches survives it, in whatever order
+            # it marks.
+            pair("backend/programs/collector-mark-order", 100000)
+            automatic("backend/programs/collector-mark-order", 100000, True)
             automatic(sweep, 11556, True)
             automatic(sweep, 11555, True, trap=b"heap limit exceeded")
             unflagged()

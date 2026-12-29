@@ -388,6 +388,7 @@ server-http-wire
 server-jobs-storage
 server-private-scoped-lookup-profile
 server-private-scoped-lookup-sdk
+server-program-config
 server-request-dispatcher
 server-request-execution
 server-runner-diagnostics

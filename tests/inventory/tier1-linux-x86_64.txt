@@ -554,6 +554,7 @@ server-private-sqlite-lookup
 server-private-staged-retained-usage
 server-private-staged-service-canary
 server-private-staged-service-runner
+server-program-config
 server-request-dispatcher
 server-request-execution
 server-runner-diagnostics

@@ -525,10 +525,20 @@ public:
     bool native_ready(const tier2::Region& program, std::uint64_t arrivals);
     const tier3::Program* native_code(const tier2::Region& program, tier3::Variant variant) const;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant);
-    // A run-local native replacement with checked loops. Its owner keeps
-    // it alive for as long as any native activation or callee cell uses it.
-    std::unique_ptr<tier3::Program> rebuild_native(const tier2::Region& program, tier3::Variant variant,
-                                                  std::span<const tier3::LoopSite> checked_loops);
+    // The native code of `program` without the preflights of `failed`, which
+    // failed too often in the calling run (at least one). The cache builds and
+    // keeps it for every run, with the checks of all the sites that failed in
+    // the function so far: a build has a site the one before it had not, or
+    // follows a new build of the program itself, and past a limit of the former
+    // one leaves out the preflights of every loop, so their number is bounded.
+    // Null code: it could not be built.
+    // `ready` is false while another thread builds it.
+    struct CheckedCode {
+        const tier3::Program* code = nullptr;
+        bool ready = true;
+    };
+    CheckedCode checked_native(const tier2::Region& program, tier3::Variant variant,
+                               std::span<const tier3::LoopSite> failed);
     // The speculation record of dispatch table `table` of `program`
     // (tier3::DispatchRecord), or null: programs have them only while tier 3
     // is on.
@@ -719,6 +729,23 @@ private:
     };
     std::vector<NativeWaiting> native_waiting_;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
+    // Under mutex_: by function, the loops whose preflights failed too often
+    // in some run, in the order they did, and by program and variant the code
+    // built for the first `sites` of them. Older code stays: runs may be in it.
+    // It is built again when the program's own code, `beside`, was: callees that
+    // had no program yet can be inlined then.
+    // After `checked_build_limit` builds for further sites, the next one leaves
+    // out the preflights of every loop, and no site asks for another.
+    static constexpr unsigned checked_build_limit = 16;
+    struct CheckedBuild {
+        std::size_t sites = 0;
+        unsigned for_sites = 0;
+        const tier3::Program* beside = nullptr;
+        bool building = false;
+        std::vector<std::unique_ptr<tier3::Program>> versions;
+    };
+    std::map<std::uint32_t, std::vector<tier3::LoopSite>> checked_sites_;
+    std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
                                          std::unique_ptr<tier3::Program>* replacement);

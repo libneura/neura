@@ -224,7 +224,7 @@ public:
         for (auto* page : free_pages_) delete page;
 #endif
 #ifdef NEURA_HEAP_FLAT_TABLE
-        if (flat_) release_flat_table(flat_, flat_capacity_, blocks_.native.last < flat_high_ ? blocks_.native.last + 1 : flat_high_);
+        if (flat_) release_flat_table(flat_, blocks_.native.last < flat_high_ ? blocks_.native.last + 1 : flat_high_);
 #endif
     }
 
@@ -828,10 +828,10 @@ public:
         const auto storage = length == 0 || fits(fill, width) ? width : ElementWidth::W8;
         reserve_handle();
         auto* item = new_collection(kind, type, width, storage, length);
-        if (storage == ElementWidth::W1) {
-            if (length != 0) std::memset(item->data, static_cast<int>(fill & 0xffU), length);
+        const auto s = static_cast<std::size_t>(storage);
+        if (storage == ElementWidth::W1 || fill == 0) {
+            if (length != 0) std::memset(item->data, static_cast<int>(fill & 0xffU), length * s);
         } else {
-            const auto s = static_cast<std::size_t>(storage);
             for (std::size_t i = 0; i < length; ++i) store(fill, item->data + i * s, storage);
         }
         return store_new(&item->head);
@@ -885,8 +885,8 @@ public:
     // Fast non-throwing inline-pool allocation of a text or bytes entry when
     // the handle page and pool block are already available; returns 0 without
     // modifying the heap otherwise.
-    std::uint64_t try_fast_create_text(EntryKind kind, std::uint32_t type, std::size_t length,
-                                       unsigned char*& out_data) noexcept {
+    NEURA_HEAP_INLINE std::uint64_t try_fast_create_text(EntryKind kind, std::uint32_t type, std::size_t length,
+                                                         unsigned char*& out_data) noexcept {
         const auto bytes = sizeof(ArrayEntry) + length;
         if (bytes < length) return 0;
         const auto h = blocks_.native.last + 1;
@@ -968,6 +968,46 @@ public:
         return h;
     }
 
+    // As create_collection(), of at least one element, when the blocks come
+    // off the inline pool and every element fits the declared width.
+    // Otherwise 0 before any block is taken: the free lists and bump ranges
+    // stay the reference's.
+    std::uint64_t try_fast_create_collection(EntryKind kind, std::uint32_t type, ElementWidth width,
+                                             std::span<const std::uint64_t> elements) noexcept {
+        const auto page = (blocks_.native.last + 1) >> page_bits;
+        if (page >= pages_.size() || !pages_[page]) return 0;
+        std::uint64_t any = 0;
+        for (const auto bits : elements) any |= bits;
+        if (!fits(any, width)) return 0;
+        const auto w = static_cast<std::size_t>(width);
+        const auto bytes = elements.size() * w;
+        ArrayEntry* item = nullptr;
+        if (kind == EntryKind::List) {
+            // No other block has a list entry's class, so the elements' block
+            // leaves this answer as it is.
+            if (!blocks_.can_allocate_in(Blocks::list_class)) return 0;
+            auto* data = static_cast<unsigned char*>(blocks_.try_allocate_fast(bytes));
+            if (!data) return 0;
+            auto* list = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
+            list->array.head = {kind, 0, width, width, type, elements.size()};
+            list->array.data = data;
+            list->capacity = Blocks::usable(bytes) / w;
+            item = &list->array;
+        } else {
+            void* block = blocks_.try_allocate_fast(sizeof(ArrayEntry) + bytes);
+            if (!block) return 0;
+            item = new (block) ArrayEntry{};
+            item->head = {kind, inline_flag, width, width, type, elements.size()};
+            item->data = reinterpret_cast<unsigned char*>(item + 1);
+        }
+        if (width == ElementWidth::W8) {
+            std::memcpy(item->data, elements.data(), bytes);
+        } else {
+            for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * w, width);
+        }
+        return store_new(&item->head);
+    }
+
     // create_object and create_collection of an array when the handle's page
     // and a block for the entry are at hand, so that they cannot fail; 0, and
     // nothing changed, when not.
@@ -1000,16 +1040,45 @@ public:
     // Where native code adds to the counters: entries, then bytes.
     std::uint64_t* native_text_counters() noexcept { return &text_counters_.allocations; }
 
-    // Releases every handle above `keep_through` and restores the watermark
-    // to `keep_through`. Caller must ensure no aliases, identities, or
-    // in-flight background collections exist and handles 1..keep_through are
-    // immutable baseline entries.
-    void reset_above(std::uint64_t keep_through, TextCounters baseline) noexcept {
+    // The last page can contain both permanent entries and entries
+    // made by the run. Save its subtotal along with the handle, so that
+    // resetting the page need not read every temporary entry's header.
+    struct Watermark {
+        std::uint64_t last = 0;
+        std::uint64_t counts = 0;
+    };
+    Watermark watermark() const noexcept {
+        const auto last = blocks_.native.last;
+        const auto page = static_cast<std::size_t>(last >> page_bits);
+        return {last, page < pages_.size() && pages_[page] ? pages_[page]->counts : 0};
+    }
+
+#ifndef NEURA_WASM_RUNTIME
+    // An execution that reuses its initial heap without collecting can
+    // usually fit each size class in one bump range. Save those ranges
+    // at the watermark. A free list cannot be saved this way: a later
+    // allocation can overwrite the links in its blocks.
+    void save_pool_for_reuse() noexcept {
+        const auto& pool = blocks_.native;
+        if (!Blocks::native_pool || track_gc_writes_ || std::ranges::any_of(pool.free, [](void* p) { return p; })) return;
+        blocks_.saved_.reset(new (std::nothrow) NativeAllocator(pool));
+    }
+#endif
+
+    // Release every handle assigned since the watermark. The entries
+    // through it must be unchanged, with no aliases, identities or
+    // background collections in flight.
+    void reset_above(Watermark kept, TextCounters baseline) noexcept {
+        const auto keep_through = kept.last;
         const auto last = blocks_.native.last;
         const auto keep_page = static_cast<std::size_t>(keep_through >> page_bits);
         const auto last_page = static_cast<std::size_t>(last >> page_bits);
         bool gap = false;
-        if (last > keep_through) {
+        bool release = last > keep_through;
+#ifndef NEURA_WASM_RUNTIME
+        if (release && blocks_.saved_ && rewind_pool(kept, keep_page, last_page)) release = false;
+#endif
+        if (release) {
             Blocks::FreeChain freed{blocks_};
             for (std::size_t page = keep_page; page <= last_page && page < pages_.size(); ++page) {
                 auto* stored = pages_[page];
@@ -1019,20 +1088,32 @@ public:
                 }
                 const std::size_t begin = page == keep_page ? static_cast<std::size_t>((keep_through & page_mask) + 1) : 0;
                 const std::size_t end = page == last_page ? static_cast<std::size_t>((last & page_mask) + 1) : page_size;
+#ifndef NEURA_WASM_RUNTIME
+                stored->marks.fill(0);
+                stored->marked = 0;
+                // As in sweep_page_unread, only a list can own a second
+                // block on a regular page. Tracked pages also need their
+                // charge adjusted for each entry.
+                if (Blocks::pooled && !stored->irregular && !widened_array_ && !track_gc_writes_) {
+                    for (std::size_t index = begin; index < end; ++index) {
+                        auto* item = stored->entries[index];
+                        if (item && !freed.add_entry(item)) {
+                            dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+                        }
+                    }
+                    std::fill(stored->entries + begin, stored->entries + end, nullptr);
+                    stored->counts = page == keep_page ? kept.counts : 0;
+                    continue;
+                }
+#endif
                 for (std::size_t index = begin; index < end; ++index) {
                     if (auto* item = stored->entries[index]) {
-#ifndef NEURA_WASM_RUNTIME
                         if (track_gc_writes_) stored->forget(item);
-#endif
                         stored->leave(item);
                         dispose(std::exchange(stored->entries[index], nullptr),
                                 [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
                     }
                 }
-#ifndef NEURA_WASM_RUNTIME
-                stored->marks.fill(0);
-                stored->marked = 0;
-#endif
             }
             blocks_.native.last = keep_through;
         }
@@ -1986,7 +2067,7 @@ public:
     std::string check() const {
         const auto last = blocks_.native.last;
         const auto expected_flat_limit =
-            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity_) : 0;
+            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
         if (handle_table_.pages != pages_.data() || handle_table_.count != pages_.size() ||
             handle_table_.flat != flat_ || handle_table_.flat_limit != expected_flat_limit) {
             return "the handle table record";
@@ -2317,25 +2398,9 @@ public:
         Entry* const* flat;
         std::uint64_t flat_limit;
     };
-    // The mapping is initially zero, and every freed slot is cleared. Only
-    // extend_flat_table() moves it.
-    std::uint64_t mapped_handles() const noexcept { return flat_ ? flat_capacity_ : 0; }
-    // For the owner at a collection: a heap whose handles have passed the end
-    // of its flat table gets one of extended_flat_capacity handles. True when
-    // the table moved, so that whoever keeps its address reads it again. No
-    // other thread reads the table: what a helper marks or releases is handed
-    // to it as copies. Without that many free addresses the heap keeps the
-    // table it has, and the handles past it are looked up through the pages.
-    bool extend_flat_table() noexcept {
-#ifdef NEURA_HEAP_FLAT_TABLE
-        if (blocks_.native.last < flat_capacity_ || !flat_ || flat_capacity_ != flat_capacity || flat_kept_) [[likely]]
-            return false;
-        flat_kept_ = true;
-        return move_flat_table();
-#else
-        return false;
-#endif
-    }
+    // The mapping is initially zero, and every freed slot is cleared.
+    // It is never relocated or shrunk, even when the page list grows.
+    std::uint64_t mapped_handles() const noexcept { return flat_ ? flat_capacity : 0; }
     // Small interpreter-only heaps use the first page directly. A native
     // chain can benefit from a flat lookup even on a single hot object.
     void prepare_native_handles() noexcept { ensure_flat(); }
@@ -2603,6 +2668,11 @@ private:
         static constexpr bool unpooled(std::size_t bytes) { return !pooled || bytes > largest; }
         // Counts such a block, made outside, as allocate() would.
         void note_unpooled(std::size_t bytes) {
+#ifndef NEURA_WASM_RUNTIME
+            // A list on a regular page can grow an unpooled buffer
+            // without changing its entry. It must be freed individually.
+            saved_.reset();
+#endif
             if (reserve_enabled_ && bytes > largest) ++stats_.large_blocks;
         }
 
@@ -2691,13 +2761,20 @@ private:
             // Frees a block of a size class.
             void add(void* block) noexcept { add_in(block, chunk_class(block)); }
 
-            // Puts the runs in front of the free lists `free`.
-            void flush(std::array<void*, allocator_class_count>& free) noexcept {
+            // A single run immediately before its class's bump range can
+            // be reused in place. In particular, resetting a short run of
+            // a reusable VM then costs no writes to the freed blocks.
+            void flush(NativeAllocator& native, bool may_rewind) noexcept {
                 for (std::size_t c = 0; c < allocator_class_count; ++c) {
                     if (!starts_[c]) continue;
+                    if (may_rewind && !heads_[c] && ends_[c] == native.next[c]) {
+                        native.next[c] = starts_[c];
+                        starts_[c] = ends_[c] = nullptr;
+                        continue;
+                    }
                     finish(c);
-                    link(tails_[c], free[c]);
-                    free[c] = std::exchange(heads_[c], nullptr);
+                    link(tails_[c], native.free[c]);
+                    native.free[c] = std::exchange(heads_[c], nullptr);
                     starts_[c] = ends_[c] = tails_[c] = nullptr;
                 }
                 last_ = 0;
@@ -2754,7 +2831,7 @@ private:
                 if (!pooled || bytes > largest) blocks_.deallocate(block, bytes);
                 else runs_.add(block);
             }
-            void flush() noexcept { runs_.flush(blocks_.native.free); }
+            void flush() noexcept { runs_.flush(blocks_.native, true); }
 
         private:
             Blocks& blocks_;
@@ -2773,11 +2850,14 @@ private:
             return found >= wanted;
         }
 
+        // Whether try_allocate_in(c) gives a block.
+        bool can_allocate_in(std::size_t c) const noexcept {
+            return native_pool && (native.next[c] != native.end[c] || native.free[c] != nullptr);
+        }
+
         // Whether allocate(`bytes`) has a free block of the class at hand.
         bool can_allocate_fast(std::size_t bytes) const noexcept {
-            if (!native_pool || bytes == 0 || bytes > largest) return false;
-            const auto c = class_of(bytes);
-            return native.next[c] != native.end[c] || native.free[c] != nullptr;
+            return bytes != 0 && bytes <= largest && can_allocate_in(class_of(bytes));
         }
 
         void* try_allocate_fast(std::size_t bytes) noexcept {
@@ -2967,6 +3047,18 @@ private:
             poison(chunk + chunk_header, chunk_used - chunk_header);
             native.next[c] = chunk + chunk_header;
             native.end[c] = native.next[c] + (chunk_used - chunk_header) / sizes[c] * sizes[c];
+#ifndef NEURA_WASM_RUNTIME
+            if (saved_) {
+                // Keep the first chunk of a previously unused class. A
+                // second chunk needs the normal free list to retain both.
+                if (saved_->end[c]) {
+                    saved_.reset();
+                } else {
+                    saved_->next[c] = native.next[c];
+                    saved_->end[c] = native.end[c];
+                }
+            }
+#endif
         }
 
         // Swept free blocks have usually left the cache: start loading the
@@ -3017,8 +3109,33 @@ private:
         NativeAllocator native{};
 
     private:
+#ifndef NEURA_WASM_RUNTIME
+        std::unique_ptr<NativeAllocator> saved_;
+#endif
         friend class Heap;
     };
+
+#ifndef NEURA_WASM_RUNTIME
+    // Only pooled storage allocated since the checkpoint can disappear
+    // without visiting each handle. The usual reset takes over permanently
+    // if an entry needs separate disposal or the run spans multiple pages.
+    bool rewind_pool(Watermark kept, std::size_t first, std::size_t last) noexcept {
+        auto* page = first < pages_.size() ? pages_[first] : nullptr;
+        if (!page || first != last || blocks_.saved_->last != kept.last || page->irregular ||
+            widened_array_ || track_gc_writes_) {
+            blocks_.saved_.reset();
+            return false;
+        }
+        const auto begin = (kept.last & page_mask) + 1;
+        const auto end = (blocks_.native.last & page_mask) + 1;
+        std::fill(page->entries + begin, page->entries + end, nullptr);
+        page->marks.fill(0);
+        page->marked = 0;
+        page->counts = kept.counts;
+        blocks_.native = *blocks_.saved_;
+        return true;
+    }
+#endif
 
     // The block of an object, or of an array, text, or bytes entry whose
     // `length` elements are inline at `width`.
@@ -3177,7 +3294,7 @@ private:
         handle_table_.count = pages_.size();
         handle_table_.flat = flat_;
         handle_table_.flat_limit =
-            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity_) : 0;
+            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
 #ifdef NEURA_HEAP_FLAT_TABLE
         flat_high_ = std::max(flat_high_, handle_table_.flat_limit);
 #endif
@@ -3250,10 +3367,9 @@ private:
     }
     // `written` bounds the entries ever written: every store goes below the
     // largest published flat_limit.
-    static void release_flat_table(Entry** table, std::uint64_t capacity, std::uint64_t written) noexcept {
+    static void release_flat_table(Entry** table, std::uint64_t written) noexcept {
         const auto bytes = written * sizeof(Entry*);
-        // The next heap expects a table of flat_capacity handles.
-        if (capacity == flat_capacity && bytes <= max_pooled_flat_bytes) {
+        if (bytes <= max_pooled_flat_bytes) {
             if (auto* tls = detail::thread_cache<TlsFlatCache>(); tls && tls->table == nullptr) {
                 std::memset(table, 0, static_cast<std::size_t>(bytes));
                 tls->table = table;
@@ -3265,46 +3381,7 @@ private:
                 if (pool.put(table)) return;
             }
         }
-        ::munmap(table, capacity * sizeof(Entry*));
-    }
-    // The table takes small pages from its start up to handle page `end`, which
-    // is on a 2 MiB border. The advice stays with the mapping when it moves.
-    void take_small_pages(std::size_t end) noexcept {
-        if (end <= flat_small_until_) return;
-        (void)::madvise(flat_ + (flat_small_until_ << page_bits), (end - flat_small_until_) * page_size * sizeof(Entry*),
-                        MADV_NOHUGEPAGE);
-        flat_small_until_ = end;
-    }
-    // Moves the mapping, not what is in it, to the start of a larger one, whose
-    // rest asks for huge pages as a new table does.
-    bool move_flat_table() noexcept {
-        constexpr std::size_t before = flat_capacity * sizeof(Entry*), after = extended_flat_capacity * sizeof(Entry*);
-        void* mapped = ::mmap(nullptr, after, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (mapped == MAP_FAILED) return false;
-        // What moves in one piece must be one mapping: all of it takes small
-        // pages. Its handles have all been assigned.
-        take_small_pages(static_cast<std::size_t>(flat_capacity >> page_bits));
-        if (::mremap(flat_, before, before, MREMAP_MAYMOVE | MREMAP_FIXED, mapped) == MAP_FAILED) {
-            // The table is where it was.
-            ::munmap(mapped, after);
-            return false;
-        }
-        (void)::madvise(static_cast<char*>(mapped) + before, after - before, MADV_HUGEPAGE);
-        flat_ = static_cast<Entry**>(mapped);
-        flat_capacity_ = extended_flat_capacity;
-        constexpr auto moved = static_cast<std::size_t>(flat_capacity >> page_bits);
-        const auto covered = std::min<std::uint64_t>(pages_.size(), extended_flat_capacity >> page_bits);
-        for (std::size_t page = 0; page < covered; ++page) {
-            auto* stored = pages_[page];
-            if (!stored) continue;
-            auto* slots = std::exchange(stored->entries, flat_ + (page << page_bits));
-            if (page < moved) continue;
-            // An array of the page's own is kept for another page, all null.
-            std::copy_n(slots, page_size, stored->entries);
-            std::fill_n(slots, page_size, nullptr);
-        }
-        publish_handle_table();
-        return true;
+        ::munmap(table, flat_capacity * sizeof(Entry*));
     }
 #endif
 
@@ -3338,7 +3415,7 @@ private:
         } else {
             page = std::make_unique<Page>();
         }
-        if (flat_ && index < (flat_capacity_ >> page_bits)) {
+        if (flat_ && index < (flat_capacity >> page_bits)) {
             page->entries = flat_ + (index << page_bits);
         } else {
             if (!page->own) page->own = new Entry*[page_size]();
@@ -3406,9 +3483,34 @@ private:
     // handle pages and goes with the last of them, whichever collections or
     // frees they went in, so that it stays only while one of them has an entry
     // or is still being filled. Its slots are null before and after.
+    //
+    // A table within its first stretch of 2 MiB keeps its pages: the heap's end
+    // would write them all again to hand the table on (release_flat_table).
+    // Once the handles have left that stretch, what is free in it goes back
+    // together, and from then on each part as it becomes free.
     void release_flat_pages(std::size_t start, std::size_t end) noexcept {
 #ifdef NEURA_HEAP_FLAT_TABLE
         if (!flat_) return;
+        if (!flat_returns_) {
+            if ((blocks_.native.last >> page_bits) < flat_first_stretch) return;
+            flat_returns_ = true;
+            for (std::size_t page = 0; page < flat_first_stretch;) {
+                auto until = page;
+                while (until < flat_first_stretch && !pages_[until]) ++until;
+                if (until > page) return_flat_pages(page, until);
+                page = until + 1;
+            }
+            if (end <= flat_first_stretch) return;
+        }
+        return_flat_pages(start, end);
+#else
+        static_cast<void>(start);
+        static_cast<void>(end);
+#endif
+    }
+
+#ifdef NEURA_HEAP_FLAT_TABLE
+    void return_flat_pages(std::size_t start, std::size_t end) noexcept {
         static const std::size_t together =
             std::max<std::size_t>(1, static_cast<std::size_t>(std::max(0L, ::sysconf(_SC_PAGESIZE))) / (page_size * sizeof(Entry*)));
         const auto gone = [this](std::size_t from, std::size_t to) {
@@ -3421,20 +3523,21 @@ private:
         const auto above = (end + together - 1) & ~(together - 1);
         const auto first = gone(below, start) ? below : below + together;
         const auto last = std::min(gone(end, above) ? above : above - together,
-                                   static_cast<std::size_t>(flat_capacity_ >> page_bits));
+                                   static_cast<std::size_t>(flat_capacity >> page_bits));
         if (last > first) {
             // The system joins the pages of a stretch that asks for huge
             // pages again, those that went back included.
-            constexpr std::size_t stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
-            static_assert((flat_capacity >> page_bits) % stretch == 0 && (extended_flat_capacity >> page_bits) % stretch == 0);
-            take_small_pages((last + stretch - 1) & ~(stretch - 1));
+            constexpr std::size_t stretch = flat_first_stretch;
+            if (last > flat_small_until_) {
+                const auto until = (last + stretch - 1) & ~(stretch - 1);
+                ::madvise(flat_ + (flat_small_until_ << page_bits),
+                          (until - flat_small_until_) * page_size * sizeof(Entry*), MADV_NOHUGEPAGE);
+                flat_small_until_ = until;
+            }
             ::madvise(flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*), MADV_DONTNEED);
         }
-#else
-        static_cast<void>(start);
-        static_cast<void>(end);
-#endif
     }
+#endif
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
@@ -3733,15 +3836,13 @@ private:
     std::vector<Page*> pages_;
     std::vector<Page*> free_pages_;
     static constexpr std::size_t max_free_pages = 256;
-    // The handles a flat table has room for, first and once extended.
     static constexpr std::uint64_t flat_capacity = std::uint64_t{1} << 28;
-    static constexpr std::uint64_t extended_flat_capacity = std::uint64_t{1} << 32;
-    std::uint64_t flat_capacity_ = flat_capacity;
-    bool flat_kept_ = false; // extending it has been tried
     // The start of the table takes small pages: this much at first, then all
     // of it up to the last page that went back (in handle pages).
     static constexpr std::size_t flat_small_page_bytes = std::size_t{2} << 20;
-    std::size_t flat_small_until_ = flat_small_page_bytes / (page_size * sizeof(Entry*));
+    static constexpr std::size_t flat_first_stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
+    std::size_t flat_small_until_ = flat_first_stretch;
+    bool flat_returns_ = false;
     Entry** flat_ = nullptr;
     // The largest flat_limit ever published: no entry at or above it was written.
     std::uint64_t flat_high_ = 0;
@@ -3806,7 +3907,9 @@ public:
         count_ = handles_ = bytes_ = cells_ = 0;
     }
 
-    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native.free); }
+    // A detached batch always publishes completed free chains to the
+    // owner. Leave its active bump range alone, including on fallback.
+    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native, false); }
 
 private:
     friend class Heap;

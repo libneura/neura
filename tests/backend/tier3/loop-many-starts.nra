@@ -1,0 +1,94 @@
+// Twenty loops in one function, any one of which starts below 0 when the
+// program's argument says so.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const sums = func(values: List<int>, below: int, from: int) -> int {
+    let sum = 0;
+    for (let k = if (below == 0) from else 0; k <= 4; k += 1) {
+        sum += values[5 + k] * (2 - k);
+    }
+    for (let k = if (below == 1) from else 0; k <= 4; k += 1) {
+        sum += values[6 + k] * (3 - k);
+    }
+    for (let k = if (below == 2) from else 0; k <= 4; k += 1) {
+        sum += values[7 + k] * (4 - k);
+    }
+    for (let k = if (below == 3) from else 0; k <= 4; k += 1) {
+        sum += values[8 + k] * (5 - k);
+    }
+    for (let k = if (below == 4) from else 0; k <= 4; k += 1) {
+        sum += values[9 + k] * (6 - k);
+    }
+    for (let k = if (below == 5) from else 0; k <= 4; k += 1) {
+        sum += values[10 + k] * (7 - k);
+    }
+    for (let k = if (below == 6) from else 0; k <= 4; k += 1) {
+        sum += values[11 + k] * (8 - k);
+    }
+    for (let k = if (below == 7) from else 0; k <= 4; k += 1) {
+        sum += values[12 + k] * (9 - k);
+    }
+    for (let k = if (below == 8) from else 0; k <= 4; k += 1) {
+        sum += values[13 + k] * (10 - k);
+    }
+    for (let k = if (below == 9) from else 0; k <= 4; k += 1) {
+        sum += values[14 + k] * (11 - k);
+    }
+    for (let k = if (below == 10) from else 0; k <= 4; k += 1) {
+        sum += values[15 + k] * (12 - k);
+    }
+    for (let k = if (below == 11) from else 0; k <= 4; k += 1) {
+        sum += values[16 + k] * (13 - k);
+    }
+    for (let k = if (below == 12) from else 0; k <= 4; k += 1) {
+        sum += values[17 + k] * (14 - k);
+    }
+    for (let k = if (below == 13) from else 0; k <= 4; k += 1) {
+        sum += values[18 + k] * (15 - k);
+    }
+    for (let k = if (below == 14) from else 0; k <= 4; k += 1) {
+        sum += values[19 + k] * (16 - k);
+    }
+    for (let k = if (below == 15) from else 0; k <= 4; k += 1) {
+        sum += values[20 + k] * (17 - k);
+    }
+    for (let k = if (below == 16) from else 0; k <= 4; k += 1) {
+        sum += values[21 + k] * (18 - k);
+    }
+    for (let k = if (below == 17) from else 0; k <= 4; k += 1) {
+        sum += values[22 + k] * (19 - k);
+    }
+    for (let k = if (below == 18) from else 0; k <= 4; k += 1) {
+        sum += values[23 + k] * (20 - k);
+    }
+    for (let k = if (below == 19) from else 0; k <= 4; k += 1) {
+        sum += values[24 + k] * (21 - k);
+    }
+    return sum;
+};
+
+export let LoopManyStarts = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        // How many of the loops start below 0, one after another.
+        last loops = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last from = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last values: List<int> = new;
+        for (let i = 0; i < 64; i += 1) {
+            values.append(i * 7 % 31);
+        }
+        let sum = 0;
+        for (let round = 0; round < 400; round += 1) {
+            sum = (sum + sums(values, 20, from)) & 1048575;
+        }
+        for (let below = 0; below < loops; below += 1) {
+            for (let round = 0; round < 20; round += 1) {
+                sum = (sum + sums(values, below, from)) & 1048575;
+            }
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

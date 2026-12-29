@@ -8,7 +8,7 @@ GC has two distinct jobs: deciding which handles are dead and physically returni
 
 ## Implemented concurrent policy
 
-The native `neura run`, `neura-run` and `neura test` commands default to `--gc=auto`. Use `--gc=serial` to keep all work on the VM thread or `--gc=concurrent` to bypass automatic selection. The standalone runner and daemon application worker use the same policy. The supervisor never owns managed pointers. An SDK embedding selects `RunLimits::gc` with `GCMode::Auto`, `GCMode::Serial` or `GCMode::Concurrent`. The low-level SDK retains its serial default for existing embedders.
+The native `neura run`, `neura-run` and `neura test` commands default to `--gc=serial`, which keeps all work on the VM thread. Use `--gc=auto` for the automatic selection below or `--gc=concurrent` to bypass it. The standalone runner and daemon application worker use the same policy. The supervisor never owns managed pointers. An SDK embedding selects `RunLimits::gc` with `GCMode::Auto`, `GCMode::Serial` or `GCMode::Concurrent`. The low-level SDK has the same serial default.
 
 ### Automatic selection
 
@@ -67,7 +67,7 @@ for mode in timed plain; do
 done
 ```
 
-The audit rerun compared a separate pre-collector build of `9b71ca845` with the CLI default, explicit auto, serial and concurrent modes on ten guest programs. All 336 comparisons agreed on output, return status, runtime counters and traps across native, interpreted and disabled Tier 3. A separate 500-seed model stress run checked the live set and cell credits against an independent traversal. These samples do not prove equivalence for all programs.
+The audit rerun compared a separate pre-collector build of `9b71ca845` with the CLI default (auto at the time), explicit auto, serial and concurrent modes on ten guest programs. All 336 comparisons agreed on output, return status, runtime counters and traps across native, interpreted and disabled Tier 3. A separate 500-seed model stress run checked the live set and cell credits against an independent traversal. These samples do not prove equivalence for all programs.
 
 On Linux x86-64 the native graph, heap and SDK cases passed under GCC and Clang AddressSanitizer plus UndefinedBehaviorSanitizer, including leak checks. GCC ThreadSanitizer exercised the same paths with Tier 3 interpreted. The SDK reports verified page handoff and completion under all three builds. A separate Clang run with pool poisoning covered the private free chains. Additional checks ran the sparse-page fixture with verification enabled on a single CPU using both native and interpreted Tier 3. These are observations on this host.
 
@@ -120,7 +120,7 @@ The other five controls launched no helper. The warm p99 upper-bound ratios for 
 
 ### Deployment scope
 
-The measurements cover Linux x86-64. Auto targets repeated collections over substantial retained graphs. Check the workload's own pause, CPU and memory budget with both policies before rolling out. Compare the same image and limits, and check whether the worker actually takes over pages. Switch back with `--gc=serial` or set `RunLimits::gc` to `GCMode::Serial` on the next execution. No artifact or heap conversion is required. The other native platforms have not been qualified here.
+The measurements cover Linux x86-64. Auto targets repeated collections over substantial retained graphs. Check the workload's own pause, CPU and memory budget with both policies before rolling out. Compare the same image and limits, and check whether the worker actually takes over pages. Switch back by leaving the option out or with `--gc=serial`, or set `RunLimits::gc` to `GCMode::Serial` on the next execution. No artifact or heap conversion is required. The other native platforms have not been qualified here.
 
 | Input | Image SHA-256 | Steps | Peak cells | Host requests |
 | --- | --- | ---: | ---: | ---: |

@@ -16,7 +16,8 @@ before the trap.
 
 With --every-mode, every program of the directory runs in every mode that
 the `hook-` programs run in (each tier, the JIT on and off, the tier 3
-interpreter and the shadow check), and the directory may have no pairs.
+interpreter, the shadow check, and the automatic collector with the JIT on
+and off), and the directory may have no pairs.
 
 Programs do not depend on each other, nor do the runs of an image, so up to
 four commands run at a time; what each gave is checked afterwards, in the
@@ -91,7 +92,10 @@ def modes_of(source):
         modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], eager),
                   *([(['--jit=on'], eager)] if NATIVE_JIT else []),
                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
-                  (SHADOW_ARGS, SHADOW_ENV)]
+                  (SHADOW_ARGS, SHADOW_ENV),
+                  # The automatic collector tracks each store of a reference, in regions and in native code of its own.
+                  *[(['--tier=2', jit, '--gc=auto'], {'NEURA_TIER_EAGER': '1'})
+                    for jit in (('--jit=off', '--jit=on') if NATIVE_JIT else ('--jit=off',))]]
         if budgets:
             # Exercise the budget at scheduler boundaries as well as inside
             # native regions. Tier check 1 replays each region block by block.

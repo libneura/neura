@@ -99,7 +99,7 @@ struct Interval {
     std::vector<Range> ranges;   // sorted, disjoint, never adjacent
     std::vector<Pos> uses;       // every use position, sorted
     std::vector<Pos> reg_uses;   // the use positions that need a register, sorted
-    std::vector<Pos> data_uses;  // the use positions of instructions' operands (not frame states), sorted
+    std::vector<Pos> data_uses;  // operand uses that compete for registers, sorted
     int reg = -1;
     bool spilled = false;        // in the vreg's stack location
     std::size_t cursor = 0;      // the scan's first range that may cover its position
@@ -698,11 +698,11 @@ private:
         std::vector<Pos> open(f_.vreg_count, 0);  // 0: not open
         std::vector<std::uint32_t> opened;
         const auto add_range = [&](std::uint32_t id, Pos from, Pos to) { intervals_[id].ranges.push_back({from, to}); };
-        const auto use_at = [&](std::uint32_t v, Pos end, Pos where, bool needs_register, bool state = false) {
+        const auto use_at = [&](std::uint32_t v, Pos end, Pos where, bool needs_register, bool defer = false) {
             if (open[v] == 0) opened.push_back(v);
             open[v] = std::max(open[v], end);
             intervals_[v].uses.push_back(where);
-            if (!state) intervals_[v].data_uses.push_back(where);
+            if (!defer) intervals_[v].data_uses.push_back(where);
             if (needs_register) intervals_[v].reg_uses.push_back(where);
         };
         const auto add_temp = [&](RegClass cls, Pos p) {
@@ -771,6 +771,14 @@ private:
                 for (std::uint8_t t = 0; t < inst.temps_gpr; ++t) ii.temps_gpr.push_back(add_temp(RegClass::Gpr, p));
                 for (std::uint8_t t = 0; t < inst.temps_xmm; ++t) ii.temps_xmm.push_back(add_temp(RegClass::Xmm, p));
 
+                // Write-backs and calls can copy a whole group of operands
+                // straight from memory. Keep every input live, but let the
+                // loop's arithmetic take registers first. A mixed instruction
+                // (e.g. a checked index and its length) still wants both.
+                const bool defer = (inst.defs.empty() || inst.clobbers_gpr || inst.clobbers_xmm) &&
+                    std::all_of(inst.uses.begin(), inst.uses.end(), [](const auto& use) {
+                        return use.c == Constraint::Any;
+                    });
                 for (std::size_t k = 0; k < inst.uses.size(); ++k) {
                     const auto& use = inst.uses[k];
                     const auto v = use.vreg.id;
@@ -787,7 +795,7 @@ private:
                     } else if (ii.same_as_def[k] >= 0) {
                         use_at(v, p, p - 1, false);
                     } else {
-                        use_at(v, p + kRead + 1, p + kRead, use.c == Constraint::Register);
+                        use_at(v, p + kRead + 1, p + kRead, use.c == Constraint::Register, defer);
                     }
                 }
                 for (const auto& use : inst.state_uses) use_at(use.vreg.id, p + kWrite + 1, p + kRead, false, true);
@@ -820,9 +828,9 @@ private:
             opened.clear();
         }
 
-        // A phi reads its inputs on its edges. Where an instruction reads
-        // the phi, or a phi that it feeds, the input is a value the code
-        // computes with, not one that only a frame state names: its read on
+        // A phi reads its inputs on its edges. Where a computation reads
+        // the phi, or a phi that it feeds, its input gets the same priority
+        // over values used only for recovery or copies. Its read on
         // the edge is a data use, so that the new value of a loop-carried
         // variable stays in a register inside its loop (used_in_loop). A
         // phi that is its own input on an edge reads nothing there: the
@@ -915,23 +923,22 @@ private:
         return i == it.reg_uses.end() ? kNever : *i;
     }
 
-    // The first use by an instruction's operand (not a frame state) at or
-    // after `from`, or kNever.
+    // The first operand use that competes for a register at or after
+    // `from`, or kNever.
     static Pos next_data_use(const Interval& it, Pos from) {
         const auto i = std::lower_bound(it.data_uses.begin(), it.data_uses.end(), from);
         return i == it.data_uses.end() ? kNever : *i;
     }
 
-    // The first position at or after `from` where an instruction reads the
-    // value, whether or not it needs a register for it, or kNever.
+    // The first position at or after `from` that wants or requires a
+    // register, or kNever.
     static Pos next_want(const Interval& it, Pos from) {
         return std::min(next_reg_use(it, from), next_data_use(it, from));
     }
 
     // The last position before `pos` where an instruction reads or writes
     // the value in a place of its own choosing or in a register, or kNever:
-    // a frame state's read does not count, since it takes the value from
-    // wherever it is.
+    // frame states and deferred copies take it from wherever it is.
     static Pos last_use_before(const Interval& it, Pos pos) {
         Pos last = kNever;
         const auto d = std::lower_bound(it.data_uses.begin(), it.data_uses.end(), pos);
@@ -1093,12 +1100,10 @@ private:
         return n;
     }
 
-    // False when the part of a vreg that starts inside a loop is read in that
-    // loop by no instruction (frame states do not count) and needs no
-    // register there: a value that only a deoptimization or code after the
-    // loop reads. It then stays in memory (and returns to a register before
-    // a later register use), so that the loop's registers go to values the
-    // loop computes with.
+    // False when the part of a vreg that starts inside a loop is needed
+    // there only for recovery or deferred copies. It then stays in
+    // memory until a later use wants a register, so the loop's registers
+    // go to the values it computes with.
     bool used_in_loop(std::uint32_t id) {
         const Interval& it = intervals_[id];
         const Pos start = it.start();
@@ -1395,7 +1400,7 @@ private:
     // ---- registers left over ----------------------------------------------
 
     // The scan sends a value to memory without knowing which registers the
-    // rest of its loop leaves free: one that only frame states read goes
+    // rest of its loop leaves free: one that only states or copies read goes
     // there at once (used_in_loop), and would be stored on every iteration.
     // After the scan, each part in memory that starts inside a loop, and is
     // all of the vreg that the loop keeps in memory, takes a register that
@@ -1451,11 +1456,25 @@ private:
             int reg = hint_for(want.id);
             if (reg < 0 || !free(static_cast<std::uint8_t>(reg))) {
                 reg = -1;
+                const auto partner = partner_to_move(want.id, loop_end);
                 for (const auto r : regs_mask(cls)) {
-                    if (free(r)) {
-                        reg = r;
-                        break;
-                    }
+                    if (!free(r)) continue;
+                    if (reg < 0) reg = r;
+                    if (partner == kNone) break;
+                    // The scan gave the value of the next turn its register
+                    // while this part had none. One that both can have saves
+                    // the move between them on every turn.
+                    auto& other = intervals_[partner];
+                    if (intersection(taken[r], other.ranges, other.start()) != kNever ||
+                        intersection(ranges, other.ranges, std::max(start, other.start())) != kNever) continue;
+                    auto& old = taken[static_cast<std::size_t>(other.reg)];
+                    std::erase_if(old, [&](const Range& range) {
+                        return std::ranges::any_of(other.ranges, [&](const Range& own) { return own.from == range.from; });
+                    });
+                    taken[r].insert(taken[r].end(), other.ranges.begin(), other.ranges.end());
+                    std::sort(taken[r].begin(), taken[r].end(), by_start);
+                    other.reg = reg = r;
+                    break;
                 }
             }
             if (reg < 0) continue;
@@ -1468,10 +1487,33 @@ private:
         }
     }
 
-    // A part that got a register, though nothing reads the value there and it
-    // comes from memory and goes to memory on every side, only costs the
-    // load at its start (a frame state names a value in memory as well): it
-    // stays in memory. Such parts next to each other are judged together.
+    // The part in a register that feeds the phi of part `id` from inside the
+    // same loop, when it starts in the loop and shares its register with
+    // nothing it is copied to or from; or kNone.
+    std::uint32_t partner_to_move(std::uint32_t id, Pos loop_end) const {
+        const auto& it = intervals_[id];
+        for (const auto& h : hints_[it.vreg]) {
+            if (h.partner == kNone || h.partner_at < it.start() || h.partner_at >= loop_end || !covers(it.ranges, h.at)) continue;
+            for (const auto part : parts_[h.partner]) {
+                const auto& other = intervals_[part];
+                if (other.reg < 0 || other.cls != cls_ || !covers(other.ranges, h.partner_at)) continue;
+                if (other.start() < it.start()) continue;
+                const bool settled = std::ranges::any_of(hints_[h.partner], [&](const Hint& own) {
+                    if (!covers(other.ranges, own.at)) return false;
+                    if (own.partner == kNone) return own.reg == other.reg;
+                    return std::ranges::any_of(parts_[own.partner], [&](std::uint32_t p) {
+                        return intervals_[p].reg == other.reg && covers(intervals_[p].ranges, own.partner_at);
+                    });
+                });
+                if (!settled) return part;
+            }
+        }
+        return kNone;
+    }
+
+    // A part that only feeds states or deferred copies can stay in memory
+    // when it comes from memory and goes to memory on every side. This
+    // saves its initial load. Judge adjacent parts together.
     // The memory holds the value, since a part before is there already.
     void drop_unread_loads() {
         std::vector<std::uint8_t> unread(intervals_.size(), 0);

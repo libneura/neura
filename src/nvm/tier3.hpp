@@ -326,6 +326,7 @@ enum class FastOpKind : std::uint8_t {
     // list in a storage region, and what the variant must record go to the
     // helper, which may move elements.
     RemoveLast = 7,
+    AllocCollection = 8,
 };
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
@@ -338,6 +339,10 @@ inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
     return operation == nvr::StateOp::EnterRegion || operation == nvr::StateOp::ReleaseRegion ||
            operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
 }
+
+// The most elements a list or array is made with by AllocCollection. More go
+// through the reference operation.
+inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {
     SpacePrefix = 0,
@@ -465,9 +470,13 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
-    // The preflight compares the loop's inputs (guard_value_ranges). It is
-    // backed off by itself: the loop keeps its other preflights.
+    // The preflight compares the loop's inputs (guard_value_ranges, and the
+    // limit of a product in guard_heap_bounds). It is backed off by itself:
+    // the loop keeps its other preflights.
     bool input_preflight = false;
+    // A guard of the value a loop's variable starts with. It is no heap
+    // preflight, and is backed off by itself as well.
+    bool start_guard = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -490,8 +499,12 @@ struct LoopSite {
     std::uint32_t block;
     // Which of the loop's preflights: FrameState::input_preflight.
     bool inputs = false;
+    // Or its guards of start values: FrameState::start_guard.
+    bool starts = false;
     auto operator<=>(const LoopSite&) const = default;
 };
+// Stands for every loop and every kind of preflight.
+inline constexpr LoopSite every_loop{0xFFFFFFFFU, 0xFFFFFFFFU};
 
 // The kind and type an entry must have: the static type of a reference
 // (typed_entry's check, machine.cpp), or for a class test the layouts that
@@ -1301,6 +1314,9 @@ struct Context {
     // dispatcher's own allowance, without a request's next clock read), or 0
     // where only the dispatcher renews it.
     std::uint64_t allowance_limit = 0;
+    // The steps that the turns of a TextRun need from C, where they do not fit
+    // the room: for renew_room, which takes them. 0 at any other Budget.
+    std::uint64_t run_steps = 0;
     bool float_default = true;
     // The program running (the innermost activation's), for statistics.
     const tier2::Region* region = nullptr;
@@ -1384,7 +1400,8 @@ struct Context {
         // At a Budget that does not fit the room, with C and K in the
         // context: 1 when a request's clock was read there and the room
         // renewed, 0 when the Budget has to deoptimize, as it always does
-        // unless the executor says otherwise. It touches no frame.
+        // unless the executor says otherwise. It touches no frame. With
+        // `run_steps`, 1 only when the room then holds them.
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
         // Stops the process with a report that the peak is below `most_cells`.
         void (*check_peak)(Context*);
@@ -1596,6 +1613,7 @@ inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
 inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
+inline constexpr std::int32_t run_steps = static_cast<std::int32_t>(offsetof(Context, run_steps));
 inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
@@ -1638,7 +1656,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
-// The same inside an append run, whose steps take a fraction of a block's time.
+// The same inside an append run or the turns of a TextRun, whose steps take a
+// fraction of a block's time.
 inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {

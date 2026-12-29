@@ -1,0 +1,69 @@
+// Loops one after another, each with scalars that nothing reads once its line
+// is printed. A run can enter native code at every loop.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let SpentSlots = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last items: List<int> = new;
+
+        let filled = 0;
+        let first = 7;
+        for (let i = 0; i < rounds; i += 1) {
+            items.append(i * 3 % 17);
+            filled += i;
+            first ^= filled;
+        }
+        console.println("{} {}", filled, first);
+
+        let sum = 0;
+        let mixed = 1;
+        for (let i = 0; i < items.length; i += 1) {
+            sum += items[i];
+            mixed = (mixed * 5 + sum) & 65535;
+        }
+        console.println("{} {}", sum, mixed);
+
+        let largest = 0;
+        let place = 0;
+        for (let i = 0; i < items.length; i += 1) {
+            if (items[i] > largest) {
+                largest = items[i];
+                place = i;
+            }
+        }
+        console.println("{} {}", largest, place);
+
+        let even = 0;
+        let odd = 0;
+        for (let i = 0; i < items.length; i += 1) {
+            if (items[i] % 2 == 0) {
+                even += i;
+            } else {
+                odd += items[i];
+            }
+        }
+        console.println("{} {}", even, odd);
+
+        let turned = 3;
+        let steps = 0;
+        for (let i = 0; i < items.length; i += 1) {
+            items[i] = items[i] ^ turned;
+            turned = (turned * 7 + items[i]) & 1023;
+            steps += 1;
+        }
+        console.println("{} {}", turned, steps);
+
+        let check = 0;
+        let weight = 1;
+        for (let i = 0; i < items.length; i += 1) {
+            check = (check + items[i] * weight) & 1048575;
+            weight = weight % 13 + 1;
+        }
+        console.println("{} {}", check, weight);
+        return program.ExitCode.Ok;
+    };
+);

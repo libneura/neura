@@ -199,7 +199,7 @@ bool image_uses_soft_cells(const nvr::Image& image);
 // `present`.
 constexpr std::uint64_t soft_cell_fields = 3;
 // Range analysis, check elimination and the guards of induction variables.
-bool eliminate_checks(const nvr::Image& image, Function& f, Counts& counts);
+bool eliminate_checks(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 // Tests only: checks the range analysis of the lifted instruction `l` (result
 // `result_width` bits wide, operands declared `dx` and `dy` bits wide in the
 // register intervals given) against lift::evaluate on the pairs of values in
@@ -258,7 +258,8 @@ std::uint32_t make_preheader(Function& f, const Loop& loop);
 // A copy of the header's entry state, in the preheader: the header's phis
 // replaced by what the preheader gives them.
 std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t preheader);
-bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs = false);
+bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops, bool inputs = false,
+                             bool starts = false);
 // The value the preheader gives the header's phi `phi`.
 std::uint32_t entry_operand(const Function& f, const Loop& loop, std::uint32_t phi);
 

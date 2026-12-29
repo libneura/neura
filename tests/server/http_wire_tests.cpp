@@ -154,6 +154,18 @@ void request_heads() {
     // the wire, before any worker runs.
     check(accepted(string(get_head) + "X-A: caf\xc3\xa9 \xf0\x9f\x98\x80\r\n\r\n", "").head.headers[1].value ==
           "caf\xc3\xa9 \xf0\x9f\x98\x80", "a UTF-8 value");
+    // Move a tab, a multibyte character and forbidden bytes through
+    // every position in the second word and into the scalar tail.
+    for (std::size_t offset = 8; offset <= 16; ++offset) {
+        const string prefix(offset, '~');
+        const auto value = prefix + "\t \xc3\xa9 value";
+        const auto mixed = accepted(string(get_head) + "X-Long-Header-Name:" + value + "\r\n\r\n", "");
+        check(mixed.head.headers[1].name == "x-long-header-name" && mixed.head.headers[1].value == value,
+              "mixed header lost text");
+        for (char bad : {'\0', '\x1f', '\x7f', '\x80'}) {
+            rejected(string(get_head) + "X-A:" + prefix + bad + "0123456\r\n\r\n", 400);
+        }
+    }
     for (string_view value : {"caf\xc3\xa9\xff", "\x80", "\xc0\xaf", "\xc1\xbf", "\xe0\x80\xaf", "\xed\xa0\x80",
                               "\xf4\x90\x80\x80", "\xf8\x88\x80\x80\x80", "\xe2\x82", "\xe2\x82x"}) {
         rejected(string(get_head) + "X-A: " + string(value) + "\r\n\r\n", 400);
@@ -262,6 +274,8 @@ void chunk_framing() {
     check(decoded.head.framing == BodyFraming::Chunked && decoded.head.headers.size() == 2,
           "chunked framing was lost or trailers entered the head");
     accepted(chunked("0\r\nContent-Length: 3\r\nHost: trailer.test\r\n\r\n"), "", {1024, 0});
+    accepted(chunked("0\r\nX-Trailer:1234567\xc3\xa9\tend\r\n\r\n"), "");
+    rejected(chunked("0\r\nX-Trailer:1234567\x7f invalid\r\n\r\n"), 400, true);
     accepted(chunked("A\r\n0123456789\r\n0\r\n\r\n"), "0123456789", {1024, 10});
     accepted(post("Transfer-Encoding: , chunked, \r\n", "0\r\n\r\n"), "");
     string short_chunks;

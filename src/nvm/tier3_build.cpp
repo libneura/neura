@@ -3359,13 +3359,14 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
-    const auto refuse = [&](std::string reason) -> EntryCode {
+    // `ask`: whether the reason can hold for the whole program. Its start says
+    // so then. A want of memory is no such reason, and would be the start's too.
+    const auto refuse = [&](std::string reason, bool ask) -> EntryCode {
         work.failure = std::move(reason);
         slot.candidate.reset();
         slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
-        // Whether the whole program is refused, its start says.
-        if (start.load(std::memory_order_relaxed) == Start::Waits) {
+        if (ask && start.load(std::memory_order_relaxed) == Start::Waits) {
             work.start = std::make_unique<EntryWork>();
             make_start(image, *work.start);
         }
@@ -3375,10 +3376,10 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     // what a later one replaced.
     if (start.load(std::memory_order_relaxed) == Start::Failed) {
         work.refused = true;
-        return refuse({});
+        return refuse({}, false);
     }
     const auto no_room = [&] { return code_room && code_room->closed(); };
-    if (no_room()) return refuse(std::string(jit::no_code_room));
+    if (no_room()) return refuse(std::string(jit::no_code_room), false);
 
     bool tried_osr = false;
     if (osr_attempts < max_osr_attempts && std::ranges::binary_search(osr_entries, index)) {
@@ -3420,21 +3421,26 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         attempt.finish(slot.candidate ? "deferred" : "rejected");
     }
 
-    if (no_room()) return refuse(std::string(jit::no_code_room));
+    if (no_room()) return refuse(std::string(jit::no_code_room), false);
     CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
     try {
         const bool made = starts_apart() && !generic_program;
         const auto* generic = &make_generic(image);
         if (made) work.pass_counts = &generic->ir.pass_counts;
-        if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit));
+        if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit), true);
         auto generated = jit::native::generate_entry(generic->ir, index, verify);
+        if (throwing_build.load(std::memory_order_relaxed) == EntryBuild::Refused) {
+            generated.failure = "refused for a test";
+            builds_thrown.fetch_add(1);
+        }
+        const bool generates = generated.failure.empty();
         std::unique_ptr<jit::Program> code;
-        if (generated.failure.empty()) {
+        if (generates) {
             code = jit::Program::load(generated.code.bytes, generated.failure, code_room);
             if (!code) generated.failure = no_memory(generated.failure);
         }
         entry_build_ends(EntryBuild::Generic);
-        if (!code) return refuse(std::move(generated.failure));
+        if (!code) return refuse(std::move(generated.failure), !generates);
         const auto* address = code->address() + generated.code.entries.at(index);
         jit::native::profile(generic->ir, index, "lazy", code->address(), generated.code);
         lazy_code.push_back(std::move(code));
@@ -3446,7 +3452,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         lazy.finish("published");
         return {generic, address, index};
     } catch (const std::exception& error) {
-        return refuse(std::string("internal error: ") + error.what());
+        return refuse(std::string("internal error: ") + error.what(), true);
     }
 }
 

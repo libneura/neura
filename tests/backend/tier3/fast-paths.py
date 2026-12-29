@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
         ("recursive-write", [], None),
+        ("zero-fields", [], b"zero constructor"),
     ):
         image = build(name)
         steps = compare(image, args)
@@ -62,7 +63,7 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
             dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
-            for marker in (b"scalar suffix table", b"read-only recursion"):
+            for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor"):
                 if (marker in dump) != (feature == marker):
                     raise AssertionError((name, marker, feature))
         if name == "recurrence":
@@ -71,6 +72,19 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["-1"], trap=b"arithmetic")
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
+
+    # Allocations that collect while a chain is alive go to the runtime. The
+    # zeros they leave out are marked as written there too.
+    image = build("zero-fields")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        steps = compare(image, ["3000"], [gc])
+        for cells in (9000, 18500, 21000):
+            compare(image, ["3000"], [gc, "--max-heap-cells", str(cells)], trap=b"heap limit" if cells == 9000 else None)
+        compare(image, ["3000"], [gc, "--max-steps", str(steps - 20011)], trap=b"step limit")
+        stats = run(image, ["3000"], 2, [gc, "--tier-stats"])[2]
+        slow = re.search(rb"allocations fast (\d+), slow (\d+)", stats)
+        if "--check-paths" in sys.argv and (not slow or not int(slow[1]) or not int(slow[2])):
+            raise AssertionError((gc, "zero-fields allocates on both ways", stats))
 
     # A full list, a four-byte run that straddles a grow, and an
     # alternating destination that cannot keep a bound across turns.

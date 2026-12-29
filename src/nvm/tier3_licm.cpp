@@ -776,11 +776,9 @@ enum class Course : std::uint8_t { Unknown, Steady, Up };
 // too, a few turns later.
 class LoopIndex {
 public:
-    LoopIndex(const Function& f, const Cfg& cfg, const Loop& loop) : f_(f), cfg_(cfg), loop_(loop), block_of_(f.insts.size(), none) {
-        for (const auto b : loop.body) {
-            for (const auto id : f.blocks[b].insts) block_of_[id] = b;
-        }
-    }
+    // `block_of` is the block of each value of the function.
+    LoopIndex(const Function& f, const Cfg& cfg, const Loop& loop, const std::vector<std::uint32_t>& block_of)
+        : f_(f), cfg_(cfg), loop_(loop), block_of_(block_of) {}
 
     bool rises(std::uint32_t index) const {
         const auto v = word(index);
@@ -801,8 +799,10 @@ private:
         return v;
     }
 
+    bool inside(std::uint32_t v) const { return block_of_[v] != none && loop_.in_body[block_of_[v]]; }
+
     Course of(std::uint32_t v) const {
-        if (block_of_[v] == none || f_.insts[v].op == Op::Const) return Course::Steady;
+        if (!inside(v) || f_.insts[v].op == Op::Const) return Course::Steady;
         // From the value to the phi of the loop's head, and from what the
         // turns give that phi back to it: only phis and steps of one.
         std::uint32_t top = none;
@@ -830,7 +830,7 @@ private:
         while (!work.empty()) {
             const auto v = work.back();
             work.pop_back();
-            if (block_of_[v] == none) return false;
+            if (!inside(v)) return false;
             if (!seen.insert(v).second) continue;
             const auto& in = f_.insts[v];
             if (in.op == Op::Phi && block_of_[v] == loop_.header) {
@@ -854,8 +854,7 @@ private:
     const Function& f_;
     const Cfg& cfg_;
     const Loop& loop_;
-    // The loop's block of each value it defines, or none.
-    std::vector<std::uint32_t> block_of_;
+    const std::vector<std::uint32_t>& block_of_;
 };
 
 } // namespace
@@ -898,31 +897,47 @@ bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite>
 }
 
 bool mark_walked_elements(Function& f, Counts& counts) {
+    const auto walked = [&](std::uint32_t id) {
+        const auto& in = f.insts[id];
+        return in.op == Op::LoadElement && in.type.type == Type::Ref && in.imm == 8 && in.aux == none;
+    };
+    std::vector<std::uint32_t> block_of(f.insts.size(), none);
+    bool any = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            block_of[id] = b;
+            any = any || walked(id);
+        }
+    }
+    if (!any) return false;
     // As if the interpreter came in only at the first entry: where it comes
     // back into the middle of a loop, the loop still walks.
     const Cfg cfg(f, true);
     std::vector<std::uint8_t> done(f.insts.size());
+    // The last loop that looks into each value, counted from one.
+    std::vector<std::uint32_t> used(f.insts.size());
+    std::uint32_t number = 0;
     std::uint64_t marked = 0;
     // The innermost loop of a load comes first and decides.
     for (const auto& loop : find_loops(f, cfg)) {
-        const LoopIndex index(f, cfg, loop);
+        const LoopIndex index(f, cfg, loop, block_of);
+        ++number;
         // The elements the turns look into: here, or in a function that they
         // call. One that is only moved, as by a copy, needs no entry.
-        std::vector<std::uint8_t> used(f.insts.size());
         for (const auto b : loop.body) {
             for (const auto id : f.blocks[b].insts) {
                 const auto& in = f.insts[id];
-                if (in.op == Op::Lookup) used[in.operands[0]] = 1;
+                if (in.op == Op::Lookup) used[in.operands[0]] = number;
                 if (in.op != Op::Call) continue;
-                for (std::uint32_t i = 0; i < in.count; ++i) used[f.extras[in.extra + i]] = 1;
+                for (std::uint32_t i = 0; i < in.count; ++i) used[f.extras[in.extra + i]] = number;
             }
         }
         for (const auto b : loop.body) {
             for (const auto id : f.blocks[b].insts) {
-                auto& in = f.insts[id];
-                if (in.op != Op::LoadElement || in.type.type != Type::Ref || in.imm != 8 || in.aux != none || done[id]) continue;
+                if (!walked(id) || done[id]) continue;
                 done[id] = 1;
-                if (!used[id] || element_entry(f, in) == none || !index.rises(in.operands[1])) continue;
+                auto& in = f.insts[id];
+                if (used[id] != number || element_entry(f, in) == none || !index.rises(in.operands[1])) continue;
                 in.flags |= Ahead;
                 ++marked;
             }

@@ -1907,33 +1907,42 @@ NEURA_TEST(jit, tier_3_a_load_that_asks_for_a_later_entry_stays_within_the_list_
 
     // The words that end where a page begins that cannot be read.
     const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    const auto room = [&](std::size_t count) { return (count * 8 + page - 1) / page * page; };
     const auto words_before_a_hole = [&](std::size_t count) {
-        auto* pages = static_cast<std::uint8_t*>(mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-        check(pages != MAP_FAILED && mprotect(pages + page, page, PROT_NONE) == 0, "two pages");
-        return reinterpret_cast<std::uint64_t*>(pages + page) - count;
+        auto* pages = static_cast<std::uint8_t*>(mmap(nullptr, room(count) + page, PROT_READ | PROT_WRITE,
+                                                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        check(pages != MAP_FAILED && mprotect(pages + room(count), page, PROT_NONE) == 0, "pages before a hole");
+        return reinterpret_cast<std::uint64_t*>(pages + room(count)) - count;
     };
-    constexpr std::uint64_t length = 6, handles = 4;
-    auto* elements = words_before_a_hole(length);
+    // No reference, a handle without an entry, two of the table, the first
+    // one past it and one far away.
+    constexpr std::uint64_t handles = 4;
+    const std::array<std::uint64_t, 6> references{0, 1, 2, 3, handles, ~std::uint64_t{0}};
     auto* table = words_before_a_hole(handles);
     alignas(64) std::array<std::uint64_t, 8> entry{};
     for (std::uint64_t i = 0; i < handles; ++i) table[i] = i == 1 ? 0 : reinterpret_cast<std::uint64_t>(entry.data());
-    // No reference, a handle without an entry, two of the table, the first
-    // one past it and one far away.
-    const std::array<std::uint64_t, length> references{0, 1, 2, 3, handles, ~std::uint64_t{0}};
-    std::copy(references.begin(), references.end(), elements);
-    alignas(8) std::array<std::uint8_t, 64> list{};
-    const auto put = [&](std::size_t offset, std::uint64_t value) { std::memcpy(list.data() + offset, &value, sizeof value); };
-    put(H::count_offset(), length);
-    put(H::data_offset(), reinterpret_cast<std::uint64_t>(elements));
-    for (std::uint64_t i = 0; i < length; ++i) {
-        t3::Context context;
-        context.flat_handles = reinterpret_cast<decltype(context.flat_handles)>(table);
-        context.flat_capacity = handles;
-        const auto got = run_with_context(context, *asking.program, {reinterpret_cast<std::uint64_t>(list.data()), i, 0x77});
-        check_equal(got.slots[2], references[i], "element " + std::to_string(i));
-        check_equal(got.left_at, 9U, "the run goes on after element " + std::to_string(i));
+    // A list of `long_walk` elements asks for nothing: it does not even read
+    // the table, which is the hole itself for it.
+    for (const std::uint64_t length : {std::uint64_t{jit::native::long_walk}, std::uint64_t{jit::native::long_walk} + 1,
+                                       std::uint64_t{jit::native::long_walk} + 7}) {
+        const bool asks = length > jit::native::long_walk;
+        auto* elements = words_before_a_hole(length);
+        for (std::uint64_t i = 0; i < length; ++i) elements[i] = references[i % references.size()];
+        alignas(8) std::array<std::uint8_t, 64> list{};
+        const auto put = [&](std::size_t offset, std::uint64_t value) { std::memcpy(list.data() + offset, &value, sizeof value); };
+        put(H::count_offset(), length);
+        put(H::data_offset(), reinterpret_cast<std::uint64_t>(elements));
+        for (std::uint64_t i = length - 12; i < length; ++i) {
+            t3::Context context;
+            context.flat_handles = asks ? table : table + handles;
+            context.flat_capacity = handles;
+            const auto label = "element " + std::to_string(i) + " of " + std::to_string(length);
+            const auto got = run_with_context(context, *asking.program, {reinterpret_cast<std::uint64_t>(list.data()), i, 0x77});
+            check_equal(got.slots[2], references[i % references.size()], label);
+            check_equal(got.left_at, 9U, label + ": the run goes on");
+        }
+        munmap(reinterpret_cast<std::uint8_t*>(elements + length) - room(length), room(length) + page);
     }
-    munmap(reinterpret_cast<std::uint8_t*>(elements + length) - page, 2 * page);
     munmap(reinterpret_cast<std::uint8_t*>(table + handles) - page, 2 * page);
 }
 #endif

@@ -340,10 +340,13 @@ with tempfile.TemporaryDirectory() as directory:
     # that is entered at the loop. Calls lead back into the middle of "growing".
     for way, marked in (("forward", 2), ("part", 2), ("merge", 4), ("growing", 2), ("down", 0),
                         ("strided", 0), ("search", 0), ("jumps", 0), ("copy", 0)):
-        # The place two further on is at once, or soon, past the end of a short list.
         args = [way, "300", "0", "1", "2", "3", "5", "40"]
         if marked:
             steps = compare(image, args)
+        # Only a list with more than 4,096 elements asks, and does so up to its end.
+        # The last of the program's 40 rounds walks one.
+        if way in ("forward", "growing"):
+            compare(image, [way, *["2"] * 39, "4200"])
         if way == "merge":
             for limit in (steps // 2, steps - 1):
                 compare(image, args, ["--max-steps", str(limit)])

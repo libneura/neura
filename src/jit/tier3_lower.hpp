@@ -108,6 +108,13 @@ enum class Kind : std::uint8_t {
     RunByte,
 };
 
+// A walk over the references of a list asks for the entry this many elements
+// further on (Step::ahead), but only in a list with more elements than
+// `long_walk`: the entries of a shorter one stay in the caches from one walk
+// to the next.
+inline constexpr std::int32_t elements_ahead = 4;
+inline constexpr std::uint32_t long_walk = 4096;
+
 struct Step {
     Kind kind = Kind::Const;
     // The IR instruction it comes from.

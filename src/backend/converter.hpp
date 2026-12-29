@@ -40,6 +40,9 @@ struct ConversionOptions {
     bool debug_statements = false;
     // Re-prove non-nil receiver uses on this exact executable IR.
     bool elide_nil_checks = false;
+    // Share frame words between anonymous scalars with disjoint lifetimes.
+    // Statement debugging always keeps the original layout.
+    bool reuse_temporary_slots = false;
 };
 
 // What an image function implements.

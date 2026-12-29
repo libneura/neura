@@ -514,20 +514,38 @@ neura_bool neura_k_text_ends_with(neura_text s, neura_text suffix) {
     return (neura_bool)matches_at(s, suffix, start);
 }
 
+/* Eight bytes as a number whose order is theirs: the first is the highest.
+ * GCC and Clang make one load and a byte swap of the shifts. */
+static uint64_t ordered_word(const uint8_t* p) {
+    return (uint64_t)p[0] << 56 | (uint64_t)p[1] << 48 | (uint64_t)p[2] << 40 | (uint64_t)p[3] << 32 |
+           (uint64_t)p[4] << 24 | (uint64_t)p[5] << 16 | (uint64_t)p[6] << 8 | (uint64_t)p[7];
+}
+
 neura_i32 neura_k_text_compare(neura_text a, neura_text b) {
     uint64_t shorter = a.len < b.len ? a.len : b.len;
     uint64_t i = 0;
-    for (; i + 8 <= shorter; i += 8) {
-        uint64_t x, y;
-        memcpy(&x, a.data + i, sizeof x);
-        memcpy(&y, b.data + i, sizeof y);
-        if (x != y) {
-            break; /* the bytes decide, whatever the byte order */
+    if (shorter >= 8) {
+        /* The last word may overlap the one before it, whose bytes are equal. */
+        uint64_t last = shorter - 8;
+        for (; i < last; i += 8) {
+            uint64_t x, y;
+            memcpy(&x, a.data + i, sizeof x);
+            memcpy(&y, b.data + i, sizeof y);
+            if (x != y) {
+                last = i;
+                break;
+            }
         }
-    }
-    for (; i < shorter; i++) {
-        if (a.data[i] != b.data[i]) {
-            return a.data[i] < b.data[i] ? -1 : 1;
+        uint64_t x = ordered_word(a.data + last);
+        uint64_t y = ordered_word(b.data + last);
+        if (x != y) {
+            return x < y ? -1 : 1;
+        }
+    } else {
+        for (; i < shorter; i++) {
+            if (a.data[i] != b.data[i]) {
+                return a.data[i] < b.data[i] ? -1 : 1;
+            }
         }
     }
     if (a.len == b.len) {

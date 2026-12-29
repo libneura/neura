@@ -486,6 +486,11 @@ void Assembler::imul(Size size, Gpr to, const Rm& from) {
     encode(sized<Encoding>(size, {0}, {0x0F, 0xAF}), to.n, from);
 }
 
+void Assembler::bsf(Size size, Gpr to, const Rm& from) {
+    require_wide(size);
+    encode(sized<Encoding>(size, {0}, {0x0F, 0xBC}), to.n, from);
+}
+
 void Assembler::imul(Size size, Gpr to, const Rm& from, Imm32 value) {
     require_wide(size);
     std::int32_t v = value.value;
@@ -648,6 +653,9 @@ void Assembler::sse(std::uint8_t prefix, std::uint8_t opcode, unsigned reg, cons
     e.w = wide;
     encode(e, reg, rm);
 }
+
+void Assembler::pcmpeqb(Xmm to, const XmmRm& from) { sse(0x66, 0x74, to.n, from); }
+void Assembler::pmovmskb(Gpr to, Xmm from) { sse(0x66, 0xD7, to.n, XmmRm(from)); }
 
 void Assembler::movq(Xmm to, Gpr from) { sse(0x66, 0x6E, to.n, Rm(from), true); }
 void Assembler::movq(Gpr to, Xmm from) { sse(0x66, 0x7E, from.n, Rm(to), true); }

@@ -2116,7 +2116,8 @@ private:
             for (std::size_t j = 0; j < inits.size(); ++j) {
                 if (!exported(inits[j])) continue;
                 std::vector<IrNode> cases;
-                const auto& parameters = symbol(inits[j]).parameters;
+                // A copy: packing a default adds symbols.
+                const auto parameters = symbol(inits[j]).parameters;
                 for (std::size_t i = 0; i < parameters.size(); ++i) {
                     const auto parameter = parameters[i];
                     if (!usable(symbol(parameter).type)) continue;

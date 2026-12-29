@@ -487,6 +487,125 @@ NEURA_TEST(tier3, guards_of_a_loops_inputs_stand_for_the_overflow_checks_of_its_
     }
 }
 
+// A loop that starts below 0 would fail the guard that says it does not, at
+// each call.
+NEURA_TEST(tier3, a_loop_known_to_start_below_zero_has_no_guard_of_its_start) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    struct Case {
+        const char* mode;
+        const char* from;
+        std::uint64_t guards;
+    };
+    for (const auto& c : {Case{"known", "0", 0}, Case{"given", "0", 0}}) {
+        const std::vector<std::string> arguments{c.mode, c.from};
+        const auto label = std::string(c.mode) + " " + c.from;
+        const auto expected = run_at(image, 0, nullptr, arguments, serial);
+        check(expected.result.completed, label + ": the run ends");
+        auto options = machine_options();
+        options.native_inlining = false;
+        nvm::TierCache cache(image, options);
+        check_same(run_at(image, 2, &cache, arguments, serial), expected, label);
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        const auto stats = cache.statistics();
+        check(stats.native.steps > 0, label + ": machine code ran");
+        check_equal(stats.native.guards, c.guards, label + ": guards that failed");
+    }
+}
+
+// Runs that share a cache share the program a loop gets after its preflights
+// failed: no run builds it again. A run whose preflights hold keeps them.
+NEURA_TEST(tier3, runs_on_one_cache_share_the_program_without_a_failed_preflight) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "value-ranges.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::string> holding{"arms", "0", "0", "200", "30"};
+    const std::vector<std::string> failing{"arms", "0", "-4", "90", "30"};
+    const auto held = run_at(image, 0, nullptr, holding, serial);
+    const auto failed = run_at(image, 0, nullptr, failing, serial);
+    check(held.result.completed && failed.result.completed, "both runs end");
+    for (const unsigned threads : {1U, 4U}) {
+        auto options = machine_options();
+        options.native_inlining = false;
+        nvm::TierCache cache(image, options);
+        const auto round = [&] {
+            for (const bool holds : {false, true, false}) {
+                std::vector<Captured> seen(threads);
+                std::vector<std::thread> runs;
+                for (auto& one : seen) {
+                    runs.emplace_back([&] { one = run_at(image, 2, &cache, holds ? holding : failing, serial); });
+                }
+                for (auto& run : runs) run.join();
+                for (const auto& one : seen) check_same(one, holds ? held : failed, holds ? "preflights that hold" : "preflights that fail");
+            }
+        };
+        for (int i = 0; i < 8; ++i) round();
+        const auto settled = cache.statistics();
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        check(settled.native.loop_preflight_backoffs > 0, "a loop got its checks back");
+        for (int i = 0; i < 12; ++i) round();
+        const auto stats = cache.statistics();
+        check(stats.native.loop_preflight_backoffs > settled.native.loop_preflight_backoffs, "in later runs, too");
+        check_equal(stats.native_programs, settled.native_programs, "no later run builds a program");
+        const auto guards = stats.native.guards;
+        check_same(run_at(image, 2, &cache, holding, serial), held, "preflights that hold, last");
+        check_equal(cache.statistics().native.guards, guards, "and no guard fails where they do");
+    }
+}
+
+// Where the start is an argument, a guard of it can fail. A run's third
+// failure is its last one, and later runs find the program they need made.
+NEURA_TEST(tier3, a_guard_of_a_loops_start_stops_after_three_failures_and_builds_once) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const std::vector<std::string> below{"given", "-4"};
+    const std::vector<std::string> zero{"given", "0"};
+    const auto from_below = run_at(image, 0, nullptr, below, serial);
+    const auto from_zero = run_at(image, 0, nullptr, zero, serial);
+    check(from_below.result.completed && from_zero.result.completed, "both runs end");
+    auto options = machine_options();
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    std::uint64_t guards = 0;
+    std::uint64_t programs = 0;
+    for (std::uint64_t i = 0; i < 40; ++i) {
+        // Every third run starts at 0, where the guard holds.
+        const bool holds = i % 3 == 2;
+        check_same(run_at(image, 2, &cache, holds ? zero : below, serial), holds ? from_zero : from_below, holds ? "from 0" : "from below 0");
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+        const auto stats = cache.statistics();
+        check_equal(stats.native.guards - guards, holds ? std::uint64_t{0} : std::uint64_t{3}, "guards that failed in the run");
+        guards = stats.native.guards;
+        // By then the other functions of the program have theirs, too.
+        if (i == 20) programs = stats.native_programs;
+        if (i > 20) check_equal(stats.native_programs, programs, "no later run builds a program");
+    }
+}
+
+// One function with more failing loops than builds: the last build leaves out
+// the preflights of every loop, and no guard fails after it.
+NEURA_TEST(tier3, a_function_with_many_failing_loops_is_built_a_bounded_number_of_times) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-many-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    auto options = machine_options();
+    options.native_inlining = false;
+    const auto after = [&](const std::string& loops) {
+        nvm::TierCache cache(image, options);
+        const std::vector<std::string> arguments{loops, "-4"};
+        const auto expected = run_at(image, 0, nullptr, arguments, serial);
+        check(expected.result.completed, "the run ends");
+        check_same(run_at(image, 2, &cache, arguments, serial), expected, loops + " loops");
+        return cache.statistics();
+    };
+    const auto fifteen = after("15");
+    const auto eighteen = after("18");
+    const auto twenty = after("20");
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    check_equal(fifteen.native.guards, std::uint64_t{45}, "three failures for each loop below the limit");
+    check_equal(eighteen.native.guards, std::uint64_t{51}, "none for the loops after the last build");
+    check_equal(twenty.native.guards, eighteen.native.guards, "however many there are");
+    check_equal(twenty.native_programs, eighteen.native_programs, "and no build for them");
+}
+
 NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
@@ -1845,6 +1964,215 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check(beside != 0, "the slot after a result is needed at a resume block");
     if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
     check_omitted_slots(image, cache);
+}
+
+// Where neither way of a loop's last test is the next block, the way back into
+// the loop is the conditional jump, for integer and float tests, also where a
+// NaN decides, and the runs are the reference's.
+NEURA_TEST(tier3, the_way_back_into_a_loop_is_the_conditional_jump) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "back-jumps.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 3; ++i) compare(image, cache, "back jumps", {}, serial);
+    const auto whole = run_at(image, 0, nullptr, {}, serial).result;
+    check(whole.completed, "the program completes");
+    for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += 97) {
+        compare(image, cache, "back jumps with " + std::to_string(steps) + " steps", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = steps;
+        });
+    }
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    std::map<std::string, std::uint32_t> back;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const auto* code = cache.native_code(*resolved.region, sparse_frames_run() ? t3::Variant::SparseFrames : t3::Variant::Standard);
+        if (!code) continue;
+        const auto& ir = code->function_entry ? code->function_entry->ir : code->ir;
+        const auto& name = names->functions[function];
+        back[name.substr(name.rfind('.') + 1)] += jit::native::generate(ir, true).code.back_branches;
+    }
+    check(back["shrink"] != 0, "an integer test");
+    check(back["halve"] != 0, "a float test");
+}
+
+// A loop up to a limit whose square does not fit, with a checked product that
+// no turn computes there: the guard on the limit fails once for each loop and
+// is left out, the guards on the length stay, and a product that does not fit
+// fails where it did.
+NEURA_TEST(tier3, a_limit_too_large_for_a_product_costs_a_loop_only_that_guard) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "product-limits.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    for (const std::vector<std::string>& arguments : std::vector<std::vector<std::string>>{
+             {"30000", "100", "20"}, {"20000", "20000", "1"}, {"40000", "40000", "2"}, {"200", "200", "20"}}) {
+        const auto what = "limit " + arguments[0] + ", product below " + arguments[1];
+        const auto reference = run_at(image, 0, nullptr, arguments, serial);
+        nvm::TierCache cache(image, machine_options());
+        check_same(run_at(image, 2, &cache, arguments, serial), reference, what);
+        const auto first = cache.statistics().native;
+        if (machine_code_runs()) check(first.steps > 0, what + ": steps ran in machine code");
+        check(first.guards <= 2, what + ": one failed guard for each loop, not " + std::to_string(first.guards));
+        if (arguments[0] == "30000" && machine_code_runs() && t3::passes_enabled()) {
+            check_equal(first.guards, std::uint64_t{2}, what + ": the guards on the limit failed");
+        }
+    }
+}
+
+// A graph that the interpreter enters at any of its loops omits dead slots as
+// one with a single entry does: no loop carries a word that is written before
+// it is read, whichever entry the run came in by. A slot that some way on
+// reads stays in the state, and the verifier refuses the graph without it.
+NEURA_TEST(tier3, a_graph_with_every_entry_omits_dead_slots) {
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    std::size_t omitted = 0;
+    std::size_t needed = 0;
+    for (const auto& [name, arguments] : std::vector<std::pair<std::string, std::vector<std::string>>>{
+             {"many-entries", {}}, {"osr-deferred", {"300"}}, {"generic-loops", {"300"}}, {"resumed-slots", {}}}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+        auto options = machine_options();
+        // Entries run in this graph before one gets a graph of its own.
+        options.native_after = 7;
+        nvm::TierCache cache(image, options);
+        for (int i = 0; i < 2; ++i) compare(image, cache, name, arguments, serial);
+        const auto whole = run_at(image, 0, nullptr, arguments, serial).result;
+        check(whole.completed, name + " completes");
+        // Each limit ends a run at another place, from where tier 1 goes on
+        // with the frame that native code left.
+        for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += whole.steps / 150 + 1) {
+            nvm::TierCache fresh(image, options);
+            compare(image, fresh, name + " with " + std::to_string(steps) + " steps", arguments, [&](nvm::RunLimits& limits) {
+                serial(limits);
+                limits.max_steps = steps;
+            });
+        }
+        if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) continue;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+            if (!resolved.region) continue;
+            const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+            if (!code) continue;
+            const auto& ir = code->generic(image).ir;
+            if (ir.entries.size() < 2) continue;
+            const auto violations = t3::verify(image, ir);
+            check(violations.empty(), name + ": " + (violations.empty() ? "" : violations.front()));
+            std::size_t tried = 0;
+            for (const auto& block : ir.blocks) {
+                for (const auto id : block.insts) {
+                    const auto& in = ir.insts[id];
+                    if (in.state == t3::none || !t3::detail::precommit_deopt(in)) continue;
+                    const auto& state = ir.states[in.state];
+                    const t3::detail::FrameLiveness liveness(image, state.function);
+                    for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                        const bool dead = liveness.dead_scalar(state.block, slot);
+                        if (state.slots[slot].kind == t3::StateSlot::Kind::Dead) {
+                            ++omitted;
+                            check(dead, name + ": slot " + std::to_string(slot) + " is not needed");
+                            continue;
+                        }
+                        if (dead || state.slots[slot].kind != t3::StateSlot::Kind::Value || tried == 8) continue;
+                        ++tried;
+                        ++needed;
+                        auto without = ir;
+                        without.states[in.state].slots[slot] = {t3::StateSlot::Kind::Dead, 0};
+                        without.states[in.state].flags[slot] = {};
+                        check(!t3::verify(image, without).empty(), name + ": slot " + std::to_string(slot) + " is needed");
+                    }
+                }
+            }
+        }
+    }
+    if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) return;
+    check(omitted != 0, "a graph with several entries omits a slot");
+    check(needed != 0, "a graph with several entries names a slot that is read");
+}
+
+// The graph that serves the later entries of a program omits dead scalars as
+// the code of its first entry does: no check names one, so an entry loads only
+// slots that a way on from it reads, not the whole frame.
+NEURA_TEST(tier3, the_graph_of_every_entry_loads_no_slot_that_nothing_reads) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "spent-slots.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    const auto main = std::ranges::find(names->functions, "SpentSlots.main");
+    check(main != names->functions.end(), "one of them is main");
+    const auto own = static_cast<std::uint32_t>(main - names->functions.begin());
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto whole = run_at(image, 0, nullptr, {"40"}, serial).result;
+    const t3::detail::FrameLiveness liveness(image, own);
+
+    // Beside the code of the first entry, and in the place of that code when it is refused.
+    for (const auto failure : {t3::EntryFailure::None, t3::EntryFailure::Code}) {
+        const bool alone = failure != t3::EntryFailure::None;
+        const std::string label = alone ? "one graph: " : "beside the first entry: ";
+        struct Refusal {
+            explicit Refusal(t3::EntryFailure failure) { t3::set_function_entry_failure_for_testing(failure); }
+            ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+        } refusal(failure);
+        nvm::TierCache cache(image, machine_options());
+        for (const auto* rounds : {"0", "1", "40", "300"}) {
+            for (int i = 0; i < 3; ++i) compare(image, cache, label + rounds, {rounds}, serial);
+        }
+        for (const auto steps : limits_from(1, whole.steps + 1, 400)) {
+            compare(image, cache, label + std::to_string(steps) + " steps", {"40"}, [&](nvm::RunLimits& limits) {
+                serial(limits);
+                limits.max_steps = steps;
+            });
+        }
+        if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) continue;
+        const auto resolved = cache.program(own, std::uint64_t{1} << 40);
+        check(resolved.region != nullptr, label + "main has a program");
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        check(code != nullptr && (code->function_entry == nullptr) == alone, label + "the graph main has");
+        const auto& ir = code->generic(image).ir;
+        check(ir.entries.size() > 6, label + "it serves the loops");
+        const auto violations = t3::verify(image, ir);
+        check(violations.empty(), label + (violations.empty() ? "" : violations.front()));
+
+        // Only the states of checks: those of steps that go on after their
+        // exit can need a slot that is dead at their block.
+        std::set<std::uint32_t> other;
+        std::set<std::uint32_t> checks;
+        for (const auto& block : ir.blocks) {
+            for (const auto id : block.insts) {
+                const auto& in = ir.insts[id];
+                if (in.state != t3::none) (t3::detail::precommit_deopt(in) ? checks : other).insert(in.state);
+            }
+        }
+        for (const auto& state : ir.states) other.insert(state.caller);
+        std::size_t omitted = 0;
+        std::size_t needed = 0;
+        for (const auto s : checks) {
+            const auto& state = ir.states[s];
+            if (other.contains(s) || state.function != own) continue;
+            for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                const auto kind = state.slots[slot].kind;
+                omitted += kind == t3::StateSlot::Kind::Dead ? 1 : 0;
+                if (kind != t3::StateSlot::Kind::Value) continue;
+                ++needed;
+                check(!liveness.dead_scalar(state.block, slot), label + "the state at block " + std::to_string(state.block) +
+                                                                    " names slot " + std::to_string(slot) + " for nothing");
+            }
+        }
+        check(omitted > 0 && needed > 0, label + "checks omit some slots and name others");
+
+        std::size_t spent = 0;
+        for (const auto& entry : ir.entries) {
+            for (const auto id : ir.blocks[entry.ir_block].insts) {
+                const auto& in = ir.insts[id];
+                if (in.op != t3::Op::EntryLoad) continue;
+                check(!liveness.dead_scalar(entry.block, static_cast<std::uint32_t>(in.imm)),
+                      label + "the entry at block " + std::to_string(entry.block) + " loads slot " + std::to_string(in.imm) +
+                          " for nothing");
+            }
+            for (std::uint32_t slot = 0; slot < image.functions[own].frame_types.size(); ++slot) {
+                spent += liveness.dead_scalar(entry.block, slot) ? 1 : 0;
+            }
+        }
+        check(spent > ir.entries.size(), label + "the entries have slots that nothing reads");
+    }
 }
 
 // A caller suspended at an inlined call omits what neither the call's block

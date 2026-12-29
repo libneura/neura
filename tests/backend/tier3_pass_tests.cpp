@@ -198,7 +198,7 @@ public:
         }
         if (op == t3::Op::Helper || op == t3::Op::Call || op == t3::Op::Append) {
             in.aux = static_cast<std::uint32_t>(f.exits.size());
-            exit_storage_.emplace_back();
+            exit_storage_.emplace_back().kind = op == t3::Op::Call ? nvr::ExitKind::Call : nvr::ExitKind::State;
             f.exits.push_back(&exit_storage_.back());
         }
         if (op == t3::Op::Append) {
@@ -1732,6 +1732,50 @@ NEURA_TEST(tier3, a_mask_that_drops_nothing_gives_the_registers_of_the_narrower_
     check(ir.checked(signed_subtract), "-56 - 100 overflows 8 signed bits");
 }
 
+NEURA_TEST(tier3, a_signed_difference_used_as_an_index_needs_both_bounds) {
+    enum Form { Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor, OtherIndex, Inclusive };
+    for (const auto form : {Direct, Incremented, Half, NegativeIndex, UnsignedLimit, WideLimit, ExtraStep, NegativeDivisor,
+                            OtherIndex, Inclusive}) {
+        Ir ir(2, 8);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto i = form == NegativeIndex ? entry.slot[0] : masked(ir, head, entry.slot[0], 127);
+        const auto last = entry.slot[1];
+        auto bound = last;
+        if (form != Direct)
+            bound = ir.lift(head, Opcode::AddWrapping, true, last, ir.konst(head, form == ExtraStep ? 2 : 1, 2));
+        if (form == Half || form == NegativeDivisor)
+            bound = ir.lift(head, Opcode::Divide, true, bound, ir.konst(head, form == Half ? 2 : 254));
+        const auto compared = form == OtherIndex ? masked(ir, head, entry.slot[0], 63) : i;
+        const auto test = form == Inclusive ? ir.lift(head, Opcode::LessEqual, true, i, bound, false, t3::none, 8)
+                                            : ir.lift(head, Opcode::Greater, form != UnsignedLimit, bound, compared, false,
+                                                      t3::none, form == WideLimit ? 16 : 8);
+        ir.branch(head, test, yes, no);
+        const auto check_edge = [&](std::uint32_t block, std::uint32_t origin) {
+            const auto state = ir.state(origin, entry.counter);
+            const auto sub = ir.lift(block, Opcode::Subtract, true, last, i, true, state);
+            const auto index = ir.lift(block, Opcode::Index, true, sub, t3::none, true, state);
+            ir.deopt(block, entry.counter, ir.state(origin, entry.counter, {{0, index}}));
+            return std::pair{sub, index};
+        };
+        const auto [sub, index] = check_edge(yes, 2);
+        const auto [other_sub, other_index] = check_edge(no, 3);
+        ir.finish();
+        ir.expect_valid("signed difference");
+        run_elimination(ir);
+        if (form == Direct || form == Incremented || form == Half) {
+            check(!ir.checked(sub) && !ir.checked(index), "last - i is representable and nonnegative");
+        } else if (form == NegativeIndex) {
+            check(ir.checked(sub), "subtracting a negative i can overflow");
+        } else {
+            check(ir.checked(index), "the guard can admit a negative index");
+        }
+        check(ir.checked(other_sub) && ir.checked(other_index), "the opposite edge has neither guarantee");
+    }
+}
+
 NEURA_TEST(tier3, branch_facts_hold_on_their_own_edge_only) {
     // if (i < n) { i + 1 } else { i + 1 }: only the true edge excludes i = max.
     Ir ir(2);
@@ -1837,6 +1881,121 @@ NEURA_TEST(tier3, an_equal_comparison_narrows_and_not_equal_trims_an_interval_ed
     run_elimination(ir);
     check(!ir.checked(inc_yes), "x != 255 leaves x + 1 inside 8 bits");
     check(ir.checked(inc_no), "x == 255 does not");
+}
+
+NEURA_TEST(tier3, a_compound_condition_only_bounds_both_operands_on_the_decisive_edge) {
+    for (const bool either : {false, true}) {
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = masked(ir, head, entry.slot[0], 255);
+        const auto below = ir.lift(head, Opcode::Less, false, x, ir.konst(head, 48));
+        const auto above = ir.lift(head, Opcode::Greater, false, x, ir.konst(head, 57));
+        const auto negate = [&](std::uint32_t value) {
+            return ir.lift(head, Opcode::Not, false, value, t3::none, false, t3::none, 1);
+        };
+        const auto left = either ? below : negate(below);
+        const auto right = either ? above : negate(above);
+        const auto test = ir.lift(head, either ? Opcode::Or : Opcode::And, false, left, right, false, t3::none, 1);
+        ir.branch(head, test, yes, no);
+        const auto operations = [&](std::uint32_t block, std::uint32_t image) {
+            const auto state = ir.state(image, entry.counter);
+            const auto sub = ir.lift(block, Opcode::Subtract, false, x, ir.konst(block, 48), true, state, 8);
+            const auto add = ir.lift(block, Opcode::Add, false, x, ir.konst(block, 198), true, state, 8);
+            ir.deopt(block, entry.counter, state);
+            return std::pair{sub, add};
+        };
+        const auto taken = operations(yes, 2);
+        const auto other = operations(no, 3);
+        ir.finish();
+        ir.expect_valid("before the compound test");
+        run_elimination(ir);
+        const auto [low, high] = either ? other : taken;
+        const auto [underflow, overflow] = either ? taken : other;
+        check(!ir.checked(low) && !ir.checked(high), "both bounds hold for 48 through 57");
+        check(ir.checked(underflow) && ir.checked(overflow), "the other arm admits both 0 and 255");
+    }
+}
+
+// Two values, whose bounds do not contradict each other on the other edge.
+NEURA_TEST(tier3, a_compound_condition_on_two_values_bounds_them_on_the_decisive_edge_only) {
+    for (const bool either : {false, true}) {
+        const std::string label = either ? "x < 48 || y < 48" : "x >= 48 && y >= 48";
+        Ir ir(2);
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = masked(ir, head, entry.slot[0], 255);
+        const auto y = masked(ir, head, entry.slot[1], 255);
+        const auto compare = either ? Opcode::Less : Opcode::GreaterEqual;
+        const auto left = ir.lift(head, compare, false, x, ir.konst(head, 48));
+        const auto right = ir.lift(head, compare, false, y, ir.konst(head, 48));
+        const auto test = ir.lift(head, either ? Opcode::Or : Opcode::And, false, left, right, false, t3::none, 1);
+        ir.branch(head, test, yes, no);
+        struct Operations {
+            std::uint32_t sub, add;
+        };
+        const auto operations = [&](std::uint32_t block, std::uint32_t image) {
+            const auto state = ir.state(image, entry.counter);
+            std::vector<Operations> made;
+            for (const auto value : {x, y}) {
+                made.push_back({ir.lift(block, Opcode::Subtract, false, value, ir.konst(block, 48), true, state, 8),
+                                ir.lift(block, Opcode::Add, false, value, ir.konst(block, 208), true, state, 8)});
+            }
+            ir.deopt(block, entry.counter, state);
+            return made;
+        };
+        const auto taken = operations(yes, 2);
+        const auto other = operations(no, 3);
+        ir.finish();
+        ir.expect_valid(label + " before");
+        run_elimination(ir);
+        for (const auto& [sub, add] : either ? other : taken) {
+            check(!ir.checked(sub), label + ": both values are at least 48 on the decisive edge");
+            check(ir.checked(add), label + ": and may be 255 there");
+        }
+        for (const auto& [sub, add] : either ? taken : other) {
+            check(ir.checked(sub) && ir.checked(add), label + ": either value may be the small one on the other edge");
+        }
+    }
+}
+
+NEURA_TEST(tier3, a_loop_can_relax_a_fact_about_an_invariant_operand) {
+    Ir ir(2);
+    const auto pre = ir.block(0);
+    const auto head = ir.block(1);
+    const auto next = ir.block(2);
+    const auto exit = ir.block(3);
+    const auto entry = ir.entry(0, pre);
+    const auto x = masked(ir, pre, entry.slot[0], 3);
+    const auto one = ir.konst(pre, 1);
+    ir.jump(pre, head);
+    const auto steps = ir.phi(head, 64, 2);
+    const auto limit = ir.phi(head, 32, 2);
+    ir.budget(head, steps, ir.state(1, steps, {{1, limit}}));
+    const auto below = ir.lift(head, Opcode::Less, false, x, limit);
+    ir.branch(head, below, exit, next);
+    ir.set_phi(steps, 0, entry.counter);
+    ir.set_phi(steps, 1, ir.counter_add(next, steps, 1));
+    ir.set_phi(limit, 0, one);
+    ir.set_phi(limit, 1, ir.lift(next, Opcode::AddWrapping, false, limit, one));
+    ir.jump(next, head);
+
+    // The first two sweeps see x < 1 and x < 2. Only the bound
+    // changes, but x = 2 can reach this block on the third iteration.
+    const auto value = masked(ir, exit, x, 3);
+    const auto state = ir.state(3, steps, {{1, limit}});
+    const auto fits = ir.lift(exit, Opcode::Add, false, value, ir.konst(exit, 252), true, state, 8);
+    const auto overflows = ir.lift(exit, Opcode::Add, false, value, ir.konst(exit, 254), true, state, 8);
+    ir.deopt(exit, steps, state);
+    ir.finish();
+    ir.expect_valid("before range analysis");
+    run_elimination(ir);
+    check(!ir.checked(fits), "the mask always leaves room for 252");
+    check(ir.checked(overflows), "the widened bound allows 2 + 254");
 }
 
 // --- The interval arithmetic against lift::evaluate --------------------------------------------
@@ -2109,7 +2268,14 @@ NEURA_TEST(tier3, dead_code_removal_drops_unused_pure_values_and_never_a_check_a
 
 // --- Guarded heap bounds -------------------------------------------------------------------------------------
 
-void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
+enum class Arithmetic { Direct, Affine, Product, IndependentProduct };
+
+// Which of a loop's preflights an earlier program backed off.
+enum class BackOff { None, Inputs, Loop };
+
+void check_heap_bound(Arithmetic arithmetic, bool bounded, BackOff backed_off) {
+    const bool affine = arithmetic == Arithmetic::Affine;
+    const bool extra = arithmetic == Arithmetic::Product || arithmetic == Arithmetic::IndependentProduct;
     constexpr unsigned width = 16;
     LoopOptions options;
     options.start_at_zero = true;
@@ -2119,6 +2285,8 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
     std::uint32_t check_id = t3::none;
     std::uint32_t access_id = t3::none;
     std::uint32_t successor_access = t3::none;
+    std::uint32_t product = t3::none;
+    std::uint32_t sum = t3::none;
     auto l = counted_loop(options, [&](Loop& loop) {
         auto& ir = loop.ir;
         const auto bound = loop.first.slot[1];
@@ -2164,8 +2332,12 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
 
         auto index = loop.i;
         if (affine) {
-            const auto product = ir.lift(loop.body, Opcode::Multiply, true, loop.i, bound, true, loop.body_state);
+            product = ir.lift(loop.body, Opcode::Multiply, true, loop.i, bound, true, loop.body_state);
             index = ir.lift(loop.body, Opcode::Add, true, product, loop.i, true, loop.body_state);
+        } else if (extra) {
+            sum = ir.lift(loop.body, Opcode::Add, true, loop.i, loop.i, true, loop.body_state);
+            const auto other = arithmetic == Arithmetic::Product ? sum : loop.first.slot[0];
+            product = ir.lift(loop.body, Opcode::Multiply, true, sum, other, true, loop.body_state);
         }
         t3::Inst bounds;
         bounds.op = t3::Op::CheckIndex;
@@ -2197,8 +2369,9 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
     auto& ir = l->ir;
     ir.expect_valid("before guarded heap bounds");
     // A loop that lost the guards of its inputs keeps those of its bounds.
-    const t3::LoopSite sites[] = {{0, 1, !checked_loop}};
-    const bool applied = bounded && !checked_loop;
+    std::vector<t3::LoopSite> sites;
+    if (backed_off != BackOff::None) sites.push_back({0, 1, backed_off == BackOff::Inputs});
+    const bool applied = bounded && backed_off != BackOff::Loop;
     check_equal(d3::guard_heap_bounds(ir.f, ir.counts, sites), applied, "whether the heap bounds pass applies");
     ir.expect_valid("after guarded heap bounds");
     check_equal(ir.present(check_id), !applied, "unproven index checks stay in the loop");
@@ -2206,6 +2379,32 @@ void check_heap_bound(bool affine, bool bounded, bool checked_loop) {
                 "the expected guard was counted");
     const auto guard = ir.f.insts[access_id].guard;
     check_equal(ir.f.insts[successor_access].guard, guard, "the access in the successor block names the same proof");
+    const bool capped = applied && backed_off == BackOff::None && arithmetic == Arithmetic::Product;
+    check_equal(ir.count_of("guard.factor_limit"), std::uint64_t{capped},
+                "a limit guard requires a product bounded by the loop test");
+    if (extra) {
+        check((ir.f.insts[product].flags & t3::Checked) != 0, "a guard alone does not discharge a product");
+        if (capped) {
+            check(guard != t3::none, "the bounded product has a guarded access");
+            if (guard == t3::none) return;
+            const auto& ops = ir.f.blocks[ir.block_of(guard)].insts;
+            const auto first = std::ranges::find_if(ops, [&](auto id) { return ir.f.insts[id].op == t3::Op::Guard; });
+            check(first != ops.end() && *first != guard, "the factor limit precedes the length guard");
+            if (first == ops.end() || *first == guard) return;
+            const auto& test = ir.f.insts[ir.f.insts[*first].operands[0]];
+            // (i + i)^2 fits int16 up to i == 90. The loop test is strict.
+            check_equal(ir.f.insts[test.operands[1]].imm, std::uint64_t{91}, "the guard allows indices up to 90");
+            const auto& limit = ir.f.states[ir.f.insts[*first].state];
+            const auto& length = ir.f.states[ir.f.insts[guard].state];
+            check(limit.function == length.function && limit.block == length.block, "the guards replay at the same header");
+            check(limit.loop_preflight && limit.input_preflight, "the limit is backed off as an input");
+            check(length.loop_preflight && !length.input_preflight, "and the length guard by itself");
+        }
+        run_elimination(ir);
+        check_equal((ir.f.insts[product].flags & t3::Checked) == 0, capped, "a product needs both factors bounded");
+        check_equal((ir.f.insts[sum].flags & t3::Checked) == 0, capped, "the sum depends on the bounded index");
+        return;
+    }
     if (!applied) {
         check_equal(guard, check_id, "the access names its original bounds check");
         return;
@@ -2690,15 +2889,22 @@ NEURA_TEST(tier3, an_element_access_uses_one_state_of_its_entry) {
 }
 
 NEURA_TEST(tier3, direct_heap_bounds_require_a_dominating_upper_bound_and_respect_back_off) {
-    check_heap_bound(false, true, false);
-    check_heap_bound(false, false, false);
-    check_heap_bound(false, true, true);
+    check_heap_bound(Arithmetic::Direct, true, BackOff::None);
+    check_heap_bound(Arithmetic::Direct, false, BackOff::None);
+    check_heap_bound(Arithmetic::Direct, true, BackOff::Loop);
+}
+
+NEURA_TEST(tier3, a_loop_limit_can_bound_both_factors_of_a_checked_product) {
+    check_heap_bound(Arithmetic::Product, true, BackOff::None);
+    check_heap_bound(Arithmetic::IndependentProduct, true, BackOff::None);
+    check_heap_bound(Arithmetic::Product, true, BackOff::Inputs);
+    check_heap_bound(Arithmetic::Product, true, BackOff::Loop);
 }
 
 NEURA_TEST(tier3, affine_heap_bounds_require_both_subscripts_and_guard_the_original_width) {
-    check_heap_bound(true, true, false);
-    check_heap_bound(true, false, false);
-    check_heap_bound(true, true, true);
+    check_heap_bound(Arithmetic::Affine, true, BackOff::None);
+    check_heap_bound(Arithmetic::Affine, false, BackOff::None);
+    check_heap_bound(Arithmetic::Affine, true, BackOff::Loop);
 }
 
 // --- Induction variables and their guards ------------------------------------------------------------------------
@@ -2750,6 +2956,28 @@ NEURA_TEST(tier3, an_index_over_a_variable_that_starts_at_an_entry_value_gets_a_
           "and the step count the preheader's");
     check(ir.violations().empty(), "V10 and the other rules hold");
     check_equal(ir.count_of("guard.init_nonnegative"), std::uint64_t{1}, "counted");
+}
+
+NEURA_TEST(tier3, a_loop_whose_start_guards_are_backed_off_keeps_its_checks) {
+    for (const bool starts : {false, true}) {
+        auto l = counted_loop(LoopOptions{}, [](Loop& loop) {
+            loop.index = loop.ir.lift(loop.body, Opcode::Index, true, loop.i, t3::none, true, loop.body_state);
+            increment(loop, 32);
+        });
+        auto& ir = l->ir;
+        const auto& header = ir.f.blocks[l->head];
+        // Another kind of preflight of the same loop says nothing about its start.
+        const std::array<t3::LoopSite, 1> sites{
+            t3::LoopSite{header.origin_function, header.origin_block, !starts, starts}};
+        d3::eliminate_checks(ir.image, ir.f, ir.counts, sites);
+        check_equal(guards_in(ir).size(), starts ? std::size_t{0} : std::size_t{1}, "whether the start is guarded");
+        check_equal(ir.checked(l->index), starts, "whether the index is checked");
+        check(ir.violations().empty(), "the rules hold");
+        for (const auto id : guards_in(ir)) {
+            const auto& state = ir.f.states[ir.f.insts[id].state];
+            check(state.start_guard && !state.loop_preflight, "the guard's state says what it guards");
+        }
+    }
 }
 
 NEURA_TEST(tier3, a_variable_that_starts_at_zero_and_is_never_entered_in_the_middle_needs_no_guard) {
@@ -5483,6 +5711,51 @@ NEURA_TEST(tier3, two_tests_of_a_range_become_one_for_every_value_and_bound) {
     }
     check(joined > 4000, "ranges are found: " + std::to_string(joined));
     check(kept > 4000, "and what is none stays: " + std::to_string(kept));
+}
+
+NEURA_TEST(tier3, only_the_in_range_edge_reuses_a_checked_or_wrapping_unsigned_difference) {
+    for (const bool either : {false, true}) {
+        for (const bool join : {false, true}) {
+            Ir ir(2, 8);
+            const auto head = ir.block(1);
+            const auto inside = ir.block(2);
+            const auto outside = ir.block(3);
+            const auto body = ir.block(4);
+            const auto entry = ir.entry(1, head);
+            const auto x = entry.slot[0];
+            const auto low = ir.konst(head, 48);
+            const auto high = ir.konst(head, 200);
+            const auto a = ir.lift(head, either ? Opcode::Less : Opcode::GreaterEqual, false, x, low);
+            const auto b = ir.lift(head, either ? Opcode::Greater : Opcode::LessEqual, false, x, high);
+            const auto test = ir.lift(head, either ? Opcode::Or : Opcode::And, false, a, b, false, t3::none, 0, 1);
+            ir.branch(head, test, either ? outside : inside, either ? inside : outside);
+            ir.jump(inside, body);
+            const auto c = entry.counter;
+            const auto miss = ir.lift(outside, Opcode::Subtract, false, x, low, true, ir.state(3, c));
+            if (join) ir.jump(outside, body);
+            else ir.deopt(outside, c, ir.state(3, c, {{0, miss}}));
+
+            const auto difference = ir.lift(body, Opcode::Subtract, false, x, low, true, ir.state(4, c));
+            const auto wrapping = ir.lift(body, Opcode::SubtractWrapping, false, x, ir.konst(body, 48, 6));
+            const auto other = ir.lift(body, Opcode::Subtract, false, x, ir.konst(body, 49), true, ir.state(4, c));
+            const auto signed_sub = ir.lift(body, Opcode::Subtract, true, x, low, true, ir.state(4, c));
+            const auto second = ir.lift(body, Opcode::Subtract, false, entry.slot[1], low, true, ir.state(4, c));
+            const auto exit = ir.state(4, c, {{0, difference}, {1, wrapping}});
+            ir.deopt(body, c, exit);
+            ir.finish();
+            check(d3::join_ranges(ir.f, ir.counts), "the two tests became a range");
+            ir.finish();
+            ir.expect_valid("checked and wrapping differences");
+            check_equal(ir.block_of(difference) == t3::none, !join, "only on the in-range path");
+            check_equal(ir.block_of(wrapping) == t3::none, !join, "the same path after range analysis");
+            check(ir.block_of(miss) == outside && ir.block_of(other) == body && ir.block_of(signed_sub) == body,
+                  "the other edge, lower bound and signedness retain the check");
+            check(ir.block_of(second) == body && ir.checked(second), "and so does the difference of another value");
+            const auto saved = ir.f.states[exit].slots[0].value;
+            check(saved == (join ? difference : ir.f.insts[test].operands[0]), "the exit sees the same value");
+            check(ir.f.states[exit].slots[1].value == (join ? wrapping : saved), "the wrapping result at the exit");
+        }
+    }
 }
 
 NEURA_TEST(tier3, tests_of_two_values_or_with_another_reader_or_order_are_no_range) {

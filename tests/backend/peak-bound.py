@@ -1,7 +1,7 @@
 """`--stats` peak heap cells is a bound: a run completes in `--max-heap-cells <peak>`.
 
 For each program, at tiers 0, 1 and 2 (and, for the parallel maps, with four
-workers), the run is repeated with the heap limit set to the peak its own
+workers), with the serial and with the automatic collector, the run is repeated with the heap limit set to the peak its own
 statistics report. It must end the same way: the same status and standard output,
 the same steps and a peak no higher. The peak is an upper bound, not the smallest limit: it includes garbage
 no collection has reclaimed, so a run may complete in less, and a limit moves
@@ -11,6 +11,7 @@ traps, with the run's clamped message, when the limit is the peak. A parallel it
 budget is the limit less what the run holds; the peak counts it.
 """
 
+import itertools
 import os
 from pathlib import Path
 import re
@@ -63,12 +64,12 @@ with TemporaryDirectory() as scratch:
             sys.exit(f"{source}: {built.stderr}")
         label = " ".join([source, *arguments])
         for tier in ("0", "1", "2"):
-            for workers in (("1", "4") if parallel else ("1",)):
-                options = ["--stats", f"--tier={tier}", "--parallel-workers", workers]
+            for workers, collector in itertools.product(("1", "4") if parallel else ("1",), ([], ["--gc=auto"])):
+                options = ["--stats", f"--tier={tier}", "--parallel-workers", workers, *collector]
                 first = run(image, options, arguments)
                 peak = peak_of(first)
                 second = run(image, [*options, "--max-heap-cells", str(peak)], arguments)
-                where = f"{label} tier {tier} workers {workers} peak {peak}"
+                where = f"{label} {' '.join([*options, 'peak'])} {peak}"
                 steps = [re.search(r"steps (\d+)", result.stderr) for result in (first, second)]
                 if ((first.returncode, first.stdout) != (second.returncode, second.stdout)
                         or not all(steps) or steps[0].group(1) != steps[1].group(1)

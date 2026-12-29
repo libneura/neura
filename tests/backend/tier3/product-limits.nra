@@ -1,0 +1,49 @@
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Loops up to a limit whose square does not fit an int32, with a checked
+// product that no turn computes for such an index (tests/backend/
+// tier3_native_tests.cpp).
+let ProductLimits = module:program.Entry (
+    // The product lies behind a test.
+    let below = func(values: List<int32>, n: int32, most: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < n; i += 1) {
+            last value = values[i];
+            if (i < most) {
+                total += ((i + i) * (i + i + 1)) as int64;
+            }
+            total += value as int64;
+        }
+        return total;
+    };
+
+    // The product lies in front of the way out, and grows until it is taken.
+    let until = func(values: List<int32>, n: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < n; i += 1) {
+            if ((i + i) * (i + i + 1) > n) {
+                break;
+            }
+            total += values[i] as int64;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last most = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last rounds = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last values = lists.filled<int32>(n, 3);
+        let total: int64 = 0;
+        for (let r = 0; r < rounds; r += 1) {
+            total = (total + until(values, n)) % 1000003;
+            total = (total + below(values, n, most)) % 1000003;
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

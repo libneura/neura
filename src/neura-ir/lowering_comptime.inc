@@ -1854,7 +1854,7 @@ IrNode Lowering::embedded_file(SymbolId id, const std::string& argument, const S
     return frozen_literal(result.type, std::move(bytes), at);
 }
 
-IrNode Lowering::frozen_literal(const IrType& type, IrNode elements, const Span& at) {
+IrNode Lowering::frozen_literal(IrType type, IrNode elements, const Span& at) {
     const auto module = symbol(type.symbol).owner;
     const auto factory = own_member(module, "copy_of_list");
     if (factory == no_symbol || type.arguments.size() != 1)

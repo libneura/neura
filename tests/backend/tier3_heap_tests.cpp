@@ -984,6 +984,22 @@ std::set<std::string> copying_functions(const nvr::Image& image, nvm::TierCache&
     return found;
 }
 
+NEURA_TEST(tier3, text_equality_compares_every_byte_including_partial_words) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "text-equality.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        const auto reference = same_as_tier_0(image, cache, "text equality", {}, [](nvm::RunLimits& limits) {
+            limits.soft_heap_window = 16'384;
+        });
+        check(reference.result.completed, "all text comparisons agree with the expected result");
+        if (!machine_code_runs() || heap_mode != nvm::TierOptions::Tier3::Native ||
+            nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+        std::size_t comparisons = 0;
+        for (const auto* ir : native_functions(image, cache)) comparisons += count_ops(*ir, t3::Op::TextEqual);
+        check(comparisons && cache.statistics().native.entered, "text equality runs in native code");
+    });
+}
+
 // tests/backend/tier3/copy-loops.nra: every length and start of a run, the
 // builder's loops, the four-byte loop of a join, loops that trap in a turn,
 // and loops that are no copy loops. The heaps are tier 0's word for word,
@@ -1181,6 +1197,112 @@ NEURA_TEST(tier3, a_copy_loop_longer_than_a_clock_interval_does_not_read_the_clo
         }
     }
     heap_mode = nvm::TierOptions::Tier3::Interp;
+}
+
+// Turns that cost more steps than a reading gives other code have room of their
+// own: they stay in native code as they do without a request, and the run is
+// tier 0's at every kind of limit.
+NEURA_TEST(tier3, the_turns_of_a_long_copy_loop_have_room_of_their_own_in_a_request) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "long-copies.nra"});
+    std::atomic<bool> calm{false};
+    const std::function<std::int64_t()> still = [] { return std::int64_t{0}; };
+    const auto request = [&](nvm::RunLimits& limits) {
+        limits.request_cancelled = &calm;
+        limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+        limits.request_clock = &still;
+    };
+    in_each_mode([&] {
+        const bool native = heap_mode == nvm::TierOptions::Tier3::Native;
+        const bool counts = native && machine_code_runs() && nvm::Heap::native_allocation() && !nvm::tier_check_enabled() &&
+                            !nvm::tier_shadow_enabled();
+        const auto mode = std::string(native ? "machine code" : "IR interpreter");
+        for (const auto* length : {"300", "1000", "3000", "5000"}) {
+            nvm::TierCache cache(image, heap_options());
+            const std::vector<std::string> arguments{length};
+            const auto label = mode + ", length " + length;
+            for (int i = 0; i < 3; ++i) same_as_tier_0(image, cache, label, arguments);
+            const auto start = cache.statistics().native;
+            same_as_tier_0(image, cache, label, arguments);
+            const auto plain = cache.statistics().native;
+            const auto whole = same_as_tier_0(image, cache, label + ", as a request", arguments, request).result;
+            const auto timed = cache.statistics().native;
+            // The turns of the longest do not fit even that room.
+            if (counts && std::string_view(length) != "5000") {
+                check(timed.clock_reads > plain.clock_reads, label + ": native code reads the clock");
+                check_equal(timed.exits - plain.exits, plain.exits - start.exits, label + ": no more exits as a request");
+                check_equal(timed.budget - plain.budget, plain.budget - start.budget, label + ": no budget ends native code");
+            }
+            // Room that a copy leaves over is not other code's: that reads the
+            // clock at every interval of its own.
+            const auto reads_of = [&](const std::vector<std::string>& with) {
+                std::uint64_t reads = 0;
+                const std::function<std::int64_t()> clock = [&] { return ++reads, std::int64_t{0}; };
+                auto limits = heap_limits(2, &cache);
+                request(limits);
+                limits.request_clock = &clock;
+                nvm::Execution execution(image, with, limits);
+                execution.advance();
+                return std::pair{reads, execution.steps()};
+            };
+            const auto [few, short_steps] = reads_of(arguments);
+            const auto [many, long_steps] = reads_of({length, "2000"});
+            // Up to two readings of a round fall together with those of its copies.
+            const auto shared = 2 * (20'000 / std::stoull(length) + 8);
+            check(many - few + shared >= (long_steps - short_steps) / t3::clock_interval,
+                  label + ": " + std::to_string(many - few) + " more clock reads for " + std::to_string(long_steps - short_steps) + " steps");
+            const auto heap_of = [&](std::uint8_t tier, std::uint64_t steps, std::uint64_t cells) {
+                auto limits = heap_limits(tier, tier == 0 ? nullptr : &cache);
+                if (tier != 0) request(limits);
+                limits.max_steps = std::min(limits.max_steps, steps);
+                limits.max_heap_cells = std::min(limits.max_heap_cells, cells);
+                nvm::Execution execution(image, arguments, limits);
+                const auto event = execution.advance();
+                return std::tuple{execution.heap_snapshot(), event.kind, execution.steps()};
+            };
+            const auto all = std::numeric_limits<std::uint64_t>::max();
+            check(heap_of(2, all, all) == heap_of(0, all, all), label + ": the heap is tier 0's");
+            for (std::uint64_t part = 1; part < 10; ++part) {
+                const auto steps = whole.steps * part / 10, cells = whole.peak_heap_cells * part / 10;
+                const auto before = cache.statistics().native.clock_reads;
+                check(heap_of(2, steps, all) == heap_of(0, steps, all), label + ": stopped after " + std::to_string(steps) + " steps");
+                // Turns that another limit stops cost no reading each.
+                check(cache.statistics().native.clock_reads - before <= steps / (t3::clock_interval / 2) + 2,
+                      label + ": few clock reads before step " + std::to_string(steps));
+                check(heap_of(2, all, cells) == heap_of(0, all, cells), label + ": stopped at " + std::to_string(cells) + " cells");
+                for (const bool cancel : {false, true}) {
+                    std::vector<std::uint64_t> reads;
+                    std::atomic<bool> cancelled{false};
+                    const nvm::Execution* running = nullptr;
+                    const std::function<std::int64_t()> clock = [&] {
+                        reads.push_back(running ? running->steps() : 0);
+                        if (cancel && reads.back() >= steps) cancelled = true;
+                        return cancel ? std::int64_t{0} : static_cast<std::int64_t>(reads.back());
+                    };
+                    auto limits = heap_limits(2, &cache);
+                    limits.request_cancelled = &cancelled;
+                    limits.request_deadline = static_cast<std::int64_t>(steps);
+                    limits.request_clock = &clock;
+                    nvm::Execution execution(image, arguments, limits);
+                    running = &execution;
+                    std::string error;
+                    try {
+                        execution.advance();
+                    } catch (const std::exception& thrown) {
+                        error = thrown.what();
+                    }
+                    const auto with = label + ", time up from step " + std::to_string(steps);
+                    // A cancellation is seen at the reading after the one that made it.
+                    const auto latest = steps + (cancel ? 2 : 1) * t3::append_run_clock_interval;
+                    check(error == (cancel ? "request cancelled" : "request deadline passed") || (error.empty() && latest > whole.steps),
+                          with + ": ends with '" + error + "'");
+                    check(execution.steps() <= latest, with + ": stops at " + std::to_string(execution.steps()));
+                    for (std::size_t i = 1; i < reads.size(); ++i) {
+                        check(reads[i] - reads[i - 1] <= t3::append_run_clock_interval, with + ": a reading in every interval");
+                    }
+                }
+            }
+        }
+    });
 }
 
 NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {

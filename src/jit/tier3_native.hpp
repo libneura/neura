@@ -66,6 +66,9 @@ struct Code {
     std::uint32_t append_runs = 0;
     // Of those, runs that store the bytes of one word in a single move.
     std::uint32_t packed_append_runs = 0;
+    // The branches with no way on to the next block whose conditional jump is
+    // the one that goes back, into a loop.
+    std::uint32_t back_branches = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

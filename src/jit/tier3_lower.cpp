@@ -663,7 +663,7 @@ private:
             if (a.function != b.function || a.block != b.block || a.program != b.program ||
                 a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
                 a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
-                a.input_preflight != b.input_preflight ||
+                a.input_preflight != b.input_preflight || a.start_guard != b.start_guard ||
                 !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
                     return s.kind == t.kind && s.value == t.value;
                 }) ||
@@ -1398,27 +1398,36 @@ private:
         return insts.back();
     }
 
-    // The state uses of a check: every value its frame state names, one use
-    // per virtual register.
+    // Each emitted step has a distinct opcode. Stamp the original
+    // value and the canonical value separately. Several names can map
+    // to one register, and every name must still be recoverable.
+    struct StateUse {
+        std::uint32_t named = t3::none;
+        std::uint32_t used = t3::none;
+        std::uint32_t index = 0;
+    };
+    std::vector<StateUse> state_uses_;
+
     void add_state(mir::Inst& inst, std::uint32_t s) {
         auto& step = out_.steps[inst.opcode];
         step.state = s;
-        std::vector<std::uint32_t> named;
-        std::vector<std::uint32_t> registers;
+        if (state_uses_.empty()) state_uses_.resize(f_.insts.size());
         for_each_state_value(s, [&](std::uint32_t v) {
-            if (std::find(named.begin(), named.end(), v) != named.end()) return;
-            named.push_back(v);
-            if (known(v)) {
-                step.state_constants.emplace_back(v, known_value(v));
+            if (v >= state_uses_.size()) refuse("a missing state value");
+            if (state_uses_[v].named == inst.opcode) return;
+            state_uses_[v].named = inst.opcode;
+            const auto value = canon(v);
+            if (known_[value]) {
+                step.state_constants.emplace_back(v, known_value(value));
                 return;
             }
-            const auto r = vreg(v).id;
-            auto use = static_cast<std::uint32_t>(std::find(registers.begin(), registers.end(), r) - registers.begin());
-            if (use == registers.size()) {
-                registers.push_back(r);
-                inst.state_uses.push_back(any(vreg(v)));
+            auto& use = state_uses_[value];
+            if (use.used != inst.opcode) {
+                use.used = inst.opcode;
+                use.index = static_cast<std::uint32_t>(inst.state_uses.size());
+                inst.state_uses.push_back(any(vreg(value)));
             }
-            step.state_values.emplace_back(use, v);
+            step.state_values.emplace_back(use.index, v);
         });
     }
 
@@ -2158,6 +2167,7 @@ private:
             use(inst, 1);
             def(inst);
             inst.temps_gpr = 2;
+            inst.temps_xmm = 1;
             return;
         }
         case Op::TextKernel: {
@@ -2951,6 +2961,12 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
             shape.a = U::Rax;
             shape.def = D::Rax;
             shape.clobbers = bit(rdx);
+            return shape;
+        }
+        if (!in.is_signed && w <= 32 && fits && c && v != 0) {
+            // The range check reads a before the three-operand imul.
+            shape.def = D::Register;
+            shape.b = U::Immediate;
             return shape;
         }
         if (!in.is_signed || w == 64 || (w == 32 && fits)) {

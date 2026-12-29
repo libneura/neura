@@ -182,7 +182,8 @@ enum class Op : std::uint8_t {
     // threshold, nor take a new page or chunk; otherwise the helper itself
     // under R3 (Helper), after writing back the frame of `state` (the state
     // after the block's commit). operands[0] = C with the block's step.
-    AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
+    AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count). With extras,
+                      // the values of all its fields, which are scalars, it starts out with them
     Append,           // the list entry operands[1] (checked) gets operands[2]; extras: the helper's arguments; imm:
                       // the list's declared element width in bytes. Without operands[2] it gets the aggregate
                       // element whose words are the arguments after the list, at most max_append_words
@@ -197,7 +198,8 @@ enum class Op : std::uint8_t {
     Canon,
     Sqrt,
     // Word `imm` (above 0) of the result of the Call operands[0], which follows it in its block: the callee's
-    // Return left it in Context::result_words, and nothing else runs between the two. The value of a call's
+    // Return left it in Context::result_words, and nothing else runs between the two (a PureKernel likewise
+    // leaves its outcome's value, 1, and error offset, 2, there). The value of a call's
     // first word is the Call itself. Of a Helper of a Host exit: its answer (1) or its error (2), likewise.
     ResultWord,
     // Inline text equality: compares two checked EntryKind::Text entries (operands[0], operands[1]), returning 0/1.
@@ -211,7 +213,9 @@ enum class Op : std::uint8_t {
     // entry and its length, or a scalar's bits; aux as TextKernel's. Its value
     // is the kernel's scalar. It deoptimizes before the call when the steps do
     // not fit the room, and after it when the kernel's status is a trap, which
-    // tier 1 then raises: nothing has been charged or written by then.
+    // tier 1 then raises: nothing has been charged or written by then. Of a
+    // kernel with an outcome (detail::kernel_outcome) the value is the status,
+    // and ResultWord 1 and 2 of it are the kernel's value and error offset.
     PureKernel,
     // Fast-path allocating helper (same slow-path contract as AllocObject): operands[0] = C, extras = helper arguments,
     // aux = exit index, imm = packed FastOpKind + type metadata.
@@ -465,9 +469,13 @@ struct FrameState {
     // A speculative heap preflight can fail even when the original loop
     // succeeds. Its state names the original loop header for back-off.
     bool loop_preflight = false;
-    // The preflight compares the loop's inputs (guard_value_ranges). It is
-    // backed off by itself: the loop keeps its other preflights.
+    // The preflight compares the loop's inputs (guard_value_ranges, and the
+    // limit of a product in guard_heap_bounds). It is backed off by itself:
+    // the loop keeps its other preflights.
     bool input_preflight = false;
+    // A guard of the value a loop's variable starts with. It is no heap
+    // preflight, and is backed off by itself as well.
+    bool start_guard = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -490,8 +498,12 @@ struct LoopSite {
     std::uint32_t block;
     // Which of the loop's preflights: FrameState::input_preflight.
     bool inputs = false;
+    // Or its guards of start values: FrameState::start_guard.
+    bool starts = false;
     auto operator<=>(const LoopSite&) const = default;
 };
+// Stands for every loop and every kind of preflight.
+inline constexpr LoopSite every_loop{0xFFFFFFFFU, 0xFFFFFFFFU};
 
 // The kind and type an entry must have: the static type of a reference
 // (typed_entry's check, machine.cpp), or for a class test the layouts that
@@ -647,6 +659,9 @@ struct Function {
     std::vector<std::uint32_t> extras;
     std::vector<Entry> entries;
     std::vector<const nvr::Exit*> exits;
+    // Those of them that no region has: the allocation of a direct kernel
+    // call's outcome (AllocObject with its fields as arguments).
+    std::vector<std::shared_ptr<const nvr::Exit>> own_exits;
     std::vector<tier2::Region::DispatchTable> dispatch_tables;
     // The tests of CheckKind and TestKind.
     std::vector<TypeTest> type_tests;
@@ -1023,8 +1038,10 @@ enum class Status : std::uint8_t {
     // A helper's Fault became the run's trap (R3), or the run's last frame
     // returned: the run is finished.
     Trapped = 3,
-    // A host request was served and its frame written; the activation ends
-    // at Context::next_block (helper of a Host exit only).
+    // The operation of a Host exit or of a channel operation
+    // (tier2::channel_transfer) is done, or its task has parked, and the frame
+    // is complete; the activation ends at Context::next_block. No other helper
+    // answers this.
     Left = 4,
 };
 
@@ -1155,8 +1172,8 @@ enum class NativeStatus : std::uint32_t {
     // returned: the run is finished.
     Trapped = 3,
     // A call left the activation at the callee's block 0 (it has no native
-    // code to enter, or the native stack is spent), or a host request left
-    // it at its continuation.
+    // code to enter, or the native stack is spent), or a host request or a
+    // channel operation left it at its continuation.
     Left = 4,
 };
 
@@ -1296,6 +1313,9 @@ struct Context {
     // dispatcher's own allowance, without a request's next clock read), or 0
     // where only the dispatcher renews it.
     std::uint64_t allowance_limit = 0;
+    // The steps that the turns of a TextRun need from C, where they do not fit
+    // the room: for renew_room, which takes them. 0 at any other Budget.
+    std::uint64_t run_steps = 0;
     bool float_default = true;
     // The program running (the innermost activation's), for statistics.
     const tier2::Region* region = nullptr;
@@ -1379,7 +1399,8 @@ struct Context {
         // At a Budget that does not fit the room, with C and K in the
         // context: 1 when a request's clock was read there and the room
         // renewed, 0 when the Budget has to deoptimize, as it always does
-        // unless the executor says otherwise. It touches no frame.
+        // unless the executor says otherwise. It touches no frame. With
+        // `run_steps`, 1 only when the room then holds them.
         std::uint64_t (*renew_room)(Context*) = [](Context*) -> std::uint64_t { return 0; };
         // Stops the process with a report that the peak is below `most_cells`.
         void (*check_peak)(Context*);
@@ -1591,6 +1612,7 @@ inline constexpr std::int32_t fast_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, fast_op));
 inline constexpr std::int32_t renew_room =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, renew_room));
+inline constexpr std::int32_t run_steps = static_cast<std::int32_t>(offsetof(Context, run_steps));
 inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
@@ -1633,7 +1655,8 @@ inline std::uint64_t call_room(std::uint64_t max_frames, std::uint64_t frames) {
 // The steps between two clock readings of a request: how much room a reading
 // gives (Context::HeapFunctions::renew_room).
 inline constexpr std::uint32_t clock_interval = 1024;
-// The same inside an append run, whose steps take a fraction of a block's time.
+// The same inside an append run or the turns of a TextRun, whose steps take a
+// fraction of a block's time.
 inline constexpr std::uint32_t append_run_clock_interval = 16 * clock_interval;
 
 struct Result {

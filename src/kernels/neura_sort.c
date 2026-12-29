@@ -6,11 +6,13 @@
  * its time. The work grows with the length by at most the charged n log n. */
 #include "neura_sort.h"
 
-/* The words of a list of any of the three types. */
+/* The words of a list of any of the three types, and halves of them. */
 #if defined(__GNUC__)
 typedef uint64_t __attribute__((may_alias)) word;
+typedef uint32_t __attribute__((may_alias)) short_word;
 #else
 typedef uint64_t word;
+typedef uint32_t short_word;
 #endif
 
 #if defined(_MSC_VER)
@@ -173,9 +175,68 @@ static void radix_sort(word* keys, word* scratch, uint64_t count) {
     }
 }
 
+/* As radix_sort where the greatest key is less than 2^32 above the least: what
+ * each key is above the least is sorted in half the space, from one half of
+ * the scratch space to the other and at last back to the list. Returns 0 at
+ * the first key too far from another, with the list as it was. */
+static int radix_sort_close(word* keys, word* scratch, uint64_t count) {
+    uint64_t least = keys[0];
+    uint64_t greatest = keys[0];
+    for (uint64_t i = 1; i < count; i++) {
+        uint64_t key = keys[i];
+        least = key < least ? key : least;
+        greatest = key > greatest ? key : greatest;
+        if (greatest - least > UINT32_MAX) {
+            return 0;
+        }
+    }
+    uint32_t places[4][256] = {{0}};
+    short_word* from = (short_word*)scratch;
+    short_word* to = from + count;
+    for (uint64_t i = 0; i < count; i++) {
+        uint32_t key = (uint32_t)(keys[i] - least);
+        from[i] = key;
+        for (unsigned byte = 0; byte < 4; byte++) {
+            places[byte][(key >> (8 * byte)) & 255]++;
+        }
+    }
+    /* The bytes above the greatest key's are 0 in every key. */
+    unsigned bytes = 1;
+    while (bytes < 4 && (greatest - least) >> (8 * bytes) != 0) {
+        bytes++;
+    }
+    for (unsigned byte = 0; byte < bytes; byte++) {
+        uint32_t* place = places[byte];
+        unsigned shift = 8 * byte;
+        uint32_t next = 0;
+        for (unsigned value = 0; value < 256; value++) {
+            uint32_t found = place[value];
+            place[value] = next;
+            next += found;
+        }
+        if (byte + 1 == bytes) {
+            for (uint64_t i = 0; i < count; i++) {
+                uint32_t key = from[i];
+                keys[place[key >> shift]++] = least + key;
+            }
+            break;
+        }
+        for (uint64_t i = 0; i < count; i++) {
+            uint32_t key = from[i];
+            to[place[(key >> shift) & 255]++] = key;
+        }
+        short_word* other = from;
+        from = to;
+        to = other;
+    }
+    return 1;
+}
+
 static void sort_keys(word* keys, word* scratch, uint64_t count) {
     if (count >= RADIX_FROM && count <= UINT32_MAX) {
-        radix_sort(keys, scratch, count);
+        if (!radix_sort_close(keys, scratch, count)) {
+            radix_sort(keys, scratch, count);
+        }
     } else {
         merge_sort(keys, scratch, count);
     }

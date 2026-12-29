@@ -309,6 +309,13 @@ public:
     bool in_place() const override { return in_place_; }
     // The handler keeps HostService::in_place's promise.
     void set_in_place(bool in_place) { in_place_ = in_place; }
+    // HostService::answer_views. The handler keeps its promise.
+    using Viewer = std::function<bool(std::span<const HostView>, HostViewAnswer&)>;
+    void set_views(Viewer viewer) { viewer_ = std::move(viewer); }
+    bool in_views() const override { return static_cast<bool>(viewer_); }
+    bool answer_views(std::span<const HostView> arguments, HostViewAnswer& answer) override {
+        return viewer_ && viewer_(arguments, answer);
+    }
 
 private:
     friend class StandardServices; // Attach the resolver before binding an execution.
@@ -316,6 +323,7 @@ private:
     Handler handler_;
     Filler filler_; // Instead of handler_.
     Begin begin_;
+    Viewer viewer_; // Beside handler_ or filler_.
     bool cancellable_ = false;
     BackgroundWork* background_ = nullptr;
     bool in_place_ = false;

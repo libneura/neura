@@ -1,0 +1,14 @@
+// status: 139
+// stderr: source bounds failure
+import HashCore as hash_core;
+import Std.Program as program;
+
+// claim() refuses a slot that holds an entry.
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last core = hash_core.create();
+        core.claim(5, 5);
+        core.claim(5, 13);
+        return program.ExitCode.Ok;
+    };
+);

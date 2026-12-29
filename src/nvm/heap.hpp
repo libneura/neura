@@ -783,8 +783,7 @@ public:
     std::uint64_t create_object(std::uint32_t layout, std::span<const std::uint64_t> fields) {
         reserve_handle();
         auto* item = new_object(layout, fields.size());
-        auto* flags = flag_words(*item);
-        for (std::size_t i = 0; i < fields.size(); ++i) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
+        set_all_field_flags(*item);
         if (!fields.empty()) std::memcpy(field_words(*item), fields.data(), fields.size() * 8);
         return store_new(&item->head);
     }
@@ -862,6 +861,27 @@ public:
         if (!bytes.empty()) std::memcpy(item->data, bytes.data(), bytes.size());
         ++text_counters_.allocations;
         text_counters_.bytes_copied += bytes.size();
+        return store_new(&item->head);
+    }
+
+    // A large text's final block can hold its snapshot across a collection.
+    // No pooled block, handle or page is reserved during the check. A failed
+    // check or handle reservation releases the unpublished block.
+    template <class Check>
+    std::uint64_t create_large_text(std::uint32_t type, std::string_view bytes, Check check) {
+        const auto size = inline_bytes(bytes.size(), ElementWidth::W1);
+        if (size <= Blocks::largest) throw std::logic_error("expected an unpooled text block");
+        std::unique_ptr<void, decltype(&std::free)> block(detail::allocate_unpooled(size), &std::free);
+        auto* item = new (block.get()) ArrayEntry{};
+        item->head = {EntryKind::Text, inline_flag, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        std::memcpy(item->data, bytes.data(), bytes.size());
+        check();
+        reserve_handle();
+        if (blocks_.reserve_enabled_) ++blocks_.stats_.large_blocks;
+        ++text_counters_.allocations;
+        text_counters_.bytes_copied += item->head.count;
+        block.release();
         return store_new(&item->head);
     }
 
@@ -2333,6 +2353,34 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
+    // Gives the list `entry` room for `more` elements by doubling its buffer
+    // once into a block the pool has at hand. Then it is what grow_list_entry
+    // leaves, and grow_list_entry_for_run: asking for less than the doubled
+    // buffer holds changes nothing about a growth. Otherwise false, and
+    // nothing has changed. Neither a chunk nor malloc is asked, so nothing
+    // here can fail.
+    bool try_grow_list_entry(void* entry, std::size_t more) noexcept {
+        auto& item = *static_cast<ListEntry*>(entry);
+        const auto w = static_cast<std::size_t>(item.array.head.storage);
+        const auto capacity = static_cast<std::size_t>(item.capacity);
+        if (capacity > Blocks::largest / 2) return false;
+        const auto bytes = std::max(2 * capacity, initial_list_capacity(w)) * w;
+        if (bytes > Blocks::largest) return false;
+        const auto c = Blocks::class_of(bytes);
+        const auto room = static_cast<std::size_t>(Blocks::sizes[c]) / w;
+        const auto length = static_cast<std::size_t>(item.array.head.count);
+        if (more > room - length) return false;
+        auto* data = static_cast<unsigned char*>(blocks_.try_allocate_in(c));
+        if (data == nullptr) return false;
+        note_gc_write(Ref{&item.array.head});
+        annotate_list(item.array.data, capacity, w, length, capacity);
+        if (length != 0) std::memcpy(data, item.array.data, length * w);
+        blocks_.deallocate(item.array.data, capacity * w);
+        item.array.data = data;
+        item.capacity = room;
+        annotate_list(item, room, length);
+        return true;
+    }
     // Gives the byte list `entry` room for `bytes` more, as the first `singles`
     // of them appended one at a time and the rest by one append_byte_run do.
     void grow_list_entry_for_run(void* entry, std::size_t bytes, std::size_t singles) {
@@ -2536,6 +2584,14 @@ private:
     static std::uint64_t* flag_words(ObjectEntry& item) { return reinterpret_cast<std::uint64_t*>(&item + 1); }
     static const std::uint64_t* flag_words(const ObjectEntry& item) {
         return reinterpret_cast<const std::uint64_t*>(&item + 1);
+    }
+    // Marks every field of a new object initialized, by whole words. The bits
+    // past the last field stay 0, which same() relies on.
+    static void set_all_field_flags(ObjectEntry& item) {
+        const auto fields = static_cast<std::size_t>(item.head.count);
+        auto* flags = flag_words(item);
+        std::fill_n(flags, fields / 64, ~std::uint64_t{0});
+        if (const auto rest = fields % 64; rest != 0) flags[fields / 64] = (std::uint64_t{1} << rest) - 1;
     }
     static std::uint64_t* field_words(ObjectEntry& item) {
         return flag_words(item) + word_count(static_cast<std::size_t>(item.head.count));
@@ -3452,9 +3508,34 @@ private:
     // handle pages and goes with the last of them, whichever collections or
     // frees they went in, so that it stays only while one of them has an entry
     // or is still being filled. Its slots are null before and after.
+    //
+    // A table within its first stretch of 2 MiB keeps its pages: the heap's end
+    // would write them all again to hand the table on (release_flat_table).
+    // Once the handles have left that stretch, what is free in it goes back
+    // together, and from then on each part as it becomes free.
     void release_flat_pages(std::size_t start, std::size_t end) noexcept {
 #ifdef NEURA_HEAP_FLAT_TABLE
         if (!flat_) return;
+        if (!flat_returns_) {
+            if ((blocks_.native.last >> page_bits) < flat_first_stretch) return;
+            flat_returns_ = true;
+            for (std::size_t page = 0; page < flat_first_stretch;) {
+                auto until = page;
+                while (until < flat_first_stretch && !pages_[until]) ++until;
+                if (until > page) return_flat_pages(page, until);
+                page = until + 1;
+            }
+            if (end <= flat_first_stretch) return;
+        }
+        return_flat_pages(start, end);
+#else
+        static_cast<void>(start);
+        static_cast<void>(end);
+#endif
+    }
+
+#ifdef NEURA_HEAP_FLAT_TABLE
+    void return_flat_pages(std::size_t start, std::size_t end) noexcept {
         static const std::size_t together =
             std::max<std::size_t>(1, static_cast<std::size_t>(std::max(0L, ::sysconf(_SC_PAGESIZE))) / (page_size * sizeof(Entry*)));
         const auto gone = [this](std::size_t from, std::size_t to) {
@@ -3471,7 +3552,7 @@ private:
         if (last > first) {
             // The system joins the pages of a stretch that asks for huge
             // pages again, those that went back included.
-            constexpr std::size_t stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
+            constexpr std::size_t stretch = flat_first_stretch;
             if (last > flat_small_until_) {
                 const auto until = (last + stretch - 1) & ~(stretch - 1);
                 ::madvise(flat_ + (flat_small_until_ << page_bits),
@@ -3480,11 +3561,8 @@ private:
             }
             ::madvise(flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*), MADV_DONTNEED);
         }
-#else
-        static_cast<void>(start);
-        static_cast<void>(end);
-#endif
     }
+#endif
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
     // entry's blocks are allocated, so that store_new() cannot fail.
@@ -3787,7 +3865,9 @@ private:
     // The start of the table takes small pages: this much at first, then all
     // of it up to the last page that went back (in handle pages).
     static constexpr std::size_t flat_small_page_bytes = std::size_t{2} << 20;
-    std::size_t flat_small_until_ = flat_small_page_bytes / (page_size * sizeof(Entry*));
+    static constexpr std::size_t flat_first_stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
+    std::size_t flat_small_until_ = flat_first_stretch;
+    bool flat_returns_ = false;
     Entry** flat_ = nullptr;
     // The largest flat_limit ever published: no entry at or above it was written.
     std::uint64_t flat_high_ = 0;

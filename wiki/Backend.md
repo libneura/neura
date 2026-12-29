@@ -15,7 +15,7 @@ hello.nir --read_nir-----+
 hello.nvr --> load --> bind imports --> Execution
 ```
 
-`neura build` takes either route into the same function, `backend::build`, so both routes produce identical bytes from identical NeuraIR. Specialization ([generics](#generics)) runs on verified IR and is always applied. `--no-optimize` replaces optimization with a second verification. Before writing the image, the build loads the encoded bytes through the full validating loader, so the converter or writer cannot publish an image that the runtime rejects. The output is written to a temporary file and renamed, so a failed build leaves no output file.
+`neura build` takes either route into the same function, `backend::build`, so both routes produce identical bytes from identical NeuraIR. Specialization ([generics](#generics)) runs on verified IR and is always applied. `--no-optimize` replaces optimization with a second verification. Before writing the image, the build loads the encoded bytes through the full validating loader, so the converter or writer cannot publish an image that the runtime rejects. The output is written to a temporary file and renamed, so a failed build leaves no output file and an existing one as it was. A device or FIFO at the output path is written into instead, a socket is refused, and each stays what it is. A symbolic link there is replaced, never followed, with one exception on Linux: a link whose own target is `/proc/self/fd/N`, such as `/dev/stdout`, and `/dev/fd/N` name a descriptor that the command already holds, and the output is written into that descriptor at its position.
 
 | Directory | Library | Contents |
 | --- | --- | --- |

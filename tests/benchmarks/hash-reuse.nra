@@ -1,0 +1,77 @@
+// sizes: 50 100
+// scaling: 2.2
+// Removes three of four keys that share their first slot, adds a fifth, and
+// reads it often. An insertion takes the first removed slot that its search
+// went past, here the key's first slot, so each read ends at once.
+import Std.Io.Console as console;
+import Std.Collections.IntMap as int_map;
+import Std.Collections.StringMap as string_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+export let HashReuseBenchmark = module:program.Entry (
+    const Reads: int = 512;
+
+    /// @brief Five texts whose hashes have the same low four bits.
+    let texts = func() -> List<string> {
+        last found: List<string> = new;
+        let i = 0;
+        while (found.length < 5) {
+            last text = i.to_string();
+            if ((text.hash_code() & 15) == 5) {
+                found.append(text);
+            }
+            i += 1;
+        }
+        return found;
+    };
+
+    let integers = func(rounds: int) -> int {
+        let sum = 0;
+        for (let round = 0; round < rounds; round++) {
+            last map = int_map.with_capacity<int>(8);
+            for (let i in 0 .. 4) {
+                map.set(16 * i + 5, i);
+            }
+            for (let i in 0 .. 3) {
+                map.delete(16 * i + 5);
+            }
+            map.set(69, 4);
+            for (let read = 0; read < Reads; read++) {
+                sum += map.get_or(69, 0);
+            }
+        }
+        return sum;
+    };
+
+    let strings = func(rounds: int) -> int {
+        last keys = texts();
+        let sum = 0;
+        for (let round = 0; round < rounds; round++) {
+            last map = string_map.with_capacity<int>(8);
+            for (let i in 0 .. 4) {
+                map.set(keys[i], i);
+            }
+            for (let i in 0 .. 3) {
+                map.delete(keys[i]);
+            }
+            map.set(keys[4], 4);
+            for (let read = 0; read < Reads; read++) {
+                sum += map.get_or(keys[4], 0);
+            }
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last expected = 4 * Reads * rounds;
+        if (integers(rounds) != expected || strings(rounds) != expected) {
+            console.print_line("wrong result");
+            return program.ExitCode.Failure;
+        }
+        console.print_line("ok");
+        return program.ExitCode.Ok;
+    };
+);

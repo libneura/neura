@@ -36,14 +36,13 @@
 
     bool tier3_ready() const { return tier3_ && (!scheduler_ || tier3_tasks_); }
 
-    // Whether native programs may run beside this run's scheduler: the
-    // reference scheduler's ordinary run, with the serial collector. The
-    // profile, the region check, a journal and the evidence modes keep the
-    // program interpreter.
-    bool tier3_tasks_allowed() const {
+    // The reference scheduler's ordinary run of an image with tasks: without
+    // the region check, a journal and the modes that collect evidence. Those
+    // follow each task operation, which only the scheduler's own path reports.
+    bool ordinary_task_run() const {
         return image_.transferable_layouts && !item_ &&
-               limits_.scheduler_execution == SchedulerExecution::Reference && !limits_.profile && !tier_check_ &&
-               !concurrent_gc_ && !gc_journal_.has_value() && !limits_.graph_device && !limits_.block_observer &&
+               limits_.scheduler_execution == SchedulerExecution::Reference && !tier_check_ &&
+               !gc_journal_.has_value() && !limits_.graph_device && !limits_.block_observer &&
                !limits_.background_heap_release && !limits_.verify_background_mark &&
                !limits_.verify_concurrent_object_mark && !limits_.scalar_pair_evidence &&
                !limits_.channel_commit_observer && !limits_.join_commit_observer && !limits_.observable_stream &&
@@ -51,10 +50,15 @@
                !limits_.scoped_app_credit_lanes && !limits_.reference_pair_reservation && !limits_.prepared_spawn_evidence;
     }
 
+    // Whether native programs may run beside this run's scheduler: in an
+    // ordinary run with the serial collector. The profile and every other run
+    // keep the program interpreter.
+    bool tier3_tasks_allowed() const { return ordinary_task_run() && !limits_.profile && !concurrent_gc_; }
+
     // The condition of poll() for a task that keeps running past its quantum.
-    // Only a helper makes another task runnable while native code runs, and
-    // the room is computed again after each. A deadline or a request becomes
-    // outstanding at a scheduler or host exit.
+    // A helper that makes another task runnable computes the room again. Any
+    // other channel operation that would wake one leaves native code while
+    // this holds. Arming a deadline and parking on a request always leave it.
     bool tier3_task_alone() const {
         return scheduler_->runnable.empty() && scheduler_->deadlines.empty() && scheduler_->requests.empty();
     }
@@ -105,6 +109,10 @@
                 return version->second;
             }
         }
+        if (!tier3_retiring_.empty() && tier3_retiring_.erase(program.function) != 0) {
+            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+            if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
+        }
         if (const auto* code = tier_->native_code(program, variant)) return code;
         if (!count) return nullptr;
         const auto arrivals = tier_->count_native(program.program_id);
@@ -127,6 +135,20 @@
         tier3_checked_loops_[function].sites.push_back(site);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
         ++native_counts_.loop_preflight_backoffs;
+    }
+
+    // An infrequent edge can turn hot. The next entry has the cache replace
+    // the code, for every run: one that is made again by each run would cost
+    // a process that runs the program many times a compilation each time.
+    // The count starts again, for a run that got the old code once more
+    // while another thread made the new one.
+    void tier3_note_call_exit(std::uint32_t function) {
+        constexpr unsigned exit_limit = 32;
+        auto& exits = tier3_call_exits_[function];
+        if (++exits != exit_limit) return;
+        exits = 0;
+        tier3_retiring_.insert(function);
+        if (function < tier3_cells_.size()) tier3_cells_[function] = {};
     }
 
     // The speculation record of a Dispatch op (tier3::DispatchRecord): kept
@@ -254,12 +276,69 @@
         }
     }
 
+    // No task switch, collection, observed event or poll. Only in an ordinary
+    // run: in any other the operation would be missing from the evidence.
+    // On refusal leave the task intact for tier 1 to rerun the block.
+    tier3::Status tier3_task_operation(const nvr::Exit& exit, const std::uint64_t* arguments,
+                                       std::uint32_t count, std::uint64_t* result) {
+        using Status = tier3::Status;
+        if (!task_operations_in_place_ || !scheduler_ || !frames_.hooks.empty()) return Status::Fault;
+        auto& task = current_task();
+        switch (exit.scheduler) {
+        case nvr::SchedulerOp::TaskCancelled:
+            *result = cancelled(task.context);
+            break;
+        case nvr::SchedulerOp::TaskDeadline:
+            *result = static_cast<std::uint64_t>(deadline_of(task.context));
+            break;
+        case nvr::SchedulerOp::Take:
+            if (count != 1 || !task.stashed ||
+                !types_.assignable(task.stash_type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
+            *result = task.stash;
+            task.stashed = false;
+            break;
+        case nvr::SchedulerOp::ChannelSend:
+        case nvr::SchedulerOp::ChannelReceive: {
+            if (limits_.observer || fleet_heap_) return Status::Fault;
+            const bool send = exit.scheduler == nvr::SchedulerOp::ChannelSend;
+            if (count != (send ? 2U : 1U)) return Status::Fault;
+            auto& queue = channel(arguments[0]);
+            if (queue.closed || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
+            if (send && !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+            const auto& peers = send ? queue.receivers : queue.senders;
+            if (!peers.empty()) {
+                // Only a turn already bounded by its quantum can wake a
+                // peer. A plain FIFO waiter guarantees a handoff or refill
+                // without blocking, running another task or collecting.
+                if (tier3_alone_ || peers.front().select_arm() || resident_scope_) return Status::Fault;
+                const ReferenceTurn turn{scheduler_->current, task, frames_};
+                const auto outcome = send ? try_send(turn, arguments[0], queue, arguments[1])
+                                          : try_receive(turn, arguments[0], queue);
+                if (outcome != Attempt::Done) return Status::Fault;
+            } else if (send) {
+                if (queue.buffer.size() >= queue.capacity || scheduler_->queued >= limits_.max_queued_messages ||
+                    !allocates_quietly(1)) return Status::Fault;
+                buffer_message(queue, arguments[1]);
+            } else {
+                if (queue.buffer.empty()) return Status::Fault;
+                stash(task, unbuffer_message(queue), queue.type);
+            }
+            *result = static_cast<std::uint64_t>(nvr::SchedulerOutcome::Done);
+            break;
+        }
+        default: return Status::Fault;
+        }
+        return Status::Ok;
+    }
+
     // An inline state operation: its Fault is the deoptimization the program
     // interpreter makes, any other exception is kept for the executor.
     static tier3::Status tier3_state(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
                                      std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
         try {
+            if (exit->kind == nvr::ExitKind::Scheduler)
+                return self.tier3_task_operation(*exit, arguments, count, result);
             self.tier3_copy_arguments(arguments, count);
             *result = self.state(*exit, self.region_arguments_);
             return tier3::Status::Ok;
@@ -633,6 +712,7 @@
             std::abort();
         }
 #endif
+        if (leaf.outlined_call && reason == tier3::Reason::Exits) self.tier3_note_call_exit(fn->function);
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
         if (leaf.start_guard) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, false, true});
     }
@@ -806,6 +886,12 @@
             tier3_native_exception(context);
         }
         return 0;
+    }
+
+    static std::uint64_t tier3_native_try_grow_list(tier3::Context* context, void* entry, std::uint64_t more) noexcept {
+        if (!tier3_self(context).heap_.try_grow_list_entry(entry, static_cast<std::size_t>(more))) return 0;
+        ++context->fast_growths;
+        return 1;
     }
 
     static std::uint64_t tier3_native_grow_run(tier3::Context* context, void* entry, std::uint64_t bytes,
@@ -1140,6 +1226,7 @@
         context.fast_allocations = 0;
         context.text_counters = heap_.native_text_counters();
         context.fast_appends = 0;
+        context.fast_growths = 0;
         if (host_ready_.size() != image_.imports.size()) host_ready_.assign(image_.imports.size(), 0);
         context.host_ready = host_ready_.data();
         context.cell_entries = 0;
@@ -1148,13 +1235,14 @@
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
                                   &State::tier3_native_grow_run, &State::tier3_native_fast_op,
                                   &State::tier3_native_renew_room, &State::tier3_native_check_peak,
-                                  &State::tier3_native_region_op};
+                                  &State::tier3_native_region_op, &State::tier3_native_try_grow_list};
     }
 
     // The statistics of the inline allocations and appends of an activation.
     void tier3_count_fast(const tier3::Context& context) {
         native_counts_.fast_allocations += context.fast_allocations;
         native_counts_.fast_appends += context.fast_appends;
+        native_counts_.fast_growths += context.fast_growths;
         native_counts_.cell_entries += context.cell_entries;
         native_counts_.native_calls += context.native_calls;
     }

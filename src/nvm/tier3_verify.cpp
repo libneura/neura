@@ -1034,6 +1034,12 @@ private:
                         fail("V2", at(id) + " names an exit that no helper runs");
                     }
                 }
+                if (in.op == Op::StateCall && (in.flags & CheckReference) == 0 && in.aux < f_.exits.size()) {
+                    const auto& exit = *f_.exits[in.aux];
+                    if (exit.kind != nvr::ExitKind::State && !tier2::task_operation_in_place(exit)) {
+                        fail("V2", at(id) + " names an exit that no program makes in place");
+                    }
+                }
                 if ((in.flags & CheckReference) != 0) {
                     operand_bits(in.operands[0], "the reference");
                 } else {
@@ -2294,6 +2300,26 @@ private:
             }
         }
         if (cycle) fail("V8", "a cycle of the control-flow graph has no Budget");
+        // No Budget before it covers the steps an operation charges itself:
+        // the next one comes before the next counted block.
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b)) continue;
+            const auto& insts = f_.blocks[b].insts;
+            for (std::size_t i = 0; i < insts.size(); ++i) {
+                if (!charges_own_steps(f_, f_.insts[insts[i]])) continue;
+                bool counted = false;
+                bool checked = false;
+                for (std::size_t j = i + 1; j < insts.size() && !counted && !checked; ++j) {
+                    const auto op = f_.insts[insts[j]].op;
+                    counted = op == Op::CounterAdd || op == Op::Return;
+                    checked = op == Op::Budget || op == Op::BudgetHeld;
+                }
+                if (!checked) {
+                    for (const auto s : f_.blocks[b].succs) counted = counted || (!starts[s] && longest[s] != 0);
+                }
+                if (counted) fail("V8", at(insts[i]) + " charges steps, and a block after it is counted before a Budget");
+            }
+        }
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!reachable(b)) continue;
             for (const auto id : f_.blocks[b].insts) {
@@ -3302,12 +3328,45 @@ private:
     }
 
     // Whether the frame state of `in`, if it is one to run the image block of
-    // `b` again from, is of the arrival with the count `count`.
+    // `b` again from, is of the arrival with the count `count`. A state with
+    // another caller than the head's is of another inlined call of the same
+    // function, which has arrivals of its own: its count is made from `count`.
     bool later_arrival(const Inst& in, std::uint32_t b, std::uint32_t count) const {
         if (in.state == none || in.state >= f_.states.size() || (in.flags & Checked) == 0) return true;
         const auto& state = f_.states[in.state];
-        return state.function != f_.blocks[b].origin_function || state.block != f_.blocks[b].origin_block ||
-               state.blocks == count;
+        if (state.function != f_.blocks[b].origin_function || state.block != f_.blocks[b].origin_block) return true;
+        if (state.blocks == count) return true;
+        for (const auto id : f_.blocks[b].insts) {
+            const auto at_head = f_.insts[id].state;
+            if (at_head == none || at_head >= f_.states.size()) continue;
+            const auto& head = f_.states[at_head];
+            if (head.function != state.function || head.block != state.block) continue;
+            return !same_caller(head, state) && counts_on(state.blocks, count);
+        }
+        return false;
+    }
+
+    // Whether the counter `value` is `from` or `from` and what was added to it.
+    bool counts_on(std::uint32_t value, std::uint32_t from) const {
+        for (std::size_t steps = 0; steps < f_.insts.size() && value < f_.insts.size(); ++steps) {
+            if (value == from) return true;
+            if (f_.insts[value].op != Op::CounterAdd) return false;
+            value = f_.insts[value].operands[0];
+        }
+        return false;
+    }
+
+    // Whether two frame states of a function are of the same inlined call.
+    bool same_caller(const FrameState& a, const FrameState& b) const {
+        auto x = a.caller, y = b.caller;
+        while (x != none && y != none && x < f_.states.size() && y < f_.states.size() && x != y) {
+            const auto& left = f_.states[x];
+            const auto& right = f_.states[y];
+            if (left.function != right.function || left.block != right.block) return false;
+            x = left.caller;
+            y = right.caller;
+        }
+        return x == y;
     }
 
     const nvr::Image& image_;

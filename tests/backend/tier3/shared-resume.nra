@@ -1,0 +1,46 @@
+// A function whose one arm calls a kernel and whose other arm calls a small
+// function. tests/backend/tier3_inline_tests.cpp makes both go on at one block,
+// a shape that the format allows and the compiler does not emit.
+import Std.Program as program;
+import Std.Text.Strings as strings;
+const small = func(b: string, k: int) -> string {
+    if (k > 5) {
+        return "ab";
+    }
+    return "c";
+};
+const step = func(b: string, k: int) -> int {
+    let s = "";
+    if ((k & 1) == 0) {
+        s = strings.to_ascii_lower(b);
+    } else {
+        s = small(b, k);
+    }
+    let r = strings.byte_length(s) as int;
+    if (r > 3) {
+        r ^= k;
+    } else {
+        r ^= 9;
+    }
+    if ((r & 3) == 1) {
+        r ^= 7;
+    } else {
+        r ^= 5;
+    }
+    return r;
+};
+let SharedResume = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        // Long enough that the kernel charges more steps than a whole call of
+        // step has blocks.
+        let text = strings.repeat("Abcdefghijklmnopqrstuvwxyz", 40);
+        let t = 0;
+        for (let i = 0; i < 600; i++) {
+            t = t ^ step(text, i);
+        }
+        if (t == 77777) {
+            return program.ExitCode.Failure;
+        }
+        return program.ExitCode.Ok;
+    };
+);

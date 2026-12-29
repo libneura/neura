@@ -7,6 +7,7 @@
 #include "nvr/format.hpp"
 #include "nvr/image.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -241,6 +242,9 @@ struct NativeCounts {
     // the reference state operation (a helper).
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists that machine code grew into a block at hand
+    // (tier3::Context::HeapFunctions::try_grow_list).
+    std::uint64_t fast_growths = 0;
     std::uint64_t slow_allocations = 0;
     std::uint64_t slow_appends = 0;
     // Storage region operations made without the frames
@@ -485,6 +489,18 @@ public:
     // function's blocks get regions. Settled and pending as for region().
     // Only when TierOptions::programs is set.
     RegionResolution program(std::uint32_t function, std::uint64_t arrivals);
+    // The program of a function that has not run often enough for one, for a
+    // caller that is compiled now (`form_open`), and whether it can have one:
+    // each of its blocks is proved or has a hint, so that the program is
+    // whole, and there are at most `max_open_blocks`. The answer is the
+    // number of graph nodes still to be proved for it. Tried once. The
+    // function stays open until its own code is compiled: callers that kept
+    // a call of it are compiled again then, as they are when a function
+    // settles by running, which takes fewer calls. One that stops running
+    // before that keeps its calls.
+    static constexpr std::size_t max_open_blocks = 32;
+    std::optional<std::uint64_t> can_form_open(std::uint32_t function);
+    const tier2::Region* form_open(std::uint32_t function);
     bool programs() const { return options_.programs == TierOptions::Programs::On; }
     // The program of `function` once it will not be formed again; null
     // before that, and for a function that has none. Takes no lock.
@@ -525,6 +541,10 @@ public:
     bool native_ready(const tier2::Region& program, std::uint64_t arrivals);
     const tier3::Program* native_code(const tier2::Region& program, tier3::Variant variant) const;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant);
+    // The code that replaces a program whose left-out calls run often, for
+    // every run of this cache: it keeps them as calls. Null when the program
+    // has no native code. Runs in the replaced code go on in it.
+    const tier3::Program* retire_call_exits(const tier2::Region& program, tier3::Variant variant);
     // The native code of `program` without the preflights of `failed`, which
     // failed too often in the calling run (at least one). The cache builds and
     // keeps it for every run, with the checks of all the sites that failed in
@@ -556,6 +576,16 @@ public:
         return region_count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
     std::uint64_t region_threshold(std::uint32_t function, std::uint32_t block) const;
+    // A run opened a channel of this capacity. While all of them had none,
+    // where each message has a task wait, no program tries a channel operation
+    // in place: a refusal costs more than the helper does. A program formed
+    // before the first channel is opened, or once one with a buffer is, does.
+    // A program is formed once, so one that kept the helper keeps it when a
+    // channel with a buffer is opened later. That costs time, never a result.
+    void note_channel(std::uint64_t capacity) {
+        channels_opened_.fetch_or(capacity == 0 ? unbuffered_channel : buffered_channel, std::memory_order_relaxed);
+    }
+    bool channels_wait() const { return channels_opened_.load(std::memory_order_relaxed) == unbuffered_channel; }
     // A call from native code found none of `function` and ended a deep chain,
     // whose activations then return one by one: for that loss the call counts
     // as `arrivals` more than its own (State::tier3_chain_lost).
@@ -630,6 +660,8 @@ private:
     std::vector<std::size_t> first_entry_;
     std::shared_ptr<PreparedPlans> prepared_plans_;
     std::atomic<bool> prepared_plans_taken_{false};
+    static constexpr std::uint8_t unbuffered_channel = 1, buffered_channel = 2;
+    std::atomic<std::uint8_t> channels_opened_{0};
     std::vector<Entry> entries_;
     std::unique_ptr<std::atomic<const lift::LoweredBlock*>[]> fast_lowered_;
     // Counters by a block's entry: how often each block ran (count_of) and
@@ -691,7 +723,42 @@ private:
         // Deferred proofs: settled_proofs_ of the function when this
         // program was formed.
         std::uint64_t formed_after = 0;
+        // Formed by form_open, and the function's own code was not compiled
+        // since; and whether form_open was tried.
+        bool open = false;
+        bool open_tried = false;
+        // Whether code of this function has left out a call that then ran
+        // often: no build of it leaves out calls again.
+        bool keeps_rare_calls = false;
+        // The functions whose own code has this one inlined, while it is open.
+        std::vector<std::uint32_t> inlined_in;
     };
+    // Whether a run enters `function` only from calls that it makes a fixed
+    // number of times: outside loops, in the image's entry function or in
+    // another such function. Under the mutex.
+    bool called_outside_loops(std::uint32_t function);
+    std::vector<std::uint8_t> called_outside_loops_;
+    RegionResolution program(std::uint32_t function, std::uint64_t arrivals, bool open);
+    // The programs that wait for `function`, or for a callee of it, and now
+    // have all they wait for.
+    // Under the mutex.
+    using WaitingCallers = std::vector<std::pair<const tier2::Region*, tier3::Variant>>;
+    WaitingCallers waiting_callers(std::uint32_t function) const;
+    // Whether the program of `callee` is settled for a call in the body of
+    // `within`, in code of `root`: the callee ran often enough, or the own
+    // code of `within` has it inlined, so that it may never run by itself.
+    // (A call that `root` itself keeps does run it.) Under the mutex.
+    bool settled_for(std::uint32_t callee, std::uint32_t within, std::uint32_t root) const {
+        const auto& found = programs_[callee];
+        return found.state == RegionEntry::State::Settled &&
+               (!found.open || (within != root && std::find(found.inlined_in.begin(), found.inlined_in.end(), within) !=
+                                                      found.inlined_in.end()));
+    }
+    bool nothing_to_wait_for(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending, std::uint32_t root) const {
+        return !pending.empty() && std::all_of(pending.begin(), pending.end(), [&](const auto& call) {
+            return settled_for(call.first, call.second, root);
+        });
+    }
     std::vector<RegionEntry> regions_;
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.
@@ -728,6 +795,8 @@ private:
         std::uint32_t idle = 0;
     };
     std::vector<NativeWaiting> native_waiting_;
+    // An approximate sum used only for native compilation policy. Under the mutex.
+    std::uint64_t entry_activity(std::uint32_t function) const;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
     // Under mutex_: by function, the loops whose preflights failed too often
     // in some run, in the order they did, and by program and variant the code
@@ -749,6 +818,10 @@ private:
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
                                          std::unique_ptr<tier3::Program>* replacement);
+    // One build of it, which adds the programs to compile again after it.
+    const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
+                                         std::span<const tier3::LoopSite> checked_loops,
+                                         std::unique_ptr<tier3::Program>* replacement, WaitingCallers& waiting);
     // The speculation records of each program's dispatch tables, by program
     // number, made when the program is published (with tier 3 on).
     std::unique_ptr<std::atomic<tier3::DispatchRecord*>[]> dispatch_records_;

@@ -167,6 +167,42 @@ NEURA_TEST(heap, the_handle_table_stays_small_while_the_live_entries_do) {
                                              std::to_string(heap.last_handle()) + " handles");
         }
     }
+    // The first stretch of 2 MiB stays until the handles have left it: a table
+    // that ends within it is written again for the next heap.
+    {
+        constexpr std::uint64_t stretch = (std::uint64_t{2} << 20) / sizeof(std::uint64_t);
+        Heap heap;
+        heap.prepare_native_handles();
+        const auto collect = [&] {
+            const auto last = heap.last_handle();
+            heap.mark_in_page(last, live(heap, last));
+            heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        };
+        while (heap.last_handle() + 1 < stretch) {
+            for (int i = 0; i < 4096 && heap.last_handle() + 1 < stretch; ++i) heap.create_object(1, 2);
+            collect();
+        }
+        check_equal(resident_table_bytes(heap), std::size_t{2} << 20, "the first stretch stays");
+        for (int i = 0; i < 1024; ++i) heap.create_object(1, 2);
+        collect();
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto resident = resident_table_bytes(heap);
+        check(resident <= 2 * page, std::to_string(resident) + " bytes of the handle table in memory past the first stretch");
+        check_equal(heap.check(), std::string(), "consistent past the first stretch");
+    }
+    // A first collection far past that stretch returns what lies behind it too.
+    {
+        Heap heap;
+        heap.prepare_native_handles();
+        while (heap.last_handle() < 600'000) heap.create_object(1, 2);
+        const auto last = heap.last_handle();
+        heap.mark_in_page(last, live(heap, last));
+        heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto resident = resident_table_bytes(heap);
+        check(resident <= 2 * page, std::to_string(resident) + " bytes of the handle table in memory after a late first collection");
+        check_equal(heap.check(), std::string(), "consistent after a late first collection");
+    }
     // Entries that live on far apart hold a page of the system's each, and not
     // the stretch between them: 300 of them, over several stretches of 2 MiB.
     for (const auto way : {Way::Pages, Way::Single}) {
@@ -860,6 +896,37 @@ NEURA_TEST(heap, lists_grow_shrink_and_count_versions) {
     check(heap.length(one) == 0 && heap.version(one) == 2 && heap.leaf(one), "a list back to empty");
 }
 
+NEURA_TEST(heap, a_large_text_can_outlive_its_source_at_the_allocation_checkpoint) {
+    Heap heap;
+    std::string bytes(Heap::allocator_largest() + 1, 'x');
+    bytes.front() = 'a';
+    bytes.back() = 'z';
+    const auto source = heap.create_text(EntryKind::Text, 3, bytes);
+    const auto before = heap.text_counters();
+    struct Refused {};
+    try {
+        heap.create_large_text(4, heap.text(live(heap, source)), [] { throw Refused{}; });
+        check(false, "the checkpoint must be able to refuse the allocation");
+    } catch (const Refused&) {
+        check_equal(heap.last_handle(), source, "no handle consumed on failure");
+        check_equal(heap.text_counters().allocations, before.allocations, "no text charged on failure");
+        check_equal(heap.text_counters().bytes_copied, before.bytes_copied, "no bytes charged on failure");
+    }
+
+    const auto copy = heap.create_large_text(4, heap.text(live(heap, source)), [&] {
+        check_equal(heap.last_handle(), source, "the pending copy has no handle");
+        heap.sweep([](std::uint64_t, std::uint64_t) {});
+        check(!heap.find(source), "the copy did not keep its source alive");
+    });
+    const auto item = live(heap, copy);
+    check_equal(copy, source + 1, "one new handle");
+    check(heap.kind(item) == EntryKind::Text && heap.type(item) == 4, "result kind and type");
+    check_equal(heap.text(item), std::string_view(bytes), "all source bytes survived");
+    check_equal(heap.text_counters().allocations, before.allocations + 1, "one text");
+    check_equal(heap.text_counters().bytes_copied, before.bytes_copied + bytes.size(), "one copy");
+    check(heap.check().empty(), "the heap is consistent");
+}
+
 NEURA_TEST(heap, text_and_bytes_are_bytes) {
     Heap heap;
     const std::string bytes("a\0\xff\x80z", 5);
@@ -1500,6 +1567,102 @@ NEURA_TEST(heap, a_reserved_run_in_parts_leaves_the_list_that_one_in_one_piece_l
     check(widened != 0, "some lists are widened");
 }
 
+// Whether the entry of a live handle carries the flag of an old one.
+bool is_old(Heap& heap, std::uint64_t handle) {
+    std::uint64_t entry = 0;
+    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
+    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
+    return (*flags & Heap::old_gen_flag_mask()) != 0;
+}
+
+// Machine code grows a list by try_grow_list_entry where it can. The list, the
+// blocks handed out and the free ones are then those the growth of append()
+// leaves, and a refusal changes nothing. A concurrent mark that has copied the
+// list before (which clears its flag) finds it written to after a growth alone.
+NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
+    const auto entry_of = [](Heap& heap, std::uint64_t handle) {
+        void* entry = nullptr;
+        std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
+        return entry;
+    };
+    const auto capacity_of = [&](Heap& heap, std::uint64_t handle) {
+        std::uint64_t capacity = 0;
+        std::memcpy(&capacity, static_cast<const unsigned char*>(entry_of(heap, handle)) + Heap::list_capacity_offset(), sizeof capacity);
+        return static_cast<std::size_t>(capacity);
+    };
+    // The last: a list of bytes that an element has widened to eight.
+    for (const auto& [width, w] : {std::pair{ElementWidth::W1, std::size_t{1}}, std::pair{ElementWidth::W2, std::size_t{2}},
+                                   std::pair{ElementWidth::W4, std::size_t{4}}, std::pair{ElementWidth::W8, std::size_t{8}},
+                                   std::pair{ElementWidth::W1, std::size_t{8}}}) {
+        const bool widened = static_cast<std::size_t>(width) != w;
+        // One that is full, one with free elements, and none at all.
+        for (const std::size_t held : {0, 1, 3, 4, 8, 16, 31, 64, 100, 128, 256, 500, 1024, 2048, 5000}) {
+            if (widened && held == 0) continue;
+            for (const std::size_t more : {std::size_t{1}, std::size_t{2}, std::size_t{7}, std::size_t{60}, std::size_t{3000}, ~std::size_t{0}}) {
+                for (const bool freed : {false, true}) {
+                    std::array<Heap, 2> heaps;
+                    std::array<std::uint64_t, 2> lists{};
+                    auto values = narrow_values(held, width);
+                    if (widened) values.back() = one_above(width);
+                    for (std::size_t k = 0; k < 2; ++k) {
+                        auto& heap = heaps[k];
+                        heap.prepare_native_handles();
+                        heap.track_gc_writes();
+                        // A block of every class has been handed out, so
+                        // each has a chunk, and with `freed` a free block.
+                        std::vector<std::uint64_t> used;
+                        for (std::size_t bytes = 8; bytes <= 2048; bytes += 8)
+                            used.push_back(heap.create_filled(EntryKind::List, 1, ElementWidth::W1, bytes, 1));
+                        lists[k] = heap.create_collection(EntryKind::List, 2, width, values);
+                        if (freed) for (const auto handle : used) heap.free(handle);
+                        heap.flag_old_through(lists[k]);
+                        heap.clear_gc_dirty(live(heap, lists[k]));
+                    }
+                    const auto what = label(EntryKind::List, width) + (widened ? " widened, of " : " of ") + std::to_string(held) +
+                                      ", " + std::to_string(more) + " more" +
+                                      (freed ? ", freed blocks" : "");
+                    const auto before = heaps[0].snapshot();
+                    check(before == heaps[1].snapshot(), what + ": equal at first");
+                    const auto capacity = capacity_of(heaps[0], lists[0]);
+                    const bool grown = heaps[0].try_grow_list_entry(entry_of(heaps[0], lists[0]), more);
+                    const auto next = std::max(2 * capacity, Heap::initial_list_capacity(w));
+                    const bool small = next * w <= 2048;
+                    const auto room = small ? Heap::allocator_class_size(Heap::allocator_class_of(next * w)) / w : 0;
+                    check(grown == (Heap::native_allocation() && small && more <= room - held), what + ": when it grows");
+                    if (!grown) {
+                        check(heaps[0].snapshot() == before && is_old(heaps[0], lists[0]) && !heaps[0].old_gen_dirty() &&
+                                  !heaps[0].gc_dirty(live(heaps[0], lists[0])),
+                              what + ": a refusal changes nothing");
+                        continue;
+                    }
+                    check(!is_old(heaps[0], lists[0]) && heaps[0].old_gen_dirty() && heaps[0].gc_dirty(live(heaps[0], lists[0])),
+                          what + ": the write is noted");
+                    if (more == 1) {
+                        heaps[1].grow_list_entry(entry_of(heaps[1], lists[1]));
+                    } else {
+                        // Bytes that do not fit yet, all at once or one by one.
+                        const auto bytes = std::max(more, capacity - held + 1);
+                        heaps[1].grow_list_entry_for_run(entry_of(heaps[1], lists[1]), bytes, freed ? bytes : 0);
+                    }
+                    check(heaps[0].snapshot() == heaps[1].snapshot(), what + ": the heap that growth leaves");
+                    check(elements_of(heaps[0], live(heaps[0], lists[0])) == values, what + ": the elements");
+                    check(heaps[0].check().empty(), what + ": " + heaps[0].check());
+                }
+            }
+        }
+        // No block at hand: the class of the new buffer has no chunk yet.
+        Heap heap;
+        heap.prepare_native_handles();
+        heap.track_gc_writes();
+        const auto list = heap.create_collection(EntryKind::List, 2, width, {});
+        heap.flag_old_through(list);
+        heap.clear_gc_dirty(live(heap, list));
+        const auto before = heap.snapshot();
+        check(!heap.try_grow_list_entry(entry_of(heap, list), 1), "no block at hand");
+        check(heap.snapshot() == before && is_old(heap, list) && !heap.gc_dirty(live(heap, list)), "nothing is changed");
+    }
+}
+
 NEURA_TEST(heap, a_value_wider_than_the_storage_widens_the_collection) {
     // Each narrow width, each writer, with one bit above the width and with
     // every bit set. A Boolean collection is a W1 collection to the heap.
@@ -2005,14 +2168,6 @@ private:
     std::uint64_t random_;
 };
 
-// Whether the entry of a live handle carries the flag of an old one.
-bool is_old(Heap& heap, std::uint64_t handle) {
-    std::uint64_t entry = 0;
-    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
-    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
-    return (*flags & Heap::old_gen_flag_mask()) != 0;
-}
-
 // The ranges of released handles are the ones an ordered set of the same
 // handles has, whatever the order they come in: at the end, close to it, far
 // from it, and each of them again after a read.
@@ -2454,6 +2609,42 @@ NEURA_TEST(heap, a_saved_pool_falls_back_to_individual_releases) {
 #endif
 
 #if defined(__GLIBC__) && !defined(NEURA_WASM_RUNTIME) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// An object made with all its fields is the one that is made empty and filled
+// field by field: the same flags, and none past the last field. Its block is
+// one that a freed object left full.
+NEURA_TEST(heap, an_object_made_with_its_fields_has_just_their_flags) {
+    for (std::size_t count = 0; count <= 130; ++count) {
+        const auto text = std::to_string(count) + " fields: ";
+        Heap heap, reference;
+        const std::vector<std::uint64_t> dirt(count, ~std::uint64_t{0});
+        heap.free(heap.create_object(9, dirt));
+        reference.free(reference.create_object(9, count));
+
+        std::vector<std::uint64_t> fields(count);
+        for (std::size_t i = 0; i < count; ++i) fields[i] = i * 3;
+        const auto made = live(heap, heap.create_object(7, fields));
+        const auto filled = live(reference, reference.create_object(7, count));
+        for (std::size_t i = 0; i < count; ++i) {
+            check(!Heap::same(heap, made, reference, filled), text + "a field is still missing in the other object");
+            reference.set_field(filled, static_cast<std::uint32_t>(i), fields[i]);
+        }
+        check(Heap::same(heap, made, reference, filled), text + "the same fields and flags");
+        for (std::size_t i = 0; i < count; ++i) {
+            check(heap.initialized(made, static_cast<std::uint32_t>(i)), text + "field " + std::to_string(i) + " is set");
+            check_equal(heap.field(made, static_cast<std::uint32_t>(i)), fields[i], text + "field " + std::to_string(i));
+        }
+
+        // One left half made, as by a trap, in the block of the full one.
+        heap.free(heap.last_handle());
+        const auto half = live(heap, heap.create_object(7, count));
+        for (std::size_t i = 0; i < count / 2; ++i) heap.set_field(half, static_cast<std::uint32_t>(i), fields[i]);
+        for (std::size_t i = 0; i < count; ++i) {
+            check(heap.initialized(half, static_cast<std::uint32_t>(i)) == (i < count / 2),
+                  text + "field " + std::to_string(i) + " of the half made object");
+        }
+    }
+}
+
 // The same run again and again needs no more storage than its first turns,
 // whatever it leaves for the reset: a second chunk of a class, a block
 // outside the pool, or one that a free list already held at the start.

@@ -282,12 +282,14 @@ NEURA_NOT_SANITIZED void RequestStack::trim() noexcept {
     const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
     if (size_ - guard_ < kept_bytes + page || kept_bytes % page != 0) return;
     auto* const kept = static_cast<char*>(memory_) + size_ - kept_bytes;
-    const auto* const words = reinterpret_cast<const volatile std::uint64_t*>(kept - page);
-    std::uint64_t any = 0;
-    for (std::size_t i = 0; i < page / sizeof(std::uint64_t) && any == 0; i += 8) {
-        any = words[i] | words[i + 1] | words[i + 2] | words[i + 3] | words[i + 4] | words[i + 5] | words[i + 6] | words[i + 7];
+    // Every word of it, two at a time (SSE2, which x86-64 always has).
+    typedef std::uint64_t Pair __attribute__((vector_size(16), may_alias));
+    const auto* const looked = reinterpret_cast<const Pair*>(kept - page);
+    Pair any{};
+    for (std::size_t i = 0; i < page / sizeof(Pair); i += 8) {
+        any |= looked[i] | looked[i + 1] | looked[i + 2] | looked[i + 3] | looked[i + 4] | looked[i + 5] | looked[i + 6] | looked[i + 7];
     }
-    if (any == 0) return;
+    if ((any[0] | any[1]) == 0) return;
     auto* const low = static_cast<char*>(memory_) + guard_;
     (void)::madvise(low, static_cast<std::size_t>(kept - low), MADV_DONTNEED);
 }

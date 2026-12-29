@@ -1354,19 +1354,19 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
     }
 }
 
-// A scheduler operation that only reads is a helper, and so is one that moves
-// a value through a channel; its exit has no state operation, and no other
-// scheduler operation is a helper.
+// A scheduler operation that only reads or moves a value through a channel can
+// be a helper; its exit has no state operation, and no other scheduler
+// operation is a helper. Fewer of them are made in place.
 NEURA_TEST(tier3, the_verifier_ties_a_helper_to_an_exit_it_can_run) {
     Everything all;
-    all.corpora.push_back(corpus_of(environment, "tier", "native-tasks", {{"cancel"}, {"heap"}}, t3::Variant::Tasks));
+    all.corpora.push_back(corpus_of(environment, "tier", "native-tasks", {{"cancel"}, {"heap"}, {"tickets"}}, t3::Variant::Tasks));
     const auto question = [](const t3::Function& ir) {
         return locate(ir, [&](const t3::Inst& in) {
-            return in.op == t3::Op::Helper && nvm::tier2::scheduler_read(*ir.exits.at(in.aux));
+            return in.op == t3::Op::Helper && nvm::tier2::channel_transfer(*ir.exits.at(in.aux));
         });
     };
     const auto found = find_ir(all, [&](const t3::Function& ir) { return question(ir).found(); });
-    check(found.ir != nullptr, "an IR that asks for its task's cancellation");
+    check(found.ir != nullptr, "an IR that moves a reference through a channel");
     const auto& ir = *found.ir;
     auto parks = *ir.exits[ir.insts[question(ir).id].aux];
     const std::set helpers{nvr::SchedulerOp::TaskCancelled,  nvr::SchedulerOp::TaskDeadline, nvr::SchedulerOp::Take,
@@ -1383,6 +1383,31 @@ NEURA_TEST(tier3, the_verifier_ties_a_helper_to_an_exit_it_can_run) {
         auto copy = ir;
         change(copy);
         check(!reports_rule(t3::verify(*found.image, copy), "V2"), label + " is one");
+    }
+    const auto in_place = [](const t3::Function& f) {
+        return locate(f, [&](const t3::Inst& in) {
+            return in.op == t3::Op::StateCall && (in.flags & t3::CheckReference) == 0 &&
+                   nvm::tier2::scheduler_read(*f.exits.at(in.aux));
+        });
+    };
+    const auto asks = find_ir(all, [&](const t3::Function& f) { return in_place(f).found(); });
+    check(asks.ir != nullptr, "an IR that asks for its task's cancellation");
+    auto asked = *asks.ir->exits[asks.ir->insts[in_place(*asks.ir).id].aux];
+    const std::set quiet{nvr::SchedulerOp::TaskCancelled, nvr::SchedulerOp::TaskDeadline, nvr::SchedulerOp::Take};
+    const auto other = [&](t3::Function& broken) { broken.exits[broken.insts[in_place(broken).id].aux] = &asked; };
+    for (const bool polls : {false, true}) {
+        asked.poll = polls;
+        for (std::uint8_t number = 0; number < nvr::scheduler_op_count; ++number) {
+            asked.scheduler = static_cast<nvr::SchedulerOp>(number);
+            const auto label = std::string(nvr::scheduler_op_names[number]) + " in place" + (polls ? " with a poll" : "");
+            if (polls || !quiet.contains(asked.scheduler)) {
+                expect_rejected(*asks.image, *asks.ir, "V2", label, other);
+                continue;
+            }
+            auto copy = *asks.ir;
+            other(copy);
+            check(!reports_rule(t3::verify(*asks.image, copy), "V2"), label + " is accepted");
+        }
     }
     const auto allocation = find_ir(all, [](const t3::Function& f) { return has_op(f, t3::Op::AllocObject); });
     check(allocation.ir != nullptr, "an IR that allocates");

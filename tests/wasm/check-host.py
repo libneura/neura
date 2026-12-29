@@ -51,6 +51,7 @@ def make_fixtures(neura, wasm, work):
         'overflow': ROOT / 'tests/backend/traps/overflow.nra',
         'clock': HERE / 'clock.nra',
         'roots': HERE / 'roots.nra',
+        'textSnapshot': HERE / 'text-snapshot.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
         'appendRuns': ROOT / 'tests/fuzz/seeds/append-run-clamps.nra',
         'sha256': ROOT / 'tests/benchmarks/sha256.nra',

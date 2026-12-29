@@ -63,40 +63,64 @@ class Reader {
 class Writer {
     constructor() {
         this.parts = [];
-        this.size = 0;
+        this.length = 0;
+        // The header and the largest single event without variable text.
+        this.start(40);
     }
 
-    raw(bytes) {
-        this.parts.push(bytes);
-        this.size += bytes.length;
+    start(size) {
+        this.data = new Uint8Array(size);
+        this.view = new DataView(this.data.buffer);
+        this.at = 0;
     }
 
-    fixed(size, write) {
-        const bytes = new Uint8Array(size);
-        write(new DataView(bytes.buffer));
-        this.raw(bytes);
+    // Keep large text in its encoded buffer until the final copy. Bound
+    // the scratch space for fixed-size fields independently of text size.
+    nextPart(text) {
+        this.parts.push(this.data.subarray(0, this.at));
+        this.length += this.at;
+        if (text) {
+            this.parts.push(text);
+            this.length += text.length;
+        }
+        this.start(Math.min(this.data.length * 2, 8192));
     }
 
-    u8(value) { this.fixed(1, view => view.setUint8(0, value)); }
-    u32(value) { this.fixed(4, view => view.setUint32(0, value, true)); }
-    i32(value) { this.fixed(4, view => view.setInt32(0, value, true)); }
-    u64(value) { this.fixed(8, view => view.setBigUint64(0, BigInt(value), true)); }
-    f64(value) { this.fixed(8, view => view.setFloat64(0, value, true)); }
+    reserve(size) {
+        if (size > this.data.length - this.at) this.nextPart();
+        const at = this.at;
+        this.at += size;
+        return at;
+    }
+
+    // reserve can replace the view. Get the offset first.
+    u8(value) { const at = this.reserve(1); this.view.setUint8(at, value); }
+    u32(value) { const at = this.reserve(4); this.view.setUint32(at, value, true); }
+    i32(value) { const at = this.reserve(4); this.view.setInt32(at, value, true); }
+    u64(value) { const at = this.reserve(8); this.view.setBigUint64(at, BigInt(value), true); }
+    f64(value) { const at = this.reserve(8); this.view.setFloat64(at, value, true); }
 
     text(value) {
         const bytes = encoder.encode(value);
         this.u32(bytes.length);
-        this.raw(bytes);
+        if (bytes.length <= this.data.length - this.at) {
+            this.data.set(bytes, this.at);
+            this.at += bytes.length;
+        } else {
+            this.nextPart(bytes);
+        }
     }
 
     bytes() {
-        const out = new Uint8Array(this.size);
+        if (!this.parts.length) return this.at === this.data.length ? this.data : this.data.slice(0, this.at);
+        const result = new Uint8Array(this.length + this.at);
         let at = 0;
         for (const part of this.parts) {
-            out.set(part, at);
+            result.set(part, at);
             at += part.length;
         }
-        return out;
+        result.set(this.data.subarray(0, this.at), at);
+        return result;
     }
 }
 

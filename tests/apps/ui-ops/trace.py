@@ -52,7 +52,7 @@ export let Testing = module (
                 console.print_line(at + "items");
                 for (let item in build.items_in_order((slot as storage.Payload<build.Items>).value)) {
                     console.print_line(depth + "    key " + item.key);
-                    walk(item.view, depth + "    ");
+                    walk(item.full_view(), depth + "    ");
                 }
             } else {
                 console.print_line(at + "other");

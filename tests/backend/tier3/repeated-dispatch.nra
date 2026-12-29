@@ -1,0 +1,46 @@
+// The two methods use the same receiver. The value computed between
+// them can overflow when the same native program is run again.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let RepeatedDispatch = module:program.Entry (
+    let Step = interface (
+        let begin = func(x: int32) -> int32;
+        let finish = func(x: int32) -> int32;
+    );
+
+    let Add = class implements Step (
+        export let begin = func(x: int32) -> int32 => x + 3;
+        export let finish = func(x: int32) -> int32 => x + 7;
+    );
+
+    let Scale = class implements Step (
+        export let begin = func(x: int32) -> int32 => x * 2;
+        export let finish = func(x: int32) -> int32 => x * 3;
+    );
+
+    let Reflect = class implements Step (
+        export let begin = func(x: int32) -> int32 => 25 - x;
+        export let finish = func(x: int32) -> int32 => 1 - x;
+    );
+
+    let repeat = func(steps: List<Step>, offset: int32) -> int32 {
+        let total: int32 = 0;
+        for (let i = 0; i < 90; i += 1) {
+            last step = steps[i % steps.length];
+            last value = step.begin(i) + offset;
+            total += step.finish(value);
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last steps: List<Step> = new;
+        steps.append(new Add());
+        steps.append(new Scale());
+        steps.append(new Reflect());
+        last offset: int32 = if (args[0] == "overflow") 2147483647 else 2;
+        console.println("{}", repeat(steps, offset));
+        return program.ExitCode.Ok;
+    };
+);

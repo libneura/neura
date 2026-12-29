@@ -50,6 +50,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace neura::jit::native {
@@ -215,6 +216,59 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
     for (auto& b : fn.blocks) std::erase_if(b.insts, [&](const auto& i) { return omit[i.opcode]; });
 }
 
+// Only for the second entry selected by can_probe(). A failed check
+// unwinds to the original call, so this copy never writes a frame back
+// or reads a recovery operand. A successful call neither writes the heap
+// nor collects. The same handle therefore still names the checked entry.
+// Keep the normal program and its recovery states intact.
+bool reuse_probe_lookups(Lowered& unit) {
+    auto& fn = unit.function;
+    std::vector<std::uint32_t> alias(fn.vreg_count, t3::none);
+    std::map<std::tuple<Kind, std::uint64_t, bool, std::uint32_t>, std::uint32_t> seen;
+    bool reused = false;
+    for (std::size_t b = 0; b < fn.blocks.size(); ++b) {
+        auto& block = fn.blocks[b];
+        // Follow just the straight path through consecutive blocks.
+        if (!b || block.preds.size() != 1 || block.preds.front() != b - 1) seen.clear();
+        std::erase_if(block.insts, [&](const mir::Inst& inst) {
+            const auto& step = unit.steps[inst.opcode];
+            if (step.kind == Kind::WriteBack) return true;
+            if (step.kind != Kind::Lookup && step.kind != Kind::CheckKind && step.kind != Kind::CheckInit)
+                return false;
+            const auto v = inst.uses.front().vreg.id;
+            const auto input = alias[v] == t3::none ? v : alias[v];
+            const auto result = step.kind == Kind::Lookup ? inst.defs.front().vreg.id : t3::none;
+            const auto key = std::tuple{step.kind, step.imm, step.checked, input};
+            const auto [it, inserted] = seen.try_emplace(key, result);
+            if (inserted) return false;
+            if (result != t3::none) alias[result] = it->second;
+            reused = true;
+            return true;
+        });
+    }
+    if (!reused) return false;
+    const auto rename = [&](mir::VReg& v) {
+        if (alias[v.id] != t3::none) v.id = alias[v.id];
+    };
+    for (auto& block : fn.blocks) {
+        for (auto& phi : block.phis) for (auto& v : phi.inputs) rename(v);
+        for (auto& inst : block.insts) {
+            inst.state_uses.clear();
+            for (auto& use : inst.uses) rename(use.vreg);
+        }
+    }
+    return true;
+}
+
+void verify_allocation(std::uint32_t function, const mir::Function& fn, const mir::Allocation& allocation) {
+    const auto problems = mir::check(fn, allocation);
+    if (problems.empty()) return;
+    std::fprintf(stderr, "tier 3: the register allocation of function %u is invalid: %s\n",
+                 function, problems.front().c_str());
+    for (std::size_t i = 1; i < problems.size(); ++i) std::fprintf(stderr, "  %s\n", problems[i].c_str());
+    std::abort();
+}
+
 // The code of one unit of a function (entry_units).
 class Emitter {
 public:
@@ -223,13 +277,39 @@ public:
 
     // Emits the unit's code; returns the label of each of its entries, in
     // Lowered::entry_blocks order.
-    std::vector<x64::Label> run(bool initial, bool probe = false) {
+    std::vector<x64::Label> run(bool initial, bool verify, bool probe = false) {
         probe_ = probe;
         if (initial && !probe && can_probe()) {
-            if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "read-only recursion f%u\n", f_.function);
-            Emitter other(f_, l_, alloc_, a_);
-            probe_entry_ = other.run(true, true).front();
-            probe_bytes_ = other.frame_bytes();
+            std::optional<Lowered> unit;
+            if (probe_fields_ || std::ranges::any_of(l_.steps, [](const auto& s) { return s.kind == Kind::Lookup; }))
+                unit.emplace(l_);
+            mir::Allocation allocation;
+            bool reuse = unit && (probe_fields_ ? prepare_build(*unit) : reuse_probe_lookups(*unit));
+            if (reuse) {
+                try {
+                    allocation = mir::allocate(unit->function);
+                    if (verify) verify_allocation(f_.function, unit->function, allocation);
+                    reuse = probe_fits(allocation);
+                } catch (const mir::AllocationError&) {
+                    // Keeping the entry across a call can need another spill.
+                    reuse = false;
+                }
+            }
+            // The private allocation path must never use the original
+            // lookups: its handles are not in the table until it returns.
+            if (!probe_fields_ || reuse) {
+                if (std::getenv("NEURA_TIER_DUMP")) {
+                    std::fprintf(stderr, "%s recursion f%u\n", probe_fields_ ? "allocating" : "read-only", f_.function);
+                    if (reuse && !probe_fields_) std::fprintf(stderr, "read-only reuse f%u\n", f_.function);
+                }
+                Emitter other(f_, reuse ? *unit : l_, reuse ? allocation : alloc_, a_);
+                other.probe_fields_ = probe_fields_;
+                register_argument_ = other.register_argument_ = other.can_pass_in_scratch();
+                if (register_argument_ && std::getenv("NEURA_TIER_DUMP"))
+                    std::fprintf(stderr, "recursive register argument f%u\n", f_.function);
+                probe_entry_ = other.run(true, verify, true).front();
+                probe_bytes_ = other.frame_bytes();
+            }
         }
         if (initial) own_entry_ = true;
         const auto& blocks = l_.function.blocks;
@@ -369,10 +449,13 @@ public:
         ending(left_exit_, t3::Outcome::Leave);
         if (probe_) {
             a_.bind(failed_probe_);
-            a_.mov(S32, x64::rcx, Imm32{1});
+            // Return a nonzero status and ZF clear. The recursive caller
+            // can branch on the flag, the original caller tests the word.
+            a_.alu(Alu::or_, S32, x64::rcx, Imm32{1});
         }
         a_.bind(ret_outcome_);
-        a_.alu(Alu::add, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
+        if (probe_) a_.lea(S64, x64::rsp, Mem::at(x64::rsp, displacement(frame_bytes_)));
+        else a_.alu(Alu::add, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         a_.ret();
         // Constant data the code reads (the tables of type tests).
         for (std::size_t i = 0; i < data_.size(); ++i) data_[i]();
@@ -476,12 +559,22 @@ private:
         return Mem::rip_relative(found->second);
     }
 
-    // A second machine entry for read-only self recursion. Its only writes
-    // outside its own stack are C (r12) and a call count, both recoverable
-    // at the parent. A failed check unwinds to the ordinary call site.
+    // A second machine entry for self recursion. It can read the heap
+    // or build objects in unused blocks, never modify an existing object.
+    // A failed check unwinds to the original call site. Only the counters
+    // need restoring there.
     bool probe_ = false;
+    bool register_argument_ = false;
+    std::uint32_t probe_fields_ = 0; // zero for a read-only probe
+    // Live across every call of an allocating probe. These three are
+    // removed from its register pool in prepare_build().
+    static constexpr Gpr build_last = x64::r14, build_next = x64::rbp, build_limit = x64::rbx;
     Label probe_entry_, failed_probe_;
-    bool can_probe() const {
+    bool probe_fits(const mir::Allocation& allocation) const {
+        return std::uint64_t{8} * (l_.argument_words + allocation.stack_slots + f_.slot_count) + 32 <= max_frame_bytes;
+    }
+
+    bool can_probe() {
 #ifdef NEURA_TEST_FRAME_HOOKS
         return false;
 #endif
@@ -490,15 +583,23 @@ private:
             f_.inline_kernels ||
             f_.check_heap || count_operations_ || f_.slot_count > 32 || f_.parameter_count > 8 ||
             l_.steps.size() > 256 || !f_.call_widths.contains(f_.function) ||
-            f_.call_widths.at(f_.function).size() != f_.parameter_count ||
-            std::uint64_t{8} * (l_.argument_words + alloc_.stack_slots + f_.slot_count) + 32 > max_frame_bytes)
+            f_.call_widths.at(f_.function).size() != f_.parameter_count || !probe_fits(alloc_))
             return false;
         for (const auto c : l_.function.classes) if (c != mir::RegClass::Gpr) return false;
         for (bool loop : l_.loop_head) if (loop) return false;
-        bool recursive = false;
+        bool recursive = false, reads = false, stores = false, locals = false;
+        std::uint32_t fields = 0;
         for (const auto& s : l_.steps) {
             switch (s.kind) {
-            case Kind::EntryLoad: if (s.index >= f_.parameter_count) return false; break;
+            case Kind::EntryLoad:
+                if (s.index >= f_.parameter_count) locals = true;
+                break;
+            case Kind::AllocObject:
+                // One size class, one page, one charge per object.
+                if (!s.imm || s.imm > 3 || (fields && fields != s.imm) || s.arguments) return false;
+                fields = static_cast<std::uint32_t>(s.imm);
+                break;
+            case Kind::StoreField: stores = true; break;
             case Kind::Call:
                 if (s.imm != f_.function || f_.insts[s.inst].count != f_.parameter_count) return false;
                 recursive = true;
@@ -511,13 +612,97 @@ private:
                 break;
             case Kind::Const: case Kind::CounterAdd: case Kind::Mask: case Kind::Budget:
             case Kind::Guard: case Kind::WriteBack: case Kind::Deopt: case Kind::Branch:
-            case Kind::Lookup: case Kind::CheckNotNil: case Kind::CheckKind: case Kind::CheckInit:
+            case Kind::Lookup: case Kind::CheckNotNil: break;
+            case Kind::CheckKind: case Kind::CheckInit:
             case Kind::LoadField: case Kind::LoadLength: case Kind::LoadTag: case Kind::CheckIndex:
+                reads = true;
                 break;
             default: return false;
             }
         }
-        return recursive;
+        if (!recursive) return false;
+        if (!fields) return !stores && !locals;
+        // Use an integer depth argument to skip large subtrees. The
+        // estimate is only for profitability. Each allocation is guarded.
+        if (reads || f_.parameter_count != 1 || f_.slot_types.empty() || f_.slot_types[0].type != t3::Type::Int)
+            return false;
+        probe_fields_ = fields;
+        return true;
+    }
+
+    // Every write must name an object we have just made. The probe calls
+    // no helper and has no safepoint. Its private raw pointers live through
+    // nested calls. Give all lookups of such a handle the second result of
+    // the allocation instead of installing an entry in the handle table.
+    bool prepare_build(Lowered& unit) const {
+        auto& fn = unit.function;
+        fn.allocatable_gpr &= ~((1ULL << build_last.n) | (1ULL << build_next.n) | (1ULL << build_limit.n));
+        // Allocation operands describe the helper's recovery state.
+        // The private path uses neither the helper nor these operands.
+        std::vector<mir::Inst*> objects(fn.vreg_count);
+        std::vector<std::uint32_t> pointer(fn.vreg_count, t3::none);
+        for (auto& b : fn.blocks) for (auto& i : b.insts) {
+            const auto& s = unit.steps[i.opcode];
+            if (s.kind != Kind::AllocObject) continue;
+            if (i.defs.empty() || i.defs.size() > 2) return false;
+            objects[i.defs.front().vreg.id] = &i;
+            if (i.defs.size() == 2) {
+                const auto p = i.defs.back().vreg.id;
+                pointer[p] = p;
+            }
+            i.uses.clear();
+            i.temps_gpr = 0;
+        }
+        // Require an exact SSA definition, even for the receiver of a
+        // store after another recursive call. A parameter or phi may
+        // name an object outside this range.
+        for (auto& b : fn.blocks) for (auto& i : b.insts) {
+            if (unit.steps[i.opcode].kind != Kind::Lookup) continue;
+            auto* a = objects[i.uses.front().vreg.id];
+            if (!a) return false;
+            if (a->defs.size() == 1) a->defs.push_back(i.defs.front());
+            pointer[i.defs.front().vreg.id] = a->defs.back().vreg.id;
+        }
+        const auto rename = [&](mir::VReg& v) {
+            if (pointer[v.id] != t3::none) v.id = pointer[v.id];
+        };
+        for (auto& b : fn.blocks) {
+            std::erase_if(b.insts, [&](const auto& i) {
+                const auto k = unit.steps[i.opcode].kind;
+                return k == Kind::Lookup || k == Kind::WriteBack;
+            });
+            for (auto& phi : b.phis) for (auto& in : phi.inputs) rename(in);
+            for (auto& i : b.insts) {
+                const auto& s = unit.steps[i.opcode];
+                if (s.kind == Kind::StoreField && (pointer[i.uses.front().vreg.id] == t3::none ||
+                    s.imm >= probe_fields_ || s.index != 1)) return false;
+                i.state_uses.clear();
+                for (auto& u : i.uses) rename(u.vreg);
+            }
+        }
+        return true;
+    }
+
+    // The probe prologue leaves scratch intact. Before the single load
+    // of the argument, allow only zeroing fresh locals with no moves.
+    // Any later load would need the caller's stack copy as usual.
+    bool can_pass_in_scratch() const {
+        if (f_.parameter_count != 1) return false;
+        const auto entry = l_.entry_blocks.front();
+        const auto& block = l_.function.blocks[entry];
+        if (!block.preds.empty()) return false;
+        for (std::size_t i = 0; i < block.insts.size(); ++i) {
+            const auto& step = l_.steps[block.insts[i].opcode];
+            const auto& ia = alloc_.blocks[entry].insts[i];
+            if (step.kind != Kind::EntryLoad || !ia.before.empty()) return false;
+            if (step.index == 0) {
+                return std::ranges::count_if(l_.steps, [](const auto& s) {
+                    return s.kind == Kind::EntryLoad && s.index == 0;
+                }) == 1;
+            }
+            if (!ia.after.empty()) return false;
+        }
+        return false;
     }
 
     void argument_widths(Label fail) {
@@ -531,12 +716,13 @@ private:
     }
 
     // The root of a probe starts at an ordinary self call with its arguments
-    // in the stack array. R15 counts the number of frames still available.
+    // in the stack array. R15 holds the lowest permitted stack pointer.
     // All code below this root is integer-only and calls no helpers.
     void enter_probe(const Step& step, Label fallback, Label done) {
         a_.alu(Alu::cmp, S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{0});
         a_.jcc(Cond::ne, fallback);
         argument_widths(fallback);
+        if (probe_fields_) begin_build(fallback);
         a_.mov(S64, x64::rdx, Mem::at(context, off::callee_cells));
         a_.lea(S64, scratch, Mem::rip_relative(block_labels_.at(l_.entry_blocks.front())));
         a_.alu(Alu::cmp, S64, scratch, Mem::at(x64::rdx, displacement(
@@ -557,17 +743,26 @@ private:
         a_.jcc(Cond::e, fallback);
         a_.alu(Alu::cmp, S64, x64::rax, x64::rdx);
         a_.cmov(Cond::a, S64, x64::rax, x64::rdx);
+        // Every self call consumes exactly the same stack space, including
+        // the return address. The count above is at most what the stack holds.
+        a_.imul(S64, x64::rax, x64::rax, imm32(probe_bytes_ + 8));
+        a_.mov(S64, x64::rdx, x64::rsp);
+        a_.alu(Alu::sub, S64, x64::rdx, x64::rax);
+        a_.jcc(Cond::b, fallback);
         a_.movq(x64::xmm10, frame);
-        a_.mov(S64, frame, x64::rax);
+        a_.mov(S64, frame, x64::rdx);
         a_.mov(S64, scratch, Mem::at(context, off::cell_entries));
         a_.movq(x64::xmm11, scratch);
+        if (register_argument_) a_.mov(S64, scratch, Mem::at(x64::rsp));
         a_.call(probe_entry_);
         a_.movq(frame, x64::xmm10);
         a_.movq(scratch, x64::xmm11);
         a_.test(S32, x64::rcx, x64::rcx);
         const auto success = a_.label();
         a_.jcc(Cond::e, success);
-        a_.mov(S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{1});
+        // Exhausting the current chunk is local to this allocation
+        // attempt. The ordinary call may immediately refill it.
+        if (!probe_fields_) a_.mov(S8, Mem::at(context, offsetof(t3::Context, probe_failed)), Imm32{1});
         a_.mov(S64, Mem::at(context, off::cell_entries), scratch);
         a_.mov(S64, counter, Mem::at(context, off::C));
         a_.jmp(fallback);
@@ -578,6 +773,7 @@ private:
             a_.alu(Alu::add, S64, Mem::at(context, off::inline_calls), x64::rdx);
             a_.alu(Alu::add, S64, Mem::at(context, off::inline_returns), x64::rdx);
         }
+        if (probe_fields_) finish_build();
         // The result is in rax only (native_call says why that is enough).
         a_.jmp(done);
     }
@@ -877,9 +1073,7 @@ private:
             // been written over.
             const auto grown = a_.label();
             first_list_buffer(e, count, storage, width, grown);
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::ne, exception_exit_);
+            grow_entry(e, grown, exception_exit_);
             a_.bind(grown);
             a_.mov(S64, count, Mem::at(e, displacement(H::count_offset())));
             a_.jmp(refresh);
@@ -1758,10 +1952,6 @@ private:
         a_.alu(Alu::sub, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         if (probe_) {
             if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::cell_entries), Imm32{1});
-            for (std::uint32_t i = 0; i < f_.parameter_count; ++i) {
-                a_.mov(S64, scratch, Mem::at(x64::rsp, displacement(frame_bytes_ + 8 + 8ULL * i)));
-                a_.mov(S64, slot(i), scratch);
-            }
             return;
         }
         // Whoever enters the code passes its program in the scratch register.
@@ -2471,11 +2661,13 @@ private:
         // native frames written before the push). The fast-op helper reads
         // no frame and leaves the context's frame fields, collects nothing,
         // and fails only by returning 0: native frames stay as they are.
-        // So does the one for storage regions, which only reads the links.
-        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op);
+        // So does the one for storage regions, which only reads the links,
+        // and the one that grows a list into a block at hand.
+        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op ||
+                                                  offset == off::try_grow_list);
         if (offset != off::enter && !frameless) sync_frames();
         if (offset != off::check_reference && offset != off::set_element && offset != off::check_heap &&
-            offset != off::grow_list && offset != off::fast_op) {
+            offset != off::grow_list && offset != off::fast_op && offset != off::try_grow_list) {
             store_program(scratch, pushed);
         }
         a_.call(Mem::at(context, offset));
@@ -2658,13 +2850,31 @@ private:
             return;
         }
         case Kind::EntryLoad: {
+            if (probe_ && register_argument_ && step.index == 0) {
+                const auto& to = ia.defs.front();
+                if (in_register(to)) a_.mov(S64, gpr(to), scratch);
+                else a_.mov(S64, memory(to), scratch);
+                return;
+            }
+            // A recursive probe only enters a fresh frame. Its nonparameter
+            // slots are uninitialized and have no caller argument word.
+            if (probe_ && step.index >= f_.parameter_count) {
+                const auto& out = ia.defs.front();
+                if (in_register(out)) a_.alu(Alu::xor_, S32, gpr(out), gpr(out));
+                else a_.mov(S64, memory(out), Imm32{0});
+                return;
+            }
+            // The caller's argument array remains intact until return.
+            // Initialize a private spill home only for a value in memory.
+            const auto from = probe_ ? Mem::at(x64::rsp, displacement(frame_bytes_ + 8 + 8ULL * step.index))
+                                     : slot(step.index);
             const auto& to = ia.defs[0];
             if (in_register(to) && inst.defs[0].vreg.cls == mir::RegClass::Xmm) {
-                a_.movs(Prec::dbl, xmm(to), slot(step.index));
+                a_.movs(Prec::dbl, xmm(to), from);
             } else if (in_register(to)) {
-                a_.mov(S64, gpr(to), slot(step.index));
-            } else if (!(to.kind == mir::LocKind::FrameSlot && to.index == step.index)) {
-                a_.mov(S64, scratch, slot(step.index));
+                a_.mov(S64, gpr(to), from);
+            } else if (probe_ || !(to.kind == mir::LocKind::FrameSlot && to.index == step.index)) {
+                a_.mov(S64, scratch, from);
                 a_.mov(S64, memory(to), scratch);
             }
             return;
@@ -2862,8 +3072,11 @@ private:
             if (probe_) {
                 a_.alu(Alu::add, S64, counter, Imm32{1});
                 a_.mov(S64, x64::rax, x64::rsi);
+                // Return zero with ZF set. Restoring the stack with LEA
+                // leaves the flag for the caller's failure branch.
                 a_.alu(Alu::xor_, S32, x64::rcx, x64::rcx);
-                a_.jmp(ret_outcome_);
+                a_.lea(S64, x64::rsp, Mem::at(x64::rsp, displacement(frame_bytes_)));
+                a_.ret();
                 return;
             }
             // The words after the first (step.index of them) go to the
@@ -3339,13 +3552,21 @@ private:
     void call(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         const auto count = f_.insts[step.inst].count;
         if (probe_) {
-            store_arguments(inst, ia, 0, count);
-            argument_widths(failed_probe_);
-            a_.alu(Alu::sub, S64, frame, Imm32{1});
-            a_.jcc(Cond::e, failed_probe_);
+            if (register_argument_) {
+                load(scratch, ia.uses.front());
+                const auto width = f_.call_widths.at(f_.function).front();
+                if (width < 64) {
+                    a_.mov(S64, x64::rcx, scratch);
+                    a_.shift(Shift::shr, S64, x64::rcx, Imm8{width});
+                    a_.jcc(Cond::ne, failed_probe_);
+                }
+            } else {
+                store_arguments(inst, ia, 0, count);
+                argument_widths(failed_probe_);
+            }
+            a_.alu(Alu::cmp, S64, x64::rsp, frame);
+            a_.jcc(Cond::be, failed_probe_);
             a_.call(probe_entry_);
-            a_.alu(Alu::add, S64, frame, Imm32{1});
-            a_.test(S32, x64::rcx, x64::rcx);
             a_.jcc(Cond::ne, failed_probe_);
             return;
         }
@@ -3704,6 +3925,45 @@ private:
         call_helper(offset, static_cast<std::uint32_t>(8 * std::size(saved)));
         a_.mov(S64, scratch, x64::rax);
         for (auto i = std::size(saved); i > 0; --i) a_.pop(saved[i - 1]);
+    }
+
+    // Gives the full list whose entry `list` holds room for another element:
+    // into a block at hand without leaving, or by the heap's helper. Then on
+    // to `grown`; to `failed` when that helper fails. Keeps the registers of
+    // call_saving.
+    void grow_entry(Gpr list, Label grown, Label failed) {
+        const auto arguments = [&] {
+            a_.mov(S64, x64::rsi, list);
+            a_.mov(S32, x64::rdx, Imm32{1});
+        };
+        grow_entry(off::grow_list, arguments, arguments, grown, failed);
+    }
+    // The same for the bytes of a TextRun, whose number `bytes` puts into its
+    // register, and whose way to grow is `spec`.
+    template<typename Bytes>
+    void grow_for_run(Gpr list, const Bytes& bytes, std::uint64_t spec, Label grown) {
+        const auto arguments = [&] {
+            // `list` may be in the register the number goes to.
+            a_.push(list);
+            bytes(x64::rdx);
+            a_.pop(x64::rsi);
+        };
+        grow_entry(off::grow_run, arguments, [&] {
+            arguments();
+            a_.mov_constant(x64::rcx, spec);
+        }, grown, exception_exit_);
+    }
+    // The entry and the number of elements in rsi and rdx by `first`, the
+    // arguments of the helper at `offset` by `second`.
+    void grow_entry(std::int32_t offset, const std::function<void()>& first, const std::function<void()>& second,
+                    Label grown, Label failed) {
+        call_saving(off::try_grow_list, first);
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::ne, grown);
+        call_saving(offset, second);
+        a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+        a_.jcc(Cond::e, grown);
+        a_.jmp(failed);
     }
 
     // NEURA_TIER3_VERIFY=1: the heap's consistency after an inline
@@ -4111,9 +4371,11 @@ private:
             const auto e = gpr(ia.uses[0]);
             store_heap_payload(inst.uses[1].vreg.cls, ia.uses[1], field(e, step.imm, step.index), 8);
             // The snapshot records outgoing handles, not scalar payloads.
+            // An allocating probe stores only into its own new objects,
+            // which cannot be old, but still need the snapshot barrier.
             if (step.ref_write) {
                 dirty_row(e);
-                mark_old_dirty(e);
+                if (!probe_) mark_old_dirty(e);
             }
             set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
             return;
@@ -5111,6 +5373,87 @@ private:
         }
     }
 
+    // Only the owner's active bump range is available. No refill, free
+    // chain or new page can be needed. The existing small-object permit
+    // covers the page, the flat table, handle and collection limits, and
+    // at least four cells for every remaining handle.
+    void begin_build(Label fallback) {
+        a_.alu(Alu::cmp, S64, Mem::at(x64::rsp), imm32(H::handle_page_bits() - 1));
+        a_.jcc(Cond::a, fallback);
+        const auto c = H::allocator_class_of(H::object_block_bytes(probe_fields_));
+        const auto size = H::allocator_class_size(c);
+        const auto alloc = x64::rcx, h = x64::rdx, next = x64::r8, count = x64::r9;
+        a_.mov(S64, scratch, Mem::at(context, off::object_limit));
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::e, fallback);
+        a_.mov(S64, alloc, Mem::at(context, off::allocator));
+        a_.mov(S64, h, Mem::at(alloc, displacement(offsetof(H::NativeAllocator, last))));
+        a_.alu(Alu::cmp, S64, h, scratch);
+        a_.jcc(Cond::ae, fallback);
+        a_.mov(S64, next, Mem::at(alloc, displacement(offsetof(H::NativeAllocator, next) + 8 * c)));
+        a_.mov(S64, count, Mem::at(alloc, displacement(offsetof(H::NativeAllocator, end) + 8 * c)));
+        a_.alu(Alu::sub, S64, count, next);
+        a_.jcc(Cond::be, fallback);
+        // Round the stride up for a conservative limit without division.
+        a_.shift(Shift::shr, S64, count, Imm8{static_cast<std::uint8_t>(std::bit_width(size - 1))});
+        a_.alu(Alu::add, S64, count, h);
+        a_.alu(Alu::cmp, S64, count, scratch);
+        a_.cmov(Cond::a, S64, count, scratch);
+        // Estimate a binary tree of the given depth. An underestimate
+        // is harmless: allocate() checks the actual cursor on every step.
+        a_.mov(S64, x64::rcx, Mem::at(x64::rsp));
+        a_.mov(S32, scratch, Imm32{2});
+        a_.shift_cl(Shift::shl, S64, scratch);
+        a_.lea(S64, scratch, Mem::at(scratch, h, 1, -1));
+        a_.alu(Alu::cmp, S64, count, scratch);
+        a_.jcc(Cond::b, fallback);
+        a_.mov(S64, build_limit, count);
+        a_.mov(S64, build_last, h);
+        a_.mov(S64, build_next, next);
+    }
+
+    // After a successful return nothing can fail. Publish the objects
+    // in allocation order and charge the single page and the heap once.
+    // Until here neither the allocator nor the handle table was changed.
+    void finish_build() {
+        const auto c = H::allocator_class_of(H::object_block_bytes(probe_fields_));
+        const auto size = H::allocator_class_size(c);
+        const auto words = x64::rdi, n = x64::rsi, h = x64::r8, p = x64::r9, table = x64::rcx, limit = x64::rdx;
+        const auto last = Mem::at(words, displacement(offsetof(H::NativeAllocator, last)));
+        const auto next = Mem::at(words, displacement(offsetof(H::NativeAllocator, next) + 8 * c));
+        const auto loop = a_.label(), empty = a_.label();
+        a_.mov(S64, words, Mem::at(context, off::allocator));
+        a_.mov(S64, h, last);
+        a_.mov(S64, limit, build_last);
+        a_.mov(S64, n, limit);
+        a_.alu(Alu::sub, S64, n, h);
+        a_.jcc(Cond::e, empty);
+        a_.mov(S64, p, next);
+        a_.mov(S64, table, Mem::at(context, off::flat_handles));
+        a_.bind(loop);
+        a_.alu(Alu::add, S64, h, Imm32{1});
+        a_.mov(S64, Mem::at(table, h, 8), p);
+        a_.alu(Alu::add, S64, p, imm32(size));
+        a_.alu(Alu::cmp, S64, h, limit);
+        a_.jcc(Cond::ne, loop);
+        a_.mov(S64, last, limit);
+        a_.mov(S64, next, p);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, off::fast_allocations), n);
+        a_.mov(S64, p, Mem::at(context, off::object_page));
+        a_.imul(S64, h, n, imm32(H::page_count(1 + probe_fields_)));
+        a_.alu(Alu::add, S64, Mem::at(p, displacement(H::page_counts_offset())), h);
+        if (t3::concurrent_variant(f_.variant)) {
+            a_.imul(S64, h, n, imm32(H::page_charge(1 + probe_fields_)));
+            a_.alu(Alu::add, S64, Mem::at(p, displacement(H::page_charge_offset())), h);
+        }
+        a_.mov(S64, p, Mem::at(context, off::live_cells));
+        a_.imul(S64, h, n, imm32(1 + probe_fields_));
+        a_.alu(Alu::add, S64, h, Mem::at(p));
+        a_.mov(S64, Mem::at(p), h);
+        raise_most_cells(h);
+        a_.bind(empty);
+    }
+
     // AllocObject (design 6.7): inline when the pool is in use and the
     // reference would allocate without a collection, a limit, a new window,
     // a new page or a new chunk; every condition is decided before the first
@@ -5119,12 +5462,24 @@ private:
     void allocate(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         namespace o3 = nvm::tier3::offsets;
         const auto d = gpr(ia.defs[0]);
-        const Gpr words{ia.temps_gpr.at(0)}, h{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)}, page{ia.temps_gpr.at(3)};
         const auto fields = step.imm;
         const auto layout = std::uint64_t{f_.exits.at(step.index)->immediate};
+        const auto bytes = H::object_block_bytes(static_cast<std::size_t>(fields));
+        if (probe_) {
+            const auto size = H::allocator_class_size(H::allocator_class_of(bytes));
+            a_.alu(Alu::cmp, S64, build_last, build_limit);
+            a_.jcc(Cond::ae, failed_probe_);
+            a_.alu(Alu::add, S64, build_last, Imm32{1});
+            a_.mov(S64, scratch, build_next);
+            a_.alu(Alu::add, S64, build_next, imm32(size));
+            a_.prefetch(Mem::at(scratch, H::allocator_prefetch_distance()));
+            initialize_object(ia, step, fields, layout, d);
+            a_.mov(S64, d, build_last);
+            return;
+        }
+        const Gpr words{ia.temps_gpr.at(0)}, h{ia.temps_gpr.at(1)}, t{ia.temps_gpr.at(2)}, page{ia.temps_gpr.at(3)};
         const auto slow = a_.label();
         const auto done = a_.label();
-        const auto bytes = H::object_block_bytes(static_cast<std::size_t>(fields));
         slow_path(inst, ia, step, 0, slow, done, &d, words);
         if (bytes > H::allocator_largest()) {
             a_.jmp(slow);
@@ -5156,7 +5511,35 @@ private:
             check_allocation(h, page, t, slow, fields, false);
         }
         take_block(words, c, t, slow);
-        // The object: header, identity 0, no field initialized, every field 0.
+        initialize_object(ia, step, fields, layout, t);
+        // Its handle: the page's slot, its counts, the last handle. A
+        // small object's allowance is below the flat table's limit.
+        if (small) {
+            a_.mov(S64, t, Mem::at(context, o3::flat_handles));
+            a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
+        } else {
+            store_page_slot(h, page, t);
+        }
+        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())),
+               imm32(H::page_count(1 + fields)));
+        if (t3::concurrent_variant(f_.variant))
+            a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_charge_offset())),
+                   imm32(H::page_charge(1 + fields)));
+        a_.mov(S64, last_at, h);
+        // The cells.
+        a_.mov(S64, page, Mem::at(context, o3::live_cells));
+        a_.mov(S64, t, Mem::at(page));
+        count_cells(1 + fields, t, page);
+        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
+        check_heap();
+        a_.mov(S64, d, h);
+        a_.bind(done);
+    }
+
+    // The object: header, identity 0, the folded stores' mask, every field 0.
+    // Its address is in scratch, which stays; `t` and the flags are written.
+    void initialize_object(const mir::InstAllocation& ia, const Step& step, std::uint64_t fields, std::uint64_t layout,
+                           Gpr t) {
         const std::uint64_t dirty_flag =
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
                 ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
@@ -5187,28 +5570,7 @@ private:
                        imm32(k == 0 ? step.b_value : 0));
             }
         }
-        // Its handle: the page's slot, its counts, the last handle. A
-        // small object's allowance is below the flat table's limit.
-        if (small) {
-            a_.mov(S64, t, Mem::at(context, o3::flat_handles));
-            a_.mov(S64, Mem::at(t, h, 8, 0), scratch);
-        } else {
-            store_page_slot(h, page, t);
-        }
-        a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_counts_offset())),
-               imm32(H::page_count(1 + fields)));
-        if (t3::concurrent_variant(f_.variant))
-            a_.alu(Alu::add, S64, Mem::at(page, static_cast<std::int32_t>(H::page_charge_offset())),
-                   imm32(H::page_charge(1 + fields)));
-        a_.mov(S64, last_at, h);
-        // The cells.
-        a_.mov(S64, page, Mem::at(context, o3::live_cells));
-        a_.mov(S64, t, Mem::at(page));
-        count_cells(1 + fields, t, page);
-        if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_allocations), Imm32{1});
-        check_heap();
-        a_.mov(S64, d, h);
-        a_.bind(done);
+        if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), scratch);
     }
 
     void dirty_row(Gpr entry) {
@@ -5337,10 +5699,7 @@ private:
             cold_.push_back([this, grow, retry, e, count, storage, declared] {
                 a_.bind(grow);
                 first_list_buffer(e, count, storage, declared, retry);
-                call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-                a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-                a_.jcc(Cond::e, retry);
-                a_.jmp(exception_exit_);
+                grow_entry(e, retry, exception_exit_);
             });
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
@@ -5545,18 +5904,23 @@ private:
                 }
             }
             const auto room = static_cast<std::int32_t>((8 * kept.size() + 15) / 16 * 16);
-            if (room != 0) a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
+            if (room == 0) return grow_entry(e, retry, exception_exit_);
+            a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)), kept[k]);
             }
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            const auto grown = a_.label();
+            const auto failed = a_.label();
+            grow_entry(e, grown, failed);
+            a_.bind(failed);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(exception_exit_);
+            a_.bind(grown);
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, kept[k], Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)));
             }
-            if (room != 0) a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(retry);
         });
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), scratch);
         a_.mov(S64, data, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
@@ -5621,9 +5985,15 @@ private:
         // n: the bytes of the whole turns from an index of at least 0.
         a_.mov(S32, n, end);
         a_.alu(Alu::sub, S32, n, i);
-        a_.jcc(Cond::le, none);
-        a_.test(S32, i, i);
-        a_.jcc(Cond::s, none);
+        if (step.to_length) {
+            // The end is not negative, so an index past it or below 0 is
+            // above it unsigned.
+            a_.jcc(Cond::be, none);
+        } else {
+            a_.jcc(Cond::le, none);
+            a_.test(S32, i, i);
+            a_.jcc(Cond::s, none);
+        }
         if (std::has_single_bit(group)) {
             if (group != 1) {
                 a_.alu(Alu::and_, S32, n, Imm32{-static_cast<std::int32_t>(group)});
@@ -5638,10 +6008,12 @@ private:
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, none);
         // They are in the text.
-        a_.mov(S32, t, i);
-        a_.alu(Alu::add, S64, t, n);
-        a_.alu(Alu::cmp, S64, t, Mem::at(text, static_cast<std::int32_t>(H::length_offset())));
-        a_.jcc(Cond::a, none);
+        if (!step.to_length) {
+            a_.mov(S32, t, i);
+            a_.alu(Alu::add, S64, t, n);
+            a_.alu(Alu::cmp, S64, t, Mem::at(text, static_cast<std::int32_t>(H::length_offset())));
+            a_.jcc(Cond::a, none);
+        }
         // The list holds bytes, and is no region's (NVR 1.7), which counts
         // stack cells.
         a_.test(S8, Mem::at(list, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
@@ -5696,15 +6068,7 @@ private:
         a_.jcc(Cond::a, grow);
         cold_.push_back([this, grow, retry, list, n, spec = step.imm] {
             a_.bind(grow);
-            call_saving(nvm::tier3::offsets::grow_run, [&] {
-                a_.push(n);
-                a_.mov(S64, x64::rsi, list);
-                a_.pop(x64::rdx);
-                a_.mov_constant(x64::rcx, spec);
-            });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            grow_for_run(list, [&](Gpr to) { a_.mov(S64, to, n); }, spec, retry);
         });
         a_.alu(Alu::add, S64, counter, t);
         a_.mov(S64, Mem::at(list, static_cast<std::int32_t>(H::count_offset())), scratch);
@@ -5797,14 +6161,7 @@ private:
         a_.jcc(Cond::a, grow);
         cold_.push_back([this, grow, retry, list, n, spec = step.imm] {
             a_.bind(grow);
-            call_saving(nvm::tier3::offsets::grow_run, [&] {
-                a_.mov(S64, x64::rsi, list);
-                a_.mov_constant(x64::rdx, n);
-                a_.mov_constant(x64::rcx, spec);
-            });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            grow_for_run(list, [&](Gpr to) { a_.mov_constant(to, n); }, spec, retry);
         });
         a_.mov(S64, Mem::at(list, static_cast<std::int32_t>(H::count_offset())), scratch);
         a_.alu(Alu::add, S64, t, Mem::at(list, static_cast<std::int32_t>(H::data_offset())));
@@ -7033,21 +7390,11 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                 for (const auto e : unit) std::fprintf(stderr, " %u", e);
                 std::fprintf(stderr, "\n%s", text.c_str());
             }
-            if (verify) {
-                const auto problems = mir::check(lowered.function, allocation);
-                if (!problems.empty()) {
-                    std::fprintf(stderr, "tier 3: the register allocation of function %u is invalid: %s\n",
-                                 function.function, problems.front().c_str());
-                    for (std::size_t i = 1; i < problems.size(); ++i) {
-                        std::fprintf(stderr, "  %s\n", problems[i].c_str());
-                    }
-                    std::abort();
-                }
-            }
+            if (verify) verify_allocation(function.function, lowered.function, allocation);
             cost += estimated_cost(lowered.function, allocation);
             mir::name_files(lowered.function, allocation);
             Emitter emitter(function, lowered, allocation, assembler);
-            const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0);
+            const auto labels = emitter.run(unit.size() == 1 && unit.front() == 0, verify);
             for (std::size_t k = 0; k < unit.size(); ++k) {
                 entries[unit[k]] = labels[k];
                 here[unit[k]] = true;

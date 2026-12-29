@@ -1,0 +1,36 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// The loops come after two calls that a run makes once each. A run that goes
+// on after such a call has all of them ahead.
+.NoInline
+const numbers = func(size: int, factor: int64) -> List<int64> {
+    let made: List<int64> = new;
+    for (let index = 0; index < size; index += 1) {
+        made.append((index as int64) * factor % 97);
+    }
+    return made;
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last size = args.length * 24;
+        last left = numbers(size, 7);
+        last right = numbers(size, 13);
+        let total: int64 = 0;
+        for (let turn = 0; turn < size; turn += 1) {
+            let sum: int64 = 0;
+            for (let index = 0; index < size; index += 1) {
+                sum += left[index] * right[index];
+            }
+            left[turn] = sum % 101;
+            total += sum;
+        }
+        // The last index lies outside for more than one argument.
+        if (args.length > 1) {
+            total += right[size - 1 + args.length];
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

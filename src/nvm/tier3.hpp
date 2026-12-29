@@ -124,8 +124,9 @@ enum class Op : std::uint8_t {
     // `guard`, and the guard dominates the operation (V10).
     Guard,
     // Effects.
-    StateCall,     // an inline state operation of exits[imm] on the extras (Fault: StateTraps), or, with
+    StateCall,     // an inline state or task operation of exits[aux] on the extras (Fault: StateTraps), or, with
                    // CheckReference, a reference check of operands[0] against type imm (Fault: References)
+                   // Take's only extra is the receiving slot's type index.
     WriteBack,     // writes the physical frame from the state: its slots, flags and block
     Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K.
                    // A Host exit (behind its HostReady) is the request served in place: the value is 1 when it
@@ -476,6 +477,9 @@ struct FrameState {
     // A guard of the value a loop's variable starts with. It is no heap
     // preflight, and is backed off by itself as well.
     bool start_guard = false;
+    // A rarely taken call in an inlined callee resumes here before
+    // committing. Repeated hits retire the speculation for this run.
+    bool outlined_call = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -698,7 +702,7 @@ struct Function {
     // sites given class tests from recorded tags.
     std::uint64_t inlined_calls = 0;
     std::uint64_t class_tested_dispatches = 0;
-    // AppendRun edges lowered to precommit exits for inlining.
+    // Helper and call edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
     // The bytes of the text constants that a TextRun appends without reading
     // their entries, by image constant index.
@@ -727,6 +731,9 @@ struct Function {
     // frame state holds. Without them K is not an SSA value at all, and the
     // context's K stays what the activation chain has charged.
     bool inline_kernels = false;
+    // K is a value only for a kernel that a callee is expected to bring:
+    // the function has none itself (expects_inline_kernel).
+    bool kernel_steps_ahead = false;
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
     // regions, which the return helper releases. In the Tasks variant also a
@@ -748,6 +755,15 @@ struct Function {
     // canonicalizes a phi of a deferred value and of such an entry value.
     std::vector<std::vector<std::uint32_t>> clean_slots;
 };
+
+// Whether an operation charges the run steps besides those of its block, which
+// no Budget before it covers: a helper that runs a kernel or an append run.
+inline bool charges_own_steps(const Function& function, const Inst& in) {
+    if (in.op != Op::Helper || in.aux >= function.exits.size()) return false;
+    const auto& exit = *function.exits[in.aux];
+    return exit.kind == nvr::ExitKind::State &&
+           (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
+}
 
 struct Context;
 
@@ -926,11 +942,16 @@ struct Program {
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 
-    // Unsettled Tier 2 callee programs seen by the first inlining pass.
+    // Calls the first inlining pass left because the callee's Tier 2 program
+    // was not settled: the callee, and the function whose body has the call.
     // Only the cache's publication path reads or writes this metadata,
     // under its mutex. The IR and machine code of both versions stay live.
-    std::vector<std::uint32_t> pending_callees;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
     mutable bool rebuild_attempted = false;
+    // Whether a call left out of this code runs often after all
+    // (TierCache::retire_call_exits), and a rebuild without such exits was
+    // tried. Under the cache's mutex.
+    mutable bool call_exits_retired = false;
 };
 
 // The speculation record of one Dispatch op of a function program: the first
@@ -953,12 +974,24 @@ struct DispatchRecord {
 // What the inliner reads from the cache: each function's Tier 2 program and
 // readiness, and the speculation record of a dispatch table (if any).
 struct InlineSource {
+    // Not settled with a region: an open callee, whose program was formed for
+    // a caller before the callee had run often enough for one.
     struct CalleeProgram {
         const tier2::Region* region = nullptr;
         bool settled = true;
+        // An observed call target still well below native warm-up.
+        bool cold = false;
     };
 
-    std::function<CalleeProgram(std::uint32_t function)> program;
+    // The program of `function` for a call in the body of `within`.
+    std::function<CalleeProgram(std::uint32_t function, std::uint32_t within)> program;
+    // The inlining left a call in the body of `within` of a callee that is
+    // not settled.
+    std::function<void(std::uint32_t function, std::uint32_t within)> left;
+    // What an open callee needs for a program now, in graph nodes to prove
+    // (nothing: it can have none), and that program.
+    std::function<std::optional<std::uint64_t>(std::uint32_t function)> can_form;
+    std::function<const tier2::Region*(std::uint32_t function)> form;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
     std::map<std::string, std::uint64_t>& refusals;
 };
@@ -969,6 +1002,15 @@ struct InlineSource {
 // any inlined graph and returns a violation if it is unsuitable to publish.
 // In verification mode, always checks the result and aborts on a violation.
 std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify);
+
+// Whether inlining into `program` is likely to bring an inline kernel into a
+// function that has none. Its graph is then built with K from the start. The
+// inliner builds it again when this was wrong, so the guess changes no code.
+bool expects_inline_kernel(const nvr::Image& image, const tier2::Region& program, const InlineSource& source);
+
+// Whether `program` itself has a kernel that is inline wherever it is
+// inlined: a square root or a text kernel.
+bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program);
 
 struct BuildResult {
     std::unique_ptr<Program> program;
@@ -988,7 +1030,7 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ve
 // Builds a callee clone in its caller's variant. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps = false);
+                                bool carry_kernel_steps = false, std::span<const std::uint32_t> cold_blocks = {});
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.
@@ -1362,6 +1404,8 @@ struct Context {
     // Inline allocations and appends made, for the statistics.
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists try_grow_list has grown.
+    std::uint64_t fast_growths = 0;
     // The heap's test-only text counters (Heap::TextCounters: entries made,
     // then payload bytes copied), which inline text allocation adds to.
     std::uint64_t* text_counters = nullptr;
@@ -1411,6 +1455,12 @@ struct Context {
         // are not in the frame stack yet stay as they are.
         std::uint64_t (*region_op)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count,
                                    const std::uint64_t* frame);
+        // As grow_list and grow_run, for `more` elements, when a block that
+        // holds them is at hand (Heap::try_grow_list_entry): 1, or 0 and
+        // nothing has changed. It touches neither a frame nor `status`, and
+        // cannot fail.
+        std::uint64_t (*try_grow_list)(Context*, void* entry, std::uint64_t more) =
+            [](Context*, void*, std::uint64_t) -> std::uint64_t { return 0; };
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1617,6 +1667,8 @@ inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, region_op));
+inline constexpr std::int32_t try_grow_list =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, try_grow_list));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

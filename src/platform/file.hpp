@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -160,6 +161,22 @@ bool write_new_file(const std::filesystem::path& path, std::string_view bytes, s
 // replaces `path` with replace_file(). On failure the temporary is removed
 // and `path` is unchanged. POSIX files get mode 0666 & ~umask.
 bool write_file_atomically(const std::filesystem::path& path, std::string_view bytes, std::error_code& error);
+
+// The open descriptor N of this process that `path` names: a symbolic link
+// whose own target is /proc/self/fd/N, such as /dev/stdout, or an entry N of
+// /proc/self/fd, such as /dev/fd/N. No other link is looked through.
+std::optional<int> named_descriptor(const std::filesystem::path& path);
+
+// Whether an output at `path` is written into rather than replaced: `path`
+// itself, without following a link at it, is a device, FIFO or socket, which
+// a rename would replace with a regular file, or it names a descriptor this
+// process holds. Always false on Windows.
+bool is_written_in_place(const std::filesystem::path& path);
+
+// Writes `bytes` into such an output: through the named descriptor, at its
+// position, or into the device or FIFO, waiting for a FIFO's reader. Fails
+// when `path` is neither, as for a socket, which cannot be opened.
+bool write_in_place(const std::filesystem::path& path, std::string_view bytes, std::error_code& error);
 
 // Removes `path` and, for a directory, everything under it. A symbolic link,
 // junction or other reparse point is removed itself and never followed.

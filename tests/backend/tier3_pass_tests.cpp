@@ -5071,6 +5071,96 @@ NEURA_TEST(tier3, a_path_that_decided_a_branch_gets_a_copy_of_the_block_that_mak
     check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
 }
 
+NEURA_TEST(tier3, the_paths_of_a_copied_block_join_no_count_of_a_caller) {
+    // The join counts its block, and both exits stand in a frame called from
+    // there: the caller's count has two definitions afterwards.
+    Both both;
+    auto& ir = both.ir;
+    t3::Inst step;
+    step.op = t3::Op::CounterAdd;
+    step.type = {t3::Type::Int, 64};
+    step.operands[0] = both.entry.counter;
+    step.imm = 1;
+    const auto called = ir.add(both.join, step);
+    std::swap(ir.f.blocks[both.join].insts.back(), *(ir.f.blocks[both.join].insts.end() - 2));
+    auto& exit = ir.f.insts[both.leave];
+    exit.operands[0] = called;
+    ir.f.states[exit.state].blocks = called;
+    const auto caller = ir.state(4, called);
+    ir.f.states[exit.state].caller = caller;
+    // The other exit counts a block of its own: only its caller's count is one of the join's.
+    const auto other = ir.f.blocks[both.yes].insts.back();
+    step.operands[0] = called;
+    const auto later = ir.add(both.yes, step);
+    std::swap(ir.f.blocks[both.yes].insts.back(), *(ir.f.blocks[both.yes].insts.end() - 2));
+    ir.f.insts[other].operands[0] = later;
+    ir.f.states[ir.f.insts[other].state] = ir.f.states[ir.state(5, later)];
+    ir.f.states[ir.f.insts[other].state].caller = caller;
+    check(d3::thread_branches(ir.f, ir.counts), "the path past the first test is sent on");
+    const auto& leaf = ir.f.states[ir.f.insts[both.leave].state];
+    std::size_t counts = 0;
+    for (const auto id : ir.f.blocks[both.no].insts) {
+        const auto& in = ir.f.insts[id];
+        counts += in.op == t3::Op::Phi && in.type.width == 64 && ir.f.insts[ir.f.extras[in.extra]].op == t3::Op::CounterAdd;
+    }
+    check_equal(counts, std::size_t{1}, "one phi joins the counts");
+    check(leaf.blocks != t3::none && ir.f.insts[leaf.blocks].op == t3::Op::Phi, "the innermost frame has it");
+    check(leaf.caller != t3::none && ir.f.states[leaf.caller].blocks == t3::none, "its caller has no count");
+    const auto& behind = ir.f.states[ir.f.insts[other].state];
+    check_equal(behind.blocks, later, "the other innermost frame has its own");
+    check(behind.caller != t3::none && ir.f.states[behind.caller].blocks == t3::none, "its caller has none either");
+    check_equal(ir.f.states[caller].blocks, called, "another reader of the caller's state keeps it as it was");
+}
+
+NEURA_TEST(tier3, dispatch_threading_requires_the_same_word_and_an_unambiguous_incoming_tag) {
+    for (const auto mode : {"unique", "shared", "other", "effect"}) {
+        const std::string label = mode;
+        Ir ir;
+        const auto head = ir.block(1);
+        const auto left = ir.block(2);
+        const auto right = ir.block(3);
+        const auto join = ir.block(4);
+        const auto yes = ir.block(5);
+        const auto no = ir.block(6);
+        const auto entry = ir.entry(1, head);
+        // The fallback can carry an arbitrary tag, including 19. A
+        // shared arm (3 or 8) also leaves the second dispatch undecided.
+        ir.f.dispatch_tables.push_back({{{3, 0}}, 1});
+        if (label == "shared") ir.f.dispatch_tables.front().exits.emplace_back(8, 0);
+        ir.f.dispatch_tables.push_back({{{3, 1}, {8, 0}, {19, 1}}, 0});
+        t3::Inst dispatch;
+        dispatch.op = t3::Op::Dispatch;
+        dispatch.operands[0] = entry.slot[0];
+        dispatch.imm = 0;
+        ir.add(head, dispatch);
+        ir.link(head, left);
+        ir.link(head, right);
+        const auto first = ir.konst(left, 4, 32);
+        const auto second = ir.konst(right, 5, 32);
+        ir.jump(left, join);
+        ir.jump(right, join);
+        const auto merged = ir.phi(join, 32, 2);
+        ir.set_phi(merged, 0, first);
+        ir.set_phi(merged, 1, second);
+        if (label == "effect") ir.effect(join, t3::Op::WriteBack, ir.state(4, entry.counter), entry.counter);
+        dispatch.imm = 1;
+        if (label == "other") dispatch.operands[0] = entry.slot[1];
+        ir.add(join, dispatch);
+        ir.link(join, yes);
+        ir.link(join, no);
+        for (const auto exit : {yes, no})
+            ir.deopt(exit, entry.counter, ir.state(ir.f.blocks[exit].origin_block, entry.counter, {{0, merged}}));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        check_equal(d3::thread_branches(ir.f, ir.counts), label == "unique", label + " thread only a known tag");
+        d3::simplify(ir.f, ir.counts);
+        ir.finish();
+        ir.expect_valid(label + " after");
+        check_equal(ir.count_of("fold.dispatch"), std::uint64_t{label == "unique"}, label + " folded tags");
+        check_equal(ir.all_of(t3::Op::Dispatch).size(), std::size_t{2}, label + " retain the fallback dispatch");
+    }
+}
+
 NEURA_TEST(tier3, a_join_with_an_effect_or_without_a_decided_path_keeps_every_path) {
     Both effect(true);
     check(!d3::thread_branches(effect.ir.f, effect.ir.counts), "an effect is not copied");
@@ -6014,6 +6104,66 @@ NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_w
     for (const auto* kind : {"elim.index", "elim.add", "elim.convert", "guard.init_nonnegative",
                              "guard.init_bounded", "licm.check", "licm.pure", "gvn.value", "fold.counter", "copy.mask", "state.written_value"}) {
         check(total[kind] > 0, std::string("the passes did `") + kind + "` somewhere");
+    }
+}
+
+NEURA_TEST(tier3, a_repeated_branch_follows_only_a_decisive_path) {
+    for (const std::string label : {"yes", "no", "join", "other"}) {
+        Ir ir;
+        const auto head = ir.block(1);
+        const auto via = ir.block(2);
+        const auto again = ir.block(3);
+        const auto yes = ir.block(4);
+        const auto no = ir.block(5);
+        const auto e = ir.entry(1, head);
+        const auto test = ir.lift(head, Opcode::Less, true, e.slot[0], e.slot[1]);
+        const auto other = ir.lift(head, Opcode::Equal, true, e.slot[0], e.slot[1]);
+        if (label == "no") ir.branch(head, test, yes, via);
+        else ir.branch(head, test, via, label == "join" ? again : no);
+        ir.jump(via, again);
+        const auto branch = ir.branch(again, label == "other" ? other : test, yes, no);
+        ir.deopt(yes, e.counter, ir.state(4, e.counter));
+        ir.deopt(no, e.counter, ir.state(5, e.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const bool known = label == "yes" || label == "no";
+        check_equal(d3::imply_tests(ir.f, ir.counts), known, label + " decisive path");
+        if (known) {
+            const auto& value = ir.f.insts[ir.f.insts[branch].operands[0]];
+            check(value.op == t3::Op::Const && value.imm == (label == "yes"), label + " selected edge");
+        }
+        ir.expect_valid(label + " after");
+    }
+}
+
+NEURA_TEST(tier3, only_a_lookup_that_rejects_nil_decides_a_later_nil_test) {
+    for (const std::string label : {"equal", "different", "nullable", "other"}) {
+        Ir ir(2, 64);
+        const auto head = ir.block(1);
+        const auto after = ir.block(2);
+        const auto yes = ir.block(3);
+        const auto no = ir.block(4);
+        const auto e = ir.entry(1, head);
+        for (unsigned i = 0; i < 2; ++i) make_reference(ir, i, {e.slot[i]});
+        const auto state = ir.state(1, e.counter);
+        const auto ptr = lookup_of(ir, head, e.slot[0], state);
+        if (label == "nullable") ir.f.insts[ptr].imm = 1;
+        kind_check_of(ir, head, ptr, list_test(ir), state);
+        ir.jump(head, after);
+        const auto op = label == "different" ? Opcode::NotEqual : Opcode::Equal;
+        const auto test = ir.lift(after, op, false, e.slot[label == "other"], ir.konst(after, 0));
+        const auto branch = ir.branch(after, test, yes, no);
+        ir.deopt(yes, e.counter, ir.state(3, e.counter));
+        ir.deopt(no, e.counter, ir.state(4, e.counter));
+        ir.finish();
+        ir.expect_valid(label + " before");
+        const bool known = label == "equal" || label == "different";
+        check_equal(d3::imply_tests(ir.f, ir.counts), known, label + " checked handle");
+        if (known) {
+            const auto& value = ir.f.insts[ir.f.insts[branch].operands[0]];
+            check(value.op == t3::Op::Const && value.imm == (label == "different"), label + " nil comparison");
+        }
+        ir.expect_valid(label + " after");
     }
 }
 

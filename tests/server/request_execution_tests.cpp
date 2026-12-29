@@ -1,4 +1,6 @@
 #include "server/request_execution.hpp"
+#include "nvm/tier1.hpp"
+#include "server/request_worker.hpp"
 #include "worker_mux_fixture.hpp"
 
 #include <atomic>
@@ -267,6 +269,29 @@ void scope_cancellation_and_timer_refusal() {
     }
 }
 
+// However a worker was started, the native code of a request has the worker's
+// limit and not that of another process.
+void worker_tiers_have_the_limit_of_a_worker() {
+    const auto image = request_image();
+    const auto most = server::worker_tier_options().native_code_bytes;
+    check(most < nvm::TierOptions{}.native_code_bytes, "a worker may make as much native code as another process");
+    const auto limited = [&](const nvm::TierCache* tiers) {
+        return tiers && tiers->options().native_code_bytes == most && !tiers->options().record_statistics;
+    };
+    server::WorkerOptions options;
+    std::optional<nvm::TierCache> own;
+    check(limited(server::worker_tiers(own, options, image, nullptr)) && own, "a worker started without tiers has no limit of its own");
+    nvm::TierCache inherited(image, server::worker_tier_options());
+    own.reset();
+    check(server::worker_tiers(own, options, image, &inherited) == &inherited && !own, "a one-shot worker left its inherited tiers");
+    options.reuse = true;
+    const auto* renewed = server::worker_tiers(own, options, image, &inherited);
+    check(limited(renewed) && renewed != &inherited && &*own == renewed, "a request of a reusable worker has no tiers of its own");
+    options.tier = 0;
+    own.reset();
+    check(!server::worker_tiers(own, options, image, nullptr) && !own, "tier 0 has tiers");
+}
+
 } // namespace
 
 int main() {
@@ -274,6 +299,7 @@ int main() {
         external_provider_runs();
         scoped_provider_runs();
         scope_cancellation_and_timer_refusal();
+        worker_tiers_have_the_limit_of_a_worker();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << "\n";
         return 1;

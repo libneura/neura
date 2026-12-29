@@ -130,6 +130,9 @@ struct Step {
     std::uint8_t b_width = 64;
     bool b_constant = false;
     std::uint64_t b_value = 0;
+    // CompareBranch: the bits of its use that the compare looks at, where it
+    // compares them with 0 (Lowering::match_bit_test); otherwise 0.
+    std::uint64_t test = 0;
     // Lift: whether the operation is checked. An unchecked Multiply, Negate,
     // Divide, Remainder, ShiftLeft, ShiftRight, Index or ConvertInteger (the
     // passes proved that lift::evaluate reports no failure for its operands)
@@ -188,11 +191,20 @@ struct Lowered {
     // frame_canon), which a move into its frame slot stores with the
     // canonical NaN of that format in place of a NaN; 0 otherwise.
     std::vector<std::uint8_t> canon_vreg;
+    // The texts of the joins of more than four that are made inline.
+    std::uint32_t long_join_texts = 0;
 };
 
+// How many texts the joins of more than four of one piece of code may take
+// together to be made inline (tier3_emit's concat_text). A text costs such a
+// join about 250 bytes, so they are at most a sixteenth of max_code_bytes: a
+// function with more of them keeps calls, and with them its native code.
+inline constexpr std::uint32_t max_long_join_texts = 256;
+
 // The code of one unit: the blocks the IR entries `entries` reach, entered
-// at those entries.
-Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries);
+// at those entries. `long_join_texts` is the unit's share of the texts above.
+Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries,
+              std::uint32_t long_join_texts = max_long_join_texts);
 
 // `x = x + y` in place. The state of a checked add or subtract names the old
 // x, so that the result would need a register of its own and a move, in a loop

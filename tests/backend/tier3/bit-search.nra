@@ -1,0 +1,83 @@
+// Searches for a byte by some of its bits, and a loop that ends on the bits of
+// a 64-bit value, for the comparisons of fast-paths.py. The branches compare
+// with 0, but not the value itself.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let BitSearch = module:program.Entry (
+    let bytes = func(length: int32, fill: int32, at: int32, hit: int32) -> List<uint8> {
+        let made: List<uint8> = new;
+        for (let i = 0; i < length; i++) {
+            made.append((if (i == at) hit else fill) as uint8);
+        }
+        return made;
+    };
+
+    let search = func(kind: string, x: List<uint8>) -> int32 {
+        let i = 0;
+        if (kind == "some 1") {
+            while (i < x.length && (x[i] & 1) != 0) {
+                i++;
+            }
+        } else if (kind == "some 6") {
+            while (i < x.length && (x[i] & 6) != 0) {
+                i++;
+            }
+        } else if (kind == "some 128") {
+            while (i < x.length && (x[i] & 128) != 0) {
+                i++;
+            }
+        } else if (kind == "none 1") {
+            while (i < x.length && (x[i] & 1) == 0) {
+                i++;
+            }
+        } else if (kind == "none 6") {
+            while (i < x.length && (x[i] & 6) == 0) {
+                i++;
+            }
+        } else if (kind == "none 128") {
+            while (i < x.length && (x[i] & 128) == 0) {
+                i++;
+            }
+        } else if (kind == "value") {
+            while (i < x.length && x[i] != 0) {
+                i++;
+            }
+        }
+        return i;
+    };
+
+    // Ends on 1, 8, 9, 16 and other values whose two bits are 0.
+    let descend = func(from: int32, to: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = from; i < to; i++) {
+            let value = i as int64;
+            let turns: int64 = 0;
+            while ((value & 6) != 0) {
+                value = if ((value & 1) == 0) value / 2 else value * 3 + 1;
+                turns++;
+            }
+            total = total * 31 % 1000003 + value * 7 + turns;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let number = func(k: int32) -> int32 {
+            return result.value_or<int32>(int32s.parse(args[k]), 0);
+        };
+        if (args[0] == "descend") {
+            console.println("{}", descend(number(1), number(2)));
+            return program.ExitCode.Ok;
+        }
+        last x = bytes(number(1), number(2), number(3), number(4));
+        let total: int64 = 0;
+        for (let round = 0; round < number(5); round++) {
+            total = total * 31 % 1000003 + (search(args[0], x) as int64);
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

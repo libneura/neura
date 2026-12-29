@@ -2490,7 +2490,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(server-runner-diagnostics PROPERTIES TIMEOUT 30)
 
         add_executable(neura_request_execution_tests tests/server/request_execution_tests.cpp)
-        target_link_libraries(neura_request_execution_tests PRIVATE neura_nvm Threads::Threads)
+        target_link_libraries(neura_request_execution_tests PRIVATE neura_server_worker neura_runner neura_nvm Threads::Threads)
         neura_target_defaults(neura_request_execution_tests)
         add_test(NAME server-request-execution COMMAND neura_request_execution_tests)
         set_tests_properties(server-request-execution PROPERTIES TIMEOUT 30)
@@ -4772,6 +4772,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-osr-preheader COMMAND neura_backend_tests tier3_osr
             "${CMAKE_CURRENT_SOURCE_DIR}" specialised_heap_preheaders_replay_and_back_off)
         set_tests_properties(backend-tier3-osr-preheader PROPERTIES TIMEOUT 120)
+        # The whole group: the nests of loops entered at an inner one as well.
+        add_test(NAME backend-tier3-nests COMMAND neura_backend_tests tier3_osr "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(backend-tier3-nests PROPERTIES TIMEOUT 300 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # The flag check of NEURA_TIER3_VERIFY aborts: each case is a child process.
         add_test(NAME backend-tier3-flag-facts COMMAND neura_backend_tests tier3_flag_facts
             "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -4826,6 +4829,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --regions ${neura_path_check})
         set_tests_properties(backend-tier3-region-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-sums COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --sums ${neura_path_check})
+        set_tests_properties(backend-tier3-sums PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-removed-elements COMMAND neura_backend_tests tier3_removals
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-tier3-removed-elements PROPERTIES TIMEOUT 300)

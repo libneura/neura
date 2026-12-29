@@ -75,6 +75,16 @@ const many_lists = func(count: int, size: int) -> int {
     return lists.length;
 };
 
+// Arrays that live at once and do not fit in the first chunk of their size
+// either, each made in one step.
+const many_ranges = func(count: int) -> int {
+    if (count == 0) {
+        return 0;
+    }
+    last range = 100000 .. 100240;
+    return many_ranges(count - 1) + range[count];
+};
+
 const quiet = func(rounds: int) {
     churn(rounds);
 };
@@ -219,6 +229,8 @@ let Main = module:program.Entry (
             console.print_line("count " + counter.to_string());
         } else if (name == "m") {
             console.print_line("many lists " + many_lists(90, 120).to_string());
+        } else if (name == "K") {
+            console.print_line("many ranges " + many_ranges(90).to_string());
         } else if (name == "G") {
             console.print_line("much garbage " + churn(30000).to_string());
         } else if (name == "x") {

@@ -1,0 +1,46 @@
+// A nest of loops that ends well (`clean`) or fails in the inner loop of a late
+// turn (`divide`, `overflow`, `index`), for tests/backend/
+// tier3_native_tests.cpp. The arguments are the mode, the size, the length of
+// the list, the start of the inner loop and the size of the elements.
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let OsrNestFails = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last size = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last length = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last start = result.value_or<int32>(int32s.parse(args[3]), 0);
+        last element = result.value_or<int64>(int64s.parse(args[4]), 0);
+        let total: int64 = 0;
+        last values = lists.filled<int64>(length, element);
+        last row = lists.filled<int64>(3, 0);
+        let sums: List<int64> = new;
+        let limit = size;
+        for (let i = 0; i < 40; i += 1) {
+            if (i == 33 && mode == "divide") {
+                values[size - 3] = 0;
+            }
+            if (i == 33 && mode == "overflow") {
+                values[size - 3] = 9223372036854775807;
+            }
+            if (i == 33 && mode == "index") {
+                limit = length + 1;
+            }
+            // The list grows, so that a heap limit ends a run in the nest.
+            sums.append(total);
+            row[i % 3] = i as int64;
+            for (let j = start; j < limit; j += 1) {
+                row[j % 3] = row[j % 3] % 1000003 + values[j];
+                total = (total + 1000000 / values[j]) % 1000003;
+            }
+            total = (total * 31 + row[0] + row[1] + row[2]) % 1000003;
+        }
+        console.println("{} {}", mode, total);
+        return program.ExitCode.Ok;
+    };
+);

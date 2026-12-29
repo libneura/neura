@@ -206,9 +206,11 @@ Program::~Program() {
 #if defined(__linux__) || defined(__APPLE__)
     if (memory_) munmap(memory_, mapped_);
 #endif
+    if (room_) room_->give_back(mapped_);
 }
 
-std::unique_ptr<Program> Program::load(const std::vector<std::uint8_t>& code, std::string& failure) {
+std::unique_ptr<Program> Program::load(const std::vector<std::uint8_t>& code, std::string& failure,
+                                       std::shared_ptr<CodeRoom> room) {
     if (fail_loads.load()) {
         failure = "mmap failed (simulated)";
         return nullptr;
@@ -220,6 +222,16 @@ std::unique_ptr<Program> Program::load(const std::vector<std::uint8_t>& code, st
     }
     const auto page = page_size();
     const auto mapped = (code.size() + page - 1) / page * page;
+    // Owns the share from here on, also where the mapping fails.
+    std::unique_ptr<Program> program(new Program());
+    if (room) {
+        if (!room->take(mapped)) {
+            failure = no_code_room;
+            return nullptr;
+        }
+        program->room_ = std::move(room);
+        program->mapped_ = mapped;
+    }
 #if defined(__APPLE__) && defined(__aarch64__)
     // Apple silicon: a MAP_JIT mapping, writable or executable per thread,
     // never both at once for this thread (pthread_jit_write_protect_np).
@@ -249,7 +261,6 @@ std::unique_ptr<Program> Program::load(const std::vector<std::uint8_t>& code, st
         return nullptr;
     }
 #endif
-    std::unique_ptr<Program> program(new Program());
     program->memory_ = memory;
     program->mapped_ = mapped;
     program->size_ = code.size();
@@ -257,6 +268,7 @@ std::unique_ptr<Program> Program::load(const std::vector<std::uint8_t>& code, st
     return program;
 #else
     (void)code;
+    (void)room;
     failure = "no executable memory on this platform";
     return nullptr;
 #endif
@@ -283,8 +295,12 @@ void dump(const nvm::tier2::Region& region, const std::vector<std::uint8_t>& cod
     if (out != stderr) std::fclose(out);
 }
 
-Compiled compile(const nvm::tier2::Region& region) {
+Compiled compile(const nvm::tier2::Region& region, std::shared_ptr<CodeRoom> room) {
     Compiled result;
+    if (room && room->closed()) {
+        result.failure = no_code_room;
+        return result;
+    }
     if (!host_has_backend()) {
         result.failure = "no code generator for this platform";
         return result;
@@ -295,7 +311,7 @@ Compiled compile(const nvm::tier2::Region& region) {
         return result;
     }
     dump(region, generated.code);
-    result.program = Program::load(generated.code, result.failure);
+    result.program = Program::load(generated.code, result.failure, std::move(room));
     return result;
 }
 

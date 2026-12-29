@@ -145,6 +145,10 @@ struct TierOptions {
     // hold while they wait for their machine code (tier3::WaitingGraphs):
     // about 256 bytes each.
     std::uint64_t waiting_graph_instructions = std::uint64_t{1} << 15;
+    // The most memory the machine code of a cache may map: its native
+    // programs with the code of all their entries, and its regions. Once some
+    // code does not fit, no more is made; what has none runs in the tiers below.
+    std::uint64_t native_code_bytes = std::uint64_t{64} << 20;
     // Whether tier 3's passes (tier3_passes.cpp) run on a built program;
     // NEURA_TIER3_PASSES=0 turns them off whatever this says. A test turns
     // them off to compare a run with and without.
@@ -411,6 +415,10 @@ public:
     const std::vector<std::size_t>& ref_const_indices() const { return ref_const_indices_; }
     const std::vector<std::size_t>& ref_global_indices() const { return ref_global_indices_; }
     const TierOptions& options() const { return options_; }
+#ifndef NEURA_WASM_RUNTIME
+    // What the machine code of the cache maps.
+    const jit::CodeRoom& code_room() const { return *code_room_; }
+#endif
     bool hinted(std::uint32_t function, std::uint32_t block) const;
     // Executions of a block with neurons before it is first lifted.
     std::uint64_t threshold(std::uint32_t function, std::uint32_t block) const;
@@ -568,6 +576,18 @@ public:
     };
     CheckedCode checked_native(const tier2::Region& program, tier3::Variant variant,
                                std::span<const tier3::LoopSite> failed);
+    // A run's preflights at `site` in `function` failed too often: the runs
+    // after it start with the checked code of the function.
+    void note_failed_loop(std::uint32_t function, tier3::LoopSite site);
+    bool starts_checked(std::uint32_t function) const {
+        return checked_starts_[function].load(std::memory_order_relaxed) != 0;
+    }
+    // The checked code of `program` for a run that starts with it, and the
+    // loops it is for. Null while another thread builds it, and for one run in
+    // `checked_start_runs`: it and those after it start with the preflights
+    // again, until they fail too often in one of them.
+    const tier3::Program* checked_start(const tier2::Region& program, tier3::Variant variant,
+                                        std::vector<tier3::LoopSite>& sites);
     // The speculation record of dispatch table `table` of `program`
     // (tier3::DispatchRecord), or null: programs have them only while tier 3
     // is on.
@@ -826,6 +846,12 @@ private:
         std::vector<std::unique_ptr<tier3::Program>> versions;
     };
     std::map<std::uint32_t, std::vector<tier3::LoopSite>> checked_sites_;
+    // By function, how many more runs start with its checked code. Written
+    // under mutex_, read without it. A process that forks workers must not
+    // run the program before: with 1 here, each worker would be the run that
+    // starts with the preflights again.
+    static constexpr std::uint32_t checked_start_runs = 32;
+    std::unique_ptr<std::atomic<std::uint32_t>[]> checked_starts_;
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
@@ -841,6 +867,7 @@ private:
     void make_dispatch_records(const tier2::Region& program);
     // Shared with the programs, which hold it as long as a graph waits.
     std::shared_ptr<tier3::WaitingGraphs> waiting_graphs_;
+    std::shared_ptr<jit::CodeRoom> code_room_ = std::make_shared<jit::CodeRoom>(options_.native_code_bytes);
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

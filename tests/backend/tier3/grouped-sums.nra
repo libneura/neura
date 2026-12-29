@@ -1,0 +1,345 @@
+// Sums over one list and over the products of two, written in several ways,
+// for tests/backend/tier3/fast-paths.py, which lists those that run eight
+// turns at a time in native code and those that must not. The arguments are
+// the kind, the side of the lists, the position in the first list of two
+// numbers that overflow, or -1, and that number. They are there only in the
+// last round: by then the loops have native code.
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let GroupedSums = module:program.Entry (
+    let products = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k] * b[k * side + j];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let swapped = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum = b[j + side * k] * a[k + side * i] + sum;
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let rows = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[k] * b[j * side + k];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let backwards = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k] * b[side - 1 - k];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let column = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[k * side + j];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let scaled = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k] * 3;
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let factor = func(a: List<int64>, factor: int64, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k] * factor;
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let masked = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum = (sum + a[i * side + k] * b[k * side + j]) & 1048575;
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let gapped = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum = (sum + a[i * side + k] * b[k * side + j]) & 1048565;
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let narrow = func(a: List<int32>, b: List<int32>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int32 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k] * b[k * side + j];
+                }
+                sums[i * side + j] = sum as int64;
+            }
+        }
+    };
+
+    let narrow_masked = func(a: List<int32>, b: List<int32>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int32 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum = (sum + a[i * side + k] * b[k * side + j]) & 65535;
+                }
+                sums[i * side + j] = sum as int64;
+            }
+        }
+    };
+
+    let narrow_row = func(a: List<int32>, b: List<int32>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int32 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum = (sum + a[i * side + k]) & 65535;
+                }
+                sums[i * side + j] = sum as int64;
+            }
+        }
+    };
+
+    let widened = func(a: List<int32>, b: List<int32>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += (a[i * side + k] as int64) * (b[k * side + j] as int64);
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let skips = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 2) {
+                    sum += a[k] * b[k];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let triangle = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                last end = j - 2;
+                let sum: int64 = 0;
+                for (let k = 0; k < end; k += 1) {
+                    sum += a[k] * b[k];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let pairs = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 2) {
+                    sum += a[i * side + k] * b[k * side + j];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let fixed = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < 20; k += 1) {
+                    sum += a[k] * b[k];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let divided = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += b[k];
+                    last unused = 7 / (a[k] + 100);
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let indexed = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k] * (k as int64);
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let chained = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum = (sum & 7) * a[i * side + k] + b[k];
+                }
+                sums[i * side + j] = sum;
+            }
+        }
+    };
+
+    let both = func(a: List<int64>, b: List<int64>, sums: List<int64>, side: int32) {
+        for (let i = 0; i < side; i += 1) {
+            for (let j = 0; j < side; j += 1) {
+                let sum: int64 = 0;
+                let other: int64 = 0;
+                for (let k = 0; k < side; k += 1) {
+                    sum += a[i * side + k];
+                    other = (other ^ b[k]) + 1;
+                }
+                sums[i * side + j] = sum + other;
+            }
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last side = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last position = result.value_or<int32>(int32s.parse(args[2]), -1);
+        last poison = result.value_or<int64>(int64s.parse(args[3]), 0);
+        last wide_a = lists.filled<int64>(side * side, 0);
+        last wide_b = lists.filled<int64>(side * side, 0);
+        last narrow_a = lists.filled<int32>(side * side, 0);
+        last narrow_b = lists.filled<int32>(side * side, 0);
+        for (let i = 0; i < side * side; i += 1) {
+            wide_a[i] = (i % 23 - 5) as int64;
+            wide_b[i] = (i % 7 + 2) as int64;
+            narrow_a[i] = i % 23 - 5;
+            narrow_b[i] = i % 7 + 2;
+        }
+        last sums = lists.filled<int64>(side * side, 0);
+        let total: int64 = 0;
+        for (let round = 0; round < 3; round += 1) {
+            if (round == 2 && position >= 0) {
+                for (let i = position; i < position + 2; i += 1) {
+                    wide_a[i] = poison;
+                    narrow_a[i] = (poison & 2147483647) as int32;
+                }
+            }
+            if (kind == "products") {
+                products(wide_a, wide_b, sums, side);
+            } else if (kind == "swapped") {
+                swapped(wide_a, wide_b, sums, side);
+            } else if (kind == "rows") {
+                rows(wide_a, wide_b, sums, side);
+            } else if (kind == "backwards") {
+                backwards(wide_a, wide_b, sums, side);
+            } else if (kind == "column") {
+                column(wide_a, wide_b, sums, side);
+            } else if (kind == "scaled") {
+                scaled(wide_a, wide_b, sums, side);
+            } else if (kind == "factor") {
+                factor(wide_a, 5, sums, side);
+            } else if (kind == "masked") {
+                masked(wide_a, wide_b, sums, side);
+            } else if (kind == "gapped") {
+                gapped(wide_a, wide_b, sums, side);
+            } else if (kind == "narrow") {
+                narrow(narrow_a, narrow_b, sums, side);
+            } else if (kind == "narrow_masked") {
+                narrow_masked(narrow_a, narrow_b, sums, side);
+            } else if (kind == "narrow_row") {
+                narrow_row(narrow_a, narrow_b, sums, side);
+            } else if (kind == "widened") {
+                widened(narrow_a, narrow_b, sums, side);
+            } else if (kind == "skips") {
+                skips(wide_a, wide_b, sums, side);
+            } else if (kind == "triangle") {
+                triangle(wide_a, wide_b, sums, side);
+            } else if (kind == "pairs") {
+                pairs(wide_a, wide_b, sums, side);
+            } else if (kind == "fixed") {
+                fixed(wide_a, wide_b, sums, side);
+            } else if (kind == "divided") {
+                divided(wide_a, wide_b, sums, side);
+            } else if (kind == "indexed") {
+                indexed(wide_a, wide_b, sums, side);
+            } else if (kind == "chained") {
+                chained(wide_a, wide_b, sums, side);
+            } else if (kind == "both") {
+                both(wide_a, wide_b, sums, side);
+            }
+            for (let i = 0; i < side * side; i += 1) {
+                total = (total * 31 + sums[i] % 1000003) % 1000003;
+            }
+        }
+        console.println("{} {}", kind, total);
+        return program.ExitCode.Ok;
+    };
+);

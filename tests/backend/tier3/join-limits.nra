@@ -1,0 +1,35 @@
+// Joins of five to 17 texts that take handle after handle and cell after
+// cell, for the limits of both (docs/runtime/NVM.md, "Tier 3's text
+// operations"). It writes nothing: tests/backend/tier3_heap_tests.cpp stops
+// it at every number of handles and of cells and compares the traps and the
+// heaps.
+import Std.Program as program;
+
+let Tier3JoinLimits = module:program.Entry (
+    let kept: List<string> = new;
+
+    let texts = func(a: string, b: string, rounds: int32) {
+        for (let i = 0; i < rounds; i++) {
+            kept.append(a + b + a + b + a);
+            kept.append(a + b + a + b + a + b);
+            kept.append(a + b + a + b + a + b + a);
+            kept.append(a + b + a + b + a + b + a + b);
+            kept.append(a + b + a + b + a + b + a + b + a);
+            kept.append(a + b + a + b + a + b + a + b + a + b);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a + b);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a + b + a);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a + b + a + b);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a + b + a + b + a);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b);
+            kept.append(a + b + a + b + a + b + a + b + a + b + a + b + a + b + a + b + a);
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let round = 0; round < 5; round++) {
+            texts("é", "ab", 2);
+        }
+        return program.ExitCode.Ok;
+    };
+);

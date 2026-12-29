@@ -977,6 +977,67 @@ let UiStateTests = module (
         root.close();
     };
 
+    // A refused commit brings back a row whose own notification is already
+    // used up. The next notification of any other row must still draw it,
+    // also when the list has rendered by itself in between.
+    export let test_refused_drop_keeps_a_pending_row = func() -> void {
+        for (let between in [false, true]) {
+            last host = new model.Host();
+            host.reconcile_commits();
+            last states: List<ui.State<int32>> = new;
+            last parts: List<ui.Component> = new;
+            last keys: List<string> = new;
+            for (let i = 0; i < 3; i++) {
+                last key = "r" + i.to_string();
+                last state = new ui.State<int32>(0);
+                keys.append(key);
+                states.append(state);
+                parts.append(ui.component<int32>(state, new func(value: int32) -> ui.View => moved_row_view(key, value)));
+            }
+            last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+            last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+                last views: List<ui.View> = new;
+                for (let part in parts) {
+                    views.append(ui.slot(part));
+                }
+                return moved_rows_view(ids, keys, views);
+            });
+            last root = mounted(host, "#app", top);
+            root.on_render_failure(new func(failure: ui.RenderFailure) {});
+            host.clear_log();
+            host.refuse_next_commit(ui.DiagnosticKind.LimitExceeded);
+            root.post(1, top, false, new func() {
+                states[1].set(7);
+                order.set(frozen.of<int32>(0, 2));
+            });
+            root.run();
+            test.assert_equal_string("commit 2 on root 1: 1 render, refused", join(host.log));
+            if (between) {
+                root.post(2, top, false, new func() {
+                    order.set(frozen.of<int32>(0, 1, 2));
+                });
+                root.run();
+            }
+            host.clear_log();
+            root.post(3, top, false, new func() {
+                states[2].set(1);
+            });
+            root.run();
+            test.assert_equal_string("commit " + (if (between) "4" else "3") + " on root 1: 2 renders, 2 operations; "
+                + "  {\"op\":\"setText\",\"id\":7,\"value\":\"7\"}; "
+                + "  {\"op\":\"setText\",\"id\":10,\"value\":\"1\"}", join(host.log));
+            // The scan happens once: afterwards one row is again drawn alone.
+            host.clear_log();
+            root.post(4, top, false, new func() {
+                states[0].set(5);
+            });
+            root.run();
+            test.assert_equal_string("commit " + (if (between) "5" else "4") + " on root 1: 1 render, 1 operations; "
+                + "  {\"op\":\"setText\",\"id\":4,\"value\":\"5\"}", join(host.log));
+            root.close();
+        }
+    };
+
     // A keyed component can move without expanding its enclosing fragment.
     // Mixing a plain child into the next render needs the whole view again.
     export let test_keyed_component_then_plain_child = func() -> void {

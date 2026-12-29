@@ -1778,6 +1778,8 @@ export let Ui = module (
         export let descendants_dirty: bool = false;
         // A single dirty branch whose keyed position is also its index in children.
         // Multiple branches and edits to the child list require a scan in document order.
+        // -2 asks for that scan at the next notification: a refused commit brought back a
+        // child whose own notification was already used up.
         .Internal
         export let dirty_index: int = -1;
         .Internal
@@ -1843,7 +1845,8 @@ export let Ui = module (
                     // position is relative to a keyed group. There may be other groups
                     // or slots before it. Only the child itself can establish the index.
                     last at = child.position;
-                    if (at >= 0 && at < ancestor.children.length && ancestor.children[at] === child) {
+                    if (ancestor.dirty_index != -2 && at >= 0 && at < ancestor.children.length &&
+                        ancestor.children[at] === child) {
                         ancestor.dirty_index = at;
                     }
                     child = ancestor;
@@ -2199,6 +2202,9 @@ export let Ui = module (
                 nodes[i].view = old_views[i];
                 for (let child in old_children[i]) {
                     child.parent = nodes[i];
+                    if (child.dirty || child.descendants_dirty) {
+                        nodes[i].dirty_index = -2;
+                    }
                 }
             }
         };
@@ -2895,6 +2901,10 @@ export let Ui = module (
                 start = only + 1;
             }
             if (!descend && !node.descendants_dirty) {
+                if (only == -2) {
+                    // The node rendered without a walk, so the request stands.
+                    node.dirty_index = -2;
+                }
                 return;
             }
             for (let i = start; i < node.children.length; i++) {

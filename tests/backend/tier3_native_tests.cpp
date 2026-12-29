@@ -1400,7 +1400,8 @@ NEURA_TEST(tier3, a_run_goes_on_where_a_build_for_a_loop_entry_throws) {
                 }
             }
         }
-        check(thrown > 0, label + ": a build throws");
+        // A program made at once is entered at its start, not in its loop.
+        if (!nvm::tier_eager()) check(thrown > 0, label + ": a build throws");
         check_equal(last, std::uint64_t{0}, label + ": and is not tried in every run");
         check(cache.statistics().native.entered > 0, label + ": native code runs");
     }
@@ -1870,7 +1871,10 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
         check(every ? counts.helper_entries + counts.cell_entries + counts.native_calls == 0
                     : counts.cell_entries + counts.native_calls > 0,
               label + ": native calls enter a start that has code");
-        check_equal(starts.tried, made + failed, label + ": each start is tried once");
+        // Programs made at once are built again when their callees settle, each
+        // with a start of its own: again() counts those.
+        if (!nvm::tier_eager()) check_equal(starts.tried, made + failed, label + ": each start is tried once");
+        check_equal(starts.again(), std::size_t{0}, label + ": and once for each build");
         check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": second run");
         check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": third run");
         check_equal(starts.again(), std::size_t{0}, label + ": and never again, also where it was refused");

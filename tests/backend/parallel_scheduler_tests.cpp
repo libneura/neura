@@ -1941,6 +1941,160 @@ void test_scheduler_subclass_fields() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 17. An exit's arguments read the state before its own assignments
+
+// Calls the image back with the argument it was given.
+class CallbackStubService final : public nvm::HostService {
+public:
+    const nvm::HostSignature& signature() const override { return sig_; }
+    nvm::HostCompletion invoke(const nvm::HostRequest& request) override {
+        const auto result = request.callbacks->call("neura.test.callback", 1, request.arguments);
+        return result ? nvm::HostCompletion::ok(*result) : nvm::HostCompletion::ok(nvm::HostValue{0, {}, {}});
+    }
+
+private:
+    nvm::HostSignature sig_{"neura.test.outer", 1, {{nvr::TypeKind::Signed, 32}}, {nvr::TypeKind::Signed, 32},
+                            {nvr::TypeKind::Unsigned, 32}};
+};
+
+enum class Passed { Call, Return, Store, Load, Spawn, Send, Select, Host, Callback };
+
+// Slot 1 holds 7 and slot 3 the first of two objects, whose fields hold 7
+// and 9. The exit under test passes one of these slots on and assigns 9, or
+// the second object, to it. The program returns what was passed on.
+nvr::Image passed_value_image(Passed passed) {
+    auto image = base_concurrent_image();
+    image.types.push_back({nvr::TypeKind::Object, 0, 1});
+    image.layouts.push_back(nvr::Layout{nvr::absent, {2}, {}});
+    // An image with callbacks cannot have tasks.
+    const bool tasks = passed != Passed::Callback;
+    image.transferable_layouts.reset();
+    if (tasks) image.transferable_layouts = std::vector<std::uint32_t>{0, 1};
+    image.constants = {{2, le32(7)}, {2, le32(9)}, {7, le64(1)},
+                       {5, le32(static_cast<std::int32_t>(nvr::SelectArm::Send))}};
+    image.imports.push_back({"neura.test.begin", 1, {2}, 2, 5});
+    image.imports.push_back({"neura.test.outer", 1, {2}, 2, 5});
+    if (!tasks) image.callbacks = {{"neura.test.callback", 1, 2}};
+
+    const auto assigning = [](nvr::Block block, std::uint32_t slot_index, nvr::Value value) {
+        block.exits[0].assignments = {{slot_index, value}};
+        return block;
+    };
+    const auto call_block = [](std::uint32_t target, nvr::Value argument, std::uint32_t result, std::uint32_t resume) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Call;
+        exit.target = target;
+        exit.arguments = {argument};
+        exit.result_slot = result;
+        exit.resume = resume;
+        return make_block(std::move(exit));
+    };
+
+    // The second function returns its argument, and changes it as it does.
+    nvr::Function same;
+    same.parameter_count = 1;
+    same.result_type = 2;
+    same.frame_types = {2};
+    same.blocks = {return_block(slot(2, 0))};
+    if (passed == Passed::Return) same.blocks[0] = assigning(std::move(same.blocks[0]), 0, constant(2, 1));
+
+    // The callback passes its argument through a call, a field and its return.
+    nvr::Function callback;
+    callback.parameter_count = 1;
+    callback.result_type = 2;
+    callback.frame_types = {2, 2, 9, 2};
+    callback.blocks = {
+        state_block(nvr::StateOp::AllocateObject, 1, {}, 2, 1),
+        assigning(call_block(1, slot(2, 0), 1, 2), 0, constant(2, 1)),
+        assigning(state_block(nvr::StateOp::WriteField, 0, {slot(9, 2), slot(2, 1)}, nvr::absent, 3), 1, constant(2, 1)),
+        state_block(nvr::StateOp::ReadField, 0, {slot(9, 2)}, 3, 4),
+        assigning(return_block(slot(2, 3)), 3, constant(2, 1)),
+    };
+
+    nvr::Function root;
+    root.parameter_count = 1;
+    root.result_type = 2;
+    root.frame_types = {4, 2, 2, 9, 9, 8, 6, 5, 5, 6};
+    auto& blocks = root.blocks;
+    const auto next = [&] { return static_cast<std::uint32_t>(blocks.size() + 1); };
+    blocks.push_back(assigning(state_block(nvr::StateOp::AllocateObject, 1, {}, 3, next()), 1, constant(2, 0)));
+    blocks.push_back(state_block(nvr::StateOp::AllocateObject, 1, {}, 4, next()));
+    blocks.push_back(state_block(nvr::StateOp::WriteField, 0, {slot(9, 3), constant(2, 0)}, nvr::absent, next()));
+    blocks.push_back(state_block(nvr::StateOp::WriteField, 0, {slot(9, 4), constant(2, 1)}, nvr::absent, next()));
+    if (tasks) {
+        blocks.push_back(state_block(nvr::StateOp::AllocateObject, 0, {}, 5, next()));
+        blocks.push_back(
+            sched_block(nvr::SchedulerOp::ChannelOpen, 2, {slot(8, 5), constant(7, 2)}, nvr::absent, next()));
+        blocks.push_back(sched_block(nvr::SchedulerOp::ScopeEnter, 0, {}, nvr::absent, next()));
+    }
+    const auto test = [&](nvr::Block block) { blocks.push_back(assigning(std::move(block), 1, constant(2, 1))); };
+    switch (passed) {
+    case Passed::Call: test(call_block(1, slot(2, 1), 2, next())); break;
+    case Passed::Return: blocks.push_back(call_block(1, slot(2, 1), 2, next())); break;
+    case Passed::Store:
+        test(state_block(nvr::StateOp::WriteField, 0, {slot(9, 4), slot(2, 1)}, nvr::absent, next()));
+        blocks.push_back(state_block(nvr::StateOp::ReadField, 0, {slot(9, 4)}, 2, next()));
+        break;
+    case Passed::Load:
+        blocks.push_back(assigning(state_block(nvr::StateOp::ReadField, 0, {slot(9, 3)}, 2, next()), 3, slot(9, 4)));
+        break;
+    case Passed::Spawn:
+        test(sched_block(nvr::SchedulerOp::Spawn, 1, {slot(2, 1)}, 6, next()));
+        blocks.push_back(sched_block(nvr::SchedulerOp::Join, 0, {slot(6, 6)}, 2, next()));
+        break;
+    case Passed::Send:
+    case Passed::Select:
+        if (passed == Passed::Send)
+            test(sched_block(nvr::SchedulerOp::ChannelSend, 0, {slot(8, 5), slot(2, 1)}, 7, next()));
+        else
+            test(sched_block(nvr::SchedulerOp::Select, 0, {constant(5, 3), slot(8, 5), slot(2, 1)}, 9, next()));
+        blocks.push_back(sched_block(nvr::SchedulerOp::ChannelReceive, 0, {slot(8, 5)}, 7, next()));
+        blocks.push_back(sched_block(nvr::SchedulerOp::Take, 0, {}, 2, next()));
+        break;
+    case Passed::Host:
+    case Passed::Callback: {
+        const auto resume = next();
+        test(host_block(passed == Passed::Host ? 1 : 2, {slot(2, 1)}, 2, resume, 8, resume));
+        break;
+    }
+    }
+    if (tasks) blocks.push_back(sched_block(nvr::SchedulerOp::ScopeExit, 0, {}, nvr::absent, next()));
+    blocks.push_back(return_block(slot(2, 2)));
+    image.functions = {std::move(root), std::move(same), std::move(callback)};
+    image.entry = 0;
+    return validate_roundtrip(image);
+}
+
+void test_scheduler_exit_reads_before_assignments() {
+    constexpr std::array<std::pair<Passed, std::string_view>, 9> cases{{
+        {Passed::Call, "a call"}, {Passed::Return, "a return"}, {Passed::Store, "a field write"},
+        {Passed::Load, "a field read"}, {Passed::Spawn, "a spawn"}, {Passed::Send, "a channel send"},
+        {Passed::Select, "a select send"}, {Passed::Host, "a host call"}, {Passed::Callback, "a callback"}}};
+    std::string wrong;
+    for (const auto& [passed, name] : cases) {
+        const auto image = passed_value_image(passed);
+        for (const std::size_t workers : {std::size_t{0}, std::size_t{1}, std::size_t{4}}) {
+            StandardHostFixture host;
+            BlockingStubService overlapping("neura.test.begin", false);
+            CallbackStubService outer;
+            host.add(overlapping);
+            host.add(outer);
+            nvm::RunLimits limits;
+            limits.scheduler_mode = workers ? nvm::SchedulerMode::Parallel : nvm::SchedulerMode::Reference;
+            limits.parallel_config.workers = workers;
+            limits.max_steps = 1'000;
+            const auto result = nvm::run(image, host.bind(image), {}, limits);
+            // The overlapping service answers ten times its argument and seven.
+            const auto expected = passed == Passed::Host ? 77 : 7;
+            if (!result.completed || result.status != expected)
+                wrong += "\n  " + std::string(name) + " with " + std::to_string(workers) + " workers: " +
+                         std::to_string(result.status) + " " + result.trap.detail;
+        }
+    }
+    check(wrong.empty(), ("an exit passed on a value from after its assignments:" + wrong).c_str());
+}
+
 } // namespace
 
 int main() {
@@ -1966,7 +2120,8 @@ int main() {
         run_step("14. trace_v5_record_replay_and_diagnostics", test_trace_v5_record_replay_and_diagnostics);
         run_step("15. track_b_fs_pool", test_track_b_fs_pool);
         run_step("16. subclass_fields", test_scheduler_subclass_fields);
-        std::cout << "neura_parallel_scheduler_tests: all 16 test groups passed\n";
+        run_step("17. exit_reads_before_assignments", test_scheduler_exit_reads_before_assignments);
+        std::cout << "neura_parallel_scheduler_tests: all 17 test groups passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "neura_parallel_scheduler_tests FAILED: " << error.what() << '\n';

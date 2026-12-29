@@ -556,6 +556,14 @@ public:
         return region_count_of(first_entry_[function] + block).fetch_add(1, std::memory_order_relaxed) + 1;
     }
     std::uint64_t region_threshold(std::uint32_t function, std::uint32_t block) const;
+    // A run opened a channel of this capacity. While all of them had none,
+    // where each message has a task wait, no program tries a channel operation
+    // in place: a refusal costs more than the helper does. A program formed
+    // before the first channel is opened, or once one with a buffer is, does.
+    void note_channel(std::uint64_t capacity) {
+        channels_opened_.fetch_or(capacity == 0 ? unbuffered_channel : buffered_channel, std::memory_order_relaxed);
+    }
+    bool channels_wait() const { return channels_opened_.load(std::memory_order_relaxed) == unbuffered_channel; }
     // A call from native code found none of `function` and ended a deep chain,
     // whose activations then return one by one: for that loss the call counts
     // as `arrivals` more than its own (State::tier3_chain_lost).
@@ -630,6 +638,8 @@ private:
     std::vector<std::size_t> first_entry_;
     std::shared_ptr<PreparedPlans> prepared_plans_;
     std::atomic<bool> prepared_plans_taken_{false};
+    static constexpr std::uint8_t unbuffered_channel = 1, buffered_channel = 2;
+    std::atomic<std::uint8_t> channels_opened_{0};
     std::vector<Entry> entries_;
     std::unique_ptr<std::atomic<const lift::LoweredBlock*>[]> fast_lowered_;
     // Counters by a block's entry: how often each block ran (count_of) and

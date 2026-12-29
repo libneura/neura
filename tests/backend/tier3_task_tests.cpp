@@ -372,12 +372,12 @@ NEURA_TEST(tier3_tasks, a_buffered_send_stops_at_the_heap_limit_of_tier_0) {
 }
 
 // A receive of a scalar is tried in place and deoptimizes when it cannot be
-// done there. For a channel of references that would be every time, so its
-// receive runs as a helper.
-NEURA_TEST(tier3_tasks, a_channel_of_references_stays_in_native_code) {
+// done there. For a channel of references, and where no channel has a buffer,
+// that would be nearly every time, so the operation runs as a helper.
+NEURA_TEST(tier3_tasks, a_channel_that_refuses_each_time_is_not_tried_in_place) {
     if (nvm::tier_ceiling() < 2) return;
     const auto image = native_tasks(environment);
-    for (const std::string mode : {"tickets", "buffered"}) {
+    for (const std::string mode : {"tickets", "unbuffered", "buffered"}) {
         Subject subject{image, {mode}, mode};
         const auto unobserved = [](nvm::RunLimits& limits) { limits.observer = nullptr; };
         for (int run = 0; run < 3; ++run) subject.compare("run " + std::to_string(run), unobserved);
@@ -394,7 +394,7 @@ NEURA_TEST(tier3_tasks, a_channel_of_references_stays_in_native_code) {
 // tier 3.
 NEURA_TEST(tier3_tasks, the_program_interpreter_runs_plain_task_operations) {
     const auto image = native_tasks(environment);
-    for (const std::string mode : {"buffered", "tickets", "filled", "channels", "rendezvous", "refill", "cancel",
+    for (const std::string mode : {"buffered", "tickets", "filled", "unbuffered", "channels", "rendezvous", "refill", "cancel",
                                    "cancel-send", "cancel-receive", "close-send", "close-receive"}) {
         nvm::TierCache cache{image, native_options(Tier3::Off)};
         for (const auto quantum : {1ULL, 2ULL, 3ULL, 7ULL, 32ULL, 1'024ULL}) {

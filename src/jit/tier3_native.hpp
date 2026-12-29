@@ -97,6 +97,9 @@ bool supported();
 // allocation is checked (mir::check), and a failure aborts the process with
 // the checker's report.
 Generated generate(const nvm::tier3::Function& function, bool verify);
+// Tests: how many register allocations this process has checked. The code is
+// the same with and without the check.
+std::uint64_t allocations_verified_for_testing();
 
 // The trampoline alone, for a program whose entries are all made later.
 Generated generate_trampoline();

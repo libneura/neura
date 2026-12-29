@@ -317,7 +317,6 @@ export let Set = module (
                         // a number no entry has, which is a bounds failure
                         // where it is used. So does every slot of an index that
                         // was replaced meanwhile (HashCore.Discarded).
-                        hash_table.found = slot;
                         return slots[slot] & 1073741823;
                     }
                 }

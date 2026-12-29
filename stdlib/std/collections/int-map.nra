@@ -417,7 +417,6 @@ export let IntMap = module (
                     }
                 } else if (cached[held] == hash) {
                     if (key == stored_keys[held]) {
-                        hash_table.found = slot;
                         return held;
                     }
                 }

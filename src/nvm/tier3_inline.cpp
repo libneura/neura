@@ -1364,6 +1364,7 @@ private:
             }
             state.blocks = map(state.blocks);
             state.kernel_steps = source.kernel_steps == none ? kernel : map(state.kernel_steps);
+            state.tag = map(state.tag);
             state.program += op;
             if (source.caller != none) {
                 state.caller += os;
@@ -1606,6 +1607,7 @@ private:
         }
         state.blocks = state.blocks == none ? none : edge(state.blocks);
         state.kernel_steps = state.kernel_steps == none ? none : edge(state.kernel_steps);
+        state.tag = state.tag == none ? none : edge(state.tag);
         auto check = f.insts[budget];
         check.operands[0] = edge(check.operands[0]);
         if (check.operands[1] != none) check.operands[1] = edge(check.operands[1]);

@@ -196,6 +196,7 @@ std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
         if (state.caller != none) state.caller = self(self, state.caller);
         if (state.blocks != none) state.blocks = map(state.blocks);
         if (state.kernel_steps != none) state.kernel_steps = map(state.kernel_steps);
+        if (state.tag != none) state.tag = map(state.tag);
         for (auto& slot : state.slots) {
             if (slot.kind == StateSlot::Kind::Value) slot.value = map(static_cast<std::uint32_t>(slot.value));
         }

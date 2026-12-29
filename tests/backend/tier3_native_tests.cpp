@@ -2048,6 +2048,68 @@ NEURA_TEST(tier3, a_program_whose_start_was_refused_is_not_used_again) {
     check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "second run");
 }
 
+// In a cache that serves its second run the start is made with the program: no
+// run waits for it in the middle of its work.
+NEURA_TEST(tier3, a_cache_with_more_than_one_run_makes_a_start_with_its_program) {
+    if (!machine_code_runs() || !t3::passes_enabled() || nvm::tier_eager() || nvm::tier3_after() != 0) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "function-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const auto reference = run_at(image, 0, nullptr, {"3000"}, serial);
+    const auto waiting = [&](bool second, bool refused = false) {
+        struct Refusal {
+            ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+        } refusal;
+        auto options = machine_options();
+        options.native_after = 50;
+        nvm::TierCache cache(image, options);
+        if (second) run_at(image, 2, &cache, {"0"}, serial);
+        check_equal(cache.statistics().native_programs, std::uint64_t{0}, "nothing is native before");
+        if (refused) t3::set_function_entry_failure_for_testing(t3::EntryFailure::Every);
+        check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, "the run that makes the programs");
+        std::size_t waits = 0, made = 0;
+        std::uint64_t bytes = 0;
+        std::map<std::string, std::uint64_t> removed;
+        const auto count = [&removed](const t3::Function& graph) {
+            for (const char* pass : {"gvn.", "elim."}) {
+                for (const char* kind : {"nil", "lookup", "kind", "init", "bounds", "global"}) {
+                    const auto found = graph.pass_counts.find(std::string(pass) + kind);
+                    if (found != graph.pass_counts.end() && found->second != 0) removed[kind] += found->second;
+                }
+            }
+        };
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code) continue;
+                count(code->ir);
+                if (code->generic_program) count(code->generic_program->ir);
+                if (!code->starts_apart()) {
+                    bytes += code->machine->size();
+                    continue;
+                }
+                check(code->start.load() != t3::Program::Start::Failed, "a refused start refuses the build");
+                ++(code->start.load() == t3::Program::Start::Waits ? waits : made);
+                if (!code->function_entry) continue;
+                bytes += code->function_entry->machine->size();
+                if (code->function_entry->ir.entries.size() == 1) count(code->function_entry->ir);
+            }
+        }
+        check(refused ? made == 0 : made > 0, "starts are made");
+        const auto statistics = cache.statistics();
+        check(removed == statistics.native_heap_checks, "the statistics count the passes of the starts");
+        check(statistics.native_bytes >= bytes, "and their code");
+        check(!refused || statistics.native_failed > 0, "and the programs that were refused");
+        return waits;
+    };
+    check(waiting(false) > 0, "in a first run a start waits for its call");
+    check_equal(waiting(true), std::size_t{0}, "in a second run none does");
+    waiting(true, true);
+}
+
 // All machine code of a cache maps no more than its limit. What has none runs
 // in the tiers below with the same results, steps and traps, the statistics
 // say why, and nothing is compiled any more once some code did not fit.

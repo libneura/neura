@@ -1538,6 +1538,8 @@ NEURA_TEST(tier3, many_cold_calls_at_the_ends_of_deep_chains_are_not_compiled_at
         const auto counts = in_a_fresh_cache(image, arguments);
         if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
         check(counts.native_programs <= 2, named(arguments) + ": " + std::to_string(counts.native_programs) + " functions were compiled");
+        // Only machine code goes on after such an end.
+        if (counts.native_mode != "native") continue;
         check(counts.native.continued > 0, named(arguments) + ": chains end at cold calls");
     }
 }

@@ -1,0 +1,20 @@
+// The functions of byte-kernels.nra in tasks: native code counts steps and
+// polls in one word there. The arguments are its last two.
+import Std.Io.Console as console;
+import Std.Program as program;
+import ByteKernelWork as work;
+
+export let ByteKernelsTasks = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let rounds = work.number(args[0]);
+        let length = work.number(args[1]);
+        let sum = 0;
+        scope {
+            let one = spawn work.decoded_in_task(length, rounds);
+            let two = spawn work.refused_in_task(length, rounds);
+            sum = work.digested(work.bytes_of(length), rounds) + one.join() + two.join();
+        }
+        console.print_line(sum.to_string());
+        return program.ExitCode.Ok;
+    };
+);

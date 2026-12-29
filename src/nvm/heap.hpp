@@ -1008,6 +1008,31 @@ public:
         return store_new(&item->head);
     }
 
+    // create_byte_collection of a list, and with `outcome` the object of
+    // `layout` that holds the two words and the list after it. All blocks and
+    // the page of the last handle are asked for before the first is taken:
+    // 0, and nothing changed, when one is not at hand.
+    std::uint64_t try_fast_create_byte_list(std::uint32_t type, std::string_view bytes) noexcept {
+        return next_page_exists() && can_create_byte_list(bytes.size()) ? new_byte_list(type, bytes) : 0;
+    }
+    std::uint64_t try_fast_byte_list_outcome(std::uint32_t layout, std::uint32_t type, std::string_view bytes,
+                                             std::uint64_t status, std::uint64_t offset) noexcept {
+        const auto page = (blocks_.native.last + 2) >> page_bits;
+        const auto size = object_bytes(3);
+        if (page >= pages_.size() || !pages_[page] || !can_create_byte_list(bytes.size()) ||
+            !(bytes.empty() ? blocks_.can_allocate_fast(size) : blocks_.can_allocate_fast_after(bytes.size(), size))) {
+            return 0;
+        }
+        const auto list = new_byte_list(type, bytes);
+        auto* item = new (blocks_.try_allocate_fast(size)) ObjectEntry{};
+        item->head = {EntryKind::Object, 0, ElementWidth::W8, ElementWidth::W8, layout, 3};
+        flag_words(*item)[0] = 7;
+        field_words(*item)[0] = status;
+        field_words(*item)[1] = offset;
+        field_words(*item)[2] = list;
+        return store_new(&item->head);
+    }
+
     // create_object and create_collection of an array when the handle's page
     // and a block for the entry are at hand, so that they cannot fail; 0, and
     // nothing changed, when not.
@@ -3185,6 +3210,22 @@ private:
     static void annotate_list(const ListEntry& item, std::size_t from, std::size_t to) {
         annotate_list(item.array.data, static_cast<std::size_t>(item.capacity),
                       static_cast<std::size_t>(item.array.head.storage), from, to);
+    }
+
+    // Whether new_byte_list has its blocks. No other block has a list entry's
+    // class, so the bytes' block leaves that answer as it is.
+    bool can_create_byte_list(std::size_t length) const noexcept {
+        return blocks_.can_allocate_in(Blocks::list_class) && (length == 0 || blocks_.can_allocate_fast(length));
+    }
+    // create_byte_collection of a list whose blocks and handle are at hand.
+    std::uint64_t new_byte_list(std::uint32_t type, std::string_view bytes) noexcept {
+        auto* data = static_cast<unsigned char*>(bytes.empty() ? blocks_.empty_block() : blocks_.try_allocate_fast(bytes.size()));
+        auto* list = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
+        list->array.head = {EntryKind::List, 0, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
+        list->array.data = data;
+        list->capacity = Blocks::usable(bytes.size());
+        if (!bytes.empty()) std::memcpy(data, bytes.data(), bytes.size());
+        return store_new(&list->array.head);
     }
 
     // A new array (inline) or list (with a buffer of at least `length`

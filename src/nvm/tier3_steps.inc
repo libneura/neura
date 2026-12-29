@@ -1052,8 +1052,9 @@
     }
 
     // FastOpKind::KernelText: the whole of run_kernel for a kernel that
-    // reads its arguments and writes one text, its entry in at most
-    // `cells_left` cells; the handle and the cells, or 0 and nothing changed.
+    // reads its arguments and writes one text or byte list, the entries of the
+    // result in at most `cells_left` cells; the handle and the cells, or 0 and
+    // nothing changed.
     std::pair<std::uint64_t, std::uint64_t> tier3_text_kernel(tier3::Context& context, std::uint32_t index,
                                                               std::uint32_t bytes_type, std::uint32_t result_type,
                                                               std::span<const std::uint64_t> args,
@@ -1102,8 +1103,14 @@
         // enough.
         std::uint8_t local[short_text];
         std::uint8_t* buffer = local;
+        const bool text = plan.binding->value_kind == kernels::Kind::OutText;
+        const bool outcome = plan.field_count != 0;
+        const auto result_cells = [&](std::uint64_t length) {
+            return Heap::collection_cells(length) + (outcome ? Heap::object_cells(plan.field_count) : 0);
+        };
         const auto capacity = plan.capacity(values);
-        if (Heap::text_cells(capacity) > cells_left) return declined;
+        if (capacity >= cells_left || result_cells(capacity) > cells_left) return declined;
+        if (outcome && (context.max_handles - heap_.last_handle() < 2 || capacity > Heap::allocator_largest())) return declined;
         if (capacity > short_text) {
             if (plan.value_param >= kernel_scratch_.buffers.size()) return declined;
             auto& kept = kernel_scratch_.buffers[plan.value_param];
@@ -1119,22 +1126,36 @@
         neura_out_text out{buffer, 0, capacity};
         void* place = &out;
         pointers[plan.value_param] = &place;
+        std::uint64_t offset = 0;
+        void* offset_place = &offset;
+        if (plan.error_param != detail::KernelPlan::none) pointers[plan.error_param] = &offset_place;
         alignas(8) unsigned char returned[8]{};
         info.thunk(pointers, returned);
         neura_status status = NEURA_OK;
         std::memcpy(&status, returned, sizeof status);
-        if (status != NEURA_OK || out.len > capacity) return declined;
-        const auto length = static_cast<std::size_t>(out.len);
-        const auto made = Heap::text_cells(length);
-        const std::string_view text(reinterpret_cast<const char*>(buffer), length);
-        if (length > max_text_bytes || !nvr::valid_utf8(text)) return declined;
-        unsigned char* to = nullptr;
-        auto handle = heap_.try_fast_create_text(EntryKind::Text, result_type, length, to);
-        if (handle != 0) {
-            std::memcpy(to, buffer, length);
+        const bool error = status != NEURA_OK;
+        if (error ? !outcome || !detail::kernel_error(status) : out.len > capacity) return declined;
+        const auto length = error ? 0 : static_cast<std::size_t>(out.len);
+        const auto made = result_cells(length);
+        const std::string_view bytes(reinterpret_cast<const char*>(buffer), length);
+        std::uint64_t handle = 0;
+        if (outcome) {
+            handle = heap_.try_fast_byte_list_outcome(plan.layout, plan.value_type, bytes, static_cast<std::uint64_t>(status),
+                                                      error ? offset : 0);
+            if (handle == 0) return declined;
+            ++context.fast_allocations;  // The caller counts the other handle.
+        } else if (!text) {
+            handle = heap_.try_fast_create_byte_list(result_type, bytes);
         } else {
+            if (length > max_text_bytes || !nvr::valid_utf8(bytes)) return declined;
+            unsigned char* to = nullptr;
+            handle = heap_.try_fast_create_text(EntryKind::Text, result_type, length, to);
+            if (handle != 0) std::memcpy(to, buffer, length);
+        }
+        if (handle == 0) {
             try {
-                handle = heap_.create_text(EntryKind::Text, result_type, text);
+                handle = text ? heap_.create_text(EntryKind::Text, result_type, bytes)
+                              : heap_.create_byte_collection(EntryKind::List, result_type, bytes);
             } catch (const std::bad_alloc&) {
                 return declined;
             }

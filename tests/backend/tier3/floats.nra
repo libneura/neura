@@ -84,18 +84,6 @@ let Tier3Floats = module:program.Entry (
         let cells = lists.filled<float64>(4, 0.0);
         for (let round = 0; round < rounds; round = round + 1) {
             for (let i = 0; i < values.length; i = i + 1) {
-                last x = values[i];
-                console.println("twice {:x} {:x}", (2.0 * x).to_bits(), (x * 2.0).to_bits());
-                // Each right operand here has one use. The next loop
-                // keeps b alive across several operations instead.
-                for (let k = 0; k + 3 < values.length; k = k + 1) {
-                    let sum = x + values[k];
-                    let difference = x - values[k + 1];
-                    let product = x * values[k + 2];
-                    let quotient = x / values[k + 3];
-                    console.println("elements {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
-                                    product.to_bits(), quotient.to_bits());
-                }
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];
@@ -171,18 +159,6 @@ let Tier3Floats = module:program.Entry (
         let cells = lists.filled<float32>(4, 0.0 as float32);
         for (let round = 0; round < rounds; round = round + 1) {
             for (let i = 0; i < values.length; i = i + 1) {
-                last x = values[i];
-                last two = 2.0 as float32;
-                console.println("sum {:x}", accumulate_single(values, x).to_bits());
-                console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
-                for (let k = 0; k + 3 < values.length; k = k + 1) {
-                    let sum = x + values[k];
-                    let difference = x - values[k + 1];
-                    let product = x * values[k + 2];
-                    let quotient = x / values[k + 3];
-                    console.println("elements {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
-                                    product.to_bits(), quotient.to_bits());
-                }
                 for (let j = 0; j < values.length; j = j + 1) {
                     let a = values[i];
                     let b = values[j];
@@ -211,6 +187,89 @@ let Tier3Floats = module:program.Entry (
                     if (product == product && product < (1.0e9 as float32) && product > (-1.0e9 as float32)) {
                         console.println("{} {} integer {}", i, j, product as int32);
                     }
+                }
+            }
+        }
+    };
+
+    // Arithmetic on an element that is read for it alone, on both sides of
+    // each operation; one list element on both sides; and an element that the
+    // text behind the operation needs, too.
+    let wide_elements = func(rounds: int32) {
+        let values = lists.filled<float64>(wide_bits.length, 0.0);
+        for (let k = 0; k < wide_bits.length; k = k + 1) {
+            values[k] = float64.from_bits(wide_bits[k]);
+        }
+        last two = 2.0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let i = 0; i < values.length; i = i + 1) {
+                last x = values[i];
+                console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
+                for (let k = 0; k + 3 < values.length; k = k + 1) {
+                    let sum = x + values[k];
+                    let difference = x - values[k + 1];
+                    let product = x * values[k + 2];
+                    let quotient = x / values[k + 3];
+                    console.println("right {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + x;
+                    difference = values[k + 1] - x;
+                    product = values[k + 2] * x;
+                    quotient = values[k + 3] / x;
+                    console.println("left {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + values[k];
+                    difference = values[k] - values[k + 1];
+                    product = values[k + 1] * values[k];
+                    quotient = values[k + 3] / values[k + 3];
+                    console.println("both {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    last kept = values[k + 2];
+                    sum = x - kept;
+                    console.println("kept {:x}", sum.to_bits());
+                    console.println("with {:x}", kept.to_bits());
+                }
+            }
+        }
+    };
+
+    // Arithmetic on an element that is read for it alone, on both sides of
+    // each operation; one list element on both sides; and an element that the
+    // text behind the operation needs, too.
+    let narrow_elements = func(rounds: int32) {
+        let values = lists.filled<float32>(narrow_bits.length, 0.0 as float32);
+        for (let k = 0; k < narrow_bits.length; k = k + 1) {
+            values[k] = float32.from_bits(narrow_bits[k]);
+        }
+        last two = 2.0 as float32;
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let i = 0; i < values.length; i = i + 1) {
+                last x = values[i];
+                console.println("sum {:x}", accumulate_single(values, x).to_bits());
+                console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
+                for (let k = 0; k + 3 < values.length; k = k + 1) {
+                    let sum = x + values[k];
+                    let difference = x - values[k + 1];
+                    let product = x * values[k + 2];
+                    let quotient = x / values[k + 3];
+                    console.println("right {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + x;
+                    difference = values[k + 1] - x;
+                    product = values[k + 2] * x;
+                    quotient = values[k + 3] / x;
+                    console.println("left {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + values[k];
+                    difference = values[k] - values[k + 1];
+                    product = values[k + 1] * values[k];
+                    quotient = values[k + 3] / values[k + 3];
+                    console.println("both {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    last kept = values[k + 2];
+                    sum = x - kept;
+                    console.println("kept {:x}", sum.to_bits());
+                    console.println("with {:x}", kept.to_bits());
                 }
             }
         }
@@ -476,6 +535,10 @@ let Tier3Floats = module:program.Entry (
             wide(size);
         } else if (kind == "narrow") {
             narrow(size);
+        } else if (kind == "wide-elements") {
+            wide_elements(size);
+        } else if (kind == "narrow-elements") {
+            narrow_elements(size);
         } else if (kind == "integers") {
             integers(size);
         } else if (kind == "outside") {

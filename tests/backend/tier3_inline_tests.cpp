@@ -675,7 +675,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
             }
         };
         all(3);
-        if (modes == Modes{"below"} && thresholds_kept() && cache.machine_code() && t3::passes_enabled()) {
+        if (modes == Modes{"below"} && thresholds_kept() && !nvm::tier_check_enabled() && cache.machine_code() && t3::passes_enabled()) {
             // Only the loop's guards failed. The function's own code still
             // leaves the call out, the code without the guards never does.
             const auto kinds = builds.kinds;
@@ -703,7 +703,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
         all(15);
         const auto settled = builds.kinds;
         all(18);
-        if (!thresholds_kept() || !cache.machine_code() || !t3::passes_enabled()) continue;
+        if (!thresholds_kept() || nvm::tier_check_enabled() || !cache.machine_code() || !t3::passes_enabled()) continue;
         auto& kinds = builds.kinds;
         check(kinds == settled, label + ": later runs build nothing");
         check_equal(kinds["initial"], 1, label + ": first builds");
@@ -741,6 +741,26 @@ std::uint64_t open_refusals(const nvm::TierCache& cache) {
     const auto refusals = cache.statistics().native_inline_refusals;
     const auto found = refusals.find("callee program not settled");
     return found == refusals.end() ? 0 : found->second;
+}
+
+NEURA_TEST(tier3, a_callee_with_a_loop_on_a_rare_branch_does_not_keep_its_caller_out_of_a_loop) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rare-loop.nra"});
+    const auto work = function_named(image, "work"), step = function_named(image, "step");
+    // The branch is never taken, always was, or is only in later runs.
+    using Arguments = std::vector<std::string>;
+    for (const auto& runs : {std::vector<Arguments>{{"0", "60"}}, std::vector<Arguments>{{"60", "60"}},
+                             std::vector<Arguments>{{"0", "60"}, {"60", "0"}, {"0", "60"}}}) {
+        nvm::TierCache cache(image, open_options());
+        std::string label;
+        for (const auto& arguments : runs) {
+            label += arguments[0] + "/" + arguments[1] + " ";
+            compare_with_tier_0(image, cache, label, arguments);
+        }
+        if (!thresholds_kept() || nvm::tier_check_enabled()) continue;
+        const auto* ir = native_ir(cache, work);
+        check(ir != nullptr && inlines(*ir, step), label + ": the call in the loop is inlined");
+    }
 }
 
 NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) {

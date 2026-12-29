@@ -831,6 +831,10 @@ struct EntryWork {
     std::uint64_t bytes = 0;
     std::string failure;
     const std::map<std::string, std::uint64_t>* pass_counts = nullptr;
+    // The work on the program's start, where a refused entry asked for it.
+    std::unique_ptr<EntryWork> start;
+    // Whether the program's start was refused here, and with it the program.
+    bool refused = false;
 };
 
 // A native program: the IR of one function program and, where tier 3 has a
@@ -851,10 +855,15 @@ struct Program {
     mutable std::unique_ptr<Program> function_entry;
     // Shared: entry zero is served by this program, as every other entry is.
     // Waits: no run has entered there. Failed: its code could not be made,
-    // and the program interpreter runs from there.
+    // and the program interpreter runs from there. That refuses the program
+    // (TierCache::withdraw_native): most entries reach much the same blocks,
+    // and each would be refused for the same reason. The first entry whose
+    // code is refused has the start's made, which decides it.
     enum class Start : std::uint8_t { Shared, Waits, Made, Failed };
     mutable std::atomic<Start> start = Start::Shared;
     bool starts_apart() const { return start.load(std::memory_order_relaxed) != Start::Shared; }
+    // The published code this program was built to replace, or null.
+    const Program* replaces = nullptr;
     const Program& for_entry(std::uint32_t index) const {
         return index == 0 && start.load(std::memory_order_acquire) == Start::Made ? *function_entry : *this;
     }

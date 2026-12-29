@@ -605,7 +605,8 @@ public:
     // `program`'s start was refused, and with it the program. Where it is
     // still published, the code that it replaced is published again, and
     // without such code the function goes on without native code, as after a
-    // build that fails.
+    // build that fails. The statistics count it as failed then, and still as
+    // made. Code published since stays, and nothing is counted.
     void withdraw_native(const tier3::Program& program);
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,

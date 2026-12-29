@@ -78,15 +78,48 @@
         return tier3_full_frames_ ? tier3::Variant::Standard : tier3::Variant::SparseFrames;
     }
 
-    // The native code of `program`, or null. At a checkpoint (`count`), an
-    // arrival is counted and the program is turned native once the cache's
-    // threshold is reached.
-    const tier3::Program* tier3_code(const tier2::Region& program, bool count) {
-        if (!tier3_ready()) return nullptr;
-        // A dump request is served at a poll, which native code only counts:
-        // the program interpreter runs until it is served.
-        if (tier3_tasks_ && limits_.task_dump && limits_.task_dump->waiting()) return nullptr;
-        const auto variant = tier3_variant();
+    // The rare paths of tier3_code are out of line: it runs before every native
+    // entry and finds the code there most times.
+    //
+    // The code a run starts with where loops of the function failed their
+    // preflights in earlier runs: this one has seen no failure, so it need not
+    // wait for a build, and has `code` until the checked code is there.
+    NEURA_OUT_OF_LINE
+    const tier3::Program* tier3_checked_start(const tier2::Region& program, tier3::Variant variant,
+                                              const tier3::Program* code) {
+        const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+        std::vector<tier3::LoopSite> sites;
+        const auto* checked_code = tier_->checked_start(program, variant, sites);
+        if (checked_code == nullptr) return code;
+        auto& checked = tier3_checked_loops_[program.function];
+        checked.sites = std::move(sites);
+        checked.compiled_sites = checked.sites.size();
+        checked.versions.emplace(&program, checked_code);
+        return checked_code;
+    }
+
+    NEURA_OUT_OF_LINE
+    const tier3::Program* tier3_new_code(const tier2::Region& program, tier3::Variant variant, std::uint64_t arrivals) {
+        if (!tier_->native_ready(program, arrivals)) return nullptr;
+        // Building the program is timed as tier 1 (--tier-stats).
+        const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+        return tier_->compile_native(program, variant);
+    }
+
+    // The code in the cache, or null, and what tier3_code does about it.
+    const tier3::Program* tier3_cached_code(const tier2::Region& program, tier3::Variant variant, bool count) {
+        if (const auto* code = tier_->native_code(program, variant)) {
+            return tier_->starts_checked(program.function) ? tier3_checked_start(program, variant, code) : code;
+        }
+        if (!count) return nullptr;
+        const auto arrivals = tier_->count_native(program.program_id);
+        return arrivals < tier_->options().native_after ? nullptr : tier3_new_code(program, variant, arrivals);
+    }
+
+    // tier3_code once a loop of any function failed its preflights in this run,
+    // or the code of one is to be made again.
+    NEURA_OUT_OF_LINE
+    const tier3::Program* tier3_revised_code(const tier2::Region& program, tier3::Variant variant, bool count) {
         if (!tier3_checked_loops_.empty()) {
             const auto found = tier3_checked_loops_.find(program.function);
             if (found != tier3_checked_loops_.end()) {
@@ -113,26 +146,20 @@
             const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
             if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
         }
-        if (const auto* code = tier_->native_code(program, variant)) {
-            if (!tier_->starts_checked(program.function)) return code;
-            // Loops of the function failed their preflights in earlier runs.
-            // This one has seen no failure: it need not wait for a build.
-            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-            std::vector<tier3::LoopSite> sites;
-            const auto* checked_code = tier_->checked_start(program, variant, sites);
-            if (checked_code == nullptr) return code;
-            auto& checked = tier3_checked_loops_[program.function];
-            checked.sites = std::move(sites);
-            checked.compiled_sites = checked.sites.size();
-            checked.versions.emplace(&program, checked_code);
-            return checked_code;
-        }
-        if (!count) return nullptr;
-        const auto arrivals = tier_->count_native(program.program_id);
-        if (arrivals < tier_->options().native_after || !tier_->native_ready(program, arrivals)) return nullptr;
-        // Building the program is timed as tier 1 (--tier-stats).
-        const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-        return tier_->compile_native(program, variant);
+        return tier3_cached_code(program, variant, count);
+    }
+
+    // The native code of `program`, or null. At a checkpoint (`count`), an
+    // arrival is counted and the program is turned native once the cache's
+    // threshold is reached.
+    const tier3::Program* tier3_code(const tier2::Region& program, bool count) {
+        if (!tier3_ready()) return nullptr;
+        // A dump request is served at a poll, which native code only counts:
+        // the program interpreter runs until it is served.
+        if (tier3_tasks_ && limits_.task_dump && limits_.task_dump->waiting()) return nullptr;
+        const auto variant = tier3_variant();
+        if (!tier3_checked_loops_.empty() || !tier3_retiring_.empty()) return tier3_revised_code(program, variant, count);
+        return tier3_cached_code(program, variant, count);
     }
 
     void tier3_note_preflight_failure(std::uint32_t function, tier3::LoopSite site) {

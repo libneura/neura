@@ -375,14 +375,38 @@ NEURA_TEST(tier3, a_result_returned_through_a_written_frame_is_the_callers_value
             Pair pair(image);
             pair.compare(label + " cold", arguments);
             for (int i = 0; i < 2; ++i) pair.compare(label, arguments);
-            const auto returns = [&] {
-                const auto statistics = pair.native.statistics();
-                return statistics.region_counts.returns - statistics.native.helper_returns;
+            // The frames one run popped in place, and its returns through the
+            // runtime.
+            struct Returned {
+                Captured reference;
+                std::uint64_t popped, helped;
             };
-            const auto before = returns();
-            const auto reference = pair.compare(label + " once more", arguments);
-            const auto popped = returns() - before;
+            const auto once_more = [](Pair& of, const std::string& what, const Arguments& with) {
+                const auto before = of.native.statistics();
+                auto reference = of.compare(what + " once more", with);
+                const auto after = of.native.statistics();
+                const auto helped = after.native.helper_returns - before.native.helper_returns;
+                const auto all = after.region_counts.returns - before.region_counts.returns;
+                // The return that ends the run is the runtime's and not among
+                // `all`: with every other there too, `helped` is the larger.
+                return Returned{std::move(reference), all > helped ? all - helped : 0, helped};
+            };
+            const auto [reference, popped, helped] = once_more(pair, label, arguments);
             if (goes_on()) check(popped > 400, label + ": frames popped in place: " + std::to_string(popped) + " of 800");
+            if (goes_on() && then == "1") {
+                // Each of the 800 calls makes a request, which ends the native
+                // code of all its callers: it returns through the runtime. The
+                // frames popped in place are those of `beside`, which each
+                // call also calls, and of the library that writes the text.
+                // The same run without `beside` tells them apart.
+                check(helped >= 800, label + ": returns through the runtime: " + std::to_string(helped) + " for 800 calls");
+                const Arguments without{words, "20", "4", "40", rare};
+                Pair other(image);
+                for (int i = 0; i < 3; ++i) other.compare(named(without), without);
+                const auto library = once_more(other, named(without), without).popped;
+                check(popped > library + 400, label + ": frames popped in place: " + std::to_string(popped) + ", and " +
+                                                  std::to_string(library) + " without the 800 calls beside the requests");
+            }
             Pair::same(run_captured(image, limits_at(1, &pair.native), std::nullopt, arguments), reference, label + " at tier 1");
             pair.compare(label + " with concurrent collections", arguments, concurrent);
             // Beside a shadow at tier 1, which looks at the slots and flags of
@@ -432,7 +456,7 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
         const std::uint64_t readings = reference.result.steps / interval;
         std::uint64_t replaced = 0;
         std::uint64_t native = 0;
-        std::uint64_t popped = 0;
+        std::int64_t popped = 0;
         for (std::uint64_t at = 1; at <= readings; ++at) {
             const auto label = named(arguments) + " formed again at reading " + std::to_string(at);
             auto options = options_for(Tier3::Native);
@@ -470,15 +494,17 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
             Pair::same(run, reference, label);
             const auto later = cache.statistics();
             native += later.native.clock_reads - earlier.native.clock_reads;
-            popped += later.region_counts.returns - later.native.helper_returns - earlier.region_counts.returns +
-                      earlier.native.helper_returns;
+            // Below 0 when every return goes through the runtime: the one that
+            // ends the run is not among region_counts.returns.
+            popped += static_cast<std::int64_t>(later.region_counts.returns - earlier.region_counts.returns) -
+                      static_cast<std::int64_t>(later.native.helper_returns - earlier.native.helper_returns);
         }
         // Native code read the clock for most of these; the dispatcher made the
         // other readings, between two activations.
         check(replaced > 0 && replaced == readings, name + ": formed again " + std::to_string(replaced) + " times in " +
                                                         std::to_string(readings) + " runs");
         check(native > readings * readings / 2, name + ": readings in native code: " + std::to_string(native));
-        check(popped > 100 * readings, name + ": frames popped in place: " + std::to_string(popped));
+        check(popped > static_cast<std::int64_t>(100 * readings), name + ": frames popped in place: " + std::to_string(popped));
     }
 }
 
@@ -810,6 +836,95 @@ NEURA_TEST(tier3, a_request_with_time_left_stays_in_native_code_at_its_clock_rea
     }
     check(error.find("request deadline passed") != std::string::npos, "a run in native code stops at its deadline: " + error);
     check(now() - begun < 60'000'000'000, "it stops soon after its deadline");
+}
+
+// Loops whose turns native code takes in groups: every length and place near
+// the size of a group, and values that only the code after the loop reads.
+NEURA_TEST(tier3, loops_taken_in_groups_leave_what_their_turns_would) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "grouped-loops.nra"});
+    const std::vector<std::string> modes{"reduce", "history", "find", "trail", "clear", "fill", "mark", "narrow"};
+    for (const auto& mode : modes) {
+        const bool places = mode == "find" || mode == "trail";
+        const auto label = [&](const Arguments& arguments) { return named(arguments); };
+        for (const auto native_after : {1U, 40U}) {
+            Pair pair(image, native_after);
+            for (int warm = 0; warm < 2; ++warm) pair.compare(mode, {mode, "100", "-1", "60"});
+            for (int length = 0; length <= 68; ++length) {
+                const Arguments arguments{mode, std::to_string(length), "-1", "9"};
+                pair.compare(label(arguments), arguments);
+            }
+            for (int place = 0; places && place < 52; ++place) {
+                const Arguments arguments{mode, "52", std::to_string(place), "9"};
+                pair.compare(label(arguments), arguments);
+            }
+            // A step limit at each step of a few turns of a group.
+            const Arguments arguments{mode, "300", places ? "290" : "-1", "3"};
+            const auto whole = pair.compare(label(arguments), arguments).result.steps;
+            for (auto steps = whole / 2; steps < whole / 2 + 90; steps += 7) {
+                pair.compare(label(arguments) + " with " + std::to_string(steps) + " steps", arguments,
+                             [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3, loops_taken_in_groups_keep_the_interval_between_clock_reads) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "grouped-loops.nra"});
+    for (const std::string mode : {"reduce", "find", "clear", "fill", "mark"}) {
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        for (int warm = 0; warm < 3; ++warm) run_captured(image, limits_at(2, &cache), std::nullopt, {mode, "100", "-1", "60"});
+        const Arguments arguments{mode, "30000", "-1", "6"};
+        struct Run {
+            std::vector<std::uint64_t> reads;
+            std::uint64_t steps = 0;
+            std::string error;
+        };
+        const auto run = [&](std::uint8_t tier, std::int64_t deadline) {
+            Run made;
+            const std::atomic<bool> cancelled{false};
+            const nvm::Execution* running = nullptr;
+            const std::function<std::int64_t()> clock = [&] {
+                made.reads.push_back(running ? running->steps() : 0);
+                return static_cast<std::int64_t>(made.reads.back());
+            };
+            auto limits = limits_at(tier, tier == 0 ? nullptr : &cache);
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = deadline;
+            limits.request_clock = &clock;
+            nvm::Execution execution(image, arguments, limits);
+            running = &execution;
+            try {
+                while (execution.advance().kind == nvm::Event::Kind::HostRequest) execution.complete(nvm::HostCompletion::ok());
+            } catch (const std::exception& thrown) {
+                made.error = thrown.what();
+            }
+            made.steps = execution.steps();
+            return made;
+        };
+        const auto never = std::numeric_limits<std::int64_t>::max();
+        // Only one step that is itself longer, a kernel's, makes the interval
+        // longer at tier 0: then native code reads the clock after it too.
+        const auto longest = [](const Run& made) {
+            std::uint64_t most_steps = 0;
+            for (std::size_t i = 1; i < made.reads.size(); ++i) most_steps = std::max(most_steps, made.reads[i] - made.reads[i - 1]);
+            return most_steps;
+        };
+        const auto whole = run(0, never);
+        const auto native = run(2, never);
+        check_equal(native.steps, whole.steps, mode + ": steps");
+        check_equal(native.error, std::string(), mode + ": the run ends by itself");
+        check(longest(native) <= std::max(longest(whole), interval),
+              mode + ": the clock is read within an interval, not after " + std::to_string(longest(native)));
+        for (auto deadline = whole.steps / 10; deadline < whole.steps - whole.steps / 20; deadline += whole.steps / 10) {
+            const auto label = mode + ", deadline " + std::to_string(deadline);
+            const auto reference = run(0, static_cast<std::int64_t>(deadline));
+            const auto stopped = run(2, static_cast<std::int64_t>(deadline));
+            check_equal(reference.error, std::string("request deadline passed"), label + ": how tier 0 ends");
+            check_equal(stopped.error, reference.error, label + ": how the run ends");
+            check(stopped.steps <= reference.steps + interval,
+                  label + ": the run stops within an interval, not at " + std::to_string(stopped.steps) + ", tier 0 at " + std::to_string(reference.steps));
+        }
+    }
 }
 
 NEURA_TEST(tier3, a_clock_read_in_native_code_keeps_values_and_counts) {

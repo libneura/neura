@@ -52,8 +52,9 @@
     }
 
     // The condition of poll() for a task that keeps running past its quantum.
-    // Nothing native code runs makes another task runnable or a deadline or a
-    // request outstanding: those are scheduler and host exits.
+    // Only a helper makes another task runnable while native code runs, and
+    // the room is computed again after each. A deadline or a request becomes
+    // outstanding at a scheduler or host exit.
     bool tier3_task_alone() const {
         return scheduler_->runnable.empty() && scheduler_->deadlines.empty() && scheduler_->requests.empty();
     }
@@ -89,17 +90,19 @@
                 if (checked.compiled_sites != checked.sites.size()) {
                     // The failure that adds an exclusion clears the callee
                     // cell and unwinds the entire native chain before the
-                    // next lookup. Its superseded builds can now be freed.
+                    // next lookup.
                     checked.versions.clear();
                     checked.compiled_sites = checked.sites.size();
                 }
                 auto version = checked.versions.find(&program);
                 if (version == checked.versions.end()) {
                     const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-                    auto replacement = tier_->rebuild_native(program, variant, checked.sites);
-                    version = checked.versions.emplace(&program, std::move(replacement)).first;
+                    const auto checked_code = tier_->checked_native(program, variant, checked.sites);
+                    // Another run is building it: tier 1 goes on until then.
+                    if (!checked_code.ready) return nullptr;
+                    version = checked.versions.emplace(&program, checked_code.code).first;
                 }
-                return version->second.get();
+                return version->second;
             }
         }
         if (const auto* code = tier_->native_code(program, variant)) return code;
@@ -290,14 +293,22 @@
     static tier3::Status tier3_helper(tier3::Context* context, const nvr::Exit* exit, const std::uint64_t* arguments,
                                       std::uint32_t count, std::uint64_t* result) {
         auto& self = tier3_self(context);
-        // Every way out with Ok works out the room, here or in tier3_host.
+        // Every way out with Ok works out the room, here or in the helper of
+        // the exit.
         self.tier3_count(*context);
-        if (exit->kind == nvr::ExitKind::Host) return tier3_host(context, *exit, arguments, count, result);
+        if (exit->kind != nvr::ExitKind::State) return tier3_event_helper(context, *exit, arguments, count, result);
         if (exit->operation == nvr::StateOp::AllocateObject) ++self.native_counts_.slow_allocations;
         if (exit->operation == nvr::StateOp::AppendElement) ++self.native_counts_.slow_appends;
         try {
-            self.tier3_copy_arguments(arguments, count);
-            *result = self.state(*exit, self.region_arguments_);
+            if (exit->operation == nvr::StateOp::AllocateObject && count != 0) {
+                // The outcome of a kernel that native code called directly:
+                // an image's own allocation takes no arguments. Its fields
+                // are scalars (detail::kernel_outcome), so there is no root.
+                *result = self.allocate_object(static_cast<std::uint32_t>(exit->immediate), {arguments, count}, {});
+            } else {
+                self.tier3_copy_arguments(arguments, count);
+                *result = self.state(*exit, self.region_arguments_);
+            }
         } catch (const Fault& failure) {
             self.trap(failure);
             ++self.region_counts_.traps;
@@ -308,8 +319,45 @@
             return tier3::Status::Exception;
         }
         ++self.region_counts_.helpers;
-        if (exit->kind == nvr::ExitKind::State && exit->operation == nvr::StateOp::Kernel) ++self.native_counts_.kernel_helpers;
+        if (exit->operation == nvr::StateOp::Kernel) ++self.native_counts_.kernel_helpers;
         // A state helper may charge steps of its own.
+        self.tier3_room(*context);
+        return tier3::Status::Ok;
+    }
+
+    // The helpers of exits that are no state operations. Out of line, so that
+    // the state operations, which are most helpers, do not pay for them.
+    NEURA_OUT_OF_LINE static tier3::Status tier3_event_helper(tier3::Context* context, const nvr::Exit& exit,
+                                                              const std::uint64_t* arguments, std::uint32_t count,
+                                                              std::uint64_t* result) {
+        if (exit.kind == nvr::ExitKind::Host) return tier3_host(context, exit, arguments, count, result);
+        return tier3_scheduler_helper(context, exit, arguments, count, result);
+    }
+
+    // A scheduler operation that a program runs as a helper (tier2::scheduler_read,
+    // tier2::channel_transfer).
+    NEURA_OUT_OF_LINE static tier3::Status tier3_scheduler_helper(tier3::Context* context, const nvr::Exit& exit,
+                                                                  const std::uint64_t* arguments, std::uint32_t count,
+                                                                  std::uint64_t* result) {
+        auto& self = tier3_self(context);
+        try {
+            self.tier3_copy_arguments(arguments, count);
+            *result = self.program_helper(exit, self.region_arguments_);
+        } catch (const Fault& failure) {
+            self.trap(failure);
+            ++self.region_counts_.traps;
+            ++self.native_counts_.traps;
+            return tier3::Status::Trapped;
+        } catch (...) {
+            self.region_exception_ = std::current_exception();
+            return tier3::Status::Exception;
+        }
+        ++self.region_counts_.helpers;
+        if (self.ends_program(exit)) {
+            context->next_block = exit.resume;
+            return tier3::Status::Left;
+        }
+        // The operation may have woken a task.
         self.tier3_room(*context);
         return tier3::Status::Ok;
     }
@@ -586,6 +634,7 @@
         }
 #endif
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
+        if (leaf.start_guard) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, false, true});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {
@@ -906,6 +955,13 @@
             const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
             const auto h = self.heap_.try_fast_create_empty_collection(entry_kind, result_type, width);
             return finish(h, 1);
+        }
+        case tier3::FastOpKind::AllocCollection: {
+            const std::uint64_t cells = std::uint64_t{count} + 1;
+            if (count == 0 || count > tier3::max_fast_elements || cells > room) return 0;
+            const auto entry_kind = (extra & 1U) != 0 ? EntryKind::List : EntryKind::Array;
+            const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
+            return finish(self.heap_.try_fast_create_collection(entry_kind, result_type, width, {arguments, count}), cells);
         }
         case tier3::FastOpKind::TextFromUtf8: {
             if (count != 1 || context->max_handles - self.heap_.last_handle() < 2) return 0;
@@ -1504,24 +1560,36 @@
     // A run with tasks reads ahead of the dispatcher (tier3_read_ahead).
     // Only the counters of the context are read: native frames may not be in
     // the frame stack yet.
+    // The turns of a TextRun (Context::run_steps) get room of their own beside
+    // the interval, unless another limit is nearer: then the clock is not read.
+    // Their steps count towards the next reading, which is due as if they had
+    // no such room, so the first Budget after them can ask for it.
     static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
         auto& self = tier3_self(context);
+        const auto run = std::exchange(context->run_steps, 0);
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
         self.tier3_count(*context);
         const bool tasks = self.tier3_tasks_;
+        const auto from = self.tier3_blocks(*context);
+        const auto most = from + std::min(self.limits_.max_steps - std::min(self.steps_, self.limits_.max_steps),
+                                          context->allowance_limit - std::min(from, context->allowance_limit));
+        if (run > most - from) {
+            self.tier3_room(*context);
+            return 0;
+        }
         if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) {
             // An append run goes on in the loop's own code.
             self.tier3_room(*context);
             return 0;
         }
         const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
-        const auto blocks = self.tier3_blocks(*context);
-        const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
+        const auto next = left > std::numeric_limits<std::uint64_t>::max() - from
                               ? std::numeric_limits<std::uint64_t>::max()
-                              : blocks + left;
+                              : from + left;
         context->allowance = std::min(context->allowance_limit, next);
         self.tier3_room(*context);
+        if (run != 0) context->room = std::min(most, from + run + tier3::clock_interval);
         ++self.native_counts_.clock_reads;
         return 1;
     }
@@ -1822,6 +1890,8 @@
         // The counts of a chain beside a scheduler share a word: a new chain
         // starts before the steps reach the end of their field.
         if (tier3_tasks_ && tier3_blocks(context) >= tier3::packed::chain_steps) return false;
+        // A channel operation left for a cancelled request.
+        if (limits_.request_cancelled && limits_.interrupted()) return false;
         // A host request can have changed the floating-point environment;
         // the dispatcher publishes the new one (tier3_publish).
         if (lift::float_environment_is_default() != context.float_default) return false;
@@ -1970,6 +2040,8 @@
         case tier3::Outcome::Exception: std::rethrow_exception(std::exchange(region_exception_, nullptr));
         case tier3::Outcome::Return: throw std::logic_error("tier 3: the first activation returned a value");
         }
+        // The task parked in a helper, and its frames are its own again.
+        if (parked()) return {blocks, false};
         const auto frame = frames_.back();
         // What each block did feeds only the cache's statistics
         // (TierCache::add_region_events and add_native_events), which drops it

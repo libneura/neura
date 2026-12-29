@@ -433,6 +433,28 @@ constexpr unsigned widths[] = {1, 2, 8, 16, 17, 31, 32, 33, 63, 64};
 
 } // namespace
 
+NEURA_TEST(jit, tier_3_checked_unsigned_constant_products_stop_at_the_last_fitting_input) {
+    if (!native_runs()) return;
+    Tally tally;
+    for (unsigned w = 2; w <= 32; ++w) {
+        lift::Instruction in;
+        in.op = Opcode::Multiply;
+        in.width = static_cast<std::uint8_t>(w);
+        in.is_signed = false;
+        const auto mask = lift::mask_of(w);
+        for (const auto b : std::array<std::uint64_t, 5>{2, 3, 10, (mask >> 1) + 1, mask}) {
+            if (b > mask) continue;
+            const auto compiled = compile(lift_function(in, w, w, true, b));
+            check(compiled.program != nullptr, "constant product compiles: " + compiled.failure);
+            const auto limit = mask / b;
+            for (const auto a : {limit - 1, limit, limit + 1, mask}) {
+                compare_case(*compiled.program, in, a, b, true, tally, "checked uint" + std::to_string(w) + " product");
+            }
+        }
+    }
+    check(tally.failures == 0, std::to_string(tally.failures) + " of " + std::to_string(tally.cases) + " constant products differ");
+}
+
 NEURA_TEST(jit, tier_3_checked_integer_operations_match_evaluate_at_every_width_class) {
     if (!native_runs()) return;
     Tally tally;

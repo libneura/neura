@@ -1,0 +1,68 @@
+// A retained ring of linked objects, two tasks that build and walk trees of
+// their own, then short-lived nodes that point into the ring. An argument
+// asks for a larger ring and more rounds of both.
+import Std.Program as program;
+import Std.Io.Console as console;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+const ring = func(length: int) -> Node {
+    last head = new Node(0);
+    let tail = head;
+    for (let i = 1; i < length; i += 1) {
+        last node = new Node(i);
+        tail.next = node;
+        tail = node;
+    }
+    tail.next = head;
+    return head;
+};
+const grow = func(depth: int) -> Node {
+    last node = new Node(depth);
+    if (depth > 0) {
+        node.next = grow(depth - 1);
+        node.extra = grow(depth - 1);
+    }
+    return node;
+};
+const count = func(node: Node?) -> int64 {
+    if (node == nil) {
+        return 0;
+    }
+    return 1 + count((node as Node).next) + count((node as Node).extra);
+};
+const work = func(rounds: int) -> int64 {
+    let total: int64 = 0;
+    for (let i = 0; i < rounds; i += 1) {
+        total += count(grow(4));
+    }
+    return total;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last long = args.length != 0;
+        last head = ring(if (long) 600 else 64);
+        let sum: int64 = 0;
+        scope {
+            last a = spawn work(if (long) 200 else 2);
+            last b = spawn work(if (long) 200 else 2);
+            sum = a.join() + b.join();
+        }
+        let cursor = head;
+        let total: int64 = 0;
+        for (let i = 0; i < (if (long) 12000 else 64); i += 1) {
+            last fresh = new Node(i);
+            fresh.next = cursor;
+            cursor.extra = fresh;
+            cursor = cursor.next as Node;
+            total += ((fresh.next as Node).id & 7) as int64;
+        }
+        console.print_line("trees " + sum.to_string() + ", ring " + total.to_string() + ", closed " +
+            (if (cursor === head) "true" else "false"));
+        return program.ExitCode.Ok;
+    };
+);

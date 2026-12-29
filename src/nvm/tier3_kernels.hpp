@@ -23,16 +23,44 @@ inline constexpr unsigned kernel_xmm_arguments = 8;
 
 // A result pointer, always the last parameter of a kernel that returns a
 // status: the scalar is behind it, and a status that is not NEURA_OK is a
-// trap. Such a pointer may be the one argument past the registers.
+// trap (but see kernel_outcome). Such a pointer may be the one argument past
+// the registers.
 inline bool kernel_result_pointer(const kernels::KernelInfo& info) { return info.result == kernels::Kind::Status; }
+
+// A kernel whose last two parameters are the places of a 64-bit integer and of
+// an error offset: its result in Neura is an object of its status, the offset
+// and the integer (kernels::ResultShape::Outcome), and a status that is an
+// error is part of it, no trap.
+inline bool kernel_outcome(const kernels::KernelInfo& info) {
+    if (info.result != kernels::Kind::Status || info.param_count < 3) return false;
+    const auto value = info.params[info.param_count - 2];
+    return info.params[info.param_count - 1] == kernels::Kind::ResultI64 &&
+           std::strcmp(info.param_names[info.param_count - 1], "error_offset") == 0 &&
+           (value == kernels::Kind::ResultI64 || value == kernels::Kind::ResultU64);
+}
+
+// The words such a kernel leaves in Context::result_words, by Op::ResultWord's
+// number.
+inline constexpr std::uint64_t outcome_value = 1;
+inline constexpr std::uint64_t outcome_offset = 2;
+inline constexpr std::size_t outcome_words = 2;
+
+// The statuses from the first to before the last are errors; any other but
+// NEURA_OK is a trap (nvm::detail::call_kernel).
+inline constexpr std::uint32_t first_kernel_error = NEURA_ERR_INVALID_START_BYTE;
+inline constexpr std::uint32_t last_kernel_error = NEURA_TRAP_OFFSET_OUT_OF_RANGE;
+inline bool kernel_trap(std::uint32_t status) {
+    return status != NEURA_OK && (status < first_kernel_error || status >= last_kernel_error);
+}
 
 // How many of the kernel's parameters are arguments of the call.
 inline std::size_t pure_kernel_arguments(const kernels::KernelInfo& info) {
-    return info.param_count - (kernel_result_pointer(info) ? 1 : 0);
+    return info.param_count - (kernel_outcome(info) ? outcome_words : kernel_result_pointer(info) ? 1 : 0);
 }
 
-// The scalar the call gives.
+// The scalar the call gives: of an outcome, the status.
 inline kernels::Kind pure_kernel_result(const kernels::KernelInfo& info) {
+    if (kernel_outcome(info)) return kernels::Kind::U32;
     return kernel_result_pointer(info) ? kernels::element_kind(info.params[info.param_count - 1]) : info.result;
 }
 
@@ -101,7 +129,7 @@ inline bool pure_kernel_cost(const kernels::KernelInfo& info) {
 // Whether native code may call the kernel itself. By the rules of
 // neura_kernel.h it reads only its arguments, writes only what it is given
 // and never allocates, calls back or waits; the kinds of its parameters then
-// say that it is given nothing to write but the place of its one scalar.
+// say that it is given nothing to write but the place of its scalars.
 inline bool pure_kernel(const kernels::KernelInfo& info) {
     using kernels::Kind;
     if (info.buffer_count != 0 || info.param_count == 0) return false;
@@ -116,6 +144,7 @@ inline bool pure_kernel(const kernels::KernelInfo& info) {
         else if (kind == Kind::I64 || kind == Kind::U64 || kind == Kind::U32) ++gprs;
         else return false;
     }
+    if (kernel_outcome(info)) gprs += outcome_words;
     if (gprs > kernel_gpr_arguments || xmms > kernel_xmm_arguments) return false;
     switch (pure_kernel_result(info)) {
     case Kind::I32: case Kind::U32: case Kind::I64: case Kind::U64: case Kind::Bool: break;
@@ -149,14 +178,27 @@ inline std::optional<std::uint32_t> pure_kernel_exit(const nvr::Image& image, co
     for (std::size_t a = 0; a < exit.arguments.size(); ++a) {
         if (!kernel_type(image, exit.arguments[a].type, info->params[a])) return std::nullopt;
     }
-    if (!kernel_type(image, entry.result_type, pure_kernel_result(*info))) return std::nullopt;
+    if (kernel_outcome(*info)) {
+        if (entry.result_type >= image.types.size() || image.types[entry.result_type].kind != nvr::TypeKind::Object ||
+            image.types[entry.result_type].reference >= image.layouts.size() || exit.result_slot == nvr::absent) {
+            return std::nullopt;
+        }
+        const auto& fields = image.layouts[image.types[entry.result_type].reference].fields;
+        const auto value = kernels::element_kind(info->params[info->param_count - 2]);
+        if (fields.size() != 1 + outcome_words || !kernel_type(image, fields[0], kernels::Kind::U32) ||
+            !kernel_type(image, fields[1], kernels::Kind::I64) || !kernel_type(image, fields[2], value)) {
+            return std::nullopt;
+        }
+    } else if (!kernel_type(image, entry.result_type, pure_kernel_result(*info))) {
+        return std::nullopt;
+    }
     return static_cast<std::uint32_t>(info - kernels::kKernels);
 }
 
 // The call as the IR interpreter makes it, through the kernel's thunk:
 // `operand(i)` is the word of operand i. False for a trap status, which leaves
-// `result` alone.
-inline bool call_pure_kernel(const kernels::KernelInfo& info, auto operand, std::uint64_t& result) {
+// `result` alone. An outcome's value and offset go to `words`.
+inline bool call_pure_kernel(const kernels::KernelInfo& info, auto operand, std::uint64_t& result, std::uint64_t* words) {
     struct alignas(8) Cell {
         unsigned char bytes[sizeof(neura_text)];
     };
@@ -176,11 +218,23 @@ inline bool call_pure_kernel(const kernels::KernelInfo& info, auto operand, std:
     alignas(8) unsigned char returned[8] = {};
     std::uint64_t value = 0;
     void* place = &value;
-    if (kernel_result_pointer(info)) pointers[info.param_count - 1] = &place;
+    void* offset_place = words + (outcome_offset - 1);
+    if (kernel_outcome(info)) {
+        for (std::size_t i = 0; i < outcome_words; ++i) words[i] = 0;
+        place = words + (outcome_value - 1);
+        pointers[info.param_count - 2] = &place;
+        pointers[info.param_count - 1] = &offset_place;
+    } else if (kernel_result_pointer(info)) {
+        pointers[info.param_count - 1] = &place;
+    }
     info.thunk(pointers, returned);
     if (kernel_result_pointer(info)) {
         neura_status status = NEURA_OK;
         std::memcpy(&status, returned, sizeof status);
+        if (kernel_outcome(info)) {
+            result = static_cast<std::uint32_t>(status);
+            return !kernel_trap(static_cast<std::uint32_t>(status));
+        }
         if (status != NEURA_OK) return false;
         std::memcpy(returned, &value, sizeof returned);
     }

@@ -6,6 +6,7 @@
 #include "server/scoped_streaming_app.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "util/sha256.hpp"
+#include "worker_exit_status.hpp"
 
 #include <array>
 #include <fstream>
@@ -377,6 +378,7 @@ void scoped_execution_credit(const PreparedScopedStreamImage& image, bool renew)
               parent->join() == Supervisor::Phase::Lost && !parent->grant_execution_credit(4096),
               "same SDK workload escaped its original credit without renewal or rescued an exhausted process");
         reaped(pid);
+        neura::testing::expect_trapped_or_stopped_worker(pid, "a workload past its execution credit");
         return;
     }
     check(completed == trials && latest->charged > initial->ceiling,
@@ -396,6 +398,7 @@ void scoped_execution_credit(const PreparedScopedStreamImage& image, bool renew)
           parent->join() == Supervisor::Phase::Lost && !parent->grant_execution_credit(4096),
           "large process credit bypassed a hard request cap or rescued terminal execution");
     reaped(pid);
+    neura::testing::expect_trapped_or_stopped_worker(pid, "a request past its own cap");
 }
 
 void lifecycle_graceful(const PreparedScopedStreamImage& image) {
@@ -447,6 +450,7 @@ void fault_after_close(const PreparedScopedStreamImage& image) {
           parent->join() == Supervisor::Phase::Lost,
           "failed confined App sent a complete stream or lost its legitimate committed prefix");
     reaped(child);
+    neura::testing::expect_trapped_or_stopped_worker(child, "a fault after the body was closed");
 }
 
 #include "prepared_scoped_duplex_fixture.hpp"

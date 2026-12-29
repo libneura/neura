@@ -895,6 +895,7 @@ bool join_ranges(Function& f, Counts& counts) {
         return Bound{value, in.operands[left ? 0 : 1], left ? *turned : in.lifted.op};
     };
     std::vector<std::uint32_t> uses;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> offsets;
     bool any = false;
     for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
         for (std::size_t at = 0; at < f.blocks[b].insts.size(); ++at) {
@@ -980,7 +981,41 @@ bool join_ranges(Function& f, Counts& counts) {
             test.operands[1] = length;
             ++counts["join.range"];
             any = true;
+
+            // On the in-range edge of an unsigned test x >= lo, so
+            // the difference we just made is also the checked x - lo.
+            // Range analysis may already have made it wrapping.
+            // Follow jumps through edge blocks, stopping at any join,
+            // entry or branch. The other edge may still have to trap.
+            const auto& block = f.blocks[b];
+            if (flip || start == none || block.succs.size() != 2 || block.succs[0] == block.succs[1]) continue;
+            const auto& branch = f.insts[block.insts.back()];
+            if (branch.op != Op::Branch || branch.operands[0] != id) continue;
+            auto inside = block.succs[either ? 1 : 0];
+            while (inside != b) {
+                const auto& next = f.blocks[inside];
+                if (next.preds.size() != 1 || next.entry != none) break;
+                for (const auto reader : next.insts) {
+                    const auto& sub = f.insts[reader];
+                    if (sub.op != Op::Lift || sub.lifted.is_signed || sub.lifted.format != lift::FloatType::None ||
+                        sub.lifted.width != w || sub.type != constant.type || sub.operands[0] != first->value ||
+                        !is_const(sub.operands[1]) || f.insts[sub.operands[1]].imm != *low) continue;
+                    const bool checked = sub.lifted.op == Opcode::Subtract && sub.flags == Checked;
+                    const bool wrapping = sub.lifted.op == Opcode::SubtractWrapping && sub.flags == 0 && sub.state == none;
+                    if (checked || wrapping) offsets.emplace_back(reader, offset);
+                }
+                if (next.succs.size() != 1) break;
+                inside = next.succs.front();
+            }
         }
+    }
+    if (!offsets.empty()) {
+        Replacements repl(f.insts.size());
+        for (const auto& [from, to] : offsets) repl.set(from, to);
+        repl.apply(f);
+        for (auto& block : f.blocks)
+            std::erase_if(block.insts, [&](auto id) { return repl.find(id) != id; });
+        counts["reuse.range_offset"] += offsets.size();
     }
     if (any) remove_dead(f, counts);
     return any;

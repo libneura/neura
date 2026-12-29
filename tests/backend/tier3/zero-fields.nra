@@ -1,0 +1,50 @@
+// Constructors that write zero and nil beside another value. Native code
+// leaves out the zero writes to a new object, whose cells are zero already.
+// tests/backend/tier3/fast-paths.py compares the output, the steps and the
+// traps at every limit it sets with the reference's. An argument asks for a
+// few chains of that length, so that collections run while a chain is alive
+// and the allocation that takes the slow way has its zeros left out as well.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let ZeroFields = module:program.Entry (
+    let Node = class (
+        export let count: int = 0;
+        export let next: Node? = nil;
+        export let mark: int = 0;
+        export let set: int = 3;
+    );
+
+    let chain = func(length: int) -> int {
+        let head: Node? = nil;
+        for (let i = 0; i < length; i++) {
+            let node: Node = new;
+            node.next = head;
+            if (i % 3 == 0) {
+                node.count += i;
+            }
+            head = node;
+        }
+        let sum = 0;
+        while (head != nil) {
+            sum += head.count * 5 + head.mark + head.set;
+            head = head.next;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last long = if (args.length > 0) result.value_or<int32>(int32s.parse(args[0]), 0) else 0;
+        let total = 0;
+        for (let i = 0; i < 2000; i++) {
+            total += chain(i % 40);
+        }
+        for (let i = 0; i < 9; i++) {
+            total += chain(long + i);
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

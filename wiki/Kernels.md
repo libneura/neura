@@ -133,8 +133,9 @@ The standard library wrapper turns the outcome into a `Result`, with the message
 
 With these rules every kernel of ABI generation 1 has a binding. Two shapes need care, and both are expressed
 with storage the heap model already has. A writable view and a state are ordinary mutable arrays or lists that
-the kernel writes in place, as a run of element writes would; the runtime copies them in and writes them back
-only when the kernel succeeds, so a trapping kernel leaves them unchanged and two arguments never alias in C. A
+the kernel writes in place, as a run of element writes would. A kernel that traps has not written to a writable
+view, and the runtime copies a state in and writes it back only when the kernel succeeds, so a trapping kernel
+leaves both unchanged. A list given twice to a kernel that writes it is copied, so two arguments never alias in C. A
 state's contents are the module's private field (for example `Sha256`'s 112 bytes), and a state another module
 corrupts traps with `invalid state: kernel state` instead of misbehaving.
 
@@ -142,11 +143,11 @@ corrupts traps with `invalid state: kernel state` instead of misbehaving.
 
 A kernel exit runs in the NVM (see [NVM](NVM#kernel-calls) for the full contract):
 
-1. Resolve the arguments. Text, an NVR byte string, and an `int64` or `uint64` array or list are viewed in place;
-   any other array or list is packed into a buffer the state reuses.
+1. Resolve the arguments. Text, an NVR byte string, and an array or list stored at the width the parameter reads
+   are viewed in place; any other array or list, and a state, is packed into a buffer the run reuses.
 2. Evaluate the step charge on the arguments' lengths and values and add it to `steps`, with the step limit
    check of a block step, before the kernel runs. Under `--profile` the steps count for the calling function.
-3. Size each output from its buffer formula, run the kernel, copy writable arguments back, and allocate the
+3. Size each output from its buffer formula, run the kernel, copy back what it wrote to a buffer, and allocate the
    result through the allocator that `ConstructText` and collection allocation use, with the same heap-cell
    accounting and collection schedule.
 

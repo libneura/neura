@@ -1,0 +1,35 @@
+// A loop that appends the four bytes of a word to a List<uint8>. The compiler
+// writes only bytes to such a list. tests/backend/tier3_heap_tests.cpp
+// replaces the one constant 201 in the image with a uint16 of 300, which
+// widens the list's words before the loop, so that a store of four packed
+// bytes would be wrong.
+import Std.Program as program;
+
+let Tier3AppendWidened = module:program.Entry (
+    .NoInline
+    let words = func(n: int32, wide: uint16) -> int64 {
+        let bytes: List<uint8> = new;
+        bytes.append(1);
+        bytes[0] = 201;
+        for (let i = 0; i < n; i++) {
+            let word = i * 16777619;
+            bytes.append(((word >> 24) & 255) as uint8);
+            bytes.append(((word >> 16) & 255) as uint8);
+            bytes.append(((word >> 8) & 255) as uint8);
+            bytes.append((word & 255) as uint8);
+        }
+        let sum = wide as int64;
+        for (let i = 1; i < bytes.length; i++) {
+            sum = (sum * 3 + bytes[i] as int64) % 1000003;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum: int64 = 0;
+        for (let round = 0; round < 40; round++) {
+            sum += words(30 + round % 3, 7);
+        }
+        return if (sum > 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

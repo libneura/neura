@@ -526,8 +526,8 @@ struct Node {
     // The nearest fact above this one that a guard states, or would.
     std::uint32_t guard_above = none;
     bool guards = false;
-    // One bit per operand id modulo 64 on this path. A collision
-    // merely keeps a redundant check in the walk up the chain.
+    // One bit per value, by its id modulo 64, that this fact or one above it
+    // speaks of. A collision only costs a walk up the chain.
     std::uint64_t operands = 0;
 };
 
@@ -558,6 +558,15 @@ std::uint32_t index_input(const Function& f, std::uint32_t index) {
 }
 
 class Analysis {
+    struct Work {
+        std::uint32_t id, node, block;
+    };
+
+    struct History {
+        std::uint8_t growth = 0;
+        bool fixed = false;
+    };
+
 public:
     // With `assumed`, the ranges hold only if those facts do: they say what
     // guards would prove, and only `refined` may be asked.
@@ -570,7 +579,9 @@ public:
     bool run(std::span<const std::uint8_t> only = {}) {
         if (f_.insts.size() > 60000) return false;
         only_ = only;
-        build_facts();
+        std::vector<Work> pending;
+        pending.reserve(f_.insts.size());
+        build_facts(pending);
         base_.assign(f_.insts.size(), bottom_range());
         if (!only.empty()) {
             for (const auto b : cfg_.rpo) {
@@ -581,9 +592,9 @@ public:
                 }
             }
         }
-        grown_.assign(f_.insts.size(), 0);
+        std::vector<History> history(f_.insts.size());
         for (unsigned round = 0; round < 80; ++round) {
-            if (!sweep()) return true;
+            if (!sweep(pending, history, round == 0)) return true;
         }
         return false;
     }
@@ -596,7 +607,11 @@ public:
 
     // The range of `v` where the facts of `node` hold.
     Range refined(std::uint32_t v, std::uint32_t node) const {
-        const auto r = operand(v, node);
+        const auto& in = f_.insts[v];
+        if (!tracked(in)) return top(64);
+        Range r = base_[v];
+        if (r.bottom) return top(in.type.width);
+        for (auto n = node; !r.bottom && has_fact(v, n); n = nodes_[n].parent) apply(nodes_[n], v, r);
         // A fact that empties the range says the point is never reached; the
         // caller then learns nothing.
         return r.bottom ? base(v) : r;
@@ -658,6 +673,53 @@ public:
         return false;
     }
 
+    // Independent intervals lose the order between last and i.
+    // With 0 <= i < last or 0 <= i < last + 1, last - i lies in
+    // [0, last]. The bound can also be divided by a positive constant.
+    // A positive quotient needs a positive dividend at least as big.
+    // If last + 1 wraps, it is negative and the edge cannot be taken.
+    bool nonnegative_difference(std::uint32_t id, std::uint32_t node) const {
+        using lift::Opcode;
+        const auto& sub = f_.insts[index_input(f_, id)];
+        if (sub.op != Op::Lift || (sub.lifted.op != Opcode::Subtract && sub.lifted.op != Opcode::SubtractWrapping) ||
+            !sub.lifted.is_signed) return false;
+        const auto last = sub.operands[0], i = sub.operands[1];
+        const auto w = sub.lifted.width;
+        const auto exact = [&](std::uint32_t value) {
+            return value != none && tracked(f_.insts[value]) && declared_width(f_, value) == w;
+        };
+        if (w < 2 || !tracked(sub) || sub.type.width != w || !exact(last) || !exact(i) || refined(i, node).s.lo < 0)
+            return false;
+        const auto binary = [&](const Inst& in) {
+            return in.op == Op::Lift && in.lifted.is_signed && in.lifted.width == w &&
+                   in.operands[0] != none && in.operands[1] != none;
+        };
+        for (auto n = node; n != none; n = nodes_[n].parent) {
+            const auto cmp = nodes_[n].cmp;
+            Rel rel{};
+            bool sign = false;
+            unsigned width = 0;
+            if (!relation_of(f_, cmp, nodes_[n].sense, rel, sign, width) || !sign || width != w) continue;
+            auto value = f_.insts[cmp].operands[0], bound = f_.insts[cmp].operands[1];
+            if (rel == Rel::Gt) std::swap(value, bound);
+            else if (rel != Rel::Lt) continue;
+            if (value != i || !exact(bound)) continue;
+            const auto& div = f_.insts[bound];
+            if (binary(div) && div.lifted.op == Opcode::Divide) {
+                const auto& by = f_.insts[div.operands[1]];
+                if (!exact(div.operands[0]) || by.op != Op::Const || by.imm == 0 || by.imm > smax(w)) continue;
+                bound = div.operands[0];
+            }
+            if (bound == last) return true;
+            const auto& add = f_.insts[bound];
+            if (!binary(add) || (add.lifted.op != Opcode::Add && add.lifted.op != Opcode::AddWrapping)) continue;
+            auto base = add.operands[0], step = add.operands[1];
+            if (step == last) std::swap(base, step);
+            if (base == last && f_.insts[step].op == Op::Const && f_.insts[step].imm == 1) return true;
+        }
+        return false;
+    }
+
     // Upper bounds on the entire unsigned index word at this use. A signed
     // relation has the same order when the index is nonnegative. On a path
     // taking that relation, its bound then has to be nonnegative too.
@@ -694,17 +756,33 @@ private:
 
     std::uint32_t push(std::uint32_t parent, std::uint32_t cmp, bool sense, bool guard = false) {
         Node node{parent, cmp, sense};
-        if (parent != none) {
-            node.guard_above = nodes_[parent].guards ? parent : nodes_[parent].guard_above;
-            node.operands = nodes_[parent].operands;
-        }
-        if (cmp != none) node.operands |= bit(f_.insts[cmp].operands[0]) | bit(f_.insts[cmp].operands[1]);
+        if (parent != none) node.guard_above = nodes_[parent].guards ? parent : nodes_[parent].guard_above;
         node.guards = guard;
+        if (parent != none) node.operands = nodes_[parent].operands;
+        if (cmp != none) node.operands |= bit(f_.insts[cmp].operands[0]) | bit(f_.insts[cmp].operands[1]);
         nodes_.push_back(node);
         return static_cast<std::uint32_t>(nodes_.size() - 1);
     }
 
-    void build_facts() {
+    // A true conjunction or a false disjunction fixes both inputs.
+    // Only follow this implication, with a bounded walk even if the input
+    // is shared by many tests. Neither input is fixed on the other arm.
+    std::uint32_t condition(std::uint32_t parent, std::uint32_t v, bool sense, unsigned depth = 0) {
+        if (v == none) return parent;
+        const auto& in = f_.insts[v];
+        if (is_compare(f_, v)) {
+            // An induction exit's strict order belongs to its own true edge.
+            if (depth != 0 && in.guard != none) return parent;
+            return push(parent, v, sense);
+        }
+        if (depth == 4 || in.op != Op::Lift) return parent;
+        if (in.lifted.op == lift::Opcode::Not) return condition(parent, in.operands[0], !sense, depth + 1);
+        if (in.lifted.op != (sense ? lift::Opcode::And : lift::Opcode::Or)) return parent;
+        parent = condition(parent, in.operands[0], sense, depth + 1);
+        return condition(parent, in.operands[1], sense, depth + 1);
+    }
+
+    void build_facts(std::vector<Work>& pending) {
         const auto n = f_.blocks.size();
         fin_.assign(n, none);
         fout_.assign(n, none);
@@ -720,17 +798,18 @@ private:
                 const auto& xb = f_.blocks[x];
                 if (cfg_.reachable(x) && xb.succs.size() == 2 && xb.succs[0] != xb.succs[1] && !xb.insts.empty()) {
                     const auto& last = f_.insts[xb.insts.back()];
-                    if (last.op == Op::Branch && is_compare(f_, last.operands[0])) {
-                        node = push(fout_[x], last.operands[0], xb.succs[0] == b);
-                    }
+                    if (last.op == Op::Branch) node = condition(fout_[x], last.operands[0], xb.succs[0] == b);
                 }
             }
             fin_[b] = node;
             for (const auto id : block.insts) {
                 const auto& in = f_.insts[id];
-                if (in.op == Op::Guard && is_compare(f_, in.operands[0])) {
+                if (in.op == Op::Guard) {
+                    if (!is_compare(f_, in.operands[0])) continue;
                     node = push(node, in.operands[0], true, true);
                     guard_node_[id] = node;
+                } else if (tracked(in) && (only_.empty() || only_[b] != 0)) {
+                    pending.push_back({id, node, b});
                 }
             }
             fout_[b] = node;
@@ -807,33 +886,43 @@ private:
         refine_by(rel, is_signed, w, r, o, declared_width(f_, v), declared_width(f_, other));
     }
 
-    // One pass over every value; whether any interval changed.
-    bool sweep() {
+    // A fact about an operand can change its interval when the other
+    // side of the comparison changes. The mask may give a false positive.
+    bool has_fact(std::uint32_t v, std::uint32_t node) const {
+        return node != none && (nodes_[node].operands & bit(v));
+    }
+
+    // Keep the original order and widening schedule. After the first
+    // sweep a full interval cannot grow. A non-phi transfer whose input
+    // ranges are already fixed cannot add any more values either.
+    // Only a phi reads ranges outside the instruction's operand array.
+    bool sweep(std::vector<Work>& pending, std::vector<History>& history, bool first) {
         bool changed = false;
-        for (const auto b : cfg_.rpo) {
-            if (!only_.empty() && only_[b] == 0) continue;
-            auto node = fin_[b];
-            for (const auto id : f_.blocks[b].insts) {
-                const auto& in = f_.insts[id];
-                if (in.op == Op::Guard) {
-                    node = after(node, id);
-                    continue;
-                }
-                if (!tracked(in)) continue;
-                Range next = transfer(id, in, node, b);
-                const auto w = in.type.width;
-                if (next.bottom || next == base_[id]) continue;
-                Range joined = join(base_[id], next);
-                if (in.op == Op::Phi && !base_[id].bottom && joined != base_[id]) {
-                    if (grown_[id] >= 2) joined = widen(base_[id], joined, w);
-                    ++grown_[id];
-                }
-                if (joined != base_[id]) {
-                    base_[id] = joined;
-                    changed = true;
-                }
+        std::size_t keep = 0;
+        for (const auto [id, node, block] : pending) {
+            const auto& in = f_.insts[id];
+            const auto w = in.type.width;
+            const auto next = transfer(in, node, block);
+            auto& value = history[id];
+            if (first) {
+                const auto fixed = [&](std::uint32_t v) {
+                    return v == none || (history[v].fixed && !has_fact(v, node));
+                };
+                value.fixed = next == top(w) || (in.op != Op::Phi && std::ranges::all_of(in.operands, fixed));
+                if (!value.fixed) pending[keep++] = {id, node, block};
+            }
+            if (next.bottom || next == base_[id]) continue;
+            Range joined = join(base_[id], next);
+            if (in.op == Op::Phi && !base_[id].bottom && joined != base_[id]) {
+                if (value.growth >= 2) joined = widen(base_[id], joined, w);
+                ++value.growth;
+            }
+            if (joined != base_[id]) {
+                base_[id] = joined;
+                changed = true;
             }
         }
+        if (first) pending.resize(keep);
         return changed;
     }
 
@@ -842,13 +931,13 @@ private:
         if (!tracked(in)) return top(64);
         Range r = base_[v];
         if (r.bottom) return r;
-        for (auto n = node; n != none && !r.bottom && (nodes_[n].operands & bit(v)); n = nodes_[n].parent) {
+        for (auto n = node; !r.bottom && has_fact(v, n); n = nodes_[n].parent) {
             apply(nodes_[n], v, r);
         }
         return r;
     }
 
-    Range transfer(std::uint32_t id, const Inst& in, std::uint32_t node, std::uint32_t block) const {
+    Range transfer(const Inst& in, std::uint32_t node, std::uint32_t block) const {
         const auto w = in.type.width;
         switch (in.op) {
         case Op::Const: return exact(w, in.imm);
@@ -884,7 +973,6 @@ private:
         }
         default: return top(w);
         }
-        (void)id;
     }
 
     // The result of a lifted instruction on operands in these ranges, on
@@ -911,7 +999,6 @@ private:
     std::span<const std::uint8_t> only_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> entering_;
     std::vector<Range> base_;
-    std::vector<std::uint8_t> grown_;
     std::vector<Node> nodes_;
     std::vector<std::uint32_t> fin_;
     std::vector<std::uint32_t> fout_;
@@ -1119,6 +1206,7 @@ Round eliminate(Function& f, const Cfg& cfg, const Analysis& analysis, Counts& c
                 const auto dx = in.operands[0] == none ? 64U : declared_width(f, in.operands[0]);
                 const auto dy = in.operands[1] == none ? 64U : declared_width(f, in.operands[1]);
                 const auto* kind = removable_kind(in.lifted, dx, dy, in.operands[1] != none, x, y);
+                if (!kind && analysis.nonnegative_difference(id, node)) kind = "elim.difference";
 #ifdef NEURA_TEST_FRAME_HOOKS
                 if (kind == nullptr && !trial && keep_checks() == KeepChecks::Unproved &&
                     (in.lifted.op == lift::Opcode::Add || in.lifted.op == lift::Opcode::Subtract ||
@@ -1399,16 +1487,19 @@ std::vector<Candidate> candidates_of(const Function& f, const Cfg& cfg, const Pl
         const bool signed_iv = step.lifted.is_signed;
         // The values the preheader gives the phi, from their own ranges.
         Range entry = bottom_range();
+        bool starts_below = false;  // by one of the ways in, on which its guard would always fail
         for (const auto k : entering) {
             const auto v = f.extras[phi.extra + k];
-            entry = join(entry, rewidth(analysis.base(v), declared_width(f, v), phi.type.width));
+            const auto way = rewidth(analysis.base(v), declared_width(f, v), phi.type.width);
+            starts_below = starts_below || (!way.bottom && way.s.hi < 0);
+            entry = join(entry, way);
         }
         bool counts_up = adds && non_negative;
         bool guarded = false;
         for (const auto k : entering) {
             guarded = guarded || (f.blocks[header.preds[k]].preheader && has_nonnegative_guard(f, loop, f.extras[phi.extra + k]));
         }
-        if (counts_up && signed_iv && !guarded && !entry.bottom && entry.s.lo < 0) {
+        if (counts_up && signed_iv && !guarded && !starts_below && !entry.bottom && entry.s.lo < 0) {
             Candidate c;
             c.phi = id;
             c.kind = 0;
@@ -1501,6 +1592,55 @@ std::uint64_t floor_sqrt(std::uint64_t value) {
     return low;
 }
 
+// Estimate when one guard on a loop limit can protect sums of indices
+// and their product. A strict index contributes n - 1, an inclusive one
+// n. Keep each estimated factor within the square root of the maximum.
+// This only chooses a preflight. Range analysis must independently prove
+// the arithmetic at each instruction before it can drop a check.
+std::uint64_t factor_limit(const Function& f, const Analysis& analysis, const Loop& loop, std::uint32_t bound) {
+    for (const auto b : loop.body) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            if (in.op != Op::Lift || !(in.flags & Checked) || in.lifted.op != lift::Opcode::Multiply ||
+                !full_width_arithmetic(f, in)) continue;
+            const auto maximum = in.lifted.is_signed ? smax(in.lifted.width) : umax(in.lifted.width);
+            const auto factor = floor_sqrt(static_cast<std::uint64_t>(maximum));
+            bool checked_sum = false;
+            const auto limit_for = [&](std::uint32_t value) -> std::uint64_t {
+                unsigned indices = 0;
+                i128 offset = 0;
+                // At most four terms, with room for four 64-bit literals.
+                const auto sum = [&](auto&& self, std::uint32_t v, unsigned depth) -> bool {
+                    const auto& term = f.insts[v];
+                    if (term.op == Op::Const) {
+                        offset += term.imm;
+                        return true;
+                    }
+                    if (depth && full_width_arithmetic(f, term) && term.lifted.op == lift::Opcode::Add) {
+                        if (term.flags & Checked) checked_sum = true;
+                        return self(self, term.operands[0], depth - 1) && self(self, term.operands[1], depth - 1);
+                    }
+                    for (const auto upper : analysis.upper_bounds(v, analysis.start_node(b))) {
+                        if (upper.value != bound) continue;
+                        ++indices;
+                        if (!upper.inclusive) --offset;
+                        return true;
+                    }
+                    return false;
+                };
+                if (!sum(sum, value, 2) || !indices || offset >= factor) return 0;
+                return static_cast<std::uint64_t>((factor - offset) / indices);
+            };
+            const auto left = limit_for(in.operands[0]);
+            if (!left) continue;
+            const auto limit = std::min(left, limit_for(in.operands[1]));
+            const auto range = analysis.base(bound).u;
+            if (checked_sum && limit && range.lo <= limit && range.hi > limit) return limit;
+        }
+    }
+    return 0;
+}
+
 // For row*side+column, a shared strict bound on both subscripts gives
 // row*side+column < side*side. The guard also proves the intermediate
 // product and sum fit their original widths and the square fits uint64.
@@ -1547,8 +1687,11 @@ bool available_at_header(const Function& f, const Cfg& cfg, const Places& places
            (block != none && block != loop.header && !loop.in_body[block] && cfg.dominates(block, loop.header));
 }
 
-std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state) {
-    const auto guard = [&](lift::Opcode op, std::uint32_t lhs, std::uint32_t rhs) {
+// `limit_state` is the state of the guard on `factor_limit`, and none without
+// one: the access rests on the other guards alone.
+std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state,
+                                std::uint64_t factor_limit, std::uint32_t limit_state) {
+    const auto guard = [&](lift::Opcode op, std::uint32_t lhs, std::uint32_t rhs, std::uint32_t replay) {
         Inst compare;
         compare.op = Op::Lift;
         compare.type = {Type::Int, 1};
@@ -1560,19 +1703,22 @@ std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32
         Inst check;
         check.op = Op::Guard;
         check.operands[0] = condition;
-        check.state = state;
+        check.state = replay;
         check.flags = Checked;
         return add_inst(f, preheader, check);
     };
     auto bound = proof.bound;
+    auto fits = none;
     if (f.insts[bound].op == Op::Const) bound = add_inst(f, preheader, f.insts[bound]);
-    if (proof.square_limit != 0) {
+    if (proof.square_limit || factor_limit) {
         Inst limit;
         limit.op = Op::Const;
         limit.type = {Type::Int, 64};
-        limit.imm = proof.square_limit;
+        limit.imm = proof.square_limit ? proof.square_limit : factor_limit;
         const auto max_factor = add_inst(f, preheader, limit);
-        const auto fits = guard(lift::Opcode::LessEqual, bound, max_factor);
+        fits = guard(lift::Opcode::LessEqual, bound, max_factor, proof.square_limit ? state : limit_state);
+    }
+    if (proof.square_limit) {
         Inst square;
         square.op = Op::Lift;
         square.type = {Type::Int, 64};
@@ -1583,7 +1729,7 @@ std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32
         square.guard = fits;
         bound = add_inst(f, preheader, square);
     }
-    return guard(proof.inclusive ? lift::Opcode::Less : lift::Opcode::LessEqual, bound, proof.length);
+    return guard(proof.inclusive ? lift::Opcode::Less : lift::Opcode::LessEqual, bound, proof.length, state);
 }
 
 // Guards in the preheader for the candidates of `loop_header`'s loop; the
@@ -1595,6 +1741,7 @@ Made make_guards(Function& f, const Loop& loop, const std::vector<Candidate>& li
     const auto preheader = make_preheader(f, loop);
     preheader_out = preheader;
     const auto state = preheader_state(f, loop, preheader);
+    f.states[state].start_guard = true;
     Made made;
     for (const auto& c : list) {
         const auto init = entry_operand(f, loop, c.phi);
@@ -1666,7 +1813,8 @@ bool proves(const Function& f, const Cfg& cfg, const Analysis& analysis,
             const auto range = [&](std::uint32_t v) { return v == none ? Range{} : analysis.refined(v, node); };
             const auto width = [&](std::uint32_t v) { return v == none ? 64U : declared_width(f, v); };
             if (removable_kind(in.lifted, width(in.operands[0]), width(in.operands[1]), in.operands[1] != none,
-                               range(in.operands[0]), range(in.operands[1])) == nullptr) {
+                               range(in.operands[0]), range(in.operands[1])) == nullptr &&
+                !analysis.nonnegative_difference(id, node)) {
                 return false;
             }
         }
@@ -1833,7 +1981,7 @@ std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w
     return "";
 }
 
-bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
+bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
     bool any = false;
     {
         Cfg cfg(f);
@@ -1852,6 +2000,7 @@ bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
         std::vector<std::pair<std::uint32_t, std::vector<Candidate>>> chosen;
         for (const auto& loop : loops) {
             if (head_state(f, loop) == none || !has_checked_op(f, loop)) continue;
+            if (loop_preflight_disabled(f, loop, checked_loops, false, true)) continue;
             auto list = candidates_of(f, cfg, places, analysis, loop);
             if (!list.empty()) chosen.emplace_back(loop.header, std::move(list));
         }
@@ -2120,7 +2269,11 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
     const Places places(f);
     const auto accesses = bounds_accesses(f);
 
-    std::map<std::uint32_t, std::map<HeapBound, std::vector<std::uint32_t>>> plans;
+    struct Plan {
+        std::vector<std::uint32_t> checks;
+        std::uint64_t factor_limit = 0;
+    };
+    std::map<std::uint32_t, std::map<HeapBound, Plan>> plans;
     for (const auto block : cfg.rpo) {
         auto node = analysis.start_node(block);
         for (const auto id : f.blocks[block].insts) {
@@ -2139,11 +2292,11 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
                     return available_at_header(f, cfg, places, loop, upper.value);
                 });
                 if (direct != bounds.end()) {
-                    plans[loop.header][{direct->value, length, 0, direct->inclusive}].push_back(id);
+                    plans[loop.header][{direct->value, length, 0, direct->inclusive}].checks.push_back(id);
                     break;
                 }
                 if (affine && available_at_header(f, cfg, places, loop, affine->bound)) {
-                    plans[loop.header][*affine].push_back(id);
+                    plans[loop.header][*affine].checks.push_back(id);
                     break;
                 }
             }
@@ -2151,6 +2304,17 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
     }
 
     if (plans.empty()) return false;
+    // Try a single dynamic bound per loop before modifying its graph.
+    for (const auto& loop : loops) {
+        const auto found = plans.find(loop.header);
+        if (found == plans.end()) continue;
+        for (auto& [proof, plan] : found->second) {
+            if (proof.square_limit || f.insts[proof.bound].op == Op::Const) continue;
+            if (loop_preflight_disabled(f, loop, checked_loops, true)) continue;
+            plan.factor_limit = factor_limit(f, analysis, loop, proof.bound);
+            break;
+        }
+    }
     std::vector<std::uint32_t> guard_of(f.insts.size(), none);
     for (const auto& [header, group] : plans) {
         // Other preheaders can have inserted blocks inside this loop.
@@ -2160,10 +2324,22 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         const auto preheader = make_preheader(f, *loop);
         const auto state = preheader_state(f, *loop, preheader);
         f.states[state].loop_preflight = true;
-        for (const auto& [proof, checks] : group) {
-            const auto guard = insert_heap_bound(f, proof, preheader, state);
+        for (const auto& [proof, plan] : group) {
+            // A product can lie behind a test that no turn passes, or behind
+            // a way out, and then a limit above its range says nothing about
+            // the run. The guard on it is backed off as one of the loop's
+            // inputs, together with those of guard_value_ranges, and the
+            // guards on lengths stay.
+            auto limit_state = none;
+            if (plan.factor_limit) {
+                limit_state = preheader_state(f, *loop, preheader);
+                f.states[limit_state].loop_preflight = true;
+                f.states[limit_state].input_preflight = true;
+            }
+            const auto guard = insert_heap_bound(f, proof, preheader, state, plan.factor_limit, limit_state);
+            if (plan.factor_limit) ++counts["guard.factor_limit"];
             ++counts[proof.square_limit == 0 ? "guard.heap_bounds" : "guard.heap_affine"];
-            for (const auto check : checks) {
+            for (const auto check : plan.checks) {
                 guard_of[check] = guard;
                 ++counts["elim.bounds"];
             }

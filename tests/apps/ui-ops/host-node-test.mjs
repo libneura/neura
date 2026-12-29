@@ -140,6 +140,26 @@ for (const [operations, label] of [
     expect(!refused(operations), label + " refused outside a form");
 }
 
+// Moves of siblings that name the same anchor form a run, and only its first move checks the anchor in full. A move
+// from another parent does not belong to the run: it is checked on its own, and it joins the new parent.
+const move = (id, parent, before) => ({ op: "move", id, parent, before });
+const text = (id, parent) => ({ op: "text", id, value: "t" + id, parent, before: null });
+const lists = [element(1, "div"), element(2, "div"), text(3, 1), text(4, 1), text(5, 1), text(6, 2), text(7, 2)];
+for (const [moves, accept, label] of [
+    [[move(5, 1, 3), move(4, 1, 3)], true, "a run of siblings"],
+    [[move(4, 1, 3), move(6, 1, 3), move(5, 1, 3)], true, "a move from another parent within a run"],
+    [[move(6, 1, 3), move(7, 1, 6)], true, "an anchor that an earlier move brought"],
+    [[move(4, 1, 3), move(6, 2, 3)], false, "the anchor of a run after a move in another parent"],
+    [[move(4, 1, 3), move(5, 1, 6)], false, "another anchor, from another parent, after a run"],
+    [[move(4, 1, 3), move(5, 2, 3)], false, "a move to a parent that does not hold the anchor"],
+    [[move(3, 2, null), move(4, 1, 3)], false, "an anchor that an earlier move took away"],
+    [[move(4, 1, 3), move(3, 1, 3)], false, "a node before itself at the end of a run"],
+    [[move(4, 1, 3), move(99, 1, 3)], false, "an unknown node at the end of a run"],
+    [[move(2, 1, null), move(1, 2, null)], false, "a node in its own subtree"],
+]) {
+    expect(refused([...lists, ...moves]) !== accept, (accept ? "refused " : "validated ") + label);
+}
+
 // Validation reads each field of an operation once and returns frozen copies, which the host applies: an operation
 // whose getter answers differently on a second read cannot pass validation with one value and apply another.
 let reads = 0;

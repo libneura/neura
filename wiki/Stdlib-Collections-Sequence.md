@@ -79,39 +79,39 @@ The following public declarations are taken from the module source; each links t
   Returns the first element as `Some`, or `None` when empty. Pulls at most one element. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export const last = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L323)
   Consumes all elements and returns the last as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const find = func(test: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L335)
+- **Sequence.Sequence** · [`export const find = func(test: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L332)
   Returns the first element accepted by `test` as `Some`, or `None` at exhaustion. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const min = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L348)
+- **Sequence.Sequence** · [`export const min = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L345)
   Returns the first of the least elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const max = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L353)
+- **Sequence.Sequence** · [`export const max = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L350)
   Returns the first of the greatest elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export const to_set = func -> hash_set.Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L358)
+- **Sequence.Sequence** · [`export const to_set = func -> hash_set.Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L355)
   A Set of the elements in first-occurrence order, by equals and hash_code.
-- **Sequence.Sequence** · [`export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L368)
+- **Sequence.Sequence** · [`export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L365)
   A Map from key(element) to value(element), by the keys' equals and hash_code. Traps with "invalid argument: duplicate key" when two elements give equal keys.
-- **Sequence.Sequence** · [`export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L384)
+- **Sequence.Sequence** · [`export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L381)
   The elements grouped by key(element), groups in first-seen key order and each group in sequence order.
-- **Sequence.Sequence** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L396)
+- **Sequence.Sequence** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L393)
   Returns `Sequence` without claiming or evaluating the pipeline.
-- **Sequence** · [`export let from_list = func<T>(items: List<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1684)
+- **Sequence** · [`export let from_list = func<T>(items: List<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1738)
   The list's elements in order. It fails fast with "collection modified during iteration" when the list changes structurally, as the built-in for-each does.
-- **Sequence** · [`export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1691)
+- **Sequence** · [`export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1745)
   The remaining elements of an iterator, which keeps its own modification checks.
-- **Sequence** · [`export let empty = func<T> -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1697)
+- **Sequence** · [`export let empty = func<T> -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1751)
   Creates a sequence with no elements.
-- **Sequence** · [`export let generate = func<T>(make: func() -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1703)
+- **Sequence** · [`export let generate = func<T>(make: func() -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1757)
   An infinite sequence of make(), make(), ...
-- **Sequence** · [`export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1710)
+- **Sequence** · [`export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1764)
   Returns an infinite sequence starting with `seed` and repeatedly applying `step`. The step runs only when the next element is pulled.
-- **Sequence** · [`export let range = func(start: int, end: int) -> Sequence<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1718)
+- **Sequence** · [`export let range = func(start: int, end: int) -> Sequence<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1772)
   Returns the integers in ascending order from `start` inclusive to `end` exclusive. The sequence is empty when `end` is at or below `start`. Tagged `.Pure`, `.ThreadSafe`.
-- **Sequence** · [`export let join = func(s: Sequence<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1724)
+- **Sequence** · [`export let join = func(s: Sequence<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1778)
   The strings with `separator` between consecutive ones.
-- **Sequence** · [`export let sum_int32 = func(s: Sequence<int>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1740)
+- **Sequence** · [`export let sum_int32 = func(s: Sequence<int>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1794)
   Consumes the sequence by adding from zero in order. Overflow traps with reason 1.
-- **Sequence** · [`export let sum_int64 = func(s: Sequence<int64>) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1750)
+- **Sequence** · [`export let sum_int64 = func(s: Sequence<int64>) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1801)
   Consumes the sequence by adding from zero in order. Overflow traps with reason 1.
-- **Sequence** · [`export let sum_float64 = func(s: Sequence<float64>) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1760)
+- **Sequence** · [`export let sum_float64 = func(s: Sequence<float64>) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L1808)
   Consumes the sequence by adding left to right starting from the first element. Returns 0.0 when empty.
 <!-- END SOURCE API -->
 
@@ -255,9 +255,9 @@ A class for lazy pipelines, the counterpart of Java's streams. Needs G1; the mem
 A sequence holds its last stage, and each stage holds the one before it.
 
 - **Layout.** The last stage, nil once the sequence is used, and the object that answers whether another element remains. A stage that gives one element for each it takes (`map`, `peek`, `enumerate`) keeps the answering object of the stage before it. A stage is an object with the state its operation needs (`take`'s remaining count, `filter`'s accepted elements, a list source's position) and two ways to give its elements: `pull`, which gives one after `more` has said that it remains, and `drive`, which hands every element to a visitor until the end or until the visitor wants no more. Both have the same effects in the same order.
-- **Who drives.** A terminal operation that takes no function and reads all elements (`to_list`, `to_array_list`, `count`, `to_set`) drives, and so do `sorted` and `reversed` when they load their input. One that takes a function asks for each element and calls the function itself. It could drive only by storing the function in a visitor, and then a caller would have to write `new func` for a function that captures ([E0453](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0453.md)).
+- **Who drives.** A terminal operation that takes no function and reads all elements (`to_list`, `to_array_list`, `count`, `to_set`) drives, and so do `last`, the sums of the module, and `sorted` and `reversed` when they load their input. One that takes a function asks for each element and calls the function itself. It could drive only by storing the function in a visitor, and then a caller would have to write `new func` for a function that captures ([E0453](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0453.md)).
 - **Long pipelines.** Driving nests two calls for each stage, asking one. A pipeline in which more than 16 stages would hand on to each other is therefore asked, so its length is limited by the frame limit as it is for an operation that takes a function. How many frames a pipeline takes is not specified.
-- **Questions that are asked twice.** `skip` and `chunked` ask the stage before them again whether an element remains. They drive only over sources where a program cannot see that question: a list, `range`, `iterate`, `generate`, and `empty`. Over an iterator or the functions given to `new Sequence` they ask, as `zip` and `chain` always do.
+- **Questions that are asked twice.** `skip`, `chunked` and the sums ask the stage before them again whether an element remains. They drive only over sources where a program cannot see that question: a list, `range`, `iterate`, `generate`, and `empty`. Over an iterator or the functions given to `new Sequence` they ask, as `zip` and `chain` always do.
 - **Single use.** Every operation uses the sequence up; a second operation on the same sequence traps with `invalid state: sequence already used`.
 - **Evaluation.** Pull-based and sequential. Nothing runs until a terminal operation, and each element passes through the whole pipeline before the next is requested.
 - **Sources.** Module functions `from_list<T>(items: List<T>)`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member holds one of its iterator objects, so the pipeline is fail-fast.

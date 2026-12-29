@@ -50,6 +50,10 @@ export let Long = module:program.Entry (
             console.print_line(s.count().to_string());
         } else if (end == "to-set") {
             console.print_line(s.to_set().size().to_string());
+        } else if (end == "last") {
+            console.print_line($"{s.last()}");
+        } else if (end == "sum") {
+            console.print_line(sequence.sum_int32(s).to_string());
         } else if (end == "sorted") {
             console.print_line(s.sorted(int32.compare).take(2).to_list().to_string());
         } else if (end == "reversed") {

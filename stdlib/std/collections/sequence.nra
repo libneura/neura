@@ -322,12 +322,9 @@ export let Sequence = module (
         .NoDiscard
         export const last = func -> T? {
             last stage = begin();
-            return unless (asker.more()) optional.Optional<T>.None;
-            let value = stage.pull();
-            while (asker.more()) {
-                value = stage.pull();
-            }
-            return optional.Optional<T>.Some(value);
+            last keeping = new Keeping<T>();
+            hand_over<T>(asker, stage, keeping);
+            return keeping.kept;
         };
 
         /// @brief Returns the first element accepted by `test` as `Some`, or `None` at exhaustion.
@@ -404,6 +401,21 @@ export let Sequence = module (
             }
             unused = nil;
             return stage;
+        };
+
+        /// @brief Consumes the sequence for the module's sums: hands its elements to `visitor`, which wants them all.
+        /// An iterator's next asks again whether an element remains, so the iterator stays where that can be seen.
+        .Internal
+        export const hand_all = func(visitor: Visitor<T>) {
+            last stage = begin();
+            if (stage.may_ask_twice() && stage.drives_within(DrivenStages)) {
+                stage.drive(visitor);
+                return;
+            }
+            last items = new SequenceIterator<T>(asker, stage);
+            while (items.has_next()) {
+                visitor.visit(items.next());
+            }
         };
 
         /// @brief Scans the sequence for the first comparator minimum or maximum, as selected by `wanted`.
@@ -1678,6 +1690,48 @@ export let Sequence = module (
         };
     );
 
+    /// @brief Keeps the last element.
+    let Keeping = class<T> implements Visitor<T> (
+        export let kept: T? = optional.Optional<T>.None;
+
+        export let visit = func(value: T) -> bool {
+            kept = optional.Optional<T>.Some(value);
+            return true;
+        };
+    );
+
+    /// @brief Adds the elements. Overflow traps with reason 1.
+    let SumInt32 = class implements Visitor<int> (
+        export let total: int = 0;
+
+        export let visit = func(value: int) -> bool {
+            total += value;
+            return true;
+        };
+    );
+
+    /// @brief Adds the elements. Overflow traps with reason 1.
+    let SumInt64 = class implements Visitor<int64> (
+        export let total: int64 = 0;
+
+        export let visit = func(value: int64) -> bool {
+            total += value;
+            return true;
+        };
+    );
+
+    /// @brief Adds the elements to the first one, so that the sum of -0.0 is -0.0.
+    let SumFloat64 = class implements Visitor<float64> (
+        export let total: float64 = 0.0;
+        let started: bool = false;
+
+        export let visit = func(value: float64) -> bool {
+            total = if (started) total + value else value;
+            started = true;
+            return true;
+        };
+    );
+
     /// @brief The list's elements in order. It fails fast with "collection modified
     /// during iteration" when the list changes structurally, as the built-in
     /// for-each does.
@@ -1738,32 +1792,22 @@ export let Sequence = module (
 
     /// @brief Consumes the sequence by adding from zero in order. Overflow traps with reason 1.
     export let sum_int32 = func(s: Sequence<int>) -> int {
-        last items = s.iterator();
-        let total = 0;
-        while (items.has_next()) {
-            total = total + items.next();
-        }
-        return total;
+        last adding = new SumInt32();
+        s.hand_all(adding);
+        return adding.total;
     };
 
     /// @brief Consumes the sequence by adding from zero in order. Overflow traps with reason 1.
     export let sum_int64 = func(s: Sequence<int64>) -> int64 {
-        last items = s.iterator();
-        let total: int64 = 0;
-        while (items.has_next()) {
-            total = total + items.next();
-        }
-        return total;
+        last adding = new SumInt64();
+        s.hand_all(adding);
+        return adding.total;
     };
 
     /// @brief Consumes the sequence by adding left to right starting from the first element. Returns 0.0 when empty.
     export let sum_float64 = func(s: Sequence<float64>) -> float64 {
-        last items = s.iterator();
-        return unless (items.has_next()) 0.0;
-        let total = items.next();
-        while (items.has_next()) {
-            total = total + items.next();
-        }
-        return total;
+        last adding = new SumFloat64();
+        s.hand_all(adding);
+        return adding.total;
     };
 );

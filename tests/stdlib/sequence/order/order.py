@@ -25,7 +25,8 @@ import tempfile
 STAGES = ("none", "changed-before", "take-0", "filter", "take", "take-chunked", "chunked", "windowed", "flat-map",
           "skip", "take-while", "take-while-chunked", "skip-while", "sorted", "reversed", "distinct", "chain", "enumerate",
           "zip", "filter-skip")
-ENDS = ("for-each", "any", "find", "first", "count", "take-2", "iterator", "mapped-count", "to-set")
+ENDS = ("for-each", "any", "find", "first", "count", "take-2", "iterator", "mapped-count", "to-set",
+        "last", "sum")
 # A list, or an iterator that prints every question the pipeline asks it, itself
 # or through two functions.
 SOURCES = ("list", "asked", "functions")
@@ -41,7 +42,8 @@ LONG_STAGES = {"map": (0, 300), "peek": (0, 300), "filter": (0, 300), "take": (0
                "take-while": (299, 1), "skip-while": (299, 1), "distinct": (299, 1), "flat-map": (299, 1)}
 # A map stage follows each of these.
 SHORT_STAGES = {"enumerate": (0, 10), "chunked": (0, 10), "windowed": (0, 10)}
-LONG_ENDS = {"to-list": "[3, 1, 2]", "count": "3", "to-set": "3", "sorted": "[1, 2]", "reversed": "[2, 1]"}
+LONG_ENDS = {"to-list": "[3, 1, 2]", "count": "3", "to-set": "3", "sorted": "[1, 2]", "reversed": "[2, 1]",
+             "last": "2", "sum": "6"}
 
 
 class Modified(Exception):
@@ -382,6 +384,18 @@ def expected(stage, end, at, how, source):
             lines.append("find " + shown(search(test_find)))
         elif end == "first":
             lines.append("first " + shown(pull() if more() else None))
+        elif end == "last":
+            value = None
+            while more():
+                value = pull()
+            lines.append("last " + shown(value))
+        elif end == "sum":
+            total = 0
+            while more():
+                # Its iterator's next asks again.
+                more()
+                total += pull()
+            lines.append(f"sum {total}")
         elif end in ("count", "take-2", "mapped-count", "to-set"):
             values = []
             while more():

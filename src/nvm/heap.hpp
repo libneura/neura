@@ -2378,6 +2378,30 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
+    // As grow_list_entry, when the pool has a block of the doubled size at
+    // hand. Otherwise false, and nothing has changed. Neither a chunk nor
+    // malloc is asked, so nothing here can fail.
+    bool try_grow_list_entry(void* entry) noexcept {
+        auto& item = *static_cast<ListEntry*>(entry);
+        const auto w = static_cast<std::size_t>(item.array.head.storage);
+        const auto capacity = static_cast<std::size_t>(item.capacity);
+        if (capacity > Blocks::largest / 2) return false;
+        const auto bytes = std::max(2 * capacity, initial_list_capacity(w)) * w;
+        if (bytes > Blocks::largest) return false;
+        const auto c = Blocks::class_of(bytes);
+        auto* data = static_cast<unsigned char*>(blocks_.try_allocate_in(c));
+        if (data == nullptr) return false;
+        const auto room = static_cast<std::size_t>(Blocks::sizes[c]) / w;
+        const auto length = static_cast<std::size_t>(item.array.head.count);
+        note_gc_write(Ref{&item.array.head});
+        annotate_list(item.array.data, capacity, w, length, capacity);
+        if (length != 0) std::memcpy(data, item.array.data, length * w);
+        blocks_.deallocate(item.array.data, capacity * w);
+        item.array.data = data;
+        item.capacity = room;
+        annotate_list(item, room, length);
+        return true;
+    }
     // Gives the byte list `entry` room for `bytes` more, as the first `singles`
     // of them appended one at a time and the rest by one append_byte_run do.
     void grow_list_entry_for_run(void* entry, std::size_t bytes, std::size_t singles) {

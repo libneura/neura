@@ -7250,6 +7250,7 @@ private:
         tier3_context_.object_page = nullptr;
         tier3_context_.fast_allocations = 0;
         tier3_context_.fast_appends = 0;
+        tier3_context_.fast_growths = 0;
         tier3_context_.native_calls = 0;
         tier3_context_.operations = {};
         limits_.request_deadline = limits.request_deadline;

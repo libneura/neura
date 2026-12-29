@@ -1706,6 +1706,34 @@ int sort_suite() {
         rising[20] = rising[18] - 1;
         check_sorted(neura_k_sort_i64, rising, std::less<std::int64_t>{});
     }
+    // Keys in no order, all within a span of one to five bytes: from the
+    // least key of the type, across zero, up to the greatest, and with the
+    // key at one end of the span only once, first, last or in between.
+    for (std::uint64_t span : {std::uint64_t{1}, std::uint64_t{255}, std::uint64_t{256}, std::uint64_t{65'535},
+                               std::uint64_t{65'536}, std::uint64_t{0xFFFFFF}, std::uint64_t{0x1000000},
+                               std::uint64_t{0xFFFFFFFF}, std::uint64_t{0x100000000}, std::uint64_t{0x7000000000}}) {
+        for (std::uint64_t least : {std::uint64_t{0}, (std::uint64_t{1} << 63) - span / 2 - 1, ~span, std::uint64_t{0x123456789ABC}}) {
+            for (std::size_t n : {159, 160, 161, 1000, 5000}) {
+                for (std::size_t far : {std::size_t{0}, n / 2, n - 1}) {
+                    for (bool above : {false, true}) {
+                        std::vector<std::uint64_t> keys(n);
+                        for (auto& key : keys) key = least + (above ? 0 : 1) + random() % span;
+                        keys[far] = above ? least + span : least;
+                        keys[(far + n / 3) % n] = above ? least : least + span;
+                        std::vector<std::int64_t> items(n);
+                        std::vector<double> values(n);
+                        for (std::size_t i = 0; i < n; ++i) {
+                            items[i] = static_cast<std::int64_t>(keys[i] ^ (std::uint64_t{1} << 63));
+                            values[i] = from_bits(keys[i]);
+                        }
+                        check_sorted(neura_k_sort_u64, keys, std::less<std::uint64_t>{});
+                        check_sorted(neura_k_sort_i64, items, std::less<std::int64_t>{});
+                        check_sorted(neura_k_sort_f64, values, [](double x, double y) { return total_compare(x, y) < 0; });
+                    }
+                }
+            }
+        }
+    }
     const std::vector<std::size_t> sizes = {0, 1, 2, 15, 16, 17, 31, 32, 33, 47, 64, 100, 257, 1000, 4097};
     for (std::size_t n : sizes) {
         for (int round = 0; round < 3; ++round) {

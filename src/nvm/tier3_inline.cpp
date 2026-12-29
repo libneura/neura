@@ -803,7 +803,7 @@ private:
             work.pop_back();
             for (const auto id : g.blocks[b].insts) {
                 const auto op = g.insts[id].op;
-                if (needs_frame(op)) return false;
+                if (needs_frame(g.insts[id])) return false;
                 returns |= op == Op::Return;
             }
             for (const auto s : g.blocks[b].succs) {
@@ -819,7 +819,9 @@ private:
     // A kernel called directly needs none, but takes most of the time of the
     // function around it: copies of that function would cost more to compile
     // than the frames they save.
-    static bool needs_frame(Op op) {
+    static bool needs_frame(const Inst& in) {
+        const auto op = in.op;
+        if (op == Op::FastOp && charges_steps(in.imm)) return true;
         return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack || op == Op::PureKernel;
     }
 
@@ -930,13 +932,13 @@ private:
         auto b = g.entries.front().ir_block;
         for (std::size_t steps = 0; g.blocks[b].succs.size() == 1; ++steps) {
             if (steps > g.blocks.size() ||
-                std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id].op); })) {
+                std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id]); })) {
                 return std::nullopt;
             }
             b = g.blocks[b].succs.front();
         }
         if (g.blocks[b].insts.empty() ||
-            std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id].op); })) {
+            std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id]); })) {
             return std::nullopt;
         }
         const auto branch = g.blocks[b].insts.back();
@@ -1024,6 +1026,9 @@ private:
                 case Op::Leave:
                 case Op::WriteBack:
                 case Op::PureKernel: return false;
+                case Op::FastOp:
+                    if (charges_steps(in.imm)) return false;
+                    break;
                 case Op::EntryCounter:
                     if (b != g.entries.front().ir_block || in.imm > 1) return false;
                     break;

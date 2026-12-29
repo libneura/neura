@@ -8,6 +8,7 @@
 #include "kernel_call.hpp"
 #include "kernels/kernel_binding.hpp"
 #include "nvr/format.hpp"
+#include "tier3.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -193,6 +194,39 @@ inline std::optional<std::uint32_t> pure_kernel_exit(const nvr::Image& image, co
         return std::nullopt;
     }
     return static_cast<std::uint32_t>(info - kernels::kKernels);
+}
+
+// The spec of FastOpKind::KernelText for a state exit that calls a kernel
+// whose arguments are scalars, texts and byte lists that it only reads and
+// whose one result is a text in a buffer of declared capacity.
+inline std::optional<std::uint64_t> text_kernel_spec(const nvr::Image& image, const nvr::Exit& exit) {
+    using kernels::Kind;
+    if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::Kernel || exit.immediate >= image.kernels.size() ||
+        exit.immediate >= 256) {
+        return std::nullopt;
+    }
+    const auto& entry = image.kernels[exit.immediate];
+    const auto* info = kernels::find_kernel(entry.name, entry.abi_version);
+    if (info == nullptr || info->result != Kind::Status || info->buffer_count != 1 || info->param_count < 2 ||
+        info->param_count > nvm::detail::max_kernel_params) {
+        return std::nullopt;
+    }
+    const auto last = info->param_count - std::size_t{1};
+    if (info->params[last] != Kind::OutText || info->buffers[0].param != last || exit.arguments.size() != last) return std::nullopt;
+    std::uint64_t bytes_type = 0;
+    for (std::size_t p = 0; p < last; ++p) {
+        const auto kind = info->params[p];
+        const auto type = exit.arguments[p].type;
+        if (kind == Kind::Bytes) {
+            if (type >= (1U << 16) || (bytes_type != 0 && bytes_type != type)) return std::nullopt;
+            bytes_type = type;
+        } else if (kind == Kind::Text ? !kernel_type(image, type, kind) : !kernels::scalar_kind(kind)) {
+            return std::nullopt;
+        }
+    }
+    if (!kernel_type(image, entry.result_type, Kind::Text)) return std::nullopt;
+    return static_cast<std::uint64_t>(FastOpKind::KernelText) | (std::uint64_t{entry.result_type} << 8) |
+           ((exit.immediate | (bytes_type << 8)) << 40);
 }
 
 // The call as the IR interpreter makes it, through the kernel's thunk:

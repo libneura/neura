@@ -1543,11 +1543,14 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         std::size_t depth;
         const char* top;
     } work{0, nullptr};
-    // As a chain of native calls: a return address at least every 2 KiB.
+    // As a chain of native calls: a return address at least every 2 KiB. Which
+    // byte of a frame is written is known only at run time, so that a compiler
+    // keeps all of it.
     static const std::function<int(std::size_t)> down = [](std::size_t depth) -> int {
         volatile char frame[1024];
-        frame[0] = static_cast<char>(depth);
-        return depth == 0 ? 0 : down(depth - 1) + frame[0];
+        const auto byte = depth % sizeof frame;
+        frame[byte] = static_cast<char>(depth);
+        return depth == 0 ? 0 : down(depth - 1) + frame[byte];
     };
     RequestStack stack;
     const auto call = [&](std::size_t depth) {
@@ -1571,6 +1574,32 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         stack.trim();
         check(below() <= few, "after a deep call: " + std::to_string(below()));
         check(resident(work.top - 8 * kib, 8 * kib) > 0, "the top is kept");
+    }
+}
+
+// Whichever word of the page below the kept part a call left something in: what
+// lies below is given back. With nothing there, it stays.
+NEURA_TEST(tier3, a_request_stack_sees_every_word_of_the_page_it_looks_at) {
+    using server::http::RequestStack;
+    if (!RequestStack::supported()) return;
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    RequestStack stack;
+    const char* inside = nullptr; // In the stack's highest page.
+    stack.prepare([](void* argument) noexcept {
+        *static_cast<const char**>(argument) = static_cast<const char*>(__builtin_frame_address(0));
+    }, &inside);
+    check(stack.resume(), "the call ends");
+    const auto top = (reinterpret_cast<std::uintptr_t>(inside) + page - 1) / page * page;
+    auto* const looked = reinterpret_cast<volatile std::uint64_t*>(top - RequestStack::kept_bytes - page);
+    auto* const below = reinterpret_cast<volatile char*>(top - RequestStack::kept_bytes - 2 * page);
+    const auto words = page / sizeof(std::uint64_t);
+    for (std::size_t word = 0; word <= words; ++word) {
+        *below = 1;
+        // One bit of it, another each time; and no word at the end.
+        if (word < words) looked[word] = std::uint64_t{1} << (word % 64);
+        stack.trim();
+        check((*below == 0) == (word < words), "after a value in word " + std::to_string(word));
+        if (word < words) check(looked[word] == 0, "the page itself is given back, word " + std::to_string(word));
     }
 }
 #endif
@@ -1602,6 +1631,60 @@ NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {
                           late.frames[i].return_block == reference.frames[i].return_block,
                       label + ": frame " + std::to_string(i));
             }
+        }
+    }
+}
+
+// Recursions that keep no frames of the run while they go down: the clock is
+// read in them as often as elsewhere, and a run that a deadline or a
+// cancellation ends there has the frames and the heap it has at tier 0.
+NEURA_TEST(tier3, a_deadline_or_a_cancellation_inside_a_recursion_is_seen_in_time) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "watched-recursion.nra"});
+    const auto limits = [](std::uint8_t tier, nvm::TierCache* cache = nullptr) {
+        auto deep = limits_at(tier, cache);
+        deep.max_frames = 100'000;
+        return deep;
+    };
+    for (const std::string kind : {"count", "spread", "rotate", "total", "grow"}) {
+        const Arguments arguments{kind};
+        nvm::TierCache cache(image, options_for(Tier3::Native));
+        for (int i = 0; i < 3; ++i) run_captured(image, limits(2, &cache), std::nullopt, arguments);
+        const auto same_state = [&](const Watched& run, const std::string& label) {
+            Watched reference;
+            reference.stop(image, limits(0), arguments, run.steps);
+            check(run.frames.size() == reference.frames.size() && run.heap == reference.heap, label + ": the state at its end");
+            for (std::size_t i = 0; i < run.frames.size() && i < reference.frames.size(); ++i) {
+                check(run.frames[i].function == reference.frames[i].function && run.frames[i].block == reference.frames[i].block &&
+                          run.frames[i].return_block == reference.frames[i].return_block,
+                      label + ": frame " + std::to_string(i));
+            }
+        };
+        Watched whole;
+        whole.run(image, limits(2, &cache), arguments);
+        check(whole.finished && whole.reads.size() > 5, kind + ": the clock is read: " + std::to_string(whole.reads.size()));
+        for (std::size_t i = 1; i < whole.reads.size(); ++i) {
+            check(whole.reads[i] - whole.reads[i - 1] <= interval, kind + ": an interval at most between two readings");
+        }
+        check(whole.steps - whole.reads.back() <= interval, kind + ": and after the last one");
+        for (std::uint64_t at = interval / 2; at < whole.steps; at += whole.steps / 9) {
+            Watched late;
+            late.run(image, limits(2, &cache), arguments, static_cast<std::int64_t>(at));
+            const auto label = kind + " with a deadline at " + std::to_string(at);
+            if (whole.reads.back() < at) {
+                check(late.finished, label + ": no reading is left to see it");
+                continue;
+            }
+            check_equal(late.error, std::string("request deadline passed"), label);
+            check(late.steps >= at && late.steps - at <= interval, label + ": it stops at " + std::to_string(late.steps));
+            same_state(late, label);
+        }
+        for (std::size_t reading = 1; reading <= whole.reads.size(); reading += 1 + whole.reads.size() / 9) {
+            Watched stopped;
+            stopped.cancelled_after = reading;
+            stopped.run(image, limits(2, &cache), arguments);
+            const auto label = kind + " cancelled at reading " + std::to_string(reading);
+            check(stopped.steps - whole.reads[reading - 1] <= interval, label + ": it stops at " + std::to_string(stopped.steps));
+            if (!stopped.finished) same_state(stopped, label);
         }
     }
 }

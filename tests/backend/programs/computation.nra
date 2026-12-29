@@ -70,7 +70,10 @@ let Computation = module:program.Entry (
         if (first_square_above(50) == 8) {
             console.print_line("first_square_above(50) = 8");
         }
-        if (parity(7) && !parity(10)) {
+        // Keep a short-circuit result as a value too. With prepared plans
+        // its lifted join starts a region even when native code is off.
+        last expected_parity = parity(7) && !parity(10);
+        if (expected_parity) {
             console.print_line("parity(7) is odd and parity(10) is even");
         }
         let small: int8 = -128;

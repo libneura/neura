@@ -347,7 +347,9 @@ let HashMapTests = module (
         last comparisons = cell.of<int>(0);
         last map = hash_map.with_keys<int, int>(new func(key: int) -> uint32 {
             hashes.value += 1;
-            return 7;
+            // The home slot is the last one, and the walk in a table of 8
+            // does not pass a slot twice before it has passed five.
+            return 31;
         }, new func(a: int, b: int) -> bool {
             comparisons.value += 1;
             return a == b;

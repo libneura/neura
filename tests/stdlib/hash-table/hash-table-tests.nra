@@ -1,0 +1,110 @@
+import HashCore as hash_core;
+import Std.Test as test;
+
+// The index of the hash collections' shared core (Stdlib.md section 9.6):
+// what an insertion, a removal and a rebuild leave in its slots. The owners'
+// tests (hash-core) see only the entries.
+let HashTableTests = module (
+    const Empty: int = -1;
+    const Tombstone: int = -2;
+
+    // Hashes with the same home slot, 5, in a table of 8.
+    const First: uint32 = 5;
+    const Second: uint32 = 13;
+    const Third: uint32 = 21;
+
+    export let test_removal_leaves_a_tombstone = func() -> void {
+        last core = hash_core.create();
+        last entry = core.claim(5, First);
+        core.validate();
+        test.assert_equal_int32(entry, core.index[5]);
+        core.release(entry);
+        core.validate();
+        test.assert_equal_int32(Tombstone, core.index[5]);
+    };
+
+    export let test_tombstone_is_used_again = func() -> void {
+        last core = hash_core.create();
+        core.release(core.claim(5, First));
+        last entry = core.claim(5, Third);
+        core.validate();
+        test.assert_equal_int32(entry, core.index[5]);
+    };
+
+    // The entry that joins during a rebuild finds its home slot taken. Neither
+    // entry may take the place of the other.
+    export let test_rebuild_places_an_entry_whose_home_slot_is_taken = func() -> void {
+        last core = hash_core.create();
+        last first = core.claim(5, First);
+        core.enter(Second);
+        core.enter(Third);
+        core.reindex(8, true);
+        core.validate();
+        test.assert_equal_int32(3, core.count);
+        test.assert_equal_int32(first, core.index[5]);
+        test.assert(core.slot_of(1) != 5);
+        test.assert(core.slot_of(2) != 5);
+        test.assert(core.slot_of(1) != core.slot_of(2));
+    };
+
+    // In a table of 16 the two home slots differ.
+    export let test_growth_moves_entries_home = func() -> void {
+        last core = hash_core.create();
+        last first = core.claim(5, First);
+        core.enter(Second);
+        core.reindex(16, true);
+        core.validate();
+        test.assert_equal_int32(first, core.index[5]);
+        test.assert_equal_int32(1, core.index[13]);
+    };
+
+    export let test_rebuild_drops_tombstones = func() -> void {
+        last core = hash_core.create();
+        core.claim(5, First);
+        core.claim(6, 6);
+        core.release(0);
+        test.assert_equal_int32(Tombstone, core.index[5]);
+        core.rebuild(core.live_entries(), 8, true);
+        core.validate();
+        test.assert_equal_int32(Empty, core.index[5]);
+        test.assert_equal_int32(0, core.index[6]);
+    };
+
+    // A replaced index is of no use to a search that still holds it: every
+    // slot has the number of no entry.
+    export let test_a_replaced_index_is_discarded = func() -> void {
+        last core = hash_core.with_capacity(16);
+        last before = core.index;
+        core.reset(true);
+        last between = core.index;
+        core.reindex(64, true);
+        test.assert_equal_int32(32, before.length);
+        test.assert_equal_int32(32, between.length);
+        for (let slot in 0 .. 32) {
+            test.assert_equal_int32(hash_core.Discarded, before[slot]);
+            test.assert_equal_int32(hash_core.Discarded, between[slot]);
+        }
+        for (let slot in 0 .. 64) {
+            test.assert_equal_int32(Empty, core.index[slot]);
+        }
+        core.validate();
+    };
+
+    // Without a search the same index serves again, with nothing left in it.
+    export let test_an_index_is_filled_again = func() -> void {
+        last core = hash_core.create();
+        core.claim(5, First);
+        core.claim(6, 6);
+        core.release(0);
+        last before = core.index;
+        core.rebuild(core.live_entries(), 8, false);
+        core.validate();
+        test.assert_equal_int32(Empty, core.index[5]);
+        test.assert_equal_int32(0, core.index[6]);
+        test.assert_equal_int32(0, before[6]);
+        core.reindex(16, false);
+        core.validate();
+        test.assert_equal_int32(16, core.index.length);
+        test.assert_equal_int32(8, before.length);
+    };
+);

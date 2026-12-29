@@ -1,0 +1,53 @@
+// sizes: 1600 6400
+// scaling: 5.0
+// Looks up records, numbers, floats and texts as keys. The tables are as full
+// at both sizes. Some keys share a hash value, more of them at the larger
+// size, which is why the bound is above 4.
+import Std.Io.Console as console;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+export let HashKeysBenchmark = module:program.Entry (
+    const Point = record (x: int, y: int);
+
+    /// @brief Adds the keys of 0 to n - 1, then counts the numbers below 2 * n whose key is found with its own number.
+    let found = func<K>(n: int, key: func(int) -> K) -> int {
+        last map = hash_map.create<K, int>();
+        for (let i = 0; i < n; i++) {
+            map.set(key(i), i);
+        }
+        let count = 0;
+        for (let i = 0; i < 2 * n; i++) {
+            if (map.get_or(key(i), -1) == i) {
+                count += 1;
+            }
+        }
+        return count;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let side = 1;
+        while (side * side < n) {
+            side += 1;
+        }
+        last width = side;
+        let total = found<Point>(n, func(i: int) -> Point => Point(i / width - width / 2, i % width - width / 2));
+        total += found<int>(n, func(i: int) -> int => i * 1024);
+        total += found<float64>(n, func(i: int) -> float64 => i as float64);
+        total += found<string>(n, func(i: int) -> string => "item-" + i.to_string());
+        last points = hash_set.create<Point>();
+        for (let i = 0; i < n; i++) {
+            points.add(Point(i / width, i % width));
+        }
+        if (total != 4 * n || points.size() != n) {
+            console.print_line("wrong result");
+            return program.ExitCode.Failure;
+        }
+        console.print_line("ok");
+        return program.ExitCode.Ok;
+    };
+);

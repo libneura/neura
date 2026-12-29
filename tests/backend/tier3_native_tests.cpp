@@ -1966,6 +1966,39 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check_omitted_slots(image, cache);
 }
 
+// Where neither way of a loop's last test is the next block, the way back into
+// the loop is the conditional jump, for integer and float tests, also where a
+// NaN decides, and the runs are the reference's.
+NEURA_TEST(tier3, the_way_back_into_a_loop_is_the_conditional_jump) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "back-jumps.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 3; ++i) compare(image, cache, "back jumps", {}, serial);
+    const auto whole = run_at(image, 0, nullptr, {}, serial).result;
+    check(whole.completed, "the program completes");
+    for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += 97) {
+        compare(image, cache, "back jumps with " + std::to_string(steps) + " steps", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = steps;
+        });
+    }
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    std::map<std::string, std::uint32_t> back;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const auto* code = cache.native_code(*resolved.region, sparse_frames_run() ? t3::Variant::SparseFrames : t3::Variant::Standard);
+        if (!code) continue;
+        const auto& ir = code->function_entry ? code->function_entry->ir : code->ir;
+        const auto& name = names->functions[function];
+        back[name.substr(name.rfind('.') + 1)] += jit::native::generate(ir, true).code.back_branches;
+    }
+    check(back["shrink"] != 0, "an integer test");
+    check(back["halve"] != 0, "a float test");
+}
+
 // A loop up to a limit whose square does not fit, with a checked product that
 // no turn computes there: the guard on the limit fails once for each loop and
 // is left out, the guards on the length stay, and a product that does not fit
@@ -2361,7 +2394,8 @@ NEURA_TEST(tier3, an_old_word_in_an_omitted_slot_does_not_keep_a_frame_out_of_na
 NEURA_TEST(tier3, no_program_entry_reads_a_slot_that_a_sparse_frame_may_omit) {
     std::size_t reads = 0, narrow = 0;
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "nan-slots", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         compare(image, cache, name, {}, [](nvm::RunLimits& limits) { limits.profile = false; });
         for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
@@ -2430,7 +2464,8 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
           "NEURA_TIER3_VERIFY and NEURA_TIER3_TEST_SPARSE_FRAMES are set in a build with frame test hooks");
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         for (int i = 0; i < 2; ++i) compare(image, cache, name, {}, serial);
         if (std::string_view(name) == "resumed-slots") check_omitted_slots(image, cache);

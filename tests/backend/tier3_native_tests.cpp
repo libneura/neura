@@ -1594,7 +1594,7 @@ NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
         limits.jit = neura::jit::Mode::On;
     };
     const std::string reason(neura::jit::no_code_room);
-    std::uint64_t nests = 0;
+    std::uint64_t rebuilds = 0, nests = 0;
     // The second one replaces the code of an entry by better code later on.
     // The fourth has the code of regions, and no native programs. The last one
     // is a nest of loops that gets code for its outermost loop.
@@ -1614,7 +1614,7 @@ NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
         const auto reference = run_at(image, 0, nullptr, sample.arguments, serial);
         check_equal(reference.result.completed, !sample.traps, std::string(sample.file) + " ends as meant");
         const auto refused_entry = "an entry: " + reason;
-        struct Held { std::uint64_t mapped, refused, entries; };
+        struct Held { std::uint64_t mapped, refused, entries, rebuilds; };
         const auto held = [&](std::uint64_t limit, bool replacements = true) {
             auto options = machine_options();
             if (!replacements) options.waiting_graph_instructions = 0;
@@ -1632,6 +1632,9 @@ NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
                 explicit Late(const nvm::TierCache& cache) : cache(cache) {}
                 void compilation(const nvm::CompileEvent& event) noexcept override {
                     if (event.kind == "nest" && event.outcome == "published") ++nests;
+                    if (event.kind == "initial" && event.outcome == "published") {
+                        published.push_back(event);
+                    }
                     if (event.kind == "lock_wait" || !cache.code_room().closed()) return;
                     if (closed && event.start > *closed) ++compilations;
                     if (!closed) closed = event.end;
@@ -1639,6 +1642,7 @@ NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
                 const nvm::TierCache& cache;
                 std::optional<std::chrono::steady_clock::time_point> closed;
                 std::uint64_t compilations = 0, nests = 0;
+                std::vector<nvm::CompileEvent> published;
             } late(cache);
             cache.observe_compilation(&late);
             const auto label = std::string(sample.file) + ", limit " + std::to_string(limit);
@@ -1677,8 +1681,19 @@ NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
             }
             if (refused != 0) check(cache.code_room().closed(), label + ": only a closed cache refuses");
             if (refused != 0) check(nvm::describe(statistics).find(reason) != std::string::npos, label + ": in the statistics' text");
-            const auto entry = statistics.native_rejections.find(refused_entry);
-            return Held{mapped, refused, entry == statistics.native_rejections.end() ? 0 : entry->second};
+            // A program that waits for its callees is built again for them.
+            // Where there is no room for that, it keeps the code it has.
+            for (const auto& event : late.published) {
+                const auto* program = cache.program(event.function, 0).region;
+                if (!program || program->program_id != event.program) continue;
+                check(cache.native_code(*program, static_cast<t3::Variant>(event.variant)) != nullptr,
+                      label + ": published code stays published");
+            }
+            const auto count = [&](const std::string& why) {
+                const auto found = statistics.native_rejections.find(why);
+                return found == statistics.native_rejections.end() ? 0 : found->second;
+            };
+            return Held{mapped, refused, count(refused_entry), count("rebuild: " + reason)};
         };
         const auto whole = held(std::uint64_t{1} << 30);
         check(whole.mapped != 0 && whole.refused == 0, std::string(sample.file) + ": everything fits a large limit");
@@ -1693,9 +1708,14 @@ NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
         check_equal(held(0).mapped, std::uint64_t{0}, std::string(sample.file) + ": no room, no code");
         std::uint64_t entries = 0;
         const auto step = std::max<std::uint64_t>(whole.mapped / 16, 4096);
-        for (auto limit = step; limit < whole.mapped; limit += step) entries += held(limit).entries;
+        for (auto limit = step; limit < whole.mapped; limit += step) {
+            const auto some = held(limit);
+            entries += some.entries;
+            rebuilds += some.rebuilds;
+        }
         check(sample.regions || sample.nest || entries != 0, std::string(sample.file) + ": a program whose later entries have no code");
     }
+    check(rebuilds != 0, "a program that is not built again");
 }
 
 // Threads that take room at once never hold more than the limit, one that

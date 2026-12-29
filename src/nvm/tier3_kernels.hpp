@@ -198,7 +198,8 @@ inline std::optional<std::uint32_t> pure_kernel_exit(const nvr::Image& image, co
 
 // The spec of FastOpKind::KernelText for a state exit that calls a kernel
 // whose arguments are scalars, texts and byte lists that it only reads and
-// whose one result is a text in a buffer of declared capacity.
+// whose one buffer, of declared capacity, gives a text or a byte list. A byte
+// list may be the value of an outcome: a status, an error offset and the list.
 inline std::optional<std::uint64_t> text_kernel_spec(const nvr::Image& image, const nvr::Exit& exit) {
     using kernels::Kind;
     if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::Kernel || exit.immediate >= image.kernels.size() ||
@@ -211,8 +212,13 @@ inline std::optional<std::uint64_t> text_kernel_spec(const nvr::Image& image, co
         info->param_count > nvm::detail::max_kernel_params) {
         return std::nullopt;
     }
-    const auto last = info->param_count - std::size_t{1};
-    if (info->params[last] != Kind::OutText || info->buffers[0].param != last || exit.arguments.size() != last) return std::nullopt;
+    const bool outcome = info->params[info->param_count - 1] == Kind::ResultI64;
+    const auto last = info->param_count - std::size_t{outcome ? 2U : 1U};
+    const auto given = info->params[last];
+    if ((given != Kind::OutBytes && (given != Kind::OutText || outcome)) || info->buffers[0].param != last ||
+        exit.arguments.size() != last) {
+        return std::nullopt;
+    }
     std::uint64_t bytes_type = 0;
     for (std::size_t p = 0; p < last; ++p) {
         const auto kind = info->params[p];
@@ -224,7 +230,23 @@ inline std::optional<std::uint64_t> text_kernel_spec(const nvr::Image& image, co
             return std::nullopt;
         }
     }
-    if (!kernel_type(image, entry.result_type, Kind::Text)) return std::nullopt;
+    auto value_type = entry.result_type;
+    if (outcome) {
+        if (value_type >= image.types.size() || image.types[value_type].kind != nvr::TypeKind::Object ||
+            image.types[value_type].reference >= image.layouts.size() || exit.result_slot == nvr::absent) {
+            return std::nullopt;
+        }
+        const auto& fields = image.layouts[image.types[value_type].reference].fields;
+        if (fields.size() != 3 || !kernel_type(image, fields[0], Kind::U32) || !kernel_type(image, fields[1], Kind::I64)) {
+            return std::nullopt;
+        }
+        value_type = fields[2];
+    }
+    if (given == Kind::OutText ? !kernel_type(image, value_type, Kind::Text)
+                               : value_type >= image.types.size() || image.types[value_type].kind != nvr::TypeKind::List ||
+                                     !kernel_type(image, image.types[value_type].reference, Kind::U8)) {
+        return std::nullopt;
+    }
     return static_cast<std::uint64_t>(FastOpKind::KernelText) | (std::uint64_t{entry.result_type} << 8) |
            ((exit.immediate | (bytes_type << 8)) << 40);
 }

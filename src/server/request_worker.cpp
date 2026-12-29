@@ -443,6 +443,16 @@ nvm::TierOptions worker_tier_options() {
     return options;
 }
 
+nvm::TierCache* worker_tiers(std::optional<nvm::TierCache>& own, const WorkerOptions& options,
+                             const nvr::Image& image, nvm::TierCache* inherited) {
+    if (inherited) {
+        if (!options.reuse) return inherited;
+        return &own.emplace(*inherited, worker_tier_options());
+    }
+    if (options.tier.value_or(2) == 0 || nvm::tier_ceiling() == 0) return nullptr;
+    return &own.emplace(image, worker_tier_options());
+}
+
 int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared,
                      nvm::TierCache* initial_tiers, PreparedHost* initial_host) {
     const auto& image_digest = prepared.digest;
@@ -520,16 +530,12 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {
             return exchange.sql_call(arguments, code);
         });
-        std::optional<nvm::TierCache> tiers;
-        if (initial_tiers && options.reuse) {
-            tiers.emplace(*initial_tiers, worker_tier_options());
-        } else if (!initial_tiers && options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
-            tiers.emplace(image, worker_tier_options());
-        }
+        std::optional<nvm::TierCache> own_tiers;
+        auto* const tiers = worker_tiers(own_tiers, options, image, initial_tiers);
         if (cached) {
             auto& host = cached->host;
             nvm::RunLimits limits;
-            limits.tier_cache = tiers ? &*tiers : initial_tiers;
+            limits.tier_cache = tiers;
             limits.scheduler_mode = options.scheduler_mode;
             limits.parallel_config.workers = options.scheduler_workers;
             if (options.max_steps) limits.max_steps = *options.max_steps;
@@ -564,7 +570,7 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         }
         runner::Host host(capabilities, &exchange, options.response_bytes, &sql, &image);
         runner::RunOptions run_options;
-        run_options.limits.tier_cache = tiers ? &*tiers : initial_tiers;
+        run_options.limits.tier_cache = tiers;
         run_options.limits.scheduler_mode = options.scheduler_mode;
         run_options.limits.parallel_config.workers = options.scheduler_workers;
         if (options.max_steps) run_options.limits.max_steps = *options.max_steps;

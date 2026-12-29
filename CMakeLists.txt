@@ -2490,7 +2490,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(server-runner-diagnostics PROPERTIES TIMEOUT 30)
 
         add_executable(neura_request_execution_tests tests/server/request_execution_tests.cpp)
-        target_link_libraries(neura_request_execution_tests PRIVATE neura_nvm Threads::Threads)
+        target_link_libraries(neura_request_execution_tests PRIVATE neura_server_worker neura_runner neura_nvm Threads::Threads)
         neura_target_defaults(neura_request_execution_tests)
         add_test(NAME server-request-execution COMMAND neura_request_execution_tests)
         set_tests_properties(server-request-execution PROPERTIES TIMEOUT 30)

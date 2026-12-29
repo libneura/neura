@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <random>
@@ -21,6 +22,17 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+// A sanitizer keeps freed blocks for a while, so the resident memory grows.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define NEURA_REUSE_TESTS_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define NEURA_REUSE_TESTS_SANITIZED 1
+#endif
+#endif
 #if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 #include <malloc.h>
 #endif
@@ -246,6 +258,18 @@ std::size_t allocated_bytes() {
 #endif
 }
 
+// The process's resident memory, which also has what the heap maps itself;
+// zero where it is not read.
+std::size_t resident_bytes() {
+#if defined(__linux__) && !defined(NEURA_REUSE_TESTS_SANITIZED)
+    std::size_t total = 0, resident = 0;
+    std::ifstream("/proc/self/statm") >> total >> resident;
+    return resident * static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+#else
+    return 0;
+#endif
+}
+
 // What each letter does is in requests.nra.
 const std::string operations = "lornaAbBucgGkpihfsSvx";
 
@@ -273,7 +297,7 @@ NEURA_TEST(reuse, the_last_step_of_a_reused_run_returns_this_requests_status) {
 // cut short: each runs as on a new state.
 NEURA_TEST(reuse, storage_of_a_request_is_gone_for_the_next) {
     Service service(environment, "storage.nra");
-    const std::string letters = "qweycCptTvx";
+    const std::string letters = "qweycCpmtTvx";
     for (const std::uint8_t level : {0, 1, 2}) {
         // Every pair on the tier that allocates in native code.
         for (const char first : level == 2 ? letters : std::string()) {
@@ -524,7 +548,7 @@ NEURA_TEST(reuse, large_regions_do_not_stay_with_the_runner) {
 
 // What each letter does is in tasks.nra. Those of `ending` end the run in the
 // middle of a scope or a trap, or collect, and leave no state.
-const std::string task_operations = "jcugtaoinskpGxXfd";
+const std::string task_operations = "jcugtaoinskpmGxXfd";
 const std::string ending = "GxXfd";
 
 // Each operation with tasks after each other one, on every tier.
@@ -754,6 +778,28 @@ NEURA_TEST(reuse, ten_thousand_requests_hold_what_one_does) {
         check_same_run(result, first, "request " + std::to_string(i + 2));
         check_equal(runner.held().handles, held.handles, "handles after request " + std::to_string(i + 2));
         check_equal(runner.held().static_handles, held.static_handles, "static region after request " + std::to_string(i + 2));
+    }
+}
+
+// A request that needs a second chunk of a class ends the rewinding of the
+// pool (Heap::save_pool_for_reuse), which would forget that chunk each time.
+NEURA_TEST(reuse, requests_that_need_a_second_chunk_hold_what_the_first_ones_do) {
+    for (const std::string program : {"storage.nra", "tasks.nra"}) {
+        Service service(environment, program);
+        nvm::ReusableRunner runner;
+        const auto serve = [&](int count) {
+            for (int i = 0; i < count; ++i) {
+                check(service.answer("m", &runner).result.completed, program + ": the request completes");
+                check(runner.held().handles != 0, program + ": the state is kept");
+            }
+        };
+        // The first ones also make the code and the plans, which stay.
+        serve(2000);
+        const auto bytes = resident_bytes();
+        serve(1000);
+        const auto now = resident_bytes();
+        check(now <= bytes + 8 * 1024 * 1024, program + ": a thousand more requests hold " + std::to_string(now) +
+                                                    " bytes, the first ones " + std::to_string(bytes));
     }
 }
 

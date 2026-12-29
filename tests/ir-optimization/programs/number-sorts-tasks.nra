@@ -1,0 +1,26 @@
+// The comparator's calls are polls in a program that uses tasks, so
+// sort-with-kernels leaves its sorts alone: the tasks have to run in the same
+// order with and without optimization (tests/ir-optimization/number-sorts.cmake).
+import Std.Collections.Sorting as sorting;
+import Std.Core.Int64 as int64s;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let App = module:program.Entry (
+    let sorts = func(name: string, length: int) {
+        for (let round = 0; round < 12; round++) {
+            let items: List<int64> = new;
+            for (let i = 0; i < length; i++) { items.append(((i * 7) % length) as int64); }
+            sorting.sort<int64>(items, int64s.compare);
+            console.println("{} {} {}", name, round, items[length - 1]);
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            spawn sorts("left", 40);
+            spawn sorts("right", 90);
+        }
+        return program.ExitCode.Ok;
+    };
+);

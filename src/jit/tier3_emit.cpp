@@ -4801,6 +4801,10 @@ private:
                inline_text(ia);
     }
 
+    // The most bytes of a text made inline: with a 24-byte header they are the
+    // 128-byte class, below which the classes are 8 bytes apart.
+    static constexpr std::uint64_t max_inline_text = 128 - H::inline_data_offset();
+
     // Whether a fast op may make a text of up to 104 bytes
     // inline (allocate_text).
     bool inline_text(const mir::InstAllocation& ia) const {
@@ -4816,11 +4820,11 @@ private:
                (kind == 1 || kind == 2) && (width == 8 || width == 16 || width == 32 || width == 64) && inline_text(ia);
     }
 
-    // ConcatText (FastOpKind) of two to four texts inline, under
+    // ConcatText (FastOpKind) of two to max_fast_concat texts inline, under
     // allocate_text's conditions for the whole.
     bool inline_concat_text(const mir::InstAllocation& ia, const Step& step) const {
         return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::ConcatText) && step.arguments >= 2 &&
-               step.arguments <= 4 && inline_text(ia);
+               step.arguments <= t3::max_fast_concat && inline_text(ia);
     }
 
     // AllocCollection (FastOpKind) of a list inline: the fast op's
@@ -4987,13 +4991,10 @@ private:
         // A text charges more cells than the small-object allowance
         // (object_limit) reserves for its handle: it ends the allowance.
         discard_object_limit();
-        // The largest payload inline: a 24-byte header plus 104 bytes is the
-        // 128-byte class, below which the classes are 8 bytes apart.
-        constexpr std::uint64_t max_inline = 128 - H::inline_data_offset();
         static_assert(H::inline_data_offset() == 24);
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, miss);
-        a_.alu(Alu::cmp, S64, n, imm32(max_inline));
+        a_.alu(Alu::cmp, S64, n, imm32(max_inline_text));
         a_.jcc(Cond::a, miss);
         // 1 + n cells fit before the next collection.
         a_.mov(S64, scratch, Mem::at(context, o3::live_cells));
@@ -5203,12 +5204,18 @@ private:
     void concat_text(const mir::InstAllocation& ia, const Step& step, Gpr d, Label miss) {
         const Gpr e{ia.temps_gpr.at(0)}, s{ia.temps_gpr.at(1)}, n{ia.temps_gpr.at(2)};
         const Gpr h{ia.temps_gpr.at(3)}, page{ia.temps_gpr.at(4)}, w{ia.temps_gpr.at(5)};
-        // At most four lengths, each of a text: the sum does not wrap.
+        // At most max_fast_concat lengths, each of a text: the sum does not wrap.
         a_.alu(Alu::xor_, S32, n, n);
         for (std::uint32_t i = 0; i < step.arguments; ++i) {
             load(s, ia.uses[i]);
             find_text(s, miss);
             a_.alu(Alu::add, S64, n, Mem::at(s, static_cast<std::int32_t>(H::length_offset())));
+            // A result that is too long already goes to the call without a
+            // look at the rest.
+            if (i >= 3 && i + 1 < step.arguments) {
+                a_.alu(Alu::cmp, S64, n, imm32(max_inline_text));
+                a_.jcc(Cond::a, miss);
+            }
         }
         allocate_text(step, e, n, h, page, w, miss);
         count_text(n, page, w);

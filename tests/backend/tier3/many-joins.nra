@@ -1,0 +1,78 @@
+// Joins of five to 17 texts, of which tier 3 makes those of up to 16 in
+// machine code when the result has at most 104 bytes (docs/runtime/NVM.md,
+// "Tier 3's text operations"): empty texts, characters of one to four bytes,
+// every length around a copy's word sizes, and results around the longest
+// that stays inline. It writes nothing: tests/backend/tier3_heap_tests.cpp
+// compares the heaps the runs leave, word for word.
+import Std.Program as program;
+
+let Tier3ManyJoins = module:program.Entry (
+    const Letters: string =
+        "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}.,:;!?#%&@_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ";
+
+    let kept: List<string> = new;
+
+    let join_all = func(pieces: List<string>, at: int32) {
+        last a = pieces[(at + 0) % pieces.length];
+        last b = pieces[(at + 1) % pieces.length];
+        last c = pieces[(at + 2) % pieces.length];
+        last d = pieces[(at + 3) % pieces.length];
+        last e = pieces[(at + 4) % pieces.length];
+        last f = pieces[(at + 5) % pieces.length];
+        last g = pieces[(at + 6) % pieces.length];
+        last h = pieces[(at + 7) % pieces.length];
+        last i = pieces[(at + 8) % pieces.length];
+        last j = pieces[(at + 9) % pieces.length];
+        last k = pieces[(at + 10) % pieces.length];
+        last l = pieces[(at + 11) % pieces.length];
+        last m = pieces[(at + 12) % pieces.length];
+        last n = pieces[(at + 13) % pieces.length];
+        last o = pieces[(at + 14) % pieces.length];
+        last p = pieces[(at + 15) % pieces.length];
+        last q = pieces[(at + 16) % pieces.length];
+        kept.append(a + b + c + d + e);
+        kept.append(a + b + c + d + e + f);
+        kept.append(a + b + c + d + e + f + g);
+        kept.append(a + b + c + d + e + f + g + h);
+        kept.append(a + b + c + d + e + f + g + h + i);
+        kept.append(a + b + c + d + e + f + g + h + i + j);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k + l);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k + l + m);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k + l + m + n);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k + l + m + n + o);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p);
+        kept.append(a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q);
+    };
+
+    // One text at every place, and among others of its own length.
+    let doubled = func(a: string, b: string) {
+        kept.append(a + a + a + a + a);
+        kept.append(a + b + a + b + a + b);
+        kept.append(b + a + a + a + a + a + a + b);
+    };
+
+    // The result has `length` bytes: about 104, the last piece ends there.
+    let to_length = func(length: int32) {
+        last rest = Letters.slice(0, length - 40);
+        kept.append(Letters.slice(1, 11) + Letters.slice(12, 22) + "" + Letters.slice(23, 43) + rest);
+        kept.append(rest + Letters.slice(1, 11) + Letters.slice(12, 22) + Letters.slice(23, 43) + "" + "");
+        kept.append(Letters.slice(1, 11) + rest + "é" + "€" + "😀" + "z" + Letters.slice(12, 32));
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let small: List<string> = new(["", "x", "é", "€", "😀", "ab", "", "abc", "e9é", "1234567", "a", "", "12345678"]);
+        let mixed: List<string> = new(["alpha", "", "0123456789abcdef", "-", "0123456789abcdefg", "€uro", "0123456789abcde", "z"]);
+        for (let round = 0; round < 12; round++) {
+            for (let at = 0; at < 16; at++) {
+                join_all(small, at);
+                join_all(mixed, at);
+                doubled(small[at % small.length], mixed[at % mixed.length]);
+            }
+            for (let length = 96; length <= 112; length++) {
+                to_length(length);
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

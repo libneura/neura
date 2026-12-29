@@ -21,9 +21,9 @@
 // What is inlined (the limits of design 5.8, measured in program ops and
 // image blocks): the callee has a published function program whose entry 0
 // is at block 0 and reads only parameters, is not on the inline chain, sits at
-// most 4 levels deep, has at most 64 blocks and 400 ops after its own
-// inlining, and keeps the native program within 8 times the root's ops and
-// 20000. After its own inlining it has no Helper, no Call, no Leave and no
+// most 4 levels deep, has at most 128 blocks and 800 ops after its own
+// inlining, and keeps the native program within 16 times the root's ops and
+// 60000. After its own inlining it has no Helper, no Call, no Leave and no
 // write-back: inlined code writes a frame only on the slow path of an
 // allocation or append (AllocObject, Append), which materializes every frame
 // of its state, runs the helper, and leaves at the helper's resume block. Its arguments and return
@@ -39,7 +39,7 @@
 // other.
 //
 // Dispatch and closure sites: the exits the recorded tags select (at most 6,
-// not megamorphic) whose callees each pass those rules with at most 8 blocks
+// not megamorphic) whose callees each pass those rules with at most 16 blocks
 // have their calls inlined, and a chain of class tests, one per recorded tag
 // in recording order, jumps to the exit's code before the generic Dispatch,
 // which every other tag reaches as before: a miss never deoptimizes. A table

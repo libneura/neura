@@ -321,6 +321,11 @@ bool inline_state_operation(const nvr::Exit& exit);
 // a helper, like a state operation.
 bool scheduler_read(const nvr::Exit& exit);
 
+// Whether a program can make the scheduler operation before its block commits,
+// without a poll or a task switch (Code::State). Which of these it does make
+// so also depends on the types of the values.
+bool task_operation_in_place(const nvr::Exit& exit);
+
 // Whether `exit` moves a value through a channel or takes a received one. It
 // can fail, wake another task and, when it waits, park its own: a function
 // program runs it as a helper that ends the activation when the task parks,

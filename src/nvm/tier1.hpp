@@ -588,6 +588,11 @@ public:
     // A run made the code of an entry made on first use (tier3::Program::
     // entry), or could not.
     void note_native_entry(const tier3::EntryWork& work, bool osr);
+    // `program`'s start was refused, and with it the program. Where it is
+    // still published, the code that it replaced is published again, and
+    // without such code the function goes on without native code, as after a
+    // build that fails.
+    void withdraw_native(const tier3::Program& program);
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
                            const NativeExits& exits);

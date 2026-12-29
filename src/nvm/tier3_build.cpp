@@ -3246,6 +3246,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
         return true;
     };
     if (no_room()) {
+        work.refused = true;
         start.store(Start::Failed, std::memory_order_release);
         return nullptr;
     }
@@ -3305,6 +3306,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
         // The run goes on without this code, as when the program's fails.
         work.failure = std::string("internal error: ") + error.what();
     }
+    work.refused = !made;
     start.store(made ? Start::Made : Start::Failed, std::memory_order_release);
     if (!made) return nullptr;
     attempt.finish("published");
@@ -3359,8 +3361,19 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         slot.candidate.reset();
         slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
+        // Whether the whole program is refused, its start says.
+        if (start.load(std::memory_order_relaxed) == Start::Waits) {
+            work.start = std::make_unique<EntryWork>();
+            make_start(image, *work.start);
+        }
         return {this, nullptr, index};
     };
+    // Said each time: this program may have been published again since, as
+    // what a later one replaced.
+    if (start.load(std::memory_order_relaxed) == Start::Failed) {
+        work.refused = true;
+        return refuse({});
+    }
     const auto no_room = [&] { return code_room && code_room->closed(); };
     if (no_room()) return refuse(std::string(jit::no_code_room));
 
@@ -3805,7 +3818,11 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
         build = &checked_builds_[{&program, variant}];
         const bool every = build->for_sites > checked_build_limit;
         const bool covered = every || build->sites >= needed;
-        if (covered && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
+        if (covered && (build->beside == beside || build->building)) {
+            const auto* version = build->versions.back().get();
+            const bool refused = version && version->start.load(std::memory_order_acquire) == tier3::Program::Start::Failed;
+            return {refused ? nullptr : version, true};
+        }
         if (build->building) return {nullptr, false};
         build->building = true;
         // What the build covers is said when it is done: until then the other
@@ -3892,6 +3909,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;
     std::map<std::string, std::uint64_t> inline_refusals;
     std::uint64_t bytes = 0;
+    const std::map<std::string, std::uint64_t>* start_passes = nullptr;
     std::optional<jit::native::Generated> generated;
     try {
         const tier3::InlineSource source{
@@ -4017,6 +4035,19 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     bytes = generated->code.bytes.size();
                 }
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
+                // A cache that serves a second run will serve more, and one of
+                // them would only wait for this code in the middle of its work.
+                if (native.starts_apart() && runs_.load(std::memory_order_relaxed) > 1) {
+                    tier3::EntryWork work;
+                    native.make_start(image_, work);
+                    if (work.refused) {
+                        built.reason = std::move(work.failure);
+                        built.program.reset();
+                    } else {
+                        bytes = work.bytes;
+                        start_passes = work.pass_counts;
+                    }
+                }
             }
         }
     } catch (const std::exception& error) {
@@ -4055,8 +4086,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             built.program->pending_callees = std::move(pending);
             published = built.program.get();
             note_passes(built.program->ir.pass_counts);
+            if (start_passes != nullptr) note_passes(*start_passes);
             statistics_.native_inlined += built.program->ir.inlined_calls;
             statistics_.native_class_tests += built.program->ir.class_tested_dispatches;
+            built.program->replaces = previous;
             if (replacement) *replacement = std::move(built.program);
             else native_owned_.push_back(std::move(built.program));
             ++statistics_.native_programs;
@@ -4087,6 +4120,18 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     work.finish(published ? (replacement ? "built" : "published") : "rejected");
     if (settled_during_build) return compile_native(program, variant, {}, nullptr, waiting);
     return published ? published : previous;
+}
+
+void TierCache::withdraw_native(const tier3::Program& program) {
+    const std::lock_guard lock(mutex_);
+    const auto* earlier = program.replaces;
+    // A full store says nothing about the program: its loops keep their code.
+    if (earlier == nullptr && code_room_->closed()) return;
+    auto& slot = native_programs_[program.ir.region->program_id * tier3::variant_count + static_cast<unsigned>(program.ir.variant)];
+    const auto* expected = &program;
+    if (slot.compare_exchange_strong(expected, earlier != nullptr ? earlier : native_failed, std::memory_order_acq_rel)) {
+        ++statistics_.native_failed;
+    }
 }
 
 tier3::DispatchRecord* TierCache::dispatch_record(const tier2::Region& program, std::uint32_t table) const {

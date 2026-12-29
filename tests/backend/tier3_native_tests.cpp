@@ -1940,18 +1940,20 @@ NEURA_TEST(tier3, a_refused_start_refuses_the_other_entries_of_its_program) {
     };
     const auto reference = run_at(image, 0, nullptr, {"40"}, serial);
     check(reference.result.completed, "tier 0 completes");
-    for (const bool starts : {false, true}) {
-        const std::string label = starts ? "starts have code" : "starts are refused";
+    for (const auto& [starts, kind] : {std::pair{false, t3::EntryBuild::Refused}, std::pair{true, t3::EntryBuild::Refused},
+                                       std::pair{false, t3::EntryBuild::Generic}, std::pair{true, t3::EntryBuild::Generic}}) {
+        const std::string label = std::string(starts ? "starts have code" : "starts are refused") +
+                                  (kind == t3::EntryBuild::Refused ? ", entries are refused" : ", builds of entries throw");
         struct Refusal {
-            explicit Refusal(t3::EntryFailure failure) {
+            Refusal(t3::EntryFailure failure, t3::EntryBuild kind) {
                 t3::set_function_entry_failure_for_testing(failure);
-                t3::throw_in_entry_builds_for_testing(t3::EntryBuild::Generic);
+                t3::throw_in_entry_builds_for_testing(kind);
             }
             ~Refusal() {
                 t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
                 t3::throw_in_entry_builds_for_testing(t3::EntryBuild::None);
             }
-        } refusal(starts ? t3::EntryFailure::None : t3::EntryFailure::Every);
+        } refusal(starts ? t3::EntryFailure::None : t3::EntryFailure::Every, kind);
         auto options = machine_options();
         options.native_after = 1;
         EntriesRefused refused;

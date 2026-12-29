@@ -112,6 +112,10 @@ constexpr std::uint64_t max_proved_nodes = 512;
 // up to this size, theirs included.
 constexpr std::uint64_t max_opened_blocks = 32;
 constexpr std::uint64_t max_opened_ops = 128;
+// A function further up that has open callees somewhere below it, up to this
+// size: with their copies in it too, a larger one costs more to compile than
+// its calls do.
+constexpr std::uint64_t max_ops_above_open = 256;
 // And one that the root calls itself, in a loop, up to this size.
 constexpr std::uint64_t max_root_open_blocks = 16;
 constexpr std::uint64_t max_root_open_ops = 16;
@@ -695,12 +699,14 @@ private:
         if (!settled) own.open = own.bare = own.ops;
         prepared.refusal = inlining_refusal(ir, own);
         const auto most = settled ? max_opened_ops : level == 1 ? max_root_open_ops : max_callee_ops;
-        if (!prepared.refusal && own.bare != 0 && own.ops > most) {
+        if (!prepared.refusal && ((own.bare != 0 && own.ops > most) ||
+                                  (settled && own.open != 0 && own.ops > max_ops_above_open))) {
             prepared.refusal = "open callees make the callee large";
         }
         if (prepared.refusal) return;
-        // Only the function that calls them has to be small. Its callers would
-        // otherwise lose their inlining to a call on a path that never ran.
+        // Only the function that calls them has to be that small. Its callers
+        // would otherwise lose their inlining to a call on a path that never
+        // ran.
         if (settled) own.bare = 0;
         detail::remove_unreachable(ir);
         detail::compact(ir);

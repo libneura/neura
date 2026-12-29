@@ -15,6 +15,7 @@ app-ui-reconcile
 app-ui-retained
 app-ui-trace
 app-web-stream-node
+app-web-wire-node
 backend-boundary
 backend-capabilities
 backend-circuits

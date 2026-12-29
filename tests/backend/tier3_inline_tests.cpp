@@ -134,6 +134,80 @@ std::uint64_t deoptimizations(const nvm::NativeCounts& n) {
 
 // --- Against tier 0 ----------------------------------------------------------------
 
+NEURA_TEST(tier3, shared_caller_inlines_a_late_callee_with_a_cold_sibling) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "warming-calls.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto step = function_named(image, "step");
+    const auto negative = function_named(image, "negative");
+    nvm::TierCache cache(image, inline_options(1));
+    compare_with_tier_0(image, cache, "first run", {});
+    const auto* first = native_ir(cache, caller);
+    check(first && !inlines(*first, step), "the first build precedes the late call");
+    // Such a build waits until it is small against the steps already taken,
+    // here until the next run but one has ended. The published code's graph
+    // counts: native_ir() is the one with every entry.
+    const auto& region = *cache.program(caller, std::uint64_t{1} << 40).region;
+    const auto* published = cache.native_code(region, t3::Variant::SparseFrames);
+    if (!published) published = cache.native_code(region, t3::Variant::Standard);
+    const auto operations = published->ir.insts.size();
+    const auto steps = run_captured(image, limits_at(0), std::nullopt, {}).result.steps;
+    const auto needed = operations * nvm::TierCache::steps_per_rebuilt_operation;
+    check(needed > 3 * steps, "the runs are short");
+    cache.note_run_steps(needed - 1 - 2 * steps);
+    compare_with_tier_0(image, cache, "shared run", {});
+    check(native_ir(cache, caller) == first && !cache.pays_for_early_rebuild(operations), "one step is missing");
+    compare_with_tier_0(image, cache, "shared run whose steps are enough", {});
+    check(native_ir(cache, caller) == first && cache.pays_for_early_rebuild(operations), "the run itself keeps the code it has");
+    compare_with_tier_0(image, cache, "run after them", {});
+    const auto* next = native_ir(cache, caller);
+    check(next && next != first && inlines(*next, step), "a shared caller picked up the late callee");
+    check(!cache.pays_for_early_rebuild(1), "the next such build waits for further steps");
+    check(!inlines(*next, negative), "the cold sibling stayed a call");
+    compare_with_tier_0(image, cache, "overflow in the inlined callee", {"overflow"});
+    compare_with_tier_0(image, cache, "first use of the cold sibling", {"negative"});
+    check(native_ir(cache, caller) == next, "settling the cold sibling did not trigger a second rebuild");
+    check(!inlines(*first, step), "the original code remains valid");
+}
+
+NEURA_TEST(tier3, an_early_second_build_waits_only_for_callees_that_are_nearly_warm) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "slow-callee.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto step = function_named(image, "step");
+    const auto slow = function_named(image, "settle");
+    const auto start = function_named(image, "start");
+    // Each run calls the slow callee six times. After one run it is far from
+    // the 64 calls, and would take many more; after six it is over half way.
+    // After 17 it is warm, and the callee that a run calls twice is over half
+    // way: that one is never worth a build, nor the wait for it.
+    for (const int runs : {1, 6, 17}) {
+        const auto label = std::to_string(runs) + " runs before the steps are enough: ";
+        auto options = inline_options(64);
+        options.region_after = 64;
+        nvm::TierCache cache(image, options);
+        for (int run = 0; run < runs; ++run) compare_with_tier_0(image, cache, label + "a run", {});
+        const auto* first = native_ir(cache, caller);
+        check(first && !inlines(*first, step) && !inlines(*first, slow), label + "both callees came too late");
+        cache.note_run_steps(std::uint64_t{1} << 32);
+        compare_with_tier_0(image, cache, label + "the next run", {});
+        const auto* next = native_ir(cache, caller);
+        if (runs == 1) {
+            check(next && next != first && inlines(*next, step) && !inlines(*next, slow), label + "it is not waited for");
+            continue;
+        }
+        if (runs == 17) {
+            check(next && next != first && inlines(*next, step) && inlines(*next, slow) && !inlines(*next, start),
+                  label + "the callee outside loops is not waited for");
+            continue;
+        }
+        check(next == first, label + "it is waited for");
+        for (int run = 0; run < 12; ++run) compare_with_tier_0(image, cache, label + "a later run", {});
+        next = native_ir(cache, caller);
+        check(next && next != first && inlines(*next, step) && inlines(*next, slow), label + "one build takes both");
+    }
+}
+
 NEURA_TEST(tier3, traps_inside_inlined_callees_match_tier_0_at_every_step_limit) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);
@@ -352,8 +426,22 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
         return found == stats.native_deopts.end() ? std::uint64_t{0} : found->second;
     };
     const auto before = exits();
+    const auto* published = [&]() -> const t3::Program* {
+        const auto resolved = cache.program(caller, std::uint64_t{1} << 40);
+        if (!resolved.region) return nullptr;
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        return code ? code : cache.native_code(*resolved.region, t3::Variant::Standard);
+    }();
+    check(!cache.pays_for_early_rebuild(1), "the runs so far pay for no early build");
     compare_with_tier_0(image, cache, "the rare call becomes hot", {"hot"});
     if (off != nvr::absent) {
+        // The build that keeps the call was made all the same, and is paid
+        // back before an early one.
+        const auto operations = published->ir.insts.size();
+        cache.note_run_steps(operations * nvm::TierCache::steps_per_rebuilt_operation);
+        check(!cache.pays_for_early_rebuild(1), "the build that keeps the call counts");
+        cache.note_run_steps(nvm::TierCache::steps_per_rebuilt_operation);
+        check(cache.pays_for_early_rebuild(1), "with its own operations and no more");
         const auto hits = exits() - before;
         check(hits != 0 && hits < 64, "the run stopped repeatedly deoptimizing at the hot edge");
         const auto* kept = native_ir(cache, caller);
@@ -676,7 +764,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
         };
         all(3);
         const auto settled = builds.kinds;
-        if (modes == Modes{"below"} && thresholds_kept() && cache.machine_code() && t3::passes_enabled()) {
+        if (modes == Modes{"below"} && thresholds_kept() && !nvm::tier_check_enabled() && cache.machine_code() && t3::passes_enabled()) {
             // Only the loop's guards failed. The function's own code still
             // leaves the call out, the code without the guards never does.
             const auto* program = cache.program(caller, 0).region;
@@ -699,7 +787,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
             continue;
         }
         all(6);
-        if (!thresholds_kept() || !cache.machine_code() || !t3::passes_enabled()) continue;
+        if (!thresholds_kept() || nvm::tier_check_enabled() || !cache.machine_code() || !t3::passes_enabled()) continue;
         auto& kinds = builds.kinds;
         check_equal(kinds["initial"], 1, label + ": first builds");
         check_equal(kinds["call_exit_rebuild"], 1, label + ": builds that keep the call");
@@ -728,6 +816,26 @@ std::uint64_t open_refusals(const nvm::TierCache& cache) {
     const auto refusals = cache.statistics().native_inline_refusals;
     const auto found = refusals.find("callee program not settled");
     return found == refusals.end() ? 0 : found->second;
+}
+
+NEURA_TEST(tier3, a_callee_with_a_loop_on_a_rare_branch_does_not_keep_its_caller_out_of_a_loop) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rare-loop.nra"});
+    const auto work = function_named(image, "work"), step = function_named(image, "step");
+    // The branch is never taken, always was, or is only in later runs.
+    using Arguments = std::vector<std::string>;
+    for (const auto& runs : {std::vector<Arguments>{{"0", "60"}}, std::vector<Arguments>{{"60", "60"}},
+                             std::vector<Arguments>{{"0", "60"}, {"60", "0"}, {"0", "60"}}}) {
+        nvm::TierCache cache(image, open_options());
+        std::string label;
+        for (const auto& arguments : runs) {
+            label += arguments[0] + "/" + arguments[1] + " ";
+            compare_with_tier_0(image, cache, label, arguments);
+        }
+        if (!thresholds_kept() || nvm::tier_check_enabled()) continue;
+        const auto* ir = native_ir(cache, work);
+        check(ir != nullptr && inlines(*ir, step), label + ": the call in the loop is inlined");
+    }
 }
 
 NEURA_TEST(tier3, callees_that_did_not_run_match_tier_0_whenever_they_begin_to) {

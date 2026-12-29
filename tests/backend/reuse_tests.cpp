@@ -14,6 +14,8 @@
 #include <functional>
 #include <memory>
 #include <random>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -132,6 +134,7 @@ struct Service {
         : image(build_program({backend_dir(environment) / "reuse" / program})), tier(image, eager()) {
         console.arrived = [this](std::size_t request) {
             if (request == interruption.cancel_at) cancelled = true;
+            if (dump) dump->requested = true;
             if (request == interruption.throw_at) throw std::runtime_error("the service failed");
         };
     }
@@ -145,6 +148,7 @@ struct Service {
     std::uint64_t task_quantum = nvm::RunLimits{}.task_quantum;
     Interruption interruption;
     std::atomic<bool> cancelled = false;
+    nvm::TaskDumpRequest* dump = nullptr; // Asked for a dump at each host request.
 
     nvm::RunLimits limits(std::uint8_t level) {
         nvm::RunLimits limits;
@@ -156,6 +160,7 @@ struct Service {
         limits.tier = level;
         if (level) limits.tier_cache = &tier;
         limits.request_cancelled = &cancelled;
+        limits.task_dump = dump;
         if (interruption.deadline) limits.request_deadline = 1;
         return limits;
     }
@@ -621,6 +626,98 @@ NEURA_TEST(reuse, pending_requests_are_counted_for_each_request) {
         check_equal(service.answer("s", &runner, level).result.peak_pending_requests, std::uint64_t{3}, "three at once");
         check(runner.held().handles != 0, "the state is kept");
         check_equal(service.answer("j", &runner, level).result.peak_pending_requests, std::uint64_t{0}, "none after three");
+    }
+}
+
+// Where each task stands when a dump is written depends on every turn before
+// it, and so on what the scheduler counts. An earlier request, with tasks or
+// without, moves none of it.
+NEURA_TEST(reuse, the_turns_of_tasks_are_counted_for_each_request) {
+    Service service(environment, "tasks.nra");
+    std::string written;
+    nvm::TaskDumpRequest dump;
+    dump.on_trap = true;
+    dump.write = [&](const std::string& text) { written += text + "--\n"; };
+    service.dump = &dump;
+    std::size_t several = 0;
+    for (const std::uint8_t level : {0, 2}) {
+        for (const std::uint64_t quantum : {256, 7, 3}) {
+            service.task_quantum = quantum;
+            for (const std::string second : {"pjp", "gp", "cs", "pf"}) {
+                dump.requested = false;
+                written.clear();
+                service.answer(second, nullptr, level);
+                const auto expected = std::exchange(written, {});
+                several += expected.find("task 2") != std::string::npos;
+                for (const std::string first : {"p", "k", "kpk", "kkkkkpp", "j", "ta", "gc"}) {
+                    nvm::ReusableRunner runner;
+                    service.answer(first, &runner, level);
+                    check(runner.held().handles != 0, "the state is kept after request " + first);
+                    dump.requested = false;
+                    written.clear();
+                    service.answer(second, &runner, level);
+                    check_equal(written, expected, "the dumps of request " + second + " after " + first + " at quantum " +
+                                                       std::to_string(quantum) + ", tier " + std::to_string(level));
+                }
+            }
+        }
+    }
+    check(several >= 6, "dumps show several tasks: " + std::to_string(several));
+}
+
+// The scheduler of a kept state is a new one again, member by member, after
+// every operation, whether it stays in place or is made anew, and also after
+// a request that was cut short before.
+NEURA_TEST(reuse, a_scheduler_that_starts_over_equals_a_new_one) {
+    Service service(environment, "tasks.nra");
+    std::set<std::string> changed;
+    const auto check_new = [&](nvm::ReusableRunner& runner, const std::string& after) {
+        const auto [before, left] = runner.check_start_over();
+        check_equal(left, std::string(), "what request " + after + " leaves in the scheduler");
+        std::istringstream names(before);
+        for (std::string name; names >> name;) changed.insert(name);
+    };
+    std::vector<std::string> requests{"p", "k", "kpkp"};
+    for (const char operation : task_operations) {
+        if (ending.find(operation) == std::string::npos) requests.push_back({operation});
+    }
+    for (const std::uint8_t level : {0, 2}) {
+        for (const std::uint64_t quantum : {256, 3}) {
+            service.task_quantum = quantum;
+            for (const auto& request : requests) {
+                nvm::ReusableRunner runner;
+                service.check_request(request, runner, "none", level);
+                check(runner.held().handles != 0, "the state is kept after request " + request);
+                check_new(runner, request);
+                service.check_request("kp", runner, request, level);
+                check_new(runner, "kp after " + request);
+            }
+        }
+    }
+    service.task_quantum = nvm::RunLimits{}.task_quantum;
+    // Trapped, out of steps, cancelled, past its deadline, a failing service.
+    const std::vector<std::pair<std::string, Interruption>> cuts{
+        {"kf", {}},    {"kd", {}},    {"kpkp", {.max_steps = 200}}, {"kjp", {.max_steps = 600}}, {"kpkp", {.cancel_at = 2}},
+        {"kjp", {.cancel_at = 2}}, {"kp", {.deadline = true}},      {"kj", {.deadline = true}},  {"kpkp", {.throw_at = 2}}};
+    for (const std::string first : {"kp", "j"}) {
+        for (const auto& [request, cut] : cuts) {
+            nvm::ReusableRunner runner;
+            service.check_request(first, runner, "none");
+            service.interruption = cut;
+            check(!service.check_request(request, runner, first), "request " + request + " is cut short");
+            service.interruption = {};
+            for (const std::string clean : {"kp", "p", "j", "kp"}) {
+                service.check_request(clean, runner, request + " cut short");
+                check(runner.held().handles != 0, "the state is kept after request " + clean);
+                check_new(runner, clean + " after " + request + " cut short");
+            }
+        }
+    }
+    // The requests did change what is compared.
+    for (const std::string name : {"next_id", "peak_live", "polls", "ticks", "next_scope", "next_channel", "next_timer",
+                                   "next_guard", "peak_queued", "peak_requests", "root.result", "root.state",
+                                   "root.join_slot", "root.selects", "root.armed_timers"}) {
+        check(changed.contains(name), "a request changes " + name);
     }
 }
 

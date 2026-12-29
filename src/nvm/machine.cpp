@@ -5911,6 +5911,13 @@ private:
 #endif
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
+        // No clock is read while the table moves: a run that has a time to keep
+        // stays with the table it has.
+        if (limits_.request_deadline == PendingOperation::no_deadline &&
+            (!scheduler_ || scheduler_->deadlines.empty()) && heap_.extend_flat_table()) {
+            tier3_context_.flat_handles = heap_.handle_table()->flat;
+            tier3_context_.flat_capacity = heap_.mapped_handles();
+        }
         if (resident_scope_ && resident_scope_->stats.resident_field_pair_waves)
             ++resident_scope_->stats.resident_field_collections_after_pair;
 #endif

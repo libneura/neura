@@ -838,8 +838,10 @@ void set_function_entry_failure_for_testing(EntryFailure failure);
 // end; returns how many have thrown since the last call. Own: the graph
 // specialized to one entry. Nest: the graphs of a nest's loops. Generic: the
 // entry's code in the graph with every entry. Later: the code of a
-// specialized graph that had waited.
-enum class EntryBuild : std::uint8_t { None, Own, Nest, Generic, Later };
+// specialized graph that had waited. Refused is no throw: the generator
+// refuses the entry's code in the graph with every entry, as it does code
+// that is too large, and the refusals are counted as the others are.
+enum class EntryBuild : std::uint8_t { None, Own, Nest, Generic, Later, Refused };
 std::uint64_t throw_in_entry_builds_for_testing(EntryBuild kind);
 
 // What making the code of an entry took (Program::entry): the size of the

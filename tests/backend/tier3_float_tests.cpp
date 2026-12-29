@@ -22,7 +22,15 @@
 
 #include <algorithm>
 #include <cfenv>
+#include <cstdlib>
 #include <functional>
+#include <string>
+#include <string_view>
+
+#if defined(__linux__) && defined(__x86_64__)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -264,6 +272,35 @@ NEURA_TEST(tier3, string_hash_preserves_float_registers_and_kernel_steps) {
         compare(image, cache, label, {std::string(4097, 'e'), std::string(8192, 'f')});
         if (runs(back)) check(cache.statistics().native.steps > 0, label + " ran native code");
     }
+}
+
+NEURA_TEST(tier3, string_hashes_of_every_length_match_the_hash_made_byte_by_byte) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "hash-lengths.nra"});
+    for (const auto back : {Back::Native, Back::Interp}) {
+        nvm::TierCache cache(image, float_options(back));
+        const std::string label = std::string("string hashes on ") + name_of(back);
+        const auto run = run_at(image, 2, &cache, {}, {});
+        check_equal(run.output, std::string("3204 texts, 40 turns equal\n"), label);
+        if (runs(back)) check(cache.statistics().native.steps > 0, label + " ran native code");
+    }
+#if defined(__linux__) && defined(__x86_64__)
+    // The features are read once in a process: the loop of a processor without
+    // SSSE3 runs in another one.
+    const char* setting = std::getenv("NEURA_TIER3_CPU");
+    if (setting != nullptr && std::string_view(setting) == "baseline") return;
+    const auto source = environment.source_dir.string();
+    const auto child = ::fork();
+    check(child >= 0, "fork");
+    if (child == 0) {
+        ::setenv("NEURA_TIER3_CPU", "baseline", 1);
+        ::execl("/proc/self/exe", "neura_backend_tests", "tier3", source.c_str(),
+                "string_hashes_of_every_length_match_the_hash_made_byte_by_byte", static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    int status = 0;
+    check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "the hashes without the processor's features");
+#endif
 }
 
 NEURA_TEST(tier3, square_roots_of_special_values_and_their_steps_match_tier_0_at_every_limit) {

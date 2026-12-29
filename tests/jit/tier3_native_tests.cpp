@@ -37,6 +37,7 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -2846,7 +2847,9 @@ NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) 
         __builtin_cpu_init();
         const bool avx = !baseline && __builtin_cpu_supports("avx") != 0;
         const bool bmi = !baseline && __builtin_cpu_supports("bmi") != 0 && __builtin_cpu_supports("bmi2") != 0;
+        const bool ssse3 = !baseline && __builtin_cpu_supports("ssse3") != 0;
         check_equal(jit::native::features().avx, avx, "AVX");
+        check_equal(jit::native::features().ssse3, ssse3, "SSSE3");
         check_equal(jit::native::features().bmi, bmi, "BMI1 and BMI2");
         // a + b with a in the frame state after it, so that the sum cannot
         // take the register of a: vaddsd with AVX, a move and addsd without.
@@ -2919,6 +2922,89 @@ NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) 
         check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
               std::string("NEURA_TIER3_CPU ") + setting);
     }
+#endif
+}
+
+// The hash of a text of every length up to 300 bytes at every alignment, and
+// with its last byte the last before a page that cannot be read, on the code
+// for this processor and on the baseline's.
+NEURA_TEST(jit, tier_3_the_hash_of_a_text_reads_its_bytes_and_no_others) {
+#if defined(__linux__) && defined(__x86_64__)
+    using H = nvm::Heap;
+    if (!native_runs()) return;
+    Builder b(2);
+    const auto text = b.value(0, t3::Op::EntryLoad, 64, 0);
+    b.f.insts[text].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
+    const auto counter = b.value(0, t3::Op::EntryCounter, 64, 0);
+    const auto kernel_steps = b.value(0, t3::Op::EntryCounter, 64, 1);
+    t3::Inst jump;
+    jump.op = t3::Op::Jump;
+    b.add(0, jump);
+    t3::Inst hash;
+    hash.op = t3::Op::TextKernel;
+    hash.type = {t3::Type::Int, 32};
+    hash.flags = t3::Checked;
+    hash.imm = static_cast<std::uint64_t>(t3::TextKernelKind::HashString);
+    hash.aux = 1;
+    hash.state = b.state(counter, 0);
+    hash.operands[0] = counter;
+    hash.operands[1] = text;
+    hash.operands[2] = kernel_steps;
+    const auto hashed = b.add(1, hash);
+    t3::Inst back;
+    back.op = t3::Op::WriteBack;
+    back.flags = t3::Effect;
+    back.state = b.state(counter, 3);
+    b.f.states[back.state].slots[1] = {t3::StateSlot::Kind::Value, hashed};
+    b.add(1, back);
+    t3::Inst leave;
+    leave.op = t3::Op::Leave;
+    leave.operands[0] = counter;
+    leave.imm = 9;
+    b.add(1, leave);
+    const auto compiled = compile(std::move(b.f));
+    check(compiled.program != nullptr, "the hash compiles: " + compiled.failure);
+
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    auto* const pages = static_cast<unsigned char*>(
+        ::mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    check(pages != MAP_FAILED && ::mprotect(pages + page, page, PROT_NONE) == 0, "two pages");
+    std::uint32_t random = 7;
+    for (std::uint64_t length = 0; length <= 300; ++length) {
+        // `after` bytes follow the text: none, then one more at a time.
+        for (std::size_t after = 0; after < 16; ++after) {
+            auto* const entry = pages + page - after - length - H::inline_data_offset();
+            std::memset(pages, 0xA5, page);
+            std::memcpy(entry + H::length_offset(), &length, sizeof(length));
+            std::uint32_t expected = 0;
+            for (std::uint64_t i = 0; i < length; ++i) {
+                random = random * 1103515245U + 12345U;
+                const auto byte = static_cast<unsigned char>(after == 1 ? 0xFF : random >> 16);
+                entry[H::inline_data_offset() + i] = byte;
+                expected = expected * 31U + byte;
+            }
+            const auto fake = run(*compiled.program, {reinterpret_cast<std::uintptr_t>(entry), 0});
+            check_equal(fake.left_at, 9U, "the frame leaves");
+            check_equal(fake.slots[1], std::uint64_t{expected},
+                        "the hash of " + std::to_string(length) + " bytes, " + std::to_string(after) + " before the page's end");
+        }
+    }
+    ::munmap(pages, 2 * page);
+
+    const char* setting = std::getenv("NEURA_TIER3_CPU");
+    if (setting != nullptr && std::string_view(setting) == "baseline") return;
+    const auto source = environment.source_dir.string();
+    const auto child = ::fork();
+    check(child >= 0, "fork");
+    if (child == 0) {
+        ::setenv("NEURA_TIER3_CPU", "baseline", 1);
+        ::execl("/proc/self/exe", "neura_backend_tests", "jit", source.c_str(),
+                "tier_3_the_hash_of_a_text_reads_its_bytes_and_no_others", static_cast<char*>(nullptr));
+        ::_exit(127);
+    }
+    int status = 0;
+    check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+          "the hashes with the baseline's instructions");
 #endif
 }
 

@@ -2394,7 +2394,8 @@ NEURA_TEST(tier3, an_old_word_in_an_omitted_slot_does_not_keep_a_frame_out_of_na
 NEURA_TEST(tier3, no_program_entry_reads_a_slot_that_a_sparse_frame_may_omit) {
     std::size_t reads = 0, narrow = 0;
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "nan-slots", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         compare(image, cache, name, {}, [](nvm::RunLimits& limits) { limits.profile = false; });
         for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
@@ -2463,7 +2464,8 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
           "NEURA_TIER3_VERIFY and NEURA_TIER3_TEST_SPARSE_FRAMES are set in a build with frame test hooks");
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         for (int i = 0; i < 2; ++i) compare(image, cache, name, {}, serial);
         if (std::string_view(name) == "resumed-slots") check_omitted_slots(image, cache);

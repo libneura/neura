@@ -559,8 +559,7 @@ NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
     }
 }
 
-NEURA_TEST(tier3, direct_kernel_calls_match_tier_0_for_texts_of_every_shape) {
-    const auto image = kernels_image(environment);
+static void check_direct_kernel_calls_match_tier_0_for_texts_of_every_shape(const nvr::Image& image) {
     Kernels subject{image};
     for (const auto& pair : text_pairs()) {
         for (const auto* mode : {"texts", "crowded", "tasks"}) {
@@ -588,9 +587,13 @@ NEURA_TEST(tier3, direct_kernel_calls_match_tier_0_for_texts_of_every_shape) {
         for (const auto* radix : {"0", "1", "37"}) {
             const Arguments arguments{mode, "1", "12", radix};
             const auto run = subject.compare(named(arguments), arguments);
+            // "parsing" starts tasks, and only an image with tasks can.
+            if (std::string_view(mode) == "parsing" && !image.transferable_layouts) continue;
             check(describe_trap(run.result, image).find("radix outside 2 through 36") != std::string::npos, named(arguments) + ": the kernel traps");
         }
     }
+    check_native_form(image, subject.machine, "machine code");
+    check_native_form(image, subject.interpreter, "IR interpreter");
     if (!machine_code_runs()) return;
     const auto native = subject.machine.statistics().native;
     check(native.steps > 0, "machine code ran");
@@ -599,8 +602,16 @@ NEURA_TEST(tier3, direct_kernel_calls_match_tier_0_for_texts_of_every_shape) {
     check_equal(native.kernel_helpers, std::uint64_t{0}, "no kernel ran through the helper");
 }
 
-NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit) {
-    const auto image = kernels_image(environment);
+NEURA_TEST(tier3, direct_kernel_calls_match_tier_0_for_texts_of_every_shape) {
+    check_direct_kernel_calls_match_tier_0_for_texts_of_every_shape(kernels_image(environment));
+}
+
+NEURA_TEST(tier3, direct_kernel_calls_match_tier_0_for_texts_of_every_shape_without_tasks) {
+    check_direct_kernel_calls_match_tier_0_for_texts_of_every_shape(
+        without_tasks(kernels_image(environment)));
+}
+
+static void check_direct_kernel_calls_stop_where_tier_0_does_at_every_limit(const nvr::Image& image) {
     for (const auto& arguments : std::vector<Arguments>{{"texts", "3", letters(65), letters(65, '~')},
                                                         {"offsets", "1", letters(40), "zz"},
                                                         {"past", "1", "hello", "l"},
@@ -634,7 +645,17 @@ NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit) {
             subject.compare(label + " with concurrent collections", arguments,
                             [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; });
         }
+        check_native_form(image, subject.machine, label + ", machine code");
     }
+}
+
+NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit) {
+    check_direct_kernel_calls_stop_where_tier_0_does_at_every_limit(kernels_image(environment));
+}
+
+NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit_without_tasks) {
+    check_direct_kernel_calls_stop_where_tier_0_does_at_every_limit(
+        without_tasks(kernels_image(environment)));
 }
 
 // With tasks, native code counts steps and polls in one word. A kernel whose
@@ -881,8 +902,7 @@ NEURA_TEST(tier3, an_append_run_reads_a_requests_clock_on_its_way) {
 // A request's clock is read at the steps it is read at without native code's
 // direct calls: at most an interval apart, the kernels' steps counted, and a
 // deadline stops the run there.
-NEURA_TEST(tier3, a_request_reads_its_clock_between_direct_kernel_calls) {
-    const auto image = kernels_image(environment);
+static void check_a_request_reads_its_clock_between_direct_kernel_calls(const nvr::Image& image) {
     const auto long_text = letters(5000);
     const Arguments arguments{"texts", "400", long_text, letters(5000, '~')};
     for (const auto mode : {Tier3::Native, Tier3::Interp}) {
@@ -925,7 +945,17 @@ NEURA_TEST(tier3, a_request_reads_its_clock_between_direct_kernel_calls) {
                       label + ": the run stops within an interval, not at " + std::to_string(execution.steps()));
             }
         }
+        check_native_form(image, cache, "requests");
     }
+}
+
+NEURA_TEST(tier3, a_request_reads_its_clock_between_direct_kernel_calls) {
+    check_a_request_reads_its_clock_between_direct_kernel_calls(kernels_image(environment));
+}
+
+NEURA_TEST(tier3, a_request_reads_its_clock_between_direct_kernel_calls_without_tasks) {
+    check_a_request_reads_its_clock_between_direct_kernel_calls(
+        without_tasks(kernels_image(environment)));
 }
 
 NEURA_TEST(tier3, the_verifier_rejects_a_direct_kernel_call_that_is_not_the_tables) {

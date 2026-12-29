@@ -835,6 +835,8 @@ struct Program {
     CompileObserver* compile_observer = nullptr;
     // The cache's: what the graphs that wait for their code may hold.
     std::shared_ptr<WaitingGraphs> waiting_graphs;
+    // The cache's too: what its machine code may map.
+    std::shared_ptr<jit::CodeRoom> code_room;
 
     struct EntryCode {
         const Program* program;

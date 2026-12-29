@@ -1,9 +1,11 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neura::nvm::tier2 {
@@ -124,6 +126,35 @@ enum class Outcome : std::uint32_t {
 // `index`, as the interpreter calls it.
 std::uint64_t evaluate_helper(Context* context, std::uint32_t index, std::uint64_t a, std::uint64_t b);
 
+// What a number of programs may map together. Each keeps its share while it
+// lives. The first one that does not fit closes the room for good, so that
+// nothing is compiled only to be refused.
+class CodeRoom {
+public:
+    explicit CodeRoom(std::uint64_t most) : limit_(most) {}
+    bool closed() const { return closed_.load(std::memory_order_relaxed); }
+    std::uint64_t held() const { return held_.load(std::memory_order_relaxed); }
+    // False when `bytes` more do not fit. Threads never pass the limit
+    // together, and what one cannot have is never seen by another.
+    bool take(std::uint64_t bytes) {
+        auto held = held_.load(std::memory_order_relaxed);
+        do {
+            if (closed() || bytes > limit_ - held) {
+                closed_.store(true, std::memory_order_relaxed);
+                return false;
+            }
+        } while (!held_.compare_exchange_weak(held, held + bytes, std::memory_order_relaxed));
+        return true;
+    }
+    void give_back(std::uint64_t bytes) { held_.fetch_sub(bytes, std::memory_order_relaxed); }
+
+private:
+    const std::uint64_t limit_;
+    std::atomic<std::uint64_t> held_ = 0;
+    std::atomic<bool> closed_ = false;
+};
+inline constexpr std::string_view no_code_room = "the limit of the native code is reached";
+
 // Executable code, read-only and executable for its whole life (W^X: it is
 // written while not executable, then made executable and never writable).
 class Program {
@@ -144,14 +175,16 @@ public:
 
     // Copies `code` into fresh executable memory, or explains why it could
     // not (mmap or mprotect failed, or the platform has no executable
-    // memory for us).
-    static std::unique_ptr<Program> load(const std::vector<std::uint8_t>& code, std::string& failure);
+    // memory for us, or `room` has too little left).
+    static std::unique_ptr<Program> load(const std::vector<std::uint8_t>& code, std::string& failure,
+                                         std::shared_ptr<CodeRoom> room = nullptr);
 
 private:
     Program() = default;
     void* memory_ = nullptr;
     std::size_t mapped_ = 0;
     std::size_t size_ = 0;
+    std::shared_ptr<CodeRoom> room_;
     void (*entry_)(Context*) = nullptr;
 };
 
@@ -170,7 +203,7 @@ struct Compiled {
     std::unique_ptr<Program> program;
     std::string failure;
 };
-Compiled compile(const nvm::tier2::Region& region);
+Compiled compile(const nvm::tier2::Region& region, std::shared_ptr<CodeRoom> room = nullptr);
 
 // Tests: makes every later Program::load fail as a failed mmap would (the
 // probe is not affected once it has run).

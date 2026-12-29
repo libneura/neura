@@ -3025,6 +3025,10 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
     return entries;
 }
 
+static std::string no_memory(const std::string& failure) {
+    return failure == jit::no_code_room ? failure : "no executable memory: " + failure;
+}
+
 constexpr const char* budgets_do_not_fit = "a run of blocks between checkpoints is too long to count its polls";
 
 // Leaves the dead slots out of the frame states before the passes run, so that
@@ -3111,6 +3115,16 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
+    const auto refuse = [&](std::string reason) -> EntryCode {
+        work.failure = std::move(reason);
+        slot.candidate.reset();
+        slot.share.release();
+        slot.address.store(lazy_failed, std::memory_order_release);
+        return {this, nullptr, index};
+    };
+    const auto no_room = [&] { return code_room && code_room->closed(); };
+    if (no_room()) return refuse(std::string(jit::no_code_room));
+
     bool tried_osr = false;
     if (osr_attempts < max_osr_attempts && std::ranges::binary_search(osr_entries, index)) {
         CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
@@ -3131,7 +3145,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         if (osr && !detail::budgets_fit(osr->ir)) osr.reset();
         if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
             auto generated = jit::native::generate(osr->ir, verify);
-            if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
+            if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
             if (osr->machine) {
                 const auto* program = keep_osr(std::move(osr), index, generated.code);
                 const auto* address = program->machine->address() + program->entry_code.front();
@@ -3148,14 +3162,8 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         attempt.finish(slot.candidate ? "deferred" : "rejected");
     }
 
+    if (no_room()) return refuse(std::string(jit::no_code_room));
     CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
-    const auto refuse = [&](std::string reason) -> EntryCode {
-        work.failure = std::move(reason);
-        slot.candidate.reset();
-        slot.share.release();
-        slot.address.store(lazy_failed, std::memory_order_release);
-        return {this, nullptr, index};
-    };
     const bool made = function_entry && !generic_program;
     const Program* generic = nullptr;
     try {
@@ -3168,8 +3176,8 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     auto generated = jit::native::generate_entry(generic->ir, index, verify);
     std::unique_ptr<jit::Program> code;
     if (generated.failure.empty()) {
-        code = jit::Program::load(generated.code.bytes, generated.failure);
-        if (!code) generated.failure = "no executable memory: " + generated.failure;
+        code = jit::Program::load(generated.code.bytes, generated.failure, code_room);
+        if (!code) generated.failure = no_memory(generated.failure);
     }
     if (!code) return refuse(std::move(generated.failure));
     const auto* address = code->address() + generated.code.entries.at(index);
@@ -3213,11 +3221,11 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
     auto& slot = lazy_entries[index];
     auto osr = std::move(slot.candidate);
     slot.share.release();
-    if (!osr) return nullptr;
+    if (!osr || (code_room && code_room->closed())) return nullptr;
     CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
     auto generated = jit::native::generate(osr->ir, verify);
     if (!generated.failure.empty() || generated.code.cost >= slot.generic_cost) return nullptr;
-    osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
+    osr->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
     if (!osr->machine) return nullptr;
     const auto* program = keep_osr(std::move(osr), index, generated.code);
     bytes = generated.code.bytes.size();
@@ -3435,6 +3443,13 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 return programs_[callee].region != nullptr;
             })) return previous;
     }
+    if (machine_code_ && code_room_->closed()) {
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        ++statistics_.native_failed;
+        ++statistics_.native_rejections[(previous || replacement ? "rebuild: " : "") + std::string(jit::no_code_room)];
+        if (!replacement) slot.store(previous ? previous : native_failed, std::memory_order_release);
+        return previous;
+    }
     CompileScope work(compile_observer_, program, variant,
                       replacement ? "backoff_rebuild" : previous ? "settlement_rebuild" : "initial");
     tier3::BuildResult built;
@@ -3535,12 +3550,13 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
             native.waiting_graphs = waiting_graphs_;
+            native.code_room = code_room_;
             // None where a program turns native at once.
             native.entry_arrivals = (std::max<std::uint64_t>(options_.native_after, 1) - 1) * native.ir.insts.size() / 1024;
             auto* entry = native.function_entry.get();
             if (generated->failure.empty()) {
-                built.program->machine = jit::Program::load(generated->code.bytes, generated->failure);
-                if (!built.program->machine) generated->failure = "no executable memory: " + generated->failure;
+                built.program->machine = jit::Program::load(generated->code.bytes, generated->failure, code_room_);
+                if (!built.program->machine) generated->failure = tier3::no_memory(generated->failure);
             }
             if (!generated->failure.empty()) {
                 built.reason = generated->failure;

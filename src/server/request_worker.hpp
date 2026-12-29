@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+namespace neura::nvm {
+struct TierOptions;
+}
+
 namespace neura::server {
 
 // The worker's channel on POSIX, where the host makes it descriptor 3.
@@ -91,6 +95,11 @@ struct PreparedHost {
 // that a link that changes counts for the next worker), and a failure, which
 // the worker then meets and reports itself.
 std::unique_ptr<PreparedHost> prepare_host(const WorkerOptions& options, const nvr::Image& image) noexcept;
+
+// The tiers of a worker. Many live side by side, so each may make less native
+// code than a process may (a zygote makes none for them to share), and none
+// reports statistics.
+nvm::TierOptions worker_tier_options();
 
 // Greets the host and runs the image once per assignment. An opted-in
 // worker can take a second assignment after successful teardown. It

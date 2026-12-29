@@ -1,0 +1,83 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// late-classes.nra in a run with a task scheduler (tier3_task_tests.cpp): the
+// class that is new to compiled code comes in one of two tasks, or in both.
+let LateTasks = module:program.Entry (
+    let Meter = interface (
+        let add = func(value: int32) -> int32;
+    );
+    let First = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value + calls % 7;
+        };
+    );
+    let Second = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value ^ calls;
+        };
+    );
+    // Fails at its third call, after a write.
+    let Failing = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value % 5 + 12 / (3 - calls);
+        };
+    );
+    // Its calls are not inlined.
+    let Building = class implements Meter (
+        export last seen: List<int32> = new;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            seen.append(value % 100);
+            return value + seen.length;
+        };
+    );
+
+    .NoInline
+    let work = func(first: Meter, later: Meter, count: int32, turn: int32) -> int32 {
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) {
+            let meter = first;
+            if (i >= turn && i % 2 == 0) {
+                meter = later;
+            }
+            sum = meter.add(sum) & 65535;
+        }
+        return sum;
+    };
+
+    // A task makes its own objects.
+    let run_task = func(kind: string, count: int32, turn: int32) -> int32 {
+        let later: Meter = new Second();
+        if (kind == "failing") {
+            later = new Failing();
+        } else if (kind == "building") {
+            later = new Building();
+        }
+        return work(new First(), later, count, turn);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last count = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last turn = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last other_turn = result.value_or<int32>(int32s.parse(args[3]), 0);
+        scope {
+            let one = spawn run_task(kind, count, turn);
+            let other = spawn run_task("second", count, other_turn);
+            console.println("{} {}", one.join(), other.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

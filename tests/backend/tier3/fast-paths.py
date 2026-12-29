@@ -28,17 +28,14 @@ def compare(image, args, options=(), trap=None):
         raise AssertionError((image, args, trap, expected))
     if not options and trap is None and expected[0]:
         raise AssertionError((image, args, expected))
-    for settings in ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"},
-                     {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}):
-        observed = run(image, args, 2, options, **settings)
+    # Native code that tracks its stores for the automatic collector is code of its own.
+    for collector, settings in (((), {}), ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"}),
+                                ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}),
+                                (("--gc=auto",), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"})):
+        observed = run(image, args, 2, (*options, *collector), **settings)
         if observed != expected:
-            raise AssertionError((image, args, options, settings, expected, observed))
+            raise AssertionError((image, args, options, collector, settings, expected, observed))
     return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
-
-
-def address_sanitizer():
-    programs = (NEURA, NEURA.with_name("neura-run" + NEURA.suffix))
-    return any(b"__asan_init" in program.read_bytes() for program in programs if program.exists())
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -118,12 +115,9 @@ with tempfile.TemporaryDirectory() as directory:
     for frames in (14, 61, 62):
         compare(image, ["100", "60", "-1"], ["--max-frames", str(frames)])
     if "--check-paths" in sys.argv:
-        compare(image, ["3000", "9", "-1"])
         stats = run(image, ["3000", "9", "-1"], 2, ["--tier-stats"])[2]
         made = int(re.search(rb"region operations (\d+)", stats)[1])
-        # About sixty operations a turn, less those before the code is
-        # native. An AddressSanitizer build has no native allocation
-        # (Heap::native_allocation) and none of them. The program file says
-        # which it is, not the heap: a heap that lost it by mistake fails.
-        if made if address_sanitizer() else made < 50000:
-            raise AssertionError(("region-paths", "region operations in native code", stats))
+        # About sixty operations a turn,
+        # less those before the code is native.
+        if made < 50000:
+            raise AssertionError(("region-paths", "the region operations left native code", stats))

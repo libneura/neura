@@ -120,11 +120,8 @@ concurrency-schedules
 concurrency-tiers-io
 concurrency-tiers-monitors
 concurrency-tiers-parallel
-concurrency-tiers-programs-1
-concurrency-tiers-programs-2
-concurrency-tiers-programs-3
+concurrency-tiers-programs
 concurrency-tiers-programs-detached
-concurrency-tiers-programs-parts
 concurrency-tiers-programs-tasks-helpers
 concurrency-tiers-schedules
 concurrency-tiers-special

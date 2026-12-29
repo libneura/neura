@@ -25,11 +25,7 @@ app-ui-reconcile 1450  # measured: Tier 1 Windows shards, run 46216583896 (a664b
 ir-optimization-concurrency 1407  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-reference-library-3 1378  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-equivalence 1257  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-concurrency-tiers-programs-1 270  # estimate: the undivided entry took 1,231 s in run 46216583896 (a664b732), divided by the times on Linux
-concurrency-tiers-programs-2 241  # estimate: the undivided entry took 1,231 s in run 46216583896 (a664b732), divided by the times on Linux
-concurrency-tiers-programs-3 309  # estimate: the undivided entry took 1,231 s in run 46216583896 (a664b732), divided by the times on Linux
-concurrency-tiers-programs-detached 267  # estimate: the undivided entry took 1,231 s in run 46216583896 (a664b732), divided by the times on Linux
-concurrency-tiers-programs-tasks-helpers 145  # estimate: the undivided entry took 1,231 s in run 46216583896 (a664b732), divided by the times on Linux
+concurrency-tiers-programs 1231  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-concurrency 1191  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-reference-library-2 1183  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-pqc-slh-dsa-sign-shake-128s 1137  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

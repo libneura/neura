@@ -9,7 +9,8 @@ source program whose item builds a list of 4,000,000 elements under a budget of
 100 billion cells, run with `--max-heap-cells 1000` at every tier, with the
 region JIT on and off, with tier 3 machine code, its interpreter and neither
 (the region JIT and machine code on Linux x86-64, where they exist),
-with one and with three parallel workers, twice each. Every run must end with
+with one and with three parallel workers, without a collector named and with
+--gc=auto, twice each. Every run must end with
 status 137 and the text `a parallel item passed the cells the run had left of its
 1000-cell limit`, and all of them must agree. (Before the clamp the run completed
 with status 0.)
@@ -57,6 +58,9 @@ MODES = [
     ("tier 3 interpreter", ["--jit=off"], {"NEURA_TIER3": "interp", "NEURA_TIER_EAGER": "1"}),
     ("tier 3 off", ["--jit=off"], {"NEURA_TIER3": "off"}),
 ]
+# With the serial collector, which a run has without a flag, and with the automatic choice.
+MODES = [(label + suffix, flags + collector, env) for label, flags, env in MODES
+         for suffix, collector in (("", []), (", --gc=auto", ["--gc=auto"]))]
 
 failures = []
 

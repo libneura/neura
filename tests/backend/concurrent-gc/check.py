@@ -67,9 +67,8 @@ def main(compiler, runner, sdk):
                 build(compiler, TESTS / (path + ".nra"), images[path])
             return images[path]
 
-        def run(path, mode, cells, args=(), options=()):
-            policy = [] if mode is None else ["--gc=" + mode]
-            command = [runner, "--stats", "--tier-stats", *policy, "--tier=" + str(tier),
+        def run(path, mode, cells, args=(), options=(), env=env, before=()):
+            command = [runner, "--stats", "--tier-stats", *before, "--gc=" + mode, "--tier=" + str(tier),
                        "--max-heap-cells", str(cells), *options, image(path), "--", *args]
             return subprocess.run(command, env=env, capture_output=True, timeout=30)
 
@@ -111,8 +110,8 @@ def main(compiler, runner, sdk):
                 require(baseline.returncode > 0 and trap in baseline.stderr, baseline.stderr)
             else:
                 require(baseline.returncode == 0, baseline.stderr)
-            for mode in (None, "auto"):
-                result = run(path, mode, cells, args, options)
+            for before in ((), ("--gc=concurrent",)):
+                result = run(path, "auto", cells, args, options, before=before)
                 require(outcome(result) == outcome(baseline), (result.args, baseline.stderr, result.stderr))
                 label = b"serial 0, concurrent 1" if promote else b"serial 1, concurrent 0"
                 require(b"tier: GC auto: " + label in result.stderr, result.stderr)
@@ -129,6 +128,73 @@ def main(compiler, runner, sdk):
                     pauses = re.search(rb"collection pauses (\d+)", result.stderr)
                     require(int(stats[2]) + int(stats[4]) + int(stats[8]) == int(pauses[1]), result.stderr)
                     sweep_stats(result.stderr)
+
+        def beside_tasks(cells, trap=None):
+            """Auto for an image with tasks that would promote a helper.
+
+            Native programs run beside a scheduler with the serial collector
+            only, so auto must keep that one exactly where they run.
+            """
+            path, args = "concurrency/programs/linked-work", ("long",)
+            native = re.compile(rb"tier: native programs [1-9][^\n]*; entered [1-9][^\n]*")
+            collections = re.compile(rb"collection pauses \d+")
+            # Without tier 3, or without native code for it, there are none.
+            for child in (env, dict(env, NEURA_TIER3="off"), dict(env, NEURA_JIT="off")):
+                baseline = run(path, "serial", cells, args, env=child)
+                require(trap in baseline.stderr if trap else baseline.returncode == 0, baseline.stderr)
+                programs = native.findall(baseline.stderr)
+                require(not programs or (tier and child is env), baseline.stderr)
+                promote = not programs and not single
+                for before in ((), ("--gc=concurrent",)):
+                    result = run(path, "auto", cells, args, env=child, before=before)
+                    require(outcome(result) == outcome(baseline), (result.args, baseline.stderr, result.stderr))
+                    label = b"serial 0, concurrent 1" if promote else b"serial 1, concurrent 0"
+                    require(b"tier: GC auto: " + label in result.stderr, result.stderr)
+                    require(bool(SUMMARY.search(result.stderr)) == promote, result.stderr)
+                    require(native.findall(result.stderr) == programs, (baseline.stderr, result.stderr))
+                    if programs:
+                        require(collections.findall(result.stderr) == collections.findall(baseline.stderr),
+                                (baseline.stderr, result.stderr))
+                # The explicit choice keeps its collector and its results.
+                result = run(path, "concurrent", cells, args, env=child)
+                require(outcome(result) == outcome(baseline) and SUMMARY.search(result.stderr) and
+                        not native.search(result.stderr), result.stderr)
+
+        def unflagged():
+            """Without --gc a command has the serial collector: it makes no
+            choice, starts no helper and tracks no write.
+
+            Native code shows the last: with tracked writes it is longer, so
+            its size has to be that of --gc=serial and not that of --gc=auto.
+            """
+            suite = TESTS / (retained + "-tests.nra")
+            size = re.compile(rb"native programs [1-9]\d* \((\d+) bytes of code")
+            for command, target, cells in (([compiler, "run"], image(retained), 7500),
+                                           ([runner], image(retained), 7500),
+                                           ([compiler, "test"], suite, 7500)):
+                def under(*policy):
+                    result = subprocess.run([*command, "--stats", "--tier-stats", *policy, "--tier=" + str(tier),
+                                             "--max-heap-cells", str(cells), target],
+                                            env=env, capture_output=True, timeout=30)
+                    require(result.returncode == 0, (result.args, result.stdout, result.stderr))
+                    return result
+
+                serial, default = under("--gc=serial"), under()
+                automatic_runs = under("--gc=auto"), under("--gc=concurrent", "--gc=auto")
+                for result in (serial, default):
+                    require(b"tier: GC auto:" not in result.stderr and not SUMMARY.search(result.stderr),
+                            (result.args, result.stderr))
+                for result in (default, *automatic_runs):
+                    require(outcome(result) == outcome(serial), (result.args, serial.stderr, result.stderr))
+                require(size.findall(default.stderr) == size.findall(serial.stderr), (serial.stderr, default.stderr))
+                for result in automatic_runs:
+                    promoted = b"serial 1, concurrent 0" if single else b"serial 0, concurrent 1"
+                    require(b"tier: GC auto: " + promoted in result.stderr and
+                            bool(SUMMARY.search(result.stderr)) != single, (result.args, result.stderr))
+                    # A platform without native programs has no code to compare.
+                    if size.search(serial.stderr) and not single:
+                        require(size.findall(result.stderr) != size.findall(serial.stderr),
+                                (serial.stderr, result.stderr))
 
         def minimum(path, args):
             low, high = 0, 16384
@@ -176,8 +242,18 @@ def main(compiler, runner, sdk):
             # Write the only reference to a young node after automatic
             # promotion and a fallback with detached reclamation.
             automatic("backend/concurrent-gc/auto-aged", 80000, True)
+            # Every entry a collection reaches survives it, in whatever order
+            # it marks, down lists and trees far deeper than the stack.
+            pair("backend/programs/collector-mark-order", 100000)
+            automatic("backend/programs/collector-mark-order", 100000, True)
+            automatic("backend/programs/recursive-enums-deep", 6000000, True)
             automatic(sweep, 11556, True)
             automatic(sweep, 11555, True, trap=b"heap limit exceeded")
+            unflagged()
+            beside_tasks(9500)
+            tight = minimum("concurrency/programs/linked-work", ("long",))
+            beside_tasks(tight)
+            beside_tasks(tight - 1, trap=b"heap limit exceeded")
             if tier:
                 automatic(retained, 60000, True, ("large",))
                 automatic(retained, 60000, True, ("large",), ("--max-steps", "1500000"),

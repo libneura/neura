@@ -1,0 +1,35 @@
+import Std.Test as test;
+
+// The retained cycle of retained.nra as a test, for `neura test`: a long
+// cycle under one root, one of whose edges is replaced repeatedly.
+let RetainedTests = module (
+    let Node = class (export id: int) (
+        export let next: Node? = nil;
+        export let extra: Node? = nil;
+    );
+
+    export let test_a_retained_cycle_keeps_its_nodes = func() -> void {
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < 768; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        tail.next = head;
+        let cursor = head;
+        let total: int32 = 0;
+        for (let i = 0; i < 12288; i += 1) {
+            last fresh = new Node(i);
+            fresh.next = fresh;
+            head.extra = fresh;
+            for (let j = 0; j < 8; j += 1) {
+                total += cursor.id & 7;
+                cursor = cursor.next as Node;
+            }
+            head.extra = cursor;
+        }
+        test.assert_equal_int32(28 * 12288, total);
+        test.assert_equal_int32(0, cursor.id);
+    };
+);

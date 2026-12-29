@@ -85,6 +85,20 @@ with tempfile.TemporaryDirectory() as directory:
             compare(image, ["overflow"], trap=b"arithmetic")
             compare(image, args, ["--max-frames", "30"])
 
+    # Three calls make more objects than the room is estimated for, so many
+    # constructions begin that do not fit and have to stop at the last object
+    # there is room for: exactly there with a heap limit around the peak.
+    image = build("recursive-branches")
+    if "--check-paths" in sys.argv and b"allocating recursion" not in run(image, [], 2, NEURA_TIER_DUMP="1")[2]:
+        raise AssertionError("recursive-branches does not build privately")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        steps = compare(image, [], [gc])
+        compare(image, [], [gc, "--max-steps", str(steps * 3 // 5)], trap=b"step limit")
+        peak = int(re.search(rb"peak heap cells (\d+)", run(image, [], 0, [gc])[2])[1])
+        for cells in (2000, peak - 5, peak - 4, peak - 1, peak, peak + 1):
+            compare(image, [], [gc, "--max-heap-cells", str(cells)])
+        compare(image, [], [gc, "--max-heap-cells", "300"], trap=b"heap limit")
+
     # An allocation can use the rest of a page only when the whole call
     # succeeds. Check the retry with unequal branches, a collection, and
     # limits that interrupt construction. The counters must match as well.

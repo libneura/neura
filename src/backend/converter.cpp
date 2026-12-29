@@ -41,6 +41,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <unordered_map>
 #include <array>
 #include <deque>
 #include <filesystem>
@@ -49,6 +50,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -172,7 +174,7 @@ private:
     Operand bits(std::uint32_t type, Word word) const;
     Word lanes(const Operand& operand);
     void spill(Operand& operand);
-    // The operand, waiting in a home of its own from here on.
+    // A slot operand, waiting in a home of its own from here on.
     void give_home(Operand& operand);
     void assign(std::uint32_t slot, Operand operand);
     void fail_when(const Signal& condition, std::uint32_t reason, const Span& span);
@@ -287,9 +289,18 @@ private:
     std::vector<Operand> sequence(const std::vector<IrNode>& nodes, std::size_t first = 0);
     bool graph_only(const IrNode& node) const;
     static bool may_isolate(const IrNode& node);
-    // Whether evaluating `node` may store to the frame slot that `held`
-    // reads: a local's `++` or `--`, or a statement of an inlined body.
-    bool stores_to(const IrNode& node, const Operand& held) const;
+    // The locals that evaluating an operand may store to: by `++` or `--`,
+    // or in a statement of an inlined body. One walk serves the operand and
+    // the operands inside it: `below` has the part of `locals` that belongs
+    // to each node with children.
+    struct StoredLocals {
+        std::vector<SymbolId> locals;
+        std::unordered_map<const IrNode*, std::pair<std::size_t, std::size_t>> below;
+        void collect(const IrNode& node);
+    };
+    // The walk of the outermost operand under evaluation that needed one.
+    StoredLocals stored_;
+    bool names_slot(SymbolId local, std::uint32_t slot) const;
     Operand integer_literal(const IrNode& node);
     Operand load(const IrNode& node);
     Operand unary(const IrNode& node);
@@ -2473,7 +2484,7 @@ void FunctionCompiler::spill(Operand& operand) {
         // first. A slot this block has not assigned needs no copy here:
         // what the caller emits before it uses the operand stores to no
         // named slot, and groups_of, which evaluates written operands in
-        // between, asks stores_to about them.
+        // between, asks StoredLocals about them.
         if (operand.home != absent || !block_) return;
         const auto& pending = current().synth.pending();
         const auto written = pending.find(operand.index);
@@ -2487,7 +2498,8 @@ void FunctionCompiler::spill(Operand& operand) {
     if (operand.kind != Operand::Kind::Bits || operand.generation != generation_ || operand.home != absent) {
         return;
     }
-    give_home(operand);
+    operand.home = new_slot(operand.type);
+    current().synth.pending()[operand.home] = operand;
 }
 
 void FunctionCompiler::give_home(Operand& operand) {
@@ -3589,20 +3601,25 @@ bool FunctionCompiler::may_isolate(const IrNode& node) {
     return false;
 }
 
-bool FunctionCompiler::stores_to(const IrNode& node, const Operand& held) const {
-    const auto names = [&](SymbolId symbol) {
-        const auto it = slots_.find(symbol);
-        return it != slots_.end() && held.index >= it->second &&
-               held.index - it->second < c_.value_layout(c_.symbol(symbol).type, c_.symbol(symbol).span).size();
-    };
-    if (node.op == IrOp::Store && node.operands.front().op == IrOp::Load && names(node.operands.front().symbol))
-        return true;
-    if ((node.op == IrOp::Initialize || node.op == IrOp::TaskScope) && node.symbol != no_symbol && names(node.symbol))
-        return true;
-    for (const auto* region : {&node.operands, &node.body, &node.alternative})
-        for (const auto& child : *region)
-            if (stores_to(child, held)) return true;
-    return false;
+void FunctionCompiler::StoredLocals::collect(const IrNode& node) {
+    const auto first = locals.size();
+    if (node.op == IrOp::Store && node.operands.front().op == IrOp::Load)
+        locals.push_back(node.operands.front().symbol);
+    else if ((node.op == IrOp::Initialize || node.op == IrOp::TaskScope) && node.symbol != no_symbol)
+        locals.push_back(node.symbol);
+    bool children = false;
+    for (const auto* region : {&node.operands, &node.body, &node.alternative}) {
+        children = children || !region->empty();
+        for (const auto& child : *region) collect(child);
+    }
+    if (children) below.emplace(&node, std::pair{first, locals.size()});
+}
+
+bool FunctionCompiler::names_slot(SymbolId local, std::uint32_t slot) const {
+    const auto it = slots_.find(local);
+    if (it == slots_.end() || slot < it->second) return false;
+    const auto& symbol = c_.symbol(local);
+    return slot - it->second < c_.value_layout(symbol.type, symbol.span).size();
 }
 
 std::vector<Values> FunctionCompiler::groups_of(const std::vector<const IrNode*>& nodes) {
@@ -3615,16 +3632,34 @@ std::vector<Values> FunctionCompiler::groups_of(const std::vector<const IrNode*>
     std::vector<Values> result;
     result.reserve(nodes.size());
     for (const auto* node : nodes) {
+        std::optional<StoredLocals> outer;
         if (!graph_only(*node) || may_isolate(*node)) {
+            std::vector<Operand*> reads;
             for (auto& held : result) {
                 for (auto& word : held) {
                     spill(word);
-                    if (word.kind == Operand::Kind::Slot && word.home == absent && stores_to(*node, word))
-                        give_home(word);
+                    if (word.kind == Operand::Kind::Slot && word.home == absent) reads.push_back(&word);
+                }
+            }
+            if (!reads.empty()) {
+                auto part = stored_.below.find(node);
+                if (part == stored_.below.end()) {
+                    outer = std::exchange(stored_, {});
+                    stored_.collect(*node);
+                    part = stored_.below.find(node);
+                }
+                if (part != stored_.below.end()) {
+                    const auto [first, last] = part->second;
+                    const auto stored = std::span(stored_.locals).subspan(first, last - first);
+                    for (auto* word : reads) {
+                        if (std::ranges::any_of(stored, [&](SymbolId local) { return names_slot(local, word->index); }))
+                            give_home(*word);
+                    }
                 }
             }
         }
         result.push_back(values(*node));
+        if (outer) stored_ = std::move(*outer);
     }
     for (auto& group : result) {
         for (auto& word : group) word = resolve(word);

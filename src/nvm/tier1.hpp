@@ -559,9 +559,11 @@ public:
     // A run's preflights at `site` in `function` failed too often: the runs
     // after it start with the checked code of the function.
     void note_failed_loop(std::uint32_t function, tier3::LoopSite site);
+#ifndef NEURA_WASM_RUNTIME
     bool starts_checked(std::uint32_t function) const {
         return checked_starts_[function].load(std::memory_order_relaxed) != 0;
     }
+#endif
     // The checked code of `program` for a run that starts with it, and the
     // loops it is for. Null while another thread builds it, and for one run in
     // `checked_start_runs`: it and those after it start with the preflights

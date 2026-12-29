@@ -2957,6 +2957,23 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
 
 constexpr const char* budgets_do_not_fit = "a run of blocks between checkpoints is too long to count its polls";
 
+// Leaves the slots nothing reads any more out of the states of `ir`. Returns
+// whether its passes are to be verified.
+static bool omit_dead_slots(const nvr::Image& image, Function& ir, bool verify) {
+    [[maybe_unused]] const auto omitted = detail::prune_dead_frame_slots(image, ir);
+#ifdef NEURA_TEST_FRAME_HOOKS
+    if (sparse_frames(ir.variant)) {
+        static const bool audit_liveness = [] {
+            const auto* test = std::getenv("NEURA_TIER3_TEST_FRAME_AUDIT");
+            return test != nullptr && std::strcmp(test, "1") == 0;
+        }();
+        if (audit_liveness) testing::audit_frame_liveness(image, ir, omitted);
+    }
+    verify = verify || (omitted != 0 && frame_replay_seed());
+#endif
+    return verify;
+}
+
 static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
                                                  std::uint32_t index, bool verify,
                                                  std::span<const LoopSite> checked_loops) {
@@ -2970,17 +2987,7 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     detail::compact(ir);
     if (detail::find_loops(ir, detail::Cfg(ir)).empty()) return nullptr;
 
-    [[maybe_unused]] const auto omitted = detail::prune_dead_frame_slots(image, ir);
-#ifdef NEURA_TEST_FRAME_HOOKS
-    if (sparse_frames(ir.variant)) {
-        static const bool audit_liveness = [] {
-            const auto* test = std::getenv("NEURA_TIER3_TEST_FRAME_AUDIT");
-            return test != nullptr && std::strcmp(test, "1") == 0;
-        }();
-        if (audit_liveness) testing::audit_frame_liveness(image, ir, omitted);
-    }
-    verify = verify || (omitted != 0 && frame_replay_seed());
-#endif
+    verify = omit_dead_slots(image, ir, verify);
     optimize(image, ir, verify, checked_loops);
     place_canons(image, ir, verify);
     return entry;
@@ -2991,8 +2998,11 @@ const Program& Program::make_generic(const nvr::Image& image) const {
     if (generic_program) return *generic_program;
     auto generic = std::make_unique<Program>();
     generic->ir = ir;
-    optimize(image, generic->ir, verify, checked_loops);
-    place_canons(image, generic->ir, verify);
+    // An entry loads a slot, and a loop carries it, for the states that name
+    // it: with every slot named, each entry's code costs the whole frame.
+    const bool check = omit_dead_slots(image, generic->ir, verify);
+    optimize(image, generic->ir, check, checked_loops);
+    place_canons(image, generic->ir, check);
     generic->machine = machine;
     generic->trampoline = trampoline;
     generic->verify = verify;
@@ -3379,8 +3389,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     built.program->osr_template = std::make_unique<tier3::Function>(original);
                 }
                 if (options_.native_passes && tier3::passes_enabled()) {
-                    if (original.entries.size() == 1 &&
-                        !tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
+                    if (!tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
                         tier3::detail::prune_dead_frame_slots(image_, original);
                     }
                     tier3::optimize(image_, original, verify, checked_loops);

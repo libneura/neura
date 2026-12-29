@@ -3871,6 +3871,16 @@ const tier3::Program* TierCache::retire_call_exits(const tier2::Region& program,
     return native_code(program, variant) ? compile_native(program, variant) : nullptr;
 }
 
+bool TierCache::note_call_exit(std::uint32_t function) {
+    auto& exits = call_exits_[function];
+    const auto count = exits.count.fetch_add(1, std::memory_order_relaxed) % call_exits_for_rebuild;
+    const auto steps = ended_run_steps_.load(std::memory_order_relaxed);
+    if (count == 0) exits.steps_before.store(steps, std::memory_order_relaxed);
+    if (count + 1 != call_exits_for_rebuild) return false;
+    const auto before = exits.steps_before.load(std::memory_order_relaxed);
+    return steps - std::min(before, steps) <= call_exits_for_rebuild * steps_per_call_exit;
+}
+
 void TierCache::note_failed_loop(std::uint32_t function, tier3::LoopSite site) {
     const std::lock_guard lock(mutex_);
     auto& known = checked_sites_[function];

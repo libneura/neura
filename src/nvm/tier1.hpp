@@ -569,6 +569,13 @@ public:
     // every run of this cache: it keeps them as calls. Null when the program
     // has no native code. Runs in the replaced code go on in it.
     const tier3::Program* retire_call_exits(const tier2::Region& program, tier3::Variant variant);
+    // Notes that a run left the code of `function` at a call left out, and
+    // returns whether all runs together did so too often for their steps. An
+    // exit costs some hundred steps, and as many of them as here make up for
+    // a build. Runs that seldom come to such a call keep the faster code.
+    static constexpr std::uint64_t call_exits_for_rebuild = 2048;
+    static constexpr std::uint64_t steps_per_call_exit = 4096;
+    bool note_call_exit(std::uint32_t function);
     // The native code of `program` without the preflights of `failed`, which
     // failed too often in the calling run (at least one). The cache builds and
     // keeps it for every run, with the checks of all the sites that failed in
@@ -867,6 +874,13 @@ private:
     // starts with the preflights again.
     static constexpr std::uint32_t checked_start_runs = 32;
     std::unique_ptr<std::atomic<std::uint32_t>[]> checked_starts_;
+    // By function, the exits at calls left out, and the steps of ended runs
+    // when the counting of the last `call_exits_for_rebuild` began.
+    struct CallExits {
+        std::atomic<std::uint64_t> count = 0;
+        std::atomic<std::uint64_t> steps_before = 0;
+    };
+    std::unique_ptr<CallExits[]> call_exits_;
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,

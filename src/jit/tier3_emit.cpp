@@ -200,7 +200,8 @@ void fold_zero_fields(const t3::Function& f, Lowered& l) {
                     ptr = i.defs[0].vreg.id;
                     lookup_op = i.opcode;
                 } else if (ptr != t3::none && s.kind == Kind::StoreField && i.uses.size() == 2 &&
-                           i.uses[0].vreg.id == ptr && zero[i.uses[1].vreg.id] && s.imm < made.imm && s.index == 1) {
+                           i.uses[0].vreg.id == ptr && zero[i.uses[1].vreg.id] && s.imm < made.imm &&
+                           s.index == nvm::Heap::initialized_words(made.imm)) {
                     mask |= 1U << s.imm;
                     folded_stores.push_back(i.opcode);
                 } else break;
@@ -675,7 +676,7 @@ private:
             for (auto& i : b.insts) {
                 const auto& s = unit.steps[i.opcode];
                 if (s.kind == Kind::StoreField && (pointer[i.uses.front().vreg.id] == t3::none ||
-                    s.imm >= probe_fields_ || s.index != 1)) return false;
+                    s.imm >= probe_fields_ || s.index != H::initialized_words(probe_fields_))) return false;
                 i.state_uses.clear();
                 for (auto& u : i.uses) rename(u.vreg);
             }
@@ -3873,21 +3874,16 @@ private:
         a_.jcc(Cond::ae, fail);
     }
 
-    // The address of a field: after the entry's initialized words, `words`
+    // The address of a field: after the entry's extra flag words, `words`
     // of them when known, else as many as its count needs (in `scratch`).
     Mem field(Gpr e, std::uint64_t index, std::uint32_t words) {
         const auto base = H::initialized_offset() + 8 * index;
         if (words != t3::none) return Mem::at(e, displacement(base + 8ULL * words));
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
-        a_.alu(Alu::add, S64, scratch, Imm32{63});
+        // ceil((count - header_bits) / 64), including zero for small objects.
+        a_.alu(Alu::add, S64, scratch, Imm32{63 - H::header_bits});
         a_.shift(Shift::shr, S64, scratch, Imm8{6});
         return Mem::at(e, scratch, 8, displacement(base));
-    }
-
-    // Sets bit `bit` of the word at `word`.
-    void set_bit(const Mem& word, unsigned bit) {
-        if (bit < 31) a_.alu(Alu::or_, S64, word, imm32(std::uint64_t{1} << bit));
-        else a_.bit(Bit::bts, S64, Rm(word), Imm8{static_cast<std::uint8_t>(bit)});
     }
 
     static Size width_size(std::uint64_t bytes) {
@@ -3975,7 +3971,10 @@ private:
                 a_.alu(Alu::and_, S32, scratch, imm32(H::handle_page_mask()));
                 a_.mov(S64, t, Mem::at(t, static_cast<std::int32_t>(H::page_entries_offset())));
                 a_.mov(S64, t, Mem::at(t, scratch, 8));
-                a_.mov(S64, Mem::at(t, static_cast<std::int32_t>(H::initialized_offset())), imm32(step.b_value));
+                a_.mov(S16, Mem::at(t, displacement(H::header_flags_offset())), imm32(step.b_value & 0xffff));
+                if (const auto extra = step.b_value >> H::header_bits) {
+                    a_.mov(S64, Mem::at(t, displacement(H::initialized_offset())), imm32(extra));
+                }
                 if (t3::concurrent_variant(f_.variant)) {
                     a_.alu(Alu::or_, S8, Mem::at(t, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::gc_dirty_flag_mask()});
                 }
@@ -4194,15 +4193,9 @@ private:
         }
         case Kind::CheckInit: {
             const auto e = gpr(ia.uses[0]);
-            const auto word = Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64)));
-            const auto bit = static_cast<unsigned>(step.imm % 64);
-            if (bit < 31) {
-                a_.test(S64, word, imm32(std::uint64_t{1} << bit));
-                a_.jcc(Cond::e, stub(inst, ia));
-            } else {
-                a_.bit(Bit::bt, S64, Rm(word), Imm8{static_cast<std::uint8_t>(bit)});
-                a_.jcc(Cond::ae, stub(inst, ia));
-            }
+            const auto byte = Mem::at(e, displacement(H::field_flag_offset(step.imm)));
+            a_.test(S8, byte, imm32(H::field_flag_mask(step.imm)));
+            a_.jcc(Cond::e, stub(inst, ia));
             return;
         }
         case Kind::CheckIndex: {
@@ -4338,7 +4331,7 @@ private:
                 dirty_row(e);
                 if (!probe_) mark_old_dirty(e);
             }
-            set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
+            a_.alu(Alu::or_, S8, Mem::at(e, displacement(H::field_flag_offset(step.imm))), imm32(H::field_flag_mask(step.imm)));
             return;
         }
         case Kind::Select: {
@@ -5505,7 +5498,9 @@ private:
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
                 ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
                 : 0;
-        a_.mov_constant(t, std::uint64_t{0x08080000} | dirty_flag | (layout << 32));
+        // The flags of the fields it starts out with, folded stores or all.
+        const auto set = step.arguments != 0 ? (std::uint64_t{1} << step.arguments) - 1 : step.b_value;
+        a_.mov_constant(t, ((set & 0xffff) << 16) | dirty_flag | (layout << 32));
         a_.mov(S64, Mem::at(scratch, 0), t);
         if (simm32(fields)) {
             a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), imm32(fields));
@@ -5514,21 +5509,22 @@ private:
             a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), t);
         }
         a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
-        const auto zeroed = (fields + 63) / 64 + fields;
+        const auto flag_words = H::initialized_words(fields);
         if (step.arguments != 0) {
             // It has all its fields, which are scalars, from the start.
-            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())),
-                   imm32((std::uint64_t{1} << step.arguments) - 1));
+            if (flag_words != 0) {
+                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())), imm32(set >> H::header_bits));
+            }
             for (std::uint32_t i = 0; i < step.arguments; ++i) {
                 const auto& location = ia.uses.at(i);
-                const auto field = Mem::at(scratch, displacement(H::initialized_offset() + 8 * (1ULL + i)));
+                const auto field = Mem::at(scratch, displacement(H::initialized_offset() + 8 * (flag_words + i)));
                 if (!in_register(location)) a_.mov(S64, t, memory(location));
                 a_.mov(S64, field, in_register(location) ? gpr(location) : t);
             }
         } else {
-            for (std::uint64_t k = 0; k < zeroed; ++k) {
+            for (std::uint64_t k = 0; k < flag_words + fields; ++k) {
                 a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
-                       imm32(k == 0 ? step.b_value : 0));
+                       imm32(k == 0 ? set >> H::header_bits : 0));
             }
         }
         if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), scratch);

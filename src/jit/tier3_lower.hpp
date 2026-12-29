@@ -60,7 +60,7 @@ enum class Kind : std::uint8_t {
     CheckGlobalInit, // deoptimizes unless global imm is initialized
     TestKind,        // defs[0] = whether entry uses[0] is not 0 and passes type test `index`
     LoadTag,         // defs[0] = the type word of entry uses[0]
-    LoadField,       // defs[0] = field imm of entry uses[0]; index: its initialized words, or none
+    LoadField,       // defs[0] = field imm of entry uses[0]; index: extra flag words, or none
     LoadLength,      // defs[0] = the count word of entry uses[0]
     LoadData,        // defs[0] = the data pointer of entry uses[0]
     LoadStorage,     // defs[0] = the storage width of entry uses[0]

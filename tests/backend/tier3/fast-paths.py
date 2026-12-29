@@ -404,6 +404,24 @@ with tempfile.TemporaryDirectory() as directory:
                 heads = set(re.findall(rb"append room f\d+ head \d+", dump))
                 if len(rooms) < 5 or len(heads) < 11 or b"f8" in rooms:
                     raise AssertionError((args, gc, "kept append room", sorted(heads)))
+
+        # Values computed in more bits than the list declares are compared
+        # with its width first. Every such loop keeps the room too.
+        image = build("append-checked")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            args = ["256"]
+            steps = compare(image, args, [gc])
+            compare(image, args, [gc, "--max-steps", str(steps // 2)], trap=b"step limit")
+            for cells in (3, 270, 519, 520, 521, 900, 1100, 1300, 1500):
+                compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+            for cells in ("2300", "2401"):
+                if compare(image, args, [gc, "--max-heap-cells", cells]) != steps:
+                    raise AssertionError((args, gc, cells, "checked append changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                rooms = set(re.findall(rb"append room (f\d+) head \d+", dump))
+                if not {b"f4", b"f5", b"f6"} <= rooms:
+                    raise AssertionError((args, gc, "checked append room", sorted(rooms)))
         sys.exit()
 
     if PART == "--constructions":

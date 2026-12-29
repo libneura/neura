@@ -988,7 +988,7 @@ private:
                         const auto [opening, at] = members.front();
                         if (opening < head || members.back().first > back) return t3::none;
                         start = blocks[opening].insts[at].opcode;
-                    } else if (step.words != 0 || step.checked) {
+                    } else if (step.words != 0) {
                         return t3::none;
                     }
                     if (first != t3::none && first != start) return t3::none;
@@ -6373,7 +6373,27 @@ private:
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
         const bool keep_live_ptr = !step.checked;
-        if (uses_append_end(inst)) {
+        const bool held = uses_append_end(inst);
+        if (held) {
+            // A value above the declared width widens the list, or is the
+            // slow path's to store. That path can collect, so no bound may
+            // outlive it.
+            if (step.checked) {
+                const auto wide = a_.label();
+                if (declared == 4) {
+                    a_.mov(S32, scratch, v);
+                    a_.alu(Alu::cmp, S64, scratch, v);
+                    a_.jcc(Cond::ne, wide);
+                } else {
+                    a_.alu(Alu::cmp, S64, v, imm32((std::uint64_t{1} << (8 * declared)) - 1));
+                    a_.jcc(Cond::a, wide);
+                }
+                cold_.push_back([this, wide, slow] {
+                    a_.bind(wide);
+                    a_.mov(S64, append_end(), Imm32{0});
+                    a_.jmp(slow);
+                });
+            }
             loop_append_room(e, live, storage, count, slow, declared, 1);
         } else {
             a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
@@ -6429,7 +6449,7 @@ private:
             // A value proved to fit can use either the declared width or
             // a buffer widened by an earlier write. In this case storage
             // is free for cell accounting, even on a loop bound hit.
-            if (step.checked) a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            if (step.checked && !held) a_.alu(Alu::cmp, S32, storage, imm32(declared));
             else a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
@@ -6446,7 +6466,7 @@ private:
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
-        if (uses_append_end(inst)) charge_appended(1, live);
+        if (held) charge_appended(1, live);
         else count_cells(1, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();

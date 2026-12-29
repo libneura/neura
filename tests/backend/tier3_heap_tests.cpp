@@ -1332,6 +1332,111 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit_withou
         without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
 }
 
+// tests/backend/tier3/copy-to-end.nra: loops to the end of their text, from
+// every start up to one past it, over the empty text and over a builder's own
+// text, and loops that trap in a turn. The run is tier 0's and so is its heap,
+// also where a limit or a cancelled request ends it in or right behind the
+// turns. A plain run has sparse frames, an Execution that a test advances full
+// ones, which hold the last byte of every loop.
+NEURA_TEST(tier3, copy_loops_to_the_end_of_their_text_match_tier_0) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-to-end.nra"});
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto matches = [&](const std::string& label, const std::vector<std::string>& arguments, const Adjust& adjust) {
+            const auto reference = same_as_tier_0(image, cache, label, arguments, adjust);
+            const auto after = [&](std::uint8_t tier) {
+                auto limits = heap_limits(tier, tier == 0 ? nullptr : &cache);
+                if (adjust) adjust(limits);
+                nvm::Execution execution(image, arguments, limits);
+                const auto event = execution.advance();
+                return std::pair{execution.heap_snapshot(), event.kind};
+            };
+            check(after(2) == after(0), label + ": the heap is tier 0's");
+            return reference.result;
+        };
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"ends", "40"}, {"own", "12"}, {"before", "3"}, {"before_unread", "3"}, {"beyond", "0"}, {"beyond", "3"}}) {
+            for (int i = 0; i < 2; ++i) matches(mode + ": " + arguments[0] + " " + arguments[1], arguments, {});
+        }
+        for (const auto& arguments : std::vector<std::vector<std::string>>{
+                 {"ends", "4"}, {"own", "2"}, {"before", "2"}, {"before_unread", "2"}, {"beyond", "2"}}) {
+            const auto label = mode + ": " + arguments[0];
+            const auto whole = matches(label, arguments, {});
+            for (std::uint64_t limit = 1; limit <= whole.steps + 1; ++limit) {
+                matches(label + " at step limit " + std::to_string(limit), arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            for (std::uint64_t limit = 1; limit <= whole.peak_heap_cells + 2; ++limit) {
+                matches(label + " at heap-cell limit " + std::to_string(limit), arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+            }
+        }
+        // A request cancelled after so many steps ends at the next reading
+        // of the clock, in the loops or between them, with the heap that
+        // tier 0 has after as many steps. (A run with a shadow does not stop
+        // after a number of steps.)
+        const std::vector<std::string> arguments{"ends", "20"};
+        for (std::uint64_t budget = 200; budget <= 9000 && !nvm::tier_shadow_enabled(); budget += 97) {
+            const auto label = mode + ", a request cancelled after " + std::to_string(budget) + " steps";
+            std::atomic<bool> cancelled{false};
+            auto limits = heap_limits(2, &cache);
+            limits.request_cancelled = &cancelled;
+            limits.request_deadline = std::numeric_limits<std::int64_t>::max();
+            nvm::Execution execution(image, arguments, limits);
+            check(!execution.advance_slice(budget), label + ": the run goes on until then");
+            cancelled = true;
+            std::string end = "none";
+            try {
+                execution.advance();
+            } catch (const std::exception& error) {
+                end = error.what();
+            }
+            check_equal(end, std::string("request cancelled"), label);
+            auto reference_limits = heap_limits(0);
+            reference_limits.max_steps = execution.steps();
+            nvm::Execution reference(image, arguments, reference_limits);
+            reference.advance();
+            check(execution.heap_snapshot() == reference.heap_snapshot(), label + ": the heap is tier 0's");
+        }
+        if (!machine_code_runs() || nvm::tier_check_enabled() || nvm::tier_shadow_enabled()) return;
+        // A byte that nothing reads is not fetched again.
+        const auto found = copying_functions(image, cache);
+        for (const auto* name : {"read_after", "unread", "pairs", "to_other", "append"}) {
+            check(found.contains(name), mode + ": the loop of " + name + " is a copy loop");
+        }
+        std::size_t examined = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            const auto* code = program ? cache.native_code(*program, t3::Variant::SparseFrames) : nullptr;
+            if (!code || code->for_entry(0).ir.entries.size() != 1) continue;
+            const auto* ir = &code->for_entry(0).ir;
+            examined += count_ops(*ir, t3::Op::TextRun);
+            // A phi or a last byte counts as a reader only if something reads it.
+            std::vector<std::uint8_t> used(ir->insts.size(), 0);
+            const auto use = [&](std::uint32_t value) { used[value] = 1; };
+            for (bool changed = true; changed;) {
+                const auto before = used;
+                for (const auto& block : ir->blocks) {
+                    for (const auto id : block.insts) {
+                        const auto& in = ir->insts[id];
+                        if ((in.op == t3::Op::Phi || in.op == t3::Op::RunByte) && !used[id]) continue;
+                        t3::detail::for_each_operand(*ir, in, use);
+                        if (in.state != t3::none) t3::detail::for_each_state_value(*ir, in.state, use);
+                    }
+                }
+                changed = used != before;
+            }
+            for (const auto& block : ir->blocks) {
+                for (const auto id : block.insts) {
+                    if (ir->insts[id].op == t3::Op::RunByte) check(used[id] != 0, mode + ": the last byte of a copy loop has a reader");
+                }
+            }
+        }
+        if (heap_mode == nvm::TierOptions::Tier3::Native && !t3::verify_enabled()) check(examined > 0, mode + ": copy loops with sparse frames were examined");
+    });
+}
+
 // --- Copy loops over a text constant --------------------------------------------------------
 
 // The text constants that the native programs of `image` append without

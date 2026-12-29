@@ -2040,6 +2040,106 @@ NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced)
     }
 }
 
+// A run may still hold a program that was built again since, and be refused
+// its start: the newer code stays published. Where the newer code gives way
+// later, that program is published once more, until a run asks it for code.
+NEURA_TEST(tier3, a_refused_program_leaves_newer_code_published) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "function-starts.nra"});
+    auto options = machine_options();
+    options.native_after = 1;
+    nvm::TierCache cache(image, options);
+    run_at(image, 2, &cache, {"3000"}, [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    });
+    const auto reference = run_at(image, 0, nullptr, {"3000"}, [](nvm::RunLimits& limits) { limits.profile = false; });
+    std::size_t newer = 0, ended = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto variant = static_cast<t3::Variant>(v);
+            const auto* code = cache.native_code(*region, variant);
+            if (!code || !code->replaces) continue;
+            const auto failed = cache.statistics().native_failed;
+            cache.withdraw_native(*code->replaces);
+            check(cache.native_code(*region, variant) == code, "the newer code stays");
+            check_equal(cache.statistics().native_failed, failed, "and nothing is counted as failed");
+            ++newer;
+            const auto* before = code->replaces;
+            if (before->replaces || !before->starts_apart()) continue;
+            before->start.store(t3::Program::Start::Failed);
+            cache.withdraw_native(*code);
+            check(cache.native_code(*region, variant) == before, "the program before it is published again");
+            for (std::uint32_t e = 1; e < before->entry_code.size(); ++e) {
+                if (before->lazy_entries[e].address.load()) continue;
+                t3::EntryWork work;
+                check(!before->entry(image, e, work).address && work.refused, "a run that asks it for code is told");
+                cache.withdraw_native(*before);
+                check(cache.native_code(*region, variant) == nullptr, "and nothing is published after it");
+                check_equal(cache.statistics().native_failed, failed + 2, "each counts once");
+                check(cache.compile_native(*region, variant) == nullptr, "nor built again");
+                ++ended;
+                break;
+            }
+        }
+    }
+    check(newer > 0, "a program that was built again");
+    check(ended > 0, "a program whose code before it was refused, too");
+    check_same(run_at(image, 2, &cache, {"3000"}, [](nvm::RunLimits& limits) { limits.profile = false; }), reference, "the run after them");
+}
+
+// In a cache that serves its second run a program is built again with its
+// start. If that is refused, the build ends as one whose program is refused.
+NEURA_TEST(tier3, a_rebuild_whose_start_is_refused_leaves_the_code_before_it) {
+    if (!machine_code_runs() || !t3::passes_enabled() || nvm::tier_eager() || nvm::tier3_after() != 0) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "cold-call.nra"}, {}, false);
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const auto reference = run_at(image, 0, nullptr, {}, serial);
+    struct Reset {
+        ~Reset() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+    } reset;
+    auto options = machine_options();
+    options.region_after = 512;
+    options.native_after = 1024;
+    nvm::TierCache cache(image, options);
+    for (int run = 0; run < 2; ++run) check_same(run_at(image, 2, &cache, {}, serial), reference, "a run");
+    const auto rebuilds = [&] {
+        std::uint64_t count = 0;
+        for (const auto& [reason, times] : cache.statistics().native_rejections) {
+            if (reason.starts_with("rebuild: ")) count += times;
+        }
+        return count;
+    };
+    std::size_t kept = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto variant = static_cast<t3::Variant>(v);
+            const auto* code = cache.native_code(*region, variant);
+            if (!code || !code->starts_apart()) continue;
+            const auto failed = cache.statistics().native_failed;
+            const auto counted = rebuilds();
+            t3::set_function_entry_failure_for_testing(t3::EntryFailure::Every);
+            const auto* after = cache.retire_call_exits(*region, variant);
+            t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
+            if (cache.statistics().native_failed == failed) continue; // It leaves out no calls.
+            check(after == code && cache.native_code(*region, variant) == code, "the code before the rebuild");
+            check_equal(cache.statistics().native_failed, failed + 1, "one build failed");
+            check_equal(rebuilds(), counted + 1, "as a rebuild");
+            cache.retire_call_exits(*region, variant);
+            check_equal(cache.statistics().native_failed, failed + 1, "nobody tries again");
+            check(cache.native_code(*region, variant) == code, "and the code is still the one before");
+            ++kept;
+        }
+    }
+    check(kept > 0, "a program whose rebuild was refused");
+    check_same(run_at(image, 2, &cache, {}, serial), reference, "the run after it");
+}
+
 // Every way in which a start is asked for, with every way in which that ends:
 // what is published then, how often it was tried and counted, and that nobody
 // tries again.

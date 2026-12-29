@@ -4062,12 +4062,15 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     const tier3::Program* published = nullptr;
     if (std::getenv("NEURA_TIER_DUMP")) {
         std::string text = "no native program: " + built.reason + "\n";
-        if (built.program) {
+        if (built.program) try {
+            // Built only to be shown: without it the program is as good.
             const auto& ir = built.program->generic(image_).ir;
             text = tier3::describe(ir);
             for (const auto& [name, count] : ir.pass_counts) {
                 text += "pass " + name + " " + std::to_string(count) + "\n";
             }
+        } catch (const std::exception& error) {
+            text = std::string("its graph cannot be shown: ") + error.what() + "\n";
         }
         const char* suffix = ":\n";
         if (replacement) {

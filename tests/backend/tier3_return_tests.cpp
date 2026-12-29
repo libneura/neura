@@ -1543,12 +1543,14 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         std::size_t depth;
         const char* top;
     } work{0, nullptr};
-    // As a chain of native calls: a return address at least every 2 KiB. Every
-    // part of a frame is written, so that a compiler keeps all of it.
+    // As a chain of native calls: a return address at least every 2 KiB. Which
+    // byte of a frame is written is known only at run time, so that a compiler
+    // keeps all of it.
     static const std::function<int(std::size_t)> down = [](std::size_t depth) -> int {
         volatile char frame[1024];
-        for (std::size_t i = 0; i < sizeof frame; i += 64) frame[i] = static_cast<char>(depth);
-        return depth == 0 ? 0 : down(depth - 1) + frame[0];
+        const auto byte = depth % sizeof frame;
+        frame[byte] = static_cast<char>(depth);
+        return depth == 0 ? 0 : down(depth - 1) + frame[byte];
     };
     RequestStack stack;
     const auto call = [&](std::size_t depth) {

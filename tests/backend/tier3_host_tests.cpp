@@ -1182,10 +1182,10 @@ struct ScriptedExchange final : nvm::ServerExchange {
         return {buffer->data(), buffer->size()};
     }
     std::optional<nvm::ServerRequest> next() override { return script->request; }
-    const nvm::ServerRequest* peek_next() override {
+    std::optional<nvm::ServerRequestView> peek_next() override {
         reuse();
         request = std::make_unique<nvm::ServerRequest>(script->request);
-        return request.get();
+        return nvm::ServerRequestView(*request);
     }
     std::uint32_t take(std::size_t max, std::string_view& out) {
         reuse();

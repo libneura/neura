@@ -40,6 +40,64 @@ struct ServerRequest {
     std::int64_t deadline = 0; // Unix time in nanoseconds.
 };
 
+// The header fields of a request where they already are: `at(source, i)`
+// gives the name and the value of field `i`, valid while the source is.
+struct HeaderViews {
+    using Field = std::pair<std::string_view, std::string_view>;
+    using At = Field (*)(const void* source, std::size_t index);
+    struct Iterator {
+        const HeaderViews* fields;
+        std::size_t index;
+        Field operator*() const { return fields->at(fields->source, index); }
+        Iterator& operator++() {
+            ++index;
+            return *this;
+        }
+        bool operator!=(const Iterator& other) const { return index != other.index; }
+    };
+
+    const void* source = nullptr;
+    std::size_t count = 0;
+    At at = nullptr;
+
+    std::size_t size() const { return count; }
+    Iterator begin() const { return {this, 0}; }
+    Iterator end() const { return {this, count}; }
+};
+
+// A ServerRequest whose texts lie elsewhere: in the head the connection
+// decoded, or in a ServerRequest. They must stay as they are until the run
+// that is given the request has ended.
+struct ServerRequestView {
+    std::uint32_t kind = ServerRequest::request;
+    std::string_view request_id{};
+    std::string_view method{};
+    std::string_view target{};
+    HeaderViews headers{};
+    std::int64_t body_length = 0;
+    std::string_view peer{};
+    std::string_view scheme{};
+    std::int64_t deadline = 0;
+
+    ServerRequestView() = default;
+    ServerRequestView(const ServerRequest& from)
+        : kind(from.kind), request_id(from.request_id), method(from.method), target(from.target),
+          headers{&from.headers, from.headers.size(),
+                  [](const void* source, std::size_t index) -> HeaderViews::Field {
+                      return (*static_cast<const HeaderPairs*>(source))[index];
+                  }},
+          body_length(from.body_length), peer(from.peer), scheme(from.scheme), deadline(from.deadline) {}
+    ServerRequestView(ServerRequest&&) = delete; // Its texts would go with it.
+
+    ServerRequest copy() const {
+        ServerRequest made{kind, std::string(request_id), std::string(method), std::string(target), {},
+                           body_length, std::string(peer), std::string(scheme), deadline};
+        made.headers.reserve(headers.size());
+        for (const auto& [name, value] : headers) made.headers.emplace_back(name, value);
+        return made;
+    }
+};
+
 // The worker's side of one assigned request. Every method returns zero or a
 // host error code. Implementations check nothing the services already check.
 class ServerExchange {
@@ -47,8 +105,9 @@ public:
     virtual ~ServerExchange() = default;
     // The assigned request. Called at most once per execution.
     virtual std::optional<ServerRequest> next() = 0;
-    // Optional zero-copy view of the assigned request; nullptr falls back to next().
-    virtual const ServerRequest* peek_next() { return nullptr; }
+    // Optional zero-copy view of the assigned request, valid until the run
+    // ends; nothing falls back to next().
+    virtual std::optional<ServerRequestView> peek_next() { return std::nullopt; }
     // Up to `max` further bytes of the request body into `out`, waiting for
     // them if needed; empty at its end. Nonzero when the body cannot be read
     // to its end (the deadline passed or the client left).

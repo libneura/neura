@@ -218,7 +218,9 @@ with tempfile.TemporaryDirectory() as directory:
         for limit in (steps // 2, steps - 1, steps):
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+            # Made at once, so that code of a loop that runs briefly is there.
+            dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline",
+                       **({"NEURA_TIER3_AFTER": "1"} if PART == "--byte-loops" else {}))[2]
             for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion", b"zero constructor",
                            b"byte reduction", b"byte search", b"strided fill", b"strided reduction"):
                 # Its objects are also made with their zeros.
@@ -276,13 +278,17 @@ with tempfile.TemporaryDirectory() as directory:
                 compare(image, ["8192", "0", str(step), str(bound)], trap=b"bounds")
             compare(image, ["8192", "1", "2147483647", "8191"])
         if name == "strided-dot":
+            # At this size the loop gets native code only when that is made at
+            # once, and the verifier has no turns grouped.
+            early = (*VERIFIED, ((), {"NEURA_TIER3_AFTER": "1"}))
+            compare(image, args, modes=early)
             for side in (0, 1, 4, 5, 8, 9, 16, 17):
-                compare(image, [str(side), "-1", "ok"])
+                compare(image, [str(side), "-1", "ok"], modes=early)
             for mode in ("mul", "add"):
                 for position in (1, 3, 7, 8, 16):
-                    compare(image, ["19", str(position), mode], trap=b"arithmetic")
+                    compare(image, ["19", str(position), mode], trap=b"arithmetic", modes=early)
             for offset in (-1, 1):
-                compare(image, args, ["--max-steps", str(steps // 2 + offset)], trap=b"step limit")
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)], trap=b"step limit", modes=early)
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":

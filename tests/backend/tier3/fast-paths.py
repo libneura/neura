@@ -1,9 +1,10 @@
 """Compare the native shortcuts with the original image at Tier 0.
 
-Usage: fast-paths.py <neura> [--byte-loops] [--check-paths]
+Usage: fast-paths.py <neura> [--byte-loops | --sums] [--check-paths]
 
 --byte-loops compares the loops that native code takes several elements of at a
-time; without it, the script compares every other shortcut.
+time, and --sums the sums it groups; without either, the script compares every
+other shortcut.
 """
 
 import os
@@ -18,6 +19,7 @@ NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
 BYTE_LOOPS = "--byte-loops" in sys.argv
+SUMS = "--sums" in sys.argv
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
@@ -55,6 +57,41 @@ with tempfile.TemporaryDirectory() as directory:
         subprocess.run([NEURA, "build", HERE / (name + ".nra"), "-o", image],
                        check=True, env=ENV, timeout=TIMEOUT)
         return image
+
+    if SUMS:
+        # Sums that have native code before a number overflows. Each position
+        # is another turn of a group, for the product and for the addition.
+        image = build("grouped-sums")
+        scalar = ("pairs", "backwards", "indexed", "chained", "divided", "both")
+        for kind in ("products", "swapped", "rows", "column", "scaled", "factor", "masked", "gapped", "narrow",
+                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", *scalar):
+            args = [kind, "41" if kind == "skips" else "21", "-1", "0"]
+            steps = compare(image, args)
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
+                if (b"strided reduction" in dump) == (kind in scalar):
+                    raise AssertionError((kind, "strided reduction"))
+        for kind in ("products", "narrow_row"):
+            # No turn, one or some are left after the last group.
+            for side in (8, 17, 18, 24, 25):
+                steps = compare(image, [kind, str(side), "-1", "0"])
+            # Consecutive budgets end in every turn of a group.
+            for limit in range(steps * 3 // 4, steps * 3 // 4 + 90, 9):
+                compare(image, [kind, "25", "-1", "0"], ["--max-steps", str(limit)], trap=b"step limit")
+        most = 2 ** 63 - 1
+        for kind, numbers in (("products", (most, 2 ** 62 - 1)), ("scaled", (most, 2 ** 61)), ("factor", (most, most // 5)),
+                              ("column", (most,)), ("narrow", (2 ** 31 - 1, 2 ** 28 - 1)), ("masked", (most,)),
+                              ("narrow_row", (2 ** 31 - 1,)), ("fixed", (most,)), ("divided", (-100,))):
+            for number in numbers:
+                for position in range(11, 19) if kind == "products" else (12, 17):
+                    # The column goes down the list, the others along a row.
+                    row = 0 if kind in ("fixed", "divided") else 20
+                    at = position * 21 + 20 if kind == "column" else row * 21 + position
+                    compare(image, [kind, "21", str(at), str(number)], trap=b"arithmetic")
+        # Large sums that the mask keeps small.
+        for position in (6, 7, 15):
+            compare(image, ["masked", "21", str(420 + position), str(2 ** 60 - 2 ** 21)])
+        sys.exit()
 
     for name in ("budget-dispatch", "budget-reentry") if not BYTE_LOOPS else ():
         image = build(name)

@@ -6,6 +6,8 @@ import Std.Program as program;
 import Std.Io.Console as console;
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Task as tasks;
+import Std.Time.SystemClock as system_clock;
+import Std.Time.Duration as duration;
 
 // One link of a chain. Tasks may share it because it never changes.
 .Immutable
@@ -57,6 +59,12 @@ const offer = func(out: channels.Sender<Message>, first: int) -> void {
     }
 };
 
+// Gives up the processor, so that the helper gets one on a busy machine too.
+// Only while every other task is parked: the clock then changes no order.
+const rest = func -> void {
+    system_clock.create().sleep(duration.of_millis(3));
+};
+
 export let Main = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         let slots: List<Message> = new;
@@ -73,6 +81,9 @@ export let Main = module:program.Entry (
                 }
                 for (let i = 0; i < 400; i += 1) {
                     slots[(round * 7 + i) % Slots] = chain(round + i);
+                    if (i >= 200 && i % 50 == 0) {
+                        rest();
+                    }
                 }
                 for (let i = 0; i < Each; i += 1) {
                     slots[(round * 20 + i) % Slots] = made[i].join();

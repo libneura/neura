@@ -154,6 +154,7 @@
             const auto variant = tier3_variant();
             const auto* published = tier_->native_code(program, variant);
             if (published && !published->pending_callees.empty() && !published->rebuild_attempted &&
+                !published->early_rebuild_failed &&
                 published->ir.blocks.size() <= 128 && tier_->pays_for_early_rebuild(published->ir.insts.size())) {
                 const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
                 tier_->compile_native(program, variant);

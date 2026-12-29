@@ -2483,12 +2483,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME server-slot-pool COMMAND neura_slot_pool_tests)
         set_tests_properties(server-slot-pool PROPERTIES TIMEOUT 60)
 
-        add_executable(neura_program_config_tests tests/server/program_config_tests.cpp)
-        target_include_directories(neura_program_config_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-        neura_target_defaults(neura_program_config_tests)
-        add_test(NAME server-program-config COMMAND neura_program_config_tests)
-        set_tests_properties(server-program-config PROPERTIES TIMEOUT 60)
-
         add_executable(neura_runner_diagnostics_tests tests/server/runner_diagnostics_tests.cpp)
         target_link_libraries(neura_runner_diagnostics_tests PRIVATE neura_runner Threads::Threads)
         neura_target_defaults(neura_runner_diagnostics_tests)

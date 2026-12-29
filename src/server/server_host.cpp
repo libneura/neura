@@ -23,7 +23,6 @@
 #include "server/http_writer_bridge.hpp"
 #endif
 #include "server/json_line.hpp"
-#include "server/program_config.hpp"
 #include "server/request_worker.hpp"
 #include "server/sessions.hpp"
 #include "server/slot_pool.hpp"
@@ -661,7 +660,7 @@ class Host final : public http::Admission {
 public:
     Host(HostOptions options, fs::path executable, SqlHost& sql, std::optional<WebBundle> web)
         : options_(std::move(options)), executable_(std::move(executable)), sql_(sql), web_(std::move(web)),
-          config_(std::move(options_.config)), program_config_(config_), sessions_(config_, options_.config_base) {
+          config_(std::move(options_.config)), sessions_(config_, options_.config_base) {
         const auto bytes = neura::runner::read_file(options_.image);
         neura::util::Sha256 digest;
         digest.update(std::span<const std::uint8_t>(bytes));
@@ -2178,6 +2177,12 @@ private:
         }
 
     private:
+        // The host's own keys, which no program reads.
+        static bool hidden_config(std::string_view key) {
+            return key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
+                   key.find('\0') != key.npos;
+        }
+
         std::uint32_t respond_view(std::uint32_t status, http::FieldView headers, std::string_view body, bool complete) {
             std::lock_guard lock(mutex_);
             if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
@@ -2260,13 +2265,11 @@ private:
         }
 
         bool config_into(std::string_view key, std::string& value) override {
-            return !ProgramConfig::hidden(key) && host_.lookup_config_into(key, value);
+            return !hidden_config(key) && host_.lookup_config_into(key, value);
         }
 
         std::optional<std::string_view> view_config(std::string_view key, std::string& storage) override {
-            // Without variables, program_config_ holds all there is to find.
-            if (!host_.options_.env_prefix) return host_.program_config_.find(key);
-            if (ProgramConfig::hidden(key)) return std::nullopt;
+            if (hidden_config(key)) return std::nullopt;
             return host_.view_config(key, storage);
         }
 
@@ -3014,7 +3017,6 @@ private:
     // Const, so that a program's configuration may be read where it is
     // (view_config) while the host serves.
     const std::map<std::string, std::string, std::less<>> config_;
-    const ProgramConfig program_config_;
     SessionHost sessions_;
     std::vector<std::string> local_hosts_;
     worker::ImageDigest image_digest_{};

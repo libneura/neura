@@ -13,6 +13,7 @@
 #include "decompiler/assembly.hpp"
 #include "jit/tier3_lower.hpp"
 #include "jit/tier3_native.hpp"
+#include "nvm/compile_observer.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
 #include "nvm/tier3_frame_liveness.hpp"
@@ -553,7 +554,8 @@ NEURA_TEST(tier3, runs_on_one_cache_share_the_program_without_a_failed_preflight
 }
 
 // Where the start is an argument, a guard of it can fail. A run's third
-// failure is its last one, and later runs find the program they need made.
+// failure is its last one, and the runs after it start with the checked code,
+// which is made once. Now and then a run starts with the guard again.
 NEURA_TEST(tier3, a_guard_of_a_loops_start_stops_after_three_failures_and_builds_once) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "loop-starts.nra"});
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
@@ -564,20 +566,33 @@ NEURA_TEST(tier3, a_guard_of_a_loops_start_stops_after_three_failures_and_builds
     check(from_below.result.completed && from_zero.result.completed, "both runs end");
     auto options = machine_options();
     options.native_inlining = false;
+    struct Builds final : nvm::CompileObserver {
+        std::uint64_t checked = 0;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            checked += event.kind == "backoff_rebuild";
+        }
+    } builds;
     nvm::TierCache cache(image, options);
+    cache.observe_compilation(&builds);
     std::uint64_t guards = 0;
-    std::uint64_t programs = 0;
-    for (std::uint64_t i = 0; i < 40; ++i) {
-        // Every third run starts at 0, where the guard holds.
-        const bool holds = i % 3 == 2;
+    for (std::uint64_t i = 0; i < 100; ++i) {
+        // Run 32 starts with the guard again, and it fails. So does run 64,
+        // where it holds: run 65 starts with it, too. Then 97 and 98 likewise.
+        const bool holds = i % 3 == 1;
+        const bool fails = i == 0 || i == 32 || i == 65 || i == 98;
         check_same(run_at(image, 2, &cache, holds ? zero : below, serial), holds ? from_zero : from_below, holds ? "from 0" : "from below 0");
         if (!machine_code_runs() || !t3::passes_enabled()) continue;
         const auto stats = cache.statistics();
-        check_equal(stats.native.guards - guards, holds ? std::uint64_t{0} : std::uint64_t{3}, "guards that failed in the run");
+        check_equal(stats.native.guards - guards, fails ? std::uint64_t{3} : std::uint64_t{0},
+                    "guards that failed in run " + std::to_string(i));
         guards = stats.native.guards;
-        // By then the other functions of the program have theirs, too.
-        if (i == 20) programs = stats.native_programs;
-        if (i > 20) check_equal(stats.native_programs, programs, "no later run builds a program");
+        check_equal(builds.checked, std::uint64_t{1}, "one build with the checks serves every run");
+    }
+    // A worker of a server gets a cache with the proofs of another one alone.
+    nvm::TierCache fresh(cache, options);
+    check_same(run_at(image, 2, &fresh, below, serial), from_below, "from below 0 on a fresh cache");
+    if (machine_code_runs() && t3::passes_enabled()) {
+        check_equal(fresh.statistics().native.guards, std::uint64_t{3}, "a fresh cache knows of no failure");
     }
 }
 

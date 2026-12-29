@@ -263,20 +263,36 @@ NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
     check(boolean != nvr::absent, "the program has a boolean type");
     bool changed = false;
     for (auto& function : image.functions) {
-        for (auto& block : function.blocks) {
-            for (auto& exit : block.exits) {
+        for (std::uint32_t at = 0; at < function.blocks.size(); ++at) {
+            for (auto& exit : function.blocks[at].exits) {
                 if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Take) continue;
-                if (image.types[function.frame_types.at(exit.result_slot)].kind != nvr::TypeKind::Signed) continue;
+                const auto slot = exit.result_slot, type = function.frame_types.at(slot);
+                if (image.types[type].kind != nvr::TypeKind::Signed) continue;
                 exit.result_slot = static_cast<std::uint32_t>(function.frame_types.size());
                 function.frame_types.push_back(boolean);
-                changed = true;
+                // The code after the take reads the slot it wrote before. The
+                // way to the take sets it, or no native program enters here.
+                std::uint32_t constant = nvr::absent;
+                for (std::uint32_t i = 0; i < image.constants.size(); ++i) {
+                    if (image.constants[i].type == type) constant = i;
+                }
+                check(constant != nvr::absent, "the program has an integer constant");
+                bool set = false;
+                for (auto& block : function.blocks) {
+                    for (auto& before : block.exits) {
+                        if (before.kind != nvr::ExitKind::Continue || before.resume != at) continue;
+                        before.assignments.push_back({slot, {nvr::ValueKind::Constant, type, constant}});
+                        set = true;
+                    }
+                }
+                changed |= set;
             }
         }
     }
     check(changed, "the channel has an integer receipt");
     const auto edited = nvr::load(nvr::encode(image));
     Subject subject{edited, {"channels"}, "a mistyped receipt"};
-    for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL, 1'024ULL, 1'024ULL}) {
         const auto run = subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
         const auto reason = describe_trap(run.captured.result, edited);
         check(reason.find("no received value of the slot's type to take") != std::string::npos,

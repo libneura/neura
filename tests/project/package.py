@@ -161,9 +161,11 @@ def special_output(project, executable):
     received = SCRATCH / 'from the fifo'
     with open(received, 'wb') as sink, subprocess.Popen(['cat', fifo], stdout=sink) as reader:
         result = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', fifo, cwd=project)
-        if result.returncode:
+        # A package that replaced the FIFO never opens it, and `cat` waits for ever.
+        try:
+            reader.wait(timeout=0 if result.returncode else 60)
+        except subprocess.TimeoutExpired:
             reader.kill()
-        reader.wait(timeout=60)
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     check(result.returncode == 0 and fifo.is_fifo() and filecmp.cmp(executable, received, shallow=False)
           and digest in result.stdout, 'a package is written into a FIFO that -o names')
@@ -173,6 +175,16 @@ def special_output(project, executable):
                                     '/dev/fd/1'], cwd=project, stdout=sink, stderr=subprocess.PIPE, text=True)
         check(piped.returncode == 0 and filecmp.cmp(executable, received, shallow=False) and digest in piped.stderr,
               'a package goes to standard output alone, and its report to standard error')
+        temporary = SCRATCH / 'temporary files'
+        temporary.mkdir()
+        with subprocess.Popen([NEURA, 'package', '--target', 'fullstack', '--format', 'standalone', '-o', '/dev/fd/1'],
+                              cwd=project, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              env={**os.environ, 'TMPDIR': str(temporary)}) as stopped:
+            stopped.stdout.read(10)
+            stopped.stdout.close()
+            stopped.wait(timeout=60)
+        check(stopped.returncode != 0 and not list(temporary.iterdir()),
+              'a package whose reader leaves early leaves no private copy behind')
 
 
 def standalone_package(project, env):

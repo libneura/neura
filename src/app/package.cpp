@@ -57,8 +57,11 @@ public:
 
     fs::path file() const { return directory_ / target_.filename(); }
     const fs::path& target() const { return target_; }
+    // `bytes` are the package's. The directory goes first: a reader that
+    // leaves early ends this process by SIGPIPE, and no destructor runs.
     void publish(std::string_view bytes) const {
         std::error_code error;
+        platform::remove_tree(directory_, error);
         if (!platform::write_in_place(target_, bytes, error))
             throw std::runtime_error("cannot write " + app::display_path(target_) + ": " + platform::error_message(error));
     }

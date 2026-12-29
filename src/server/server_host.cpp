@@ -899,12 +899,18 @@ public:
             count_response(web_->respond(writer, route, options_.limits.http.response_bytes, image_digest_));
             return;
         }
-        neura::nvm::ServerRequest request;
-        request.request_id = next_id();
+        // The request's texts stay in the head, which its connection leaves as
+        // it is until this call returns: the next head is read, and one of
+        // HTTP/2 dropped, only afterwards, and trailers never enter it.
+        const auto request_id = next_id();
+        neura::nvm::ServerRequestView request;
+        request.request_id = request_id;
         request.method = head.method;
         request.target = head.target;
-        request.headers.reserve(head.headers.size());
-        for (const auto& header : head.headers) request.headers.emplace_back(header.name, header.value);
+        request.headers = {&head.headers, head.headers.size(), [](const void* from, std::size_t i) {
+            const auto& header = (*static_cast<const std::vector<http::Header>*>(from))[i];
+            return neura::nvm::HeaderViews::Field(header.name, header.value);
+        }};
         // The length an HTTP/2 head declares is not the body's while the
         // stream is open: only reading to its end finds that it ended well.
         request.body_length = head.stream_open                                 ? -1
@@ -989,9 +995,9 @@ public:
         }
         worker->channel.reset();
 #ifdef _WIN32
-        hand_to_reaper(pid, request.request_id, outcome.done, peer);
+        hand_to_reaper(pid, request_id, outcome.done, peer);
 #else
-        hand_to_reaper(pid, std::move(worker->pidfd), request.request_id, outcome.done, peer);
+        hand_to_reaper(pid, std::move(worker->pidfd), request_id, outcome.done, peer);
 #endif
         slot_held = false;
         finish_handle_outcome(request, outcome, cancelled.load(), writer);
@@ -1856,7 +1862,7 @@ private:
     // Sends the assignment, then the request body as the client sends it,
     // then forwards the response to `writer` frame by frame, answering
     // calls, until Done, the deadline or the end of the channel.
-    Outcome exchange(Worker& worker, const neura::nvm::ServerRequest& request, http::RequestBody* body,
+    Outcome exchange(Worker& worker, const neura::nvm::ServerRequestView& request, http::RequestBody* body,
                      http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route = {}) {
         Outcome outcome;
         auto& channel = *worker.channel;
@@ -2022,7 +2028,7 @@ private:
         }
     }
 
-    void finish_handle_outcome(const neura::nvm::ServerRequest& request, const Outcome& outcome, bool cancelled,
+    void finish_handle_outcome(const neura::nvm::ServerRequestView& request, const Outcome& outcome, bool cancelled,
                                http::ResponseWriter& writer) {
         const bool in_process = options_.isolation == HostOptions::IsolationMode::InProcess;
         if (cancelled) {
@@ -2061,7 +2067,7 @@ private:
 
     class InProcessServerExchange final : public neura::nvm::ServerExchange {
     public:
-        InProcessServerExchange(Host& host, const neura::nvm::ServerRequest& request,
+        InProcessServerExchange(Host& host, const neura::nvm::ServerRequestView& request,
                                 std::optional<neura::nvm::ServerRequest> filtered, http::RequestBody* body,
                                 http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
                                 SessionHost::Request& session_req, Outcome& outcome, std::atomic<bool>& cancelled)
@@ -2070,11 +2076,11 @@ private:
               cancelled_(cancelled) {}
 
         // ApplicationServices accepts just one next() per assignment.
-        const neura::nvm::ServerRequest* peek_next() override {
-            return filtered_ ? &*filtered_ : &request_;
+        std::optional<neura::nvm::ServerRequestView> peek_next() override {
+            return filtered_ ? neura::nvm::ServerRequestView(*filtered_) : request_;
         }
         std::optional<neura::nvm::ServerRequest> next() override {
-            return filtered_ ? std::move(filtered_) : std::optional<neura::nvm::ServerRequest>(request_);
+            return filtered_ ? std::move(filtered_) : std::optional(request_.copy());
         }
 
         std::uint32_t read_body(std::size_t max, std::string& out) override {
@@ -2361,7 +2367,7 @@ private:
 
         std::mutex mutex_;
         Host& host_;
-        const neura::nvm::ServerRequest& request_;
+        const neura::nvm::ServerRequestView request_;
         std::optional<neura::nvm::ServerRequest> filtered_;
         http::RequestBody* body_ = nullptr;
         http::ResponseWriter& writer_;
@@ -2496,7 +2502,7 @@ private:
         bool keep_ = false;
     };
 
-    Outcome serve_in_process(const neura::nvm::ServerRequest& request, http::RequestBody* body,
+    Outcome serve_in_process(const neura::nvm::ServerRequestView& request, http::RequestBody* body,
                              http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
                              std::atomic<bool>& cancelled, int* run_status = nullptr) try {
         const bool sql_enabled = sql_.enabled();
@@ -2587,8 +2593,8 @@ private:
             neura::runner::RunOptions run_options;
             run_options.limits = limits;
             run_host.services.set_request_deadline(run_options.limits.request_deadline);
-            run_options.record = *options_.record_directory / (request.request_id + ".trace");
-            const auto id = request.request_id;
+            run_options.record = *options_.record_directory / (std::string(request.request_id) + ".trace");
+            const std::string id(request.request_id);
             run_options.record_refused = [this, id](const std::string& reason) {
                 log(2, id, "no trace recorded", {{"reason", reason}});
             };

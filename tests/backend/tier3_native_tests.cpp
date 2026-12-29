@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cfenv>
 #include <chrono>
 #include <csignal>
@@ -1581,6 +1582,160 @@ NEURA_TEST(tier3_osr, a_function_with_many_nests_gets_code_for_some_of_them) {
     }
     check_equal(most, std::size_t{t3::Program::max_nest_attempts}, "the nests before the limit have their code");
     check(asked > most, "nests behind the limit asked too");
+}
+
+// All machine code of a cache maps no more than its limit. What has none runs
+// in the tiers below with the same results, steps and traps, the statistics
+// say why, and nothing is compiled any more once some code did not fit.
+NEURA_TEST(tier3, the_machine_code_of_a_cache_stays_within_its_limit) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const std::string reason(neura::jit::no_code_room);
+    std::uint64_t nests = 0;
+    // The second one replaces the code of an entry by better code later on.
+    // The fourth has the code of regions, and no native programs. The last one
+    // is a nest of loops that gets code for its outermost loop.
+    struct Sample {
+        const char* file;
+        std::vector<std::string> arguments;
+        bool traps;
+        std::uint32_t after;
+        bool regions = false, nest = false;
+    };
+    for (const auto& sample : {Sample{"many-entries.nra", {"40"}, false, 1},
+                               Sample{"osr-deferred.nra", {"2000"}, false, 100},
+                               Sample{"osr-preheader.nra", {"late"}, true, 1},
+                               Sample{"many-entries.nra", {"40"}, false, 1, true},
+                               Sample{"osr-nest.nra", {"few", "60000"}, false, 1000, false, true}}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / sample.file});
+        const auto reference = run_at(image, 0, nullptr, sample.arguments, serial);
+        check_equal(reference.result.completed, !sample.traps, std::string(sample.file) + " ends as meant");
+        const auto refused_entry = "an entry: " + reason;
+        struct Held { std::uint64_t mapped, refused, entries; };
+        const auto held = [&](std::uint64_t limit, bool replacements = true) {
+            auto options = machine_options();
+            if (!replacements) options.waiting_graph_instructions = 0;
+            options.native_code_bytes = limit;
+            options.native_after = sample.after;
+            if (sample.nest) options.region_after = sample.after;
+            if (sample.regions) {
+                options.tier3 = nvm::TierOptions::Tier3::Off;
+                options.programs = nvm::TierOptions::Programs::Off;
+            }
+            nvm::TierCache cache(image, options);
+            // The runs are serial, so whatever ends once no more code may be
+            // made began before, but for a compilation that should not be.
+            struct Late final : nvm::CompileObserver {
+                explicit Late(const nvm::TierCache& cache) : cache(cache) {}
+                void compilation(const nvm::CompileEvent& event) noexcept override {
+                    if (event.kind == "nest" && event.outcome == "published") ++nests;
+                    if (event.kind == "lock_wait" || !cache.code_room().closed()) return;
+                    if (closed && event.start > *closed) ++compilations;
+                    if (!closed) closed = event.end;
+                }
+                const nvm::TierCache& cache;
+                std::optional<std::chrono::steady_clock::time_point> closed;
+                std::uint64_t compilations = 0, nests = 0;
+            } late(cache);
+            cache.observe_compilation(&late);
+            const auto label = std::string(sample.file) + ", limit " + std::to_string(limit);
+            for (int run = 0; run < 3; ++run) {
+                check_same(run_at(image, 2, &cache, sample.arguments, serial), reference, label);
+                if (!sample.nest) continue;
+                // As if the nest had run for long.
+                for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+                    const auto* program = cache.program(function, 0).region;
+                    for (unsigned v = 0; program && v < t3::variant_count; ++v) {
+                        const auto* code = cache.native_code(*program, static_cast<t3::Variant>(v));
+                        if (!code || !code->lazy_entries) continue;
+                        for (const auto outermost : code->nest_of) {
+                            if (outermost != t3::Program::index_none) code->lazy_entries[outermost].nest_ran.store(code->nest_steps);
+                        }
+                        // A run that comes to one of its loops later asks too.
+                        for (std::uint32_t e = 0; run == 2 && e < code->nest_of.size(); ++e) {
+                            t3::EntryWork work;
+                            if (code->in_nest(e)) code->entry(image, e, work);
+                        }
+                    }
+                }
+            }
+            nests += late.nests;
+            check_equal(late.compilations, std::uint64_t{0}, label + ": nothing is compiled once the limit is reached");
+            const auto mapped = cache.code_room().held();
+            check(mapped <= limit, label + ": within the limit");
+            const auto statistics = cache.statistics();
+            check(statistics.native_bytes + statistics.jit_bytes <= mapped, label + ": all the code is counted");
+            std::uint64_t refused = 0;
+            for (const auto& [why, count] : statistics.native_rejections) {
+                if (why.ends_with(reason)) refused += count;
+            }
+            for (const auto& [why, count] : statistics.jit_failures) {
+                if (why == reason) refused += count;
+            }
+            if (refused != 0) check(cache.code_room().closed(), label + ": only a closed cache refuses");
+            if (refused != 0) check(nvm::describe(statistics).find(reason) != std::string::npos, label + ": in the statistics' text");
+            const auto entry = statistics.native_rejections.find(refused_entry);
+            return Held{mapped, refused, entry == statistics.native_rejections.end() ? 0 : entry->second};
+        };
+        const auto whole = held(std::uint64_t{1} << 30);
+        check(whole.mapped != 0 && whole.refused == 0, std::string(sample.file) + ": everything fits a large limit");
+        if (sample.nest) {
+            check(nests != 0, "a nest whose outermost loop has its code");
+        } else if (sample.after != 1) {
+            check(held(std::uint64_t{1} << 30, false).mapped < whole.mapped, "the better code of an entry counts too");
+        }
+        check_equal(held(whole.mapped).mapped, whole.mapped, std::string(sample.file) + ": and one of its size");
+        check(held(whole.mapped - 1).mapped < whole.mapped, std::string(sample.file) + ": one byte less is too little");
+        check(held(0).refused != 0, std::string(sample.file) + ": a refusal is reported");
+        check_equal(held(0).mapped, std::uint64_t{0}, std::string(sample.file) + ": no room, no code");
+        std::uint64_t entries = 0;
+        const auto step = std::max<std::uint64_t>(whole.mapped / 16, 4096);
+        for (auto limit = step; limit < whole.mapped; limit += step) entries += held(limit).entries;
+        check(sample.regions || sample.nest || entries != 0, std::string(sample.file) + ": a program whose later entries have no code");
+    }
+}
+
+// Threads that take room at once never hold more than the limit, one that
+// asks for too much takes nothing from another, and code gives back its
+// share when it goes.
+NEURA_TEST(tier3, threads_share_the_room_for_machine_code) {
+    if (!machine_code_runs()) return;
+    for (int round = 0; round < 20; ++round) {
+        neura::jit::CodeRoom room(700'003);
+        std::atomic<std::uint64_t> taken = 0;
+        std::atomic<int> ready = 0;
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&] {
+                // All start together: alone, one could take it all.
+                ++ready;
+                while (ready.load() != 4) std::this_thread::yield();
+                std::uint64_t mine = 0;
+                while (room.take(7)) mine += 7;
+                taken += mine;
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        check_equal(taken.load(), std::uint64_t{700'000}, "all that fits is taken, and no more");
+        check_equal(room.held(), std::uint64_t{700'000}, "and counted");
+        check(room.closed() && !room.take(1), "a refusal closes the room");
+    }
+    const auto room = std::make_shared<neura::jit::CodeRoom>(std::uint64_t{1} << 20);
+    const std::vector<std::uint8_t> code(5000, 0xc3);
+    std::string failure;
+    {
+        const auto one = neura::jit::Program::load(code, failure, room);
+        check(one != nullptr, "the code is loaded: " + failure);
+        check(room->held() >= code.size(), "whole pages are counted");
+    }
+    check_equal(room->held(), std::uint64_t{0}, "and given back");
+    check(neura::jit::Program::load(std::vector<std::uint8_t>(std::size_t{2} << 20, 0xc3), failure, room) == nullptr,
+          "code over the limit is refused");
+    check_equal(failure, std::string(neura::jit::no_code_room), "for that reason");
+    check_equal(room->held(), std::uint64_t{0}, "and holds nothing");
 }
 
 // The graphs that wait hold no more than the cache's limit, give back what

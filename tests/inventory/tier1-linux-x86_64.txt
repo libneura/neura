@@ -162,6 +162,7 @@ comptime
 comptime-differential
 comptime-modules
 concurrency-collector
+concurrency-exit-order
 concurrency-frontend
 concurrency-io
 concurrency-legacy-traces

@@ -2854,6 +2854,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME concurrency-parallel-scheduler COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/parallel-scheduler.py" "$<TARGET_FILE:neura>")
     set_tests_properties(concurrency-parallel-scheduler PROPERTIES TIMEOUT 180)
+    add_test(NAME concurrency-exit-order COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/exit-order.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(concurrency-exit-order PROPERTIES TIMEOUT 180)
     add_test(NAME concurrency-programs COMMAND ${CMAKE_COMMAND}
         "-DNEURA=$<TARGET_FILE:neura>"
         "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"

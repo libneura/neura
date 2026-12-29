@@ -1333,6 +1333,46 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
     }
 }
 
+// A scheduler operation that only reads is a helper, and so is one that moves
+// a value through a channel; its exit has no state operation, and no other
+// scheduler operation is a helper.
+NEURA_TEST(tier3, the_verifier_ties_a_helper_to_an_exit_it_can_run) {
+    Everything all;
+    all.corpora.push_back(corpus_of(environment, "tier", "native-tasks", {{"cancel"}, {"heap"}}, t3::Variant::Tasks));
+    const auto question = [](const t3::Function& ir) {
+        return locate(ir, [&](const t3::Inst& in) {
+            return in.op == t3::Op::Helper && nvm::tier2::scheduler_read(*ir.exits.at(in.aux));
+        });
+    };
+    const auto found = find_ir(all, [&](const t3::Function& ir) { return question(ir).found(); });
+    check(found.ir != nullptr, "an IR that asks for its task's cancellation");
+    const auto& ir = *found.ir;
+    auto parks = *ir.exits[ir.insts[question(ir).id].aux];
+    const std::set helpers{nvr::SchedulerOp::TaskCancelled,  nvr::SchedulerOp::TaskDeadline, nvr::SchedulerOp::Take,
+                           nvr::SchedulerOp::ChannelSend,    nvr::SchedulerOp::ChannelTrySend,
+                           nvr::SchedulerOp::ChannelReceive, nvr::SchedulerOp::ChannelTryReceive};
+    for (std::uint8_t number = 0; number < nvr::scheduler_op_count; ++number) {
+        parks.scheduler = static_cast<nvr::SchedulerOp>(number);
+        const auto label = "a helper for " + std::string(nvr::scheduler_op_names[number]);
+        const auto change = [&](t3::Function& broken) { broken.exits[broken.insts[question(broken).id].aux] = &parks; };
+        if (!helpers.contains(parks.scheduler)) {
+            expect_rejected(*found.image, ir, "V2", label, change);
+            continue;
+        }
+        auto copy = ir;
+        change(copy);
+        check(!reports_rule(t3::verify(*found.image, copy), "V2"), label + " is one");
+    }
+    const auto allocation = find_ir(all, [](const t3::Function& f) { return has_op(f, t3::Op::AllocObject); });
+    check(allocation.ir != nullptr, "an IR that allocates");
+    // The state operation of the exit alone would pass: it is an allocation.
+    check(parks.operation == nvr::StateOp::AllocateObject, "the operation a scheduler exit does not have");
+    expect_rejected(*allocation.image, *allocation.ir, "V2", "an allocation for a scheduler exit", [&](t3::Function& broken) {
+        const auto at = locate(broken, [](const t3::Inst& in) { return in.op == t3::Op::AllocObject; });
+        broken.exits[broken.insts[at.id].aux] = &parks;
+    });
+}
+
 NEURA_TEST(tier3, the_verifier_ties_a_host_request_to_its_test_and_its_answer) {
     const auto all = everything(environment);
     const auto request = [](const t3::Function& ir, const t3::Inst& in) {

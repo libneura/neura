@@ -67,6 +67,13 @@ std::size_t resident_table_bytes(const Heap& heap) {
     std::vector<unsigned char> present((bytes + page - 1) / page);
     void* table = nullptr;
     std::memcpy(&table, &heap.handle_table()->flat, sizeof table);
+#ifdef MADV_COLLAPSE
+    // What the system may do at any time where a mapping asks for huge pages:
+    // join the pages of a stretch, with those that are not in memory. Refused
+    // where it does not ask, and by a system without them.
+    constexpr std::size_t huge = std::size_t{2} << 20;
+    for (std::size_t at = 0; at < bytes; at += huge) (void)::madvise(static_cast<char*>(table) + at, huge, MADV_COLLAPSE);
+#endif
     check_equal(::mincore(table, bytes, present.data()), 0, "the table is mapped");
     return static_cast<std::size_t>(std::count_if(present.begin(), present.end(), [](auto p) { return (p & 1) != 0; })) * page;
 }

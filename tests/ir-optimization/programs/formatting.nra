@@ -61,6 +61,7 @@ export let App = module:program.Entry (
         console.print_line($"{item:>9}|{calls:>3}|");
         // Its last argument is evaluated and not used.
         console.print_line(console.format("{0:>4}", 1, noted(11)));
+        console.print_line(console.format("{0}", noted(12), noted(13)));
     };
 
     let absent = func {

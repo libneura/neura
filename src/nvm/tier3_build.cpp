@@ -459,7 +459,7 @@ private:
                     f_->inline_kernels = true;
                     f_->uses_float = true;
                 } else if (inline_text_kernel(image_, *region_.exits[op.index]) ||
-                           detail::pure_kernel_exit(image_, *region_.exits[op.index])) {
+                           direct_kernel(*region_.exits[op.index])) {
                     f_->inline_kernels = true;
                 }
             }
@@ -1632,6 +1632,60 @@ private:
         return stack.back();
     }
 
+    // The object of a direct kernel call's status, error offset and value, as
+    // nvm::detail::call_kernel makes it: an error has the value 0, a success
+    // the offset 0. The call has happened and its charge is in `k`, so the
+    // allocation's slow path only allocates, by an exit of its own that has
+    // the fields as arguments.
+    void outcome(const tier2::Op& op, const nvr::Exit& exit, std::uint32_t call, std::uint32_t c, std::uint32_t k) {
+        const auto word = [&](std::uint64_t number) {
+            Inst in;
+            in.op = Op::ResultWord;
+            in.operands[0] = call;
+            in.imm = number;
+            in.type = integer(64);
+            return emit(std::move(in));
+        };
+        const auto raw_value = word(detail::outcome_value);
+        const auto raw_offset = word(detail::outcome_offset);
+        const auto zero = constant(0, integer(64));
+        const auto good = lift64(lift::Opcode::Equal, call, zero, 1);
+        const std::vector<std::uint32_t> fields{call, choose(good, zero, raw_offset), choose(good, raw_value, zero)};
+
+        const auto result = image_.kernels[exit.immediate].result_type;
+        auto made = std::make_shared<nvr::Exit>(exit);
+        made->operation = nvr::StateOp::AllocateObject;
+        made->immediate = image_.types[result].reference;
+        made->arguments.clear();
+        const auto charged = counter_add(c, 1);
+        def_[cur_][c_var()] = charged;
+        def_[cur_][k_var()] = k;
+        Inst in;
+        in.op = Op::AllocObject;
+        in.operands[0] = charged;
+        in.aux = static_cast<std::uint32_t>(f_->exits.size());
+        in.imm = fields.size();
+        in.flags = Effect;
+        in.state = commit_state(op.block, charged);
+        in.type = slot_type_or(exit.result_slot, ValueType{Type::Ref, 64});
+        set_extras(in, fields);
+        f_->exits.push_back(made.get());
+        f_->own_exits.push_back(std::move(made));
+        const auto object = emit(std::move(in));
+        write(op.dst, object, true);
+    }
+
+    // The kernel native code calls directly for `exit`. An outcome is an
+    // object that it allocates itself.
+    std::optional<std::uint32_t> direct_kernel(const nvr::Exit& exit) const {
+        const auto kernel = detail::pure_kernel_exit(image_, exit);
+        if (kernel && detail::kernel_outcome(kernels::kKernels[*kernel]) &&
+            !inline_insertions(variant_)) {
+            return std::nullopt;
+        }
+        return kernel;
+    }
+
     // The block of an exit that calls kernel `index` of the kernel table: its
     // step, the kernel's steps, and the call. Every check is one the block's
     // entry covers, so nothing is written back.
@@ -1680,6 +1734,11 @@ private:
         set_extras(in, operands);
         const auto id = emit(std::move(in));
         ++f_->pass_counts["build.pure_kernel"];
+        if (detail::kernel_outcome(info)) {
+            outcome(op, exit, id, c, k);
+            terminate(Op::Jump);
+            return;
+        }
         def_[cur_][c_var()] = counter_add(c, 1);
         def_[cur_][k_var()] = k;
         if (op.dst != none) write(op.dst, id, true);
@@ -1912,7 +1971,8 @@ private:
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
     // there. So does a removal of an element. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
-        if (!inline_insertions(variant_)) return false;
+        // The state operation of any other exit says nothing.
+        if (!inline_insertions(variant_) || exit.kind != nvr::ExitKind::State) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
         const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
@@ -2269,7 +2329,7 @@ private:
                 }
             }
             if (!call) {
-                if (const auto kernel = detail::pure_kernel_exit(image_, exit)) {
+                if (const auto kernel = direct_kernel(exit)) {
                     pure_kernel(op, exit, *kernel, arguments);
                     return true;
                 }

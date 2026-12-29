@@ -2048,7 +2048,11 @@ private:
         for (auto& argument : arguments) {
             if (transfer) protect(argument);
         }
-        for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
+        // A return's assignments go to a frame that ends. One that the program
+        // leaves to tier 1 is taken from the start of its block, which must
+        // still find the slots as they were, so a return stores nothing.
+        const auto stores = exit.kind == nvr::ExitKind::Return ? 0 : exit.assignments.size();
+        for (std::size_t i = 0; i < stores; ++i) {
             Op op;
             op.code = Code::Store;
             op.dst = slot_registers_.at(exit.assignments[i].slot);

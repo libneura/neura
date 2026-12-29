@@ -383,6 +383,27 @@ with tempfile.TemporaryDirectory() as directory:
                 dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
                 if b"append room " not in dump:
                     raise AssertionError((args, gc, "reference append room"))
+
+        # Nothing in front of the loop, and element reads, writes and guards
+        # around the append. All of its loops keep the room but the one that
+        # allocates, whose objects take cells the bound does not know of.
+        image = build("append-kept-room")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            args = ["256"]
+            steps = compare(image, args, [gc])
+            for part in (3, 5, 7, 11):
+                compare(image, args, [gc, "--max-steps", str(steps * part // 13)], trap=b"step limit")
+            for cells in (3, 200, 262, 263, 264, 600, 1200, 1800, 2100, 2350, 2700):
+                compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+            for cells in ("3000", "3101", "3402"):
+                if compare(image, args, [gc, "--max-heap-cells", cells]) != steps:
+                    raise AssertionError((args, gc, cells, "kept room changed steps"))
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                rooms = set(re.findall(rb"append room (f\d+) head \d+", dump))
+                heads = set(re.findall(rb"append room f\d+ head \d+", dump))
+                if len(rooms) < 5 or len(heads) < 11 or b"f8" in rooms:
+                    raise AssertionError((args, gc, "kept append room", sorted(heads)))
         sys.exit()
 
     if PART == "--constructions":

@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <optional>
 #include <span>
@@ -257,7 +258,10 @@ bool reuse_probe_lookups(Lowered& unit) {
     return true;
 }
 
+std::atomic<std::uint64_t> verified_allocations{0};
+
 void verify_allocation(std::uint32_t function, const mir::Function& fn, const mir::Allocation& allocation) {
+    verified_allocations.fetch_add(1, std::memory_order_relaxed);
     const auto problems = mir::check(fn, allocation);
     if (problems.empty()) return;
     std::fprintf(stderr, "tier 3: the register allocation of function %u is invalid: %s\n",
@@ -8177,6 +8181,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
 }
 
 } // namespace
+
+std::uint64_t allocations_verified_for_testing() { return verified_allocations.load(std::memory_order_relaxed); }
 
 Generated generate(const nvm::tier3::Function& function, bool verify) {
     try {

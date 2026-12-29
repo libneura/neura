@@ -865,7 +865,8 @@ struct Program {
     // (entry): a function whose loops turned it native is often never called
     // again. In a cache that serves its second run or a later one they are
     // made with the program: a function of such an image is called again, and
-    // the run that calls it should not wait. No arrivals are counted first, so that a function that is called
+    // the run that calls it should not wait. So are those of the code without
+    // preflights (TierCache::checked_native). No arrivals are counted first, so that a function that is called
     // has its code with that call. Set once, under lazy_mutex, before
     // `start` says Made; read by others only after it does.
     mutable std::unique_ptr<Program> function_entry;

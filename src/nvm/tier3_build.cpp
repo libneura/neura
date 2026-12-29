@@ -3255,6 +3255,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
     }
     CompileScope attempt(compile_observer, *ir.region, ir.variant, "function_entry", 0);
     const auto refusal = function_entry_failure.load(std::memory_order_relaxed);
+    bool mapped = true; // Else the system refused the memory, as it would for the other graph.
     const auto make = [&](std::unique_ptr<Program> own, bool refused) {
         if (!own) return false;
         if (refused || !detail::budgets_fit(own->ir)) {
@@ -3264,7 +3265,8 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
         auto generated = jit::native::generate(own->ir, verify);
         if (generated.failure.empty()) {
             own->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
-            if (!own->machine) generated.failure = no_memory(generated.failure);
+            mapped = own->machine != nullptr;
+            if (!mapped) generated.failure = no_memory(generated.failure);
         }
         if (!own->machine) {
             work.failure = std::move(generated.failure);
@@ -3294,7 +3296,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
                     refusal == EntryFailure::Code || refusal == EntryFailure::Every || refusal == EntryFailure::EveryThrows);
         if (made) {
             work.pass_counts = &function_entry->ir.pass_counts;
-        } else if (!no_room()) {
+        } else if (mapped) {
             // No loop is reached from the start, or its code was refused: the
             // graph with every entry serves it. Its passes count once, with
             // the first entry that needs it.
@@ -3851,11 +3853,7 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
         build = &checked_builds_[{&program, variant}];
         const bool every = build->for_sites > checked_build_limit;
         const bool covered = every || build->sites >= needed;
-        if (covered && (build->beside == beside || build->building)) {
-            const auto* version = build->versions.back().get();
-            const bool refused = version && version->start.load(std::memory_order_acquire) == tier3::Program::Start::Failed;
-            return {refused ? nullptr : version, true};
-        }
+        if (covered && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
         if (build->building) return {nullptr, false};
         build->building = true;
         // What the build covers is said when it is done: until then the other
@@ -4109,7 +4107,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
                 // A cache that serves a second run will serve more, and one of
                 // them would only wait for this code in the middle of its work.
-                if (native.starts_apart() && runs_.load(std::memory_order_relaxed) > 1) {
+                // The code without preflights is for runs that start with it.
+                if (native.starts_apart() && (replacement || runs_.load(std::memory_order_relaxed) > 1)) {
                     tier3::EntryWork work;
                     native.make_start(image_, work);
                     if (work.refused) {

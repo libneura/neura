@@ -829,7 +829,9 @@ struct WaitingGraphs {
 // program, serves every entry. Code: as if the generator had refused the
 // entry's own graph when a run enters there; the graph with every entry
 // serves it. Every: as if it had refused that as well; it gets no code.
-enum class EntryFailure : std::uint8_t { None, Size, Code, Every };
+// Throws: the build of the entry's own graph throws. EveryThrows: that graph
+// is refused, and the build of the other throws.
+enum class EntryFailure : std::uint8_t { None, Size, Code, Every, Throws, EveryThrows };
 void set_function_entry_failure_for_testing(EntryFailure failure);
 
 // What making the code of an entry took (Program::entry): the size of the

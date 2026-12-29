@@ -6861,7 +6861,7 @@ private:
         initialize_globals();
         initial_heap_ = heap_.watermark();
 #ifndef NEURA_WASM_RUNTIME
-        if (reusable_mode_ && !scheduler_) heap_.save_pool_for_reuse();
+        if (reusable_mode_) heap_.save_pool_for_reuse();
         initial_arguments_handle_ = arguments;
         initial_live_cells_ = live_cells_;
         initial_stack_cells_ = live_stack_cells_;

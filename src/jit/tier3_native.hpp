@@ -97,6 +97,9 @@ bool supported();
 // the checker's report.
 Generated generate(const nvm::tier3::Function& function, bool verify);
 
+// The trampoline alone, for a program whose entries are all made later.
+Generated generate_trampoline();
+
 // The code of a `lazy` entry of `function`, at offset `entries[entry]`; no
 // trampoline (the one generate made enters it).
 Generated generate_entry(const nvm::tier3::Function& function, std::uint32_t entry, bool verify);

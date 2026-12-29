@@ -3898,8 +3898,9 @@ void a_storage_width_is_tested_once_for_all_the_loops_that_keep_it(const Environ
             if (!resolved.region) return guards;
             for (unsigned v = 0; v < t3::variant_count; ++v) {
                 const auto* code = cache.native_code(*resolved.region, static_cast<t3::Variant>(v));
-                if (!code || !code->function_entry) continue;
-                const auto& counts = code->function_entry->ir.pass_counts;
+                const auto* start = start_graph(image, code);
+                if (!start) continue;
+                const auto& counts = start->ir.pass_counts;
                 const auto found = counts.find("licm.storage_guard");
                 if (found != counts.end()) guards = found->second;
             }

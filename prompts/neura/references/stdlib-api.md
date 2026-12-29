@@ -12299,6 +12299,7 @@ export let Ui = module (
   export last descriptor: string
   export last fragment: uint32
   export last last_slot: storage.Slot?
+  export let slotted: Component? = nil
   export let owner: class? = nil
   export let pass: uint64 = 0
   export let preparing: class? = nil
@@ -12548,6 +12549,7 @@ export let use_live = func<T>(work: func() -> channels.Receiver<T>) -> Live<T>
   export let pending_mount: bool = false
   export let parent: Component? = nil
   export let descendants_dirty: bool = false
+  export let dirty_index: int = -1
   export let position: int = -1
   export let owner: Root? = nil
   export let dirty: bool = false

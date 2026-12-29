@@ -26,14 +26,14 @@ The deterministic cost baseline is separate. `tests/benchmarks` records NVM step
 | `parse-results` | Parses `key=value` records, half of them malformed, through functions that return `Optional` and `Result` values |
 | `sha256` | SHA-256 written out over 32-bit words, applied to n bytes |
 | `sieve` | Sieve of Eratosthenes up to n |
-| `sort` | Stable sort of n pseudo-random int32 values through a comparator |
+| `sort` | Stable sort of n pseudo-random int32 values by `Int32.compare` |
 | `spectral-norm` | Power method on a truncated infinite matrix |
 | `string-building` | Builds one string from n pieces, then folds its bytes |
 | `text-split` | Formats numbers into lines of text, splits them, trims and compares the fields, and joins them |
 
 The two versions of a program run the same algorithm on the same input, written statement for statement alike, and print the same line: a checksum of the result. Floating-point results are printed as their bit patterns, so equal output means bit-for-bit equal results. Checksums of integer data are kept below 2^30 with a mask, which both languages compute without overflow. Neura traps on integer overflow where Java wraps, so every counter and key is wide enough for the largest size. Inputs come from a small linear congruential generator written in both languages.
 
-Two programs compare library code rather than one shared algorithm. `sort` calls `Std.Collections.Sorting.sort`; the Java version is a port of that sort (binary insertion sort of 16-element blocks, then bottom-up merging), not `Arrays.sort`. `hash-map` uses `Std.Collections.Map`, which keeps insertion order, and the Java version uses `java.util.LinkedHashMap`. Each is its language's standard insertion-ordered hash map. Five more programs use each language's natural counterpart of a construct, and the header of each Java version names it:
+Two programs compare library code rather than one shared algorithm. `sort` calls `Std.Collections.Sorting.sort`, which an optimized build runs with a [sort kernel](IrOptimization#sort-with-kernels) because the comparator is the type's own; the results below are older than that pass, except where they say otherwise. The Java version is a port of the sort with a comparator (binary insertion sort of 16-element blocks, then bottom-up merging), not `Arrays.sort`. `hash-map` uses `Std.Collections.Map`, which keeps insertion order, and the Java version uses `java.util.LinkedHashMap`. Each is its language's standard insertion-ordered hash map. Five more programs use each language's natural counterpart of a construct, and the header of each Java version names it:
 
 - `object-churn` uses `Std.Collections.ArrayList` and `java.util.ArrayList`.
 - `text-split` uses `Std.Text.Strings.split`, `trim`, and `join`, and the Java version `String.split(",", -1)`, `String.trim`, and `String.join`. With a one-character separator, `String.split` searches with `indexOf` and takes substrings without a regular expression, as the Neura library searches and slices, and the limit -1 keeps empty pieces, as `Strings.split` does.

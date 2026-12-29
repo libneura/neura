@@ -1,4 +1,6 @@
+import Std.Core.Int32 as int32s;
 import Std.Core.Ordering as ordering;
+import Std.Core.UInt32 as uint32s;
 import Std.Internal.Kernels.Sort as sort_kernels;
 
 /// @brief Stable sorting and binary search over built-in lists (Stdlib.md section
@@ -205,6 +207,24 @@ export let Sorting = module (
         sort_kernels.u64(wide);
         for (let i = 0; i < wide.length; i++) {
             items[i] = wide[i] as uint32;
+        }
+    };
+
+    /// @brief What `sort` with the type's own `compare` becomes in an optimized build (docs/IrOptimization.md,
+    /// sort-with-kernels). `sort` makes a buffer only for more than one block, and `sort_ascending` always
+    /// makes a wide list, so a list of one block is sorted in place here and needs no more room than before.
+    .Internal
+    export let sort_natural = func(items: List<int32>) {
+        if (items.length <= BlockSize) {
+            insertion_sort<int32>(items, 0, items.length, int32s.compare, items.version);
+        } else {
+            sort_ascending(items);
+        }
+    } or func(items: List<uint32>) {
+        if (items.length <= BlockSize) {
+            insertion_sort<uint32>(items, 0, items.length, uint32s.compare, items.version);
+        } else {
+            sort_ascending(items);
         }
     };
 

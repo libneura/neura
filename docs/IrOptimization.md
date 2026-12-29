@@ -32,7 +32,7 @@ The listing is an inspection interface. The [NVM toolchain](runtime/NVM.md#toolc
 - **Inlined call sites.** `IrProgram::inline_sites` lists every inlined call with its callee, its caller, the call's span, and the site of the call itself when the call was in code inlined earlier, and `IrNode::inline_site` names the site a node was copied from. Following the parents gives the caller chain the unoptimized program would have had, for a later stage that reports one. The sites exist only after optimization and are not part of a `.nir` file.
 - **Validation.** The verifier runs before the first pass and after every pass that changes the program. A failure names the pass and round, for example `NeuraIR verification failed after pass 'fold-constants' in round 1: ...`.
 - **Determinism.** Enabled passes run in the fixed pipeline order below, whatever order they are requested in. Traversals follow program order, and no decision depends on hashing, addresses, or host integer widths. The same input and options produce the same IR.
-- **Termination.** `format-fields` runs once, before the first round; it may add nodes, and a program holds no call it would rewrite twice. The pipeline then runs in rounds until a round changes nothing, then runs `inline-calls` once; if it inlined anything, the rounds resume. Every rewrite in a round removes at least one IR node, or keeps the node count and moves nodes out of a loop, so each changing round strictly decreases the pair (node count, sum over nodes of the loops around them) in lexicographic order. Inlining adds nodes but removes at least one call per rewrite and adds none, so the alternation also ends. The driver checks both measures after every pass that reports rewrites and stops with an internal error otherwise.
+- **Termination.** `format-fields` and `sort-with-kernels` run once, before the first round; the first may add nodes, and a program holds no call either would rewrite twice. The pipeline then runs in rounds until a round changes nothing, then runs `inline-calls` once; if it inlined anything, the rounds resume. Every rewrite in a round removes at least one IR node, or keeps the node count and moves nodes out of a loop, so each changing round strictly decreases the pair (node count, sum over nodes of the loops around them) in lexicographic order. Inlining adds nodes but removes at least one call per rewrite and adds none, so the alternation also ends. The driver checks both measures after every pass that reports rewrites and stops with an internal error otherwise.
 
 ## Semantics the passes rely on
 
@@ -110,7 +110,7 @@ The optimizer's flags and the precise facts differ in three places, which keeps 
 
 ## Passes
 
-All eleven passes are enabled by default and run in this order. `format-fields` runs once before the rounds and `inline-calls` between them, as described under termination.
+All twelve passes are enabled by default and run in this order. `format-fields` and `sort-with-kernels` run once before the rounds and `inline-calls` between them, as described under termination.
 
 ### `format-fields`
 
@@ -137,6 +137,23 @@ A pattern with any other field, such as a nested width, `c` or `a`, keeps the ge
 - **Tasks.** The formatter's calls are polls in a program that uses tasks, so such a program is left as it is.
 
 The functions are in `Std.Io.Internal.Formatting`, beside the formatter they have to agree with, and the pass finds them by name. `ir-optimization-cli` compares both ways of formatting over generated patterns.
+
+### `sort-with-kernels`
+
+Replaces a call of [`Sorting.sort`](lang/Stdlib.md#911-sorting-and-searching) that sorts a list of numbers by the comparator of the numbers' own type with the library's sort of such a list, which runs a kernel and calls no comparator:
+
+| Element | Comparator | Replacement |
+| --- | --- | --- |
+| `int64`, `uint64` | `Int64.compare`, `UInt64.compare` | `Sorting.sort_ascending` |
+| `float64` | `Float64.total_compare` | `Sorting.sort_ascending` |
+| `int32`, `uint32` | `Int32.compare`, `UInt32.compare` | `Sorting.sort_natural`, which keeps the insertion sort for up to 16 elements and calls `sort_ascending` above |
+
+The functions are matched by their symbols in the files of the installed library, so neither the name an import gives a module nor a module of the program with the same name matters. The comparator has to be known at the call: the function itself, or a function value that captures nothing and only calls it with its two parameters in their order. Any other comparator, one that a parameter or a local holds, and `sort_range` keep the general sort.
+
+- **Result.** The comparators are total orders. Integers that compare equal are the same number, so no order among them can be seen. NaNs compare equal and may differ in their bits; the kernel keeps their order, as the stable sort does.
+- **Traps.** `sort` traps when its comparator changes the list's length. These comparators only compare their arguments.
+- **Steps, heap, frames.** The replacement takes no more of any at any length. `sort` makes a buffer of the list's length only for more than 16 elements, and the wide list of `sort_ascending` for 32-bit elements takes as many cells as that buffer, which is why shorter lists stay in place.
+- **Tasks.** `sort` polls at every call of its comparator, and a kernel is one operation, so a program that uses tasks is left as it is.
 
 ### `fold-constants`
 
@@ -246,9 +263,10 @@ A `conformance_call` ([NeuraIR format](NirFormat.md#revision-113-conformance-cal
 | `hoist-loop-invariants` | It moves only an initialization whose value is pure and total, which contains no call or task operation; the loop, its back edge, and its poll stay. |
 | `remove-dead-stores` | It removes a store or initialization only when its value is pure and total; otherwise the value stays as a discarded expression in the same place, with any call or scheduler call in it. |
 | `format-fields` | It does nothing in a program that contains a task scope, a spawn, or a scheduler call. |
+| `sort-with-kernels` | It does nothing in a program that contains a task scope, a spawn, or a scheduler call. |
 | `inline-calls` | It does nothing in a program that contains a task scope, a spawn, or a scheduler call, and never inlines a call with a poll. In a program without them, there are no polls and no schedule to keep. |
 
-Only `format-fields`, `inline-calls`, `eliminate-common-subexpressions`, and `remove-pure-discards` remove an executed call, and only in a program without tasks. A program that spawns may also contain the guard operations of [synchronized methods](lang/Concurrency.md#81-monitors), which are scheduler calls like any other, so `inline-calls` leaves the whole program alone and no pass moves an operation across a guard. The traversals that find regions (`statement_regions`) and that decide whether a region completes (`breaks_out`, `always_returns`, `never_completes`) treat a task scope like a block. Polls are flags on call and loop nodes and nodes are never split, so a pass cannot separate a poll from its call. Passes keep evaluation order, which orders the scheduler operations. The verifier checks the three operations: a task scope appears in a function body and its identity local is a `uint64`, a spawn is inside a scope of its body and starts a function value of no arguments, and a scheduler call names a known operation with arguments and result of the types the operation requires.
+Only `format-fields`, `sort-with-kernels`, `inline-calls`, `eliminate-common-subexpressions`, and `remove-pure-discards` remove an executed call, and only in a program without tasks. A program that spawns may also contain the guard operations of [synchronized methods](lang/Concurrency.md#81-monitors), which are scheduler calls like any other, so `inline-calls` leaves the whole program alone and no pass moves an operation across a guard. The traversals that find regions (`statement_regions`) and that decide whether a region completes (`breaks_out`, `always_returns`, `never_completes`) treat a task scope like a block. Polls are flags on call and loop nodes and nodes are never split, so a pass cannot separate a poll from its call. Passes keep evaluation order, which orders the scheduler operations. The verifier checks the three operations: a task scope appears in a function body and its identity local is a `uint64`, a spawn is inside a scope of its body and starts a function value of no arguments, and a scheduler call names a known operation with arguments and result of the types the operation requires.
 
 **Reads across a poll.** `eliminate-common-subexpressions` may reuse a field or element read across a call or loop that polls, when nothing between them in the same body writes what the read reads. At the poll another task may run, so the reuse is sound only because of the [memory model](lang/Concurrency.md#54-memory-model): two tasks have no common mutable state except through a guard, an atomic or a monitor. In a program the compiler accepts:
 

@@ -1,0 +1,107 @@
+// The collector's helper beside messages. Chains travel through a buffer and
+// through a channel without one, so for a while only the buffer or the parked
+// sender's task holds them. The receiver hangs each into a retained ring, reads it
+// later from there and drops the chain it replaces.
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+
+// One link of a chain. Tasks may share it because it never changes.
+.Immutable
+let Message = class (
+    export last id: int;
+    export last next: Message?;
+
+    export let init = func(number: int, rest: Message?) {
+        id = number;
+        next = rest;
+    };
+);
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Message? = nil;
+);
+
+const Links = 12;
+const Messages = 1500;
+
+const ring = func(length: int) -> Node {
+    last head = new Node(0);
+    let tail = head;
+    for (let i = 1; i < length; i += 1) {
+        last node = new Node(i);
+        tail.next = node;
+        tail = node;
+    }
+    tail.next = head;
+    return head;
+};
+
+const chain = func(first: int) -> Message {
+    let head = new Message(first + Links - 1, nil);
+    for (let i = Links - 2; i >= 0; i -= 1) {
+        head = new Message(first + i, head);
+    }
+    return head;
+};
+
+const sum = func(head: Message) -> int {
+    let total = 0;
+    let cursor: Message? = head;
+    while (cursor != nil) {
+        last node = cursor as Message;
+        total += node.id;
+        cursor = node.next;
+    }
+    return total;
+};
+
+const send = func(out: channels.Sender<Message>, first: int) -> int {
+    let sent = 0;
+    for (let i = 0; i < Messages; i += 1) {
+        if (out.send(chain(first + i)) == channels.SendOutcome.Sent) {
+            sent += 1;
+        }
+    }
+    return sent;
+};
+
+const hang = func(received: channels.Received<Message>, place: Node) -> void {
+    match (received) {
+        channels.Received.Value(message) => {
+            place.extra = message;
+        },
+        _ => {
+            console.print_line("unexpected end");
+        },
+    }
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last head = ring(200);
+        let (stock, stocked, stock_closer) = channels.open<Message>(16);
+        let (direct, incoming, closer) = channels.open<Message>(0);
+        let cursor = head;
+        let sent = 0;
+        scope {
+            let buffered = spawn send(stock, 0);
+            let parked = spawn send(direct, 1000);
+            for (let i = 0; i < Messages; i += 1) {
+                hang(stocked.receive(), cursor);
+                cursor = cursor.next as Node;
+                hang(incoming.receive(), cursor);
+                cursor = cursor.next as Node;
+            }
+            sent = buffered.join() + parked.join();
+        }
+        let total = 0;
+        for (let i = 0; i < 200; i += 1) {
+            total += sum(cursor.extra as Message);
+            cursor = cursor.next as Node;
+        }
+        console.print_line("sent " + sent.to_string() + ", kept " + total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -3259,6 +3259,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
         return true;
     };
     if (no_room()) {
+        work.refused = true;
         start.store(Start::Failed, std::memory_order_release);
         return nullptr;
     }
@@ -3318,6 +3319,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
         // The run goes on without this code, as when the program's fails.
         work.failure = std::string("internal error: ") + error.what();
     }
+    work.refused = !made;
     start.store(made ? Start::Made : Start::Failed, std::memory_order_release);
     if (!made) return nullptr;
     attempt.finish("published");
@@ -3372,8 +3374,19 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         slot.candidate.reset();
         slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
+        // Whether the whole program is refused, its start says.
+        if (start.load(std::memory_order_relaxed) == Start::Waits) {
+            work.start = std::make_unique<EntryWork>();
+            make_start(image, *work.start);
+        }
         return {this, nullptr, index};
     };
+    // Said each time: this program may have been published again since, as
+    // what a later one replaced.
+    if (start.load(std::memory_order_relaxed) == Start::Failed) {
+        work.refused = true;
+        return refuse({});
+    }
     const auto no_room = [&] { return code_room && code_room->closed(); };
     if (no_room()) return refuse(std::string(jit::no_code_room));
 
@@ -3842,7 +3855,11 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
         build = &checked_builds_[{&program, variant}];
         const bool every = build->for_sites > checked_build_limit;
         const bool covered = every || build->sites >= needed;
-        if (covered && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
+        if (covered && (build->beside == beside || build->building)) {
+            const auto* version = build->versions.back().get();
+            const bool refused = version && version->start.load(std::memory_order_acquire) == tier3::Program::Start::Failed;
+            return {refused ? nullptr : version, true};
+        }
         if (build->building) return {nullptr, false};
         build->building = true;
         // What the build covers is said when it is done: until then the other
@@ -4133,6 +4150,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             note_passes(built.program->ir.pass_counts);
             statistics_.native_inlined += built.program->ir.inlined_calls;
             statistics_.native_class_tests += built.program->ir.class_tested_dispatches;
+            built.program->replaces = previous;
             if (replacement) *replacement = std::move(built.program);
             else native_owned_.push_back(std::move(built.program));
             ++statistics_.native_programs;
@@ -4163,6 +4181,18 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     work.finish(published ? (replacement ? "built" : "published") : "rejected");
     if (settled_during_build) return compile_native(program, variant, {}, nullptr, waiting);
     return published ? published : previous;
+}
+
+void TierCache::withdraw_native(const tier3::Program& program) {
+    const std::lock_guard lock(mutex_);
+    const auto* earlier = program.replaces;
+    // A full store says nothing about the program: its loops keep their code.
+    if (earlier == nullptr && code_room_->closed()) return;
+    auto& slot = native_programs_[program.ir.region->program_id * tier3::variant_count + static_cast<unsigned>(program.ir.variant)];
+    const auto* expected = &program;
+    if (slot.compare_exchange_strong(expected, earlier != nullptr ? earlier : native_failed, std::memory_order_acq_rel)) {
+        ++statistics_.native_failed;
+    }
 }
 
 tier3::DispatchRecord* TierCache::dispatch_record(const tier2::Region& program, std::uint32_t table) const {

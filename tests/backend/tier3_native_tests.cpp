@@ -1777,11 +1777,12 @@ NEURA_TEST(tier3_osr, a_function_with_many_nests_gets_code_for_some_of_them) {
 struct StartsMade final : nvm::CompileObserver {
     void compilation(const nvm::CompileEvent& event) noexcept override {
         const bool start = event.kind == "function_entry";
-        const bool program = event.outcome == "published" && (event.kind == "initial" || event.kind.ends_with("_rebuild"));
+        const bool program = event.kind == "initial" || event.kind.ends_with("_rebuild");
         if (!start && !program) return;
         const std::lock_guard lock(mutex);
         auto& [tries, builds] = programs[{event.program, event.variant}];
         if (start) ++tries, ++tried;
+        if (start && event.outcome == "rejected") ++refused;
         if (program) ++builds;
     }
     std::size_t again() {
@@ -1795,6 +1796,7 @@ struct StartsMade final : nvm::CompileObserver {
     }
     std::mutex mutex;
     std::size_t tried = 0;
+    std::size_t refused = 0;
     std::map<std::pair<std::uint64_t, std::uint64_t>, std::pair<std::size_t, std::size_t>> programs;
 };
 
@@ -1802,8 +1804,8 @@ struct StartsMade final : nvm::CompileObserver {
 // once: a function that is called has it with that call, and one that a run
 // enters only in its loop does without. Where the graph of its own is refused,
 // the graph with every entry serves the start, and where that is refused too,
-// the program interpreter runs from there and the loops keep their code. The
-// calls come from native code, which must never enter a start without code.
+// the program is, and the function runs on without native code. The calls come
+// from native code, which must never enter a start without code.
 NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "function-starts.nra"});
@@ -1831,7 +1833,6 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
         check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": first run");
         std::size_t waits = 0;
         std::size_t made = 0;
-        std::size_t failed = 0;
         std::size_t loops = 0;
         for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
             const auto* region = cache.program(f, 0).region;
@@ -1855,8 +1856,7 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
                                     label + ": the graph with every entry");
                     }
                 } else {
-                    ++failed;
-                    check(!code->wants_entry(0, 1), label + ": the interpreter runs from there");
+                    check(false, label + ": a refused program is not published");
                 }
                 for (std::size_t e = 1; e < code->entry_code.size(); ++e) {
                     if (code->lazy_entries[e].address.load() && code->lazy_entries[e].program) ++loops;
@@ -1865,8 +1865,9 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
         }
         const bool every = c.failure != t3::EntryFailure::None && c.failure != t3::EntryFailure::Code;
         if (!nvm::tier_eager() && nvm::tier3_after() == 0) check(waits > 0, label + ": a function entered in its loop alone");
+        const auto failed = starts.refused;
         check(every ? made == 0 && failed > 0 : made > 0 && failed == 0, label + ": the starts of the functions that are called");
-        check(loops > 0, label + ": loops have their code");
+        check(loops > 0, label + ": the loops of the others have their code");
         const auto counts = cache.statistics().native;
         check(every ? counts.helper_entries + counts.cell_entries + counts.native_calls == 0
                     : counts.cell_entries + counts.native_calls > 0,
@@ -1911,6 +1912,176 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
             });
         }
     }
+}
+
+// What the builds of a cache came to, by program and variant: the builds of the
+// program, and the tries for an entry in the graph with every entry that failed.
+struct EntriesRefused final : nvm::CompileObserver {
+    void compilation(const nvm::CompileEvent& event) noexcept override {
+        const std::lock_guard lock(mutex);
+        auto& [builds, refusals] = programs[{event.program, event.variant}];
+        if (event.kind == "initial" || event.kind.ends_with("_rebuild")) ++builds;
+        if ((event.kind == "lazy_entry" || event.kind == "osr_fallback") && event.outcome == "rejected") ++refusals;
+    }
+    std::mutex mutex;
+    std::map<std::pair<std::uint64_t, std::uint64_t>, std::pair<std::size_t, std::size_t>> programs;
+};
+
+// Whether a program can have code at all, its start says. Where that is refused
+// the program is, and none of its other entries is tried after the one that
+// asked: each would cost a build of much the same blocks. An entry that is
+// refused beside a start with code costs its own code alone.
+NEURA_TEST(tier3, a_refused_start_refuses_the_other_entries_of_its_program) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "many-entries.nra"});
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const auto reference = run_at(image, 0, nullptr, {"40"}, serial);
+    check(reference.result.completed, "tier 0 completes");
+    for (const bool starts : {false, true}) {
+        const std::string label = starts ? "starts have code" : "starts are refused";
+        struct Refusal {
+            explicit Refusal(t3::EntryFailure failure) {
+                t3::set_function_entry_failure_for_testing(failure);
+                t3::throw_in_entry_builds_for_testing(t3::EntryBuild::Generic);
+            }
+            ~Refusal() {
+                t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
+                t3::throw_in_entry_builds_for_testing(t3::EntryBuild::None);
+            }
+        } refusal(starts ? t3::EntryFailure::None : t3::EntryFailure::Every);
+        auto options = machine_options();
+        options.native_after = 1;
+        EntriesRefused refused;
+        nvm::TierCache cache(image, options);
+        cache.observe_compilation(&refused);
+        check_same(run_at(image, 2, &cache, {"40"}, serial), reference, label + ": first run");
+        std::size_t most = 0;
+        for (const auto& [program, counts] : refused.programs) {
+            const auto& [builds, refusals] = counts;
+            if (!starts) check(refusals <= builds, label + ": one entry asks for each build, not " + std::to_string(refusals));
+            most = std::max(most, refusals);
+        }
+        check(starts ? most > 1 : most == 1, label + ": entries tried: " + std::to_string(most));
+        std::size_t published = 0;
+        std::uint64_t bytes = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto* region = cache.program(f, 0).region;
+            for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+                const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+                if (!code || !code->starts_apart()) continue;
+                ++published;
+                if (code->function_entry) bytes += code->function_entry->machine->size();
+                check(code->start.load() != t3::Program::Start::Failed, label + ": a refused program is not published");
+            }
+        }
+        check(!starts || published > 0, label + ": the program stays");
+        check(cache.statistics().native_bytes >= bytes, label + ": the starts that entries asked for are counted");
+        const auto tried = refused.programs;
+        check_same(run_at(image, 2, &cache, {"40"}, serial), reference, label + ": second run");
+        if (!starts) check(refused.programs == tried, label + ": and nothing is tried again");
+    }
+}
+
+// A program that is built again replaces its code at once, and its start is
+// made later. If that is refused, the code before it serves again.
+NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "function-starts.nra"});
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const auto reference = run_at(image, 0, nullptr, {"3000"}, serial);
+    struct Rebuilds final : nvm::CompileObserver {
+        ~Rebuilds() override { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            const std::lock_guard lock(mutex);
+            const std::pair program{event.program, event.variant};
+            if (event.kind == "settlement_rebuild" && event.outcome == "published") {
+                rebuilt.insert(program);
+                t3::set_function_entry_failure_for_testing(t3::EntryFailure::Every);
+            }
+            if (event.kind == "function_entry" && event.outcome == "rejected" && rebuilt.contains(program)) refused.insert(program);
+        }
+        std::mutex mutex;
+        std::set<std::pair<std::uint64_t, std::uint64_t>> rebuilt, refused;
+    } rebuilds;
+    auto options = machine_options();
+    options.native_after = 1;
+    nvm::TierCache cache(image, options);
+    cache.observe_compilation(&rebuilds);
+    check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, "the run whose rebuilds are refused");
+    check(!rebuilds.refused.empty(), "a rebuilt program's start is refused");
+    std::size_t kept = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        if (!region) continue;
+        for (unsigned v = 0; v < t3::variant_count; ++v) {
+            if (!rebuilds.refused.contains({region->program_id, v})) continue;
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            check(code != nullptr, "the function keeps native code");
+            check(code->replaces == nullptr && code->start.load() != t3::Program::Start::Failed, "the code before the rebuild");
+            ++kept;
+        }
+    }
+    check(kept > 0, "a function whose code came back");
+    check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, "and the next run in it");
+}
+
+// Published again after its start was refused, as what a later program
+// replaced, a program gives way as soon as a run asks it for another entry.
+// The code for runs whose preflights fail is not used where its start is
+// refused.
+NEURA_TEST(tier3, a_program_whose_start_was_refused_is_not_used_again) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "many-entries.nra"});
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const auto reference = run_at(image, 0, nullptr, {"40"}, serial);
+    struct Refusal {
+        ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+    } refusal;
+    auto options = machine_options();
+    options.native_after = 1;
+    nvm::TierCache cache(image, options);
+    check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "first run");
+    std::size_t withdrawn = 0, versions = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto variant = static_cast<t3::Variant>(v);
+            const auto* code = cache.native_code(*region, variant);
+            if (!code || !code->starts_apart()) continue;
+            const auto version = cache.checked_native(*region, variant, {});
+            check(version.ready, "the code without the preflights is built");
+            if (version.code && version.code->starts_apart() && version.code->start.load() == t3::Program::Start::Waits) {
+                t3::set_function_entry_failure_for_testing(t3::EntryFailure::Every);
+                t3::EntryWork work;
+                check(version.code->entry(image, 0, work).address == nullptr && work.refused, "its start is refused");
+                t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
+                const auto again = cache.checked_native(*region, variant, {});
+                check(again.ready && again.code == nullptr, "and no run starts in it");
+                ++versions;
+            }
+            for (std::uint32_t e = 1; e < code->entry_code.size(); ++e) {
+                if (code->lazy_entries[e].address.load()) continue;
+                code->start.store(t3::Program::Start::Failed);
+                t3::EntryWork work;
+                check(code->entry(image, e, work).address == nullptr, "no other entry of it gets code");
+                check(work.refused && work.bytes == 0, "and the run is told");
+                ++withdrawn;
+                break;
+            }
+        }
+    }
+    check(versions > 0, "a function with such code");
+    check(withdrawn > 0, "a program with an entry that no run had asked for");
+    check_same(run_at(image, 2, &cache, {"40"}, serial), reference, "second run");
 }
 
 // All machine code of a cache maps no more than its limit. What has none runs

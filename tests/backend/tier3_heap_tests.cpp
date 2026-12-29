@@ -2349,7 +2349,8 @@ NEURA_TEST(tier3, the_verifier_accepts_two_calls_of_a_copy_loop_in_a_row) {
                 }
             }
         }
-        if (!nvm::tier_check_enabled() && !nvm::tier_shadow_enabled()) check(next_calls > 0, "a check of the next call stands behind a loop");
+        // Without the passes no call's loop leads straight to the next call.
+        if (!nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && t3::passes_enabled()) check(next_calls > 0, "a check of the next call stands behind a loop");
     });
 }
 

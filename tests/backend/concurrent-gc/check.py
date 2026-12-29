@@ -72,8 +72,8 @@ def main(compiler, runner, sdk):
                        "--max-heap-cells", str(cells), *options, image(path), "--", *args]
             return subprocess.run(command, env=env, capture_output=True, timeout=30)
 
-        def pair(path, cells, args=(), options=(), trap=None, expected=None):
-            baseline = run(path, "serial", cells, args, options)
+        def pair(path, cells, args=(), options=(), trap=None, expected=None, env=env):
+            baseline = run(path, "serial", cells, args, options, env=env)
             require(not SUMMARY.search(baseline.stderr), baseline.stderr)
             if trap:
                 require(baseline.returncode > 0 and trap in baseline.stderr, baseline.stderr)
@@ -81,7 +81,7 @@ def main(compiler, runner, sdk):
                 require(baseline.returncode == 0 and b"stats: steps " in baseline.stderr, baseline.stderr)
             if expected is not None:
                 require(baseline.stdout == expected, baseline.stdout)
-            result = run(path, "concurrent", cells, args, options)
+            result = run(path, "concurrent", cells, args, options, env=env)
             require(outcome(result) == outcome(baseline), (result.args, baseline.stderr, result.stderr))
             native = rb"steps in native code [1-9]"
             if path == retained and re.search(native, baseline.stderr) and cells == 7500:
@@ -298,6 +298,11 @@ def main(compiler, runner, sdk):
             # in an invalid handle. These limits leave room to adopt traces.
             for cells in (40000, 60000) if tier else (40000,):
                 stores = pair("backend/concurrent-gc/barrier", cells)
+                require(int(SUMMARY.search(stores.stderr)[1]) > 0, stores.stderr)
+            if tier == 2:
+                # Tier 3's interpreter keeps the same record for its stores.
+                stores = pair("backend/concurrent-gc/barrier", 40000,
+                              env=dict(env, NEURA_TIER3="interp", NEURA_TIER_EAGER="1"))
                 require(int(SUMMARY.search(stores.stderr)[1]) > 0, stores.stderr)
             # Only native code appends in place, so tier 0 adds nothing here.
             for cells in (20000, 30000, 60000) if tier else ():

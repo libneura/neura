@@ -3055,6 +3055,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/monitors.cmake"
     )
 
+    add_test(NAME concurrency-collector COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/collector/check.py" "$<TARGET_FILE:neura>")
     add_test(NAME concurrency-parallel-globals COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/parallel-globals.py" "$<TARGET_FILE:neura>")
     add_test(NAME concurrency-parallel COMMAND ${CMAKE_COMMAND}

@@ -10,8 +10,8 @@ and a list source checks for a change whenever it is asked, before an element
 and at the end. The model is a pair of functions for each operation, has_next
 and next, written without regard to speed.
 
-long.nra ends pipelines of 300 stages within 340 frames: one that long takes a
-frame for each stage, however it ends.
+long.nra ends pipelines of 300 stages within 340 frames and of 20 within 30: one that long
+takes a frame for each stage, however it ends.
 """
 
 import argparse
@@ -39,6 +39,8 @@ PLACES = (0, 1, 2, 3, 4, 9, 10, 12, 13, 14, 17, 18, 19, 22)
 LONG_STAGES = {"map": (0, 300), "peek": (0, 300), "filter": (0, 300), "take": (0, 300), "skip": (0, 300),
                "enumerate": (0, 150), "chunked": (0, 150), "windowed": (0, 150),
                "take-while": (299, 1), "skip-while": (299, 1), "distinct": (299, 1), "flat-map": (299, 1)}
+# A map stage follows each of these.
+SHORT_STAGES = {"enumerate": (0, 10), "chunked": (0, 10), "windowed": (0, 10)}
 LONG_ENDS = {"to-list": "[3, 1, 2]", "count": "3", "to-set": "3", "sorted": "[1, 2]", "reversed": "[2, 1]"}
 
 
@@ -402,14 +404,16 @@ def long_pipelines(neura, directory):
     image = pathlib.Path(directory) / "long.nvr"
     subprocess.run([neura, "build", str(pathlib.Path(__file__).resolve().parent / "long.nra"), "-o", str(image)],
                    check=True, timeout=300)
-    cases = [(stage, end) for stage in LONG_STAGES for end in (LONG_ENDS if stage == "map" else ("to-list",))]
+    cases = [(stage, end, 340, counts) for stage, counts in LONG_STAGES.items()
+             for end in (LONG_ENDS if stage == "map" else ("to-list",))]
+    cases += [(stage, "to-list", 30, counts) for stage, counts in SHORT_STAGES.items()]
     failures = []
-    for stage, end in cases:
-        done = subprocess.run([neura, "run", "--max-frames", "340", str(image), "--", stage, end,
-                               *map(str, LONG_STAGES[stage])], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    for stage, end, frames, counts in cases:
+        done = subprocess.run([neura, "run", "--max-frames", str(frames), str(image), "--", stage, end,
+                               *map(str, counts)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, encoding="utf-8", timeout=120)
         if (done.returncode, done.stdout, done.stderr) != (0, LONG_ENDS[end] + "\n", ""):
-            failures.append(f"long pipeline {stage} {end}: got {done.stdout!r}, status {done.returncode} {done.stderr}")
+            failures.append(f"long pipeline {stage} {counts} {end}: got {done.stdout!r}, status {done.returncode} {done.stderr}")
     return failures, len(cases)
 
 

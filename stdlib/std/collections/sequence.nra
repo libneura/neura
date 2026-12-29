@@ -44,7 +44,7 @@ export let Sequence = module (
 
     /// @brief The longest run of stages that drives. Driving nests a call of `drive` and one of `visit` for each of
     /// them, and asking one of `pull`, so a longer one is asked and reaches the frame limit no sooner.
-    last DrivenStages: int = 100;
+    last DrivenStages: int = 16;
 
     /// @brief Hands the elements of the pipeline that ends in `stage` to `visitor`.
     let hand_over = func<T>(asker: Asker, stage: Stage<T>, visitor: Visitor<T>) {

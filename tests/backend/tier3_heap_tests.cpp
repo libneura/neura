@@ -2806,6 +2806,86 @@ NEURA_TEST(tier3, utf8_result_preserves_allocation_order_and_leaves_no_changes_o
     hit("", false);
 }
 
+// A byte list, alone and as the value of an outcome, is made with the blocks
+// and handles that the reference makes it with, or not at all: over every
+// state that lists of all short lengths and frees between them leave.
+NEURA_TEST(tier3, byte_lists_and_their_outcomes_leave_the_heap_the_reference_leaves_or_leave_it_alone) {
+    using H = nvm::Heap;
+    if (!H::native_allocation()) return;
+    for (const bool outcome : {false, true}) {
+        H fast, reference;
+        std::string bytes;
+        std::uint64_t random = 1;
+        std::size_t hits = 0;
+        std::size_t misses = 0;
+        for (std::uint64_t round = 0; round < 3'000; ++round) {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            bytes.assign(random % 97, static_cast<char>(round));
+            const auto status = round % 3;
+            const auto make = [&](H& heap) {
+                const auto list = heap.create_byte_collection(nvm::EntryKind::List, 2, bytes);
+                if (!outcome) return list;
+                const auto result = heap.create_object(1, 3);
+                heap.set_field(heap.find(result), 0, status);
+                heap.set_field(heap.find(result), 1, round);
+                heap.set_field(heap.find(result), 2, list);
+                return result;
+            };
+            const auto label = std::string(outcome ? "outcome " : "list ") + std::to_string(round) + " of " + std::to_string(bytes.size()) + " bytes";
+            auto handle = outcome ? fast.try_fast_byte_list_outcome(1, 2, bytes, status, round) : fast.try_fast_create_byte_list(2, bytes);
+            ++(handle != 0 ? hits : misses);
+            if (handle == 0) {
+                check(fast.snapshot() == reference.snapshot(), label + ": a miss changes nothing");
+                handle = make(fast);
+            }
+            check_equal(handle, make(reference), label + ": handle");
+            check(fast.snapshot() == reference.snapshot(), label + ": the heaps are the same");
+            const auto list = outcome ? fast.field(fast.find(handle), 2) : handle;
+            check_equal(fast.elements(fast.find(list)).length, bytes.size(), label + ": length");
+            // Short runs of frees, so that blocks come from free lists too.
+            if (round % 64 < 3) {
+                for (auto back = round % 5; back < 40 && back + 1 < handle; back += 3) {
+                    if (!fast.find(handle - back - 1)) continue;
+                    fast.free(handle - back - 1);
+                    reference.free(handle - back - 1);
+                }
+            }
+        }
+        check(hits > 2'000 && misses > 5, "both ways were taken: " + std::to_string(hits) + " and " + std::to_string(misses));
+        check(fast.check().empty(), fast.check());
+    }
+    // A list whose bytes take a block of the object's class, with one, two and
+    // three such blocks at hand.
+    H fast, reference;
+    check_equal(fast.create_byte_collection(nvm::EntryKind::List, 2, ""), reference.create_byte_collection(nvm::EntryKind::List, 2, ""),
+                "a first list, so that blocks of its class are at hand");
+    const auto size = H::object_block_bytes(3);
+    const auto c = H::allocator_class_of(size);
+    const auto object = [&] { check_equal(fast.create_object(1, 3), reference.create_object(1, 3), "three-field object handle"); };
+    const auto* pool = fast.native_allocator();
+    const auto left = [&] { return static_cast<std::size_t>(pool->end[c] - pool->next[c]) / H::allocator_class_size(c); };
+    const std::string bytes(size, 'x');
+    for (std::size_t blocks = 1; blocks <= 3; ++blocks) {
+        do object();
+        while (left() != blocks);
+        const auto before = fast.last_handle();
+        const auto handle = fast.try_fast_byte_list_outcome(1, 2, bytes, 0, 0);
+        check_equal(handle != 0, blocks >= 2, "an outcome with " + std::to_string(blocks) + " blocks of its class");
+        if (handle == 0) {
+            check(fast.last_handle() == before && fast.snapshot() == reference.snapshot(), "a miss changes nothing");
+            continue;
+        }
+        const auto list = reference.create_byte_collection(nvm::EntryKind::List, 2, bytes);
+        check_equal(handle, reference.create_object(1, 3), "outcome handle");
+        reference.set_field(reference.find(handle), 0, 0);
+        reference.set_field(reference.find(handle), 1, 0);
+        reference.set_field(reference.find(handle), 2, list);
+        check(fast.snapshot() == reference.snapshot(), "the heaps are the same after an outcome of one class");
+    }
+}
+
 // A list that is full grows inside native code, in inlined code too: the
 // capacity check runs again after Heap::grow, no frame is materialized and
 // the activation is not left, so no append is a slow one while the cells

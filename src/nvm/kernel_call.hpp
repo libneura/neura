@@ -85,6 +85,11 @@ struct KernelScratch {
 
 inline std::size_t element_bytes(kernels::Kind element) { return kernels::scalar_width(element) / 8; }
 
+// Whether a status is an error that an outcome holds; the others trap.
+inline bool kernel_error(neura_status status) {
+    return status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE;
+}
+
 // Both engines use the same binding plan and ABI. All borrowed heap views
 // expire before the first result allocation, which may initiate collection.
 inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const kernels::Binding& binding,
@@ -266,7 +271,7 @@ inline std::uint64_t invoke_kernel(const nvr::Image& image_, Heap& heap_, const 
         out.cap = out.len;
         out.len = 0;
     }
-    const bool error = status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE;
+    const bool error = kernel_error(status);
     if (status != NEURA_OK && !(error && binding.result == kernels::ResultShape::Outcome)) {
         // A trap status is the program trap the Neura implementation
         // raises, with the same message (reason 3).
@@ -528,7 +533,7 @@ inline std::uint64_t call_kernel(const nvr::Image& image, Heap& heap, const Kern
     }
     const bool outcome = plan.field_count != 0;
     const bool error = status != NEURA_OK;
-    if (error && !(outcome && status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE)) {
+    if (error && !(outcome && kernel_error(status))) {
         fault(TrapKind::Program, neura_kernel_status_message(status),
               static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
     }

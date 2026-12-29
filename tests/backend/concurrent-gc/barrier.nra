@@ -1,7 +1,9 @@
 // Store the only reference to a fresh object into old storage: an object
 // field, a list element, an appended list slot and an array element. Read each
 // one back just before it is overwritten, many collections later. A store that
-// a concurrent trace does not see leaves an invalid handle behind.
+// a concurrent trace does not see leaves an invalid handle behind. An argument
+// makes the run a quarter as long, for the interpreter alone: under a sanitizer
+// it needs more than half a minute for all rounds.
 import Std.Program as program;
 
 let Node = class (export id: int) (
@@ -36,10 +38,11 @@ export let Main = module:program.Entry (
         last bag: List<Node> = new;
         let fixed: Node[] = [new Node(-1), new Node(-2), new Node(-3), new Node(-4),
             new Node(-5), new Node(-6), new Node(-7)];
+        last rounds = if (args.length > 0) 30000 else 120000;
         let wrong = 0;
         let writer = targets;
         let cursor = head;
-        for (let i = 0; i < 120000; i += 1) {
+        for (let i = 0; i < rounds; i += 1) {
             // Field of an old object, stored 768 rounds ago.
             if (writer.extra != nil && (writer.extra as Node).id != i - 768) {
                 wrong += 1;
@@ -75,7 +78,7 @@ export let Main = module:program.Entry (
                 cursor = cursor.next as Node;
             }
         }
-        // 360000 steps around a ring of 4096 end 3648 nodes past its head.
-        return if (wrong == 0 && cursor.id == 3648) program.ExitCode.Ok else program.ExitCode.Failure;
+        // Three steps a round lead around the ring of 4096.
+        return if (wrong == 0 && cursor.id == rounds * 3 % 4096) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

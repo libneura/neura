@@ -300,7 +300,7 @@ def main(compiler, runner, sdk):
             # barrier of their own. A store that a trace does not see ends
             # in an invalid handle. These limits leave room to adopt traces.
             for cells in (40000, 60000) if tier else (40000,):
-                stores = pair("backend/concurrent-gc/barrier", cells)
+                stores = pair("backend/concurrent-gc/barrier", cells, () if tier else ("short",))
                 require(int(SUMMARY.search(stores.stderr)[1]) > 0, stores.stderr)
             if tier == 2:
                 # Tier 3's interpreter keeps the same record for its stores.

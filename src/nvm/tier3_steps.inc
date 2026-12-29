@@ -815,7 +815,10 @@
             std::abort();
         }
 #endif
-        if (leaf.outlined_call && reason == tier3::Reason::Exits) self.tier3_note_call_exit(fn->function);
+        if (leaf.outlined_call && reason == tier3::Reason::Exits) {
+            if (leaf.tag != tier3::none) self.tier3_record(*fn->programs[leaf.program], leaf.table, values[leaf.tag]);
+            self.tier3_note_call_exit(fn->function);
+        }
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
         if (leaf.start_guard) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, false, true});
     }

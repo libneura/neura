@@ -692,6 +692,11 @@ private:
         // program was formed.
         std::uint64_t formed_after = 0;
     };
+    // Whether a run enters `function` only from calls that it makes a fixed
+    // number of times: outside loops, in the image's entry function or in
+    // another such function. Under the mutex.
+    bool called_outside_loops(std::uint32_t function);
+    std::vector<std::uint8_t> called_outside_loops_;
     std::vector<RegionEntry> regions_;
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.

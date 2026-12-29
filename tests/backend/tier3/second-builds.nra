@@ -1,0 +1,173 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Two loops with a small step each, whose callee has more blocks than the
+// inliner takes of a function that has hardly run, and few enough for one that
+// is warm. The callee gets warm after the function with the loop is compiled.
+.NoInline
+const mix_after_setup = func(value: int, turn: int) -> int {
+    let sum = (value * 31 + turn) % 1000003;
+    if (sum == -1) {
+        sum += 1;
+    }
+    if (sum == -2) {
+        sum += 2;
+    }
+    if (sum == -3) {
+        sum += 3;
+    }
+    if (sum == -4) {
+        sum += 4;
+    }
+    if (sum == -5) {
+        sum += 5;
+    }
+    if (sum == -6) {
+        sum += 6;
+    }
+    if (sum == -7) {
+        sum += 7;
+    }
+    if (sum == -8) {
+        sum += 8;
+    }
+    if (sum == -9) {
+        sum += 9;
+    }
+    if (sum == -10) {
+        sum += 10;
+    }
+    if (sum == -11) {
+        sum += 11;
+    }
+    if (sum == -12) {
+        sum += 12;
+    }
+    if (sum == -13) {
+        sum += 13;
+    }
+    if (sum == -14) {
+        sum += 14;
+    }
+    return sum;
+};
+
+.NoInline
+const step_after_setup = func(value: int, turn: int) -> int {
+    if (turn == 0 || turn >= 1000) {
+        return mix_after_setup(value, turn);
+    }
+    return value + 1;
+};
+
+.NoInline
+const mix_alone = func(value: int, turn: int) -> int {
+    let sum = (value * 37 + turn) % 1000003;
+    if (sum == -1) {
+        sum += 1;
+    }
+    if (sum == -2) {
+        sum += 2;
+    }
+    if (sum == -3) {
+        sum += 3;
+    }
+    if (sum == -4) {
+        sum += 4;
+    }
+    if (sum == -5) {
+        sum += 5;
+    }
+    if (sum == -6) {
+        sum += 6;
+    }
+    if (sum == -7) {
+        sum += 7;
+    }
+    if (sum == -8) {
+        sum += 8;
+    }
+    if (sum == -9) {
+        sum += 9;
+    }
+    if (sum == -10) {
+        sum += 10;
+    }
+    if (sum == -11) {
+        sum += 11;
+    }
+    if (sum == -12) {
+        sum += 12;
+    }
+    if (sum == -13) {
+        sum += 13;
+    }
+    if (sum == -14) {
+        sum += 14;
+    }
+    return sum;
+};
+
+.NoInline
+const step_alone = func(value: int, turn: int) -> int {
+    if (turn == 0 || turn >= 1000) {
+        return mix_alone(value, turn);
+    }
+    return value + 1;
+};
+
+.NoInline
+const setup = func(seed: int) -> int {
+    if (seed > 100) {
+        return seed - 100;
+    }
+    return seed + 11;
+};
+
+.NoInline
+const finish = func(value: int, count: int) -> int {
+    let sum = value;
+    for (let i = 0; i < count; i += 1) {
+        sum = (sum + i * 3) % 1000003;
+    }
+    return sum;
+};
+
+// Its step gets a program of its own; the setup, called once, does not.
+.NoInline
+const with_setup = func(count: int) -> int {
+    let value = setup(count);
+    for (let i = 0; i < count; i += 1) {
+        value = step_after_setup(value, i);
+    }
+    return value;
+};
+
+// It has the same loop and no other call.
+.NoInline
+const steps_only = func(count: int) -> int {
+    let value = 7;
+    for (let i = 0; i < count; i += 1) {
+        value = step_alone(value, i);
+    }
+    return value;
+};
+
+// Its only call is made once, to a function that gets a program of its own.
+.NoInline
+const with_finish = func(count: int) -> int {
+    let value = 3;
+    for (let i = 0; i < count; i += 1) {
+        value = (value * 41 + i) % 1000003;
+    }
+    return finish(value, count);
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.println("{}", with_setup(4000));
+        console.println("{}", steps_only(4000));
+        console.println("{}", with_finish(4000));
+        return program.ExitCode.Ok;
+    };
+);

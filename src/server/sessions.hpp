@@ -28,7 +28,7 @@ public:
 
     class Request {
     public:
-        Request(SessionHost& host, const nvm::ServerRequest& request);
+        Request(SessionHost& host, const nvm::ServerRequestView& request);
         std::vector<std::uint8_t> answer(std::span<const std::uint8_t> call);
         std::uint32_t answer(nvm::SessionOperation op, std::string_view policy, std::string_view identity,
                              std::string& principal);
@@ -42,7 +42,7 @@ public:
         std::uint32_t apply(nvm::SessionOperation op, std::string_view policy, std::string_view identity,
                             std::string& principal);
         SessionHost& host_;
-        const nvm::ServerRequest& request_;
+        const nvm::ServerRequestView request_;
         bool checked_ = false;
         bool sensitive_ = false;
         bool finished_ = false;
@@ -56,8 +56,8 @@ public:
     // Remove the host's cookies, and a legacy cookie or Bearer header that
     // carries a configured static token, before the assignment crosses the
     // worker channel. Application cookies and other request fields stay.
-    nvm::ServerRequest assignment(const nvm::ServerRequest& request) const;
-    static bool needs_filtering(const nvm::ServerRequest& request) noexcept {
+    nvm::ServerRequest assignment(const nvm::ServerRequestView& request) const;
+    static bool needs_filtering(const nvm::ServerRequestView& request) noexcept {
         for (const auto& [name, value] : request.headers) {
             if (name == "cookie" || name == "authorization") return true;
         }

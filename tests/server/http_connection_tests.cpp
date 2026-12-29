@@ -247,6 +247,95 @@ void pipeline() {
           "pipelined requests were dispatched out of order or after close");
 }
 
+// A responder may keep views of the head instead of copies: not a byte of it
+// moves or changes until the responder returns, whatever becomes of the
+// connection's buffer, the body, its trailers or the client meanwhile.
+class HeldHead {
+public:
+    explicit HeldHead(const RequestHead& head) : head_(head), copy_(head) {
+        views_.insert(views_.end(), {head.method, head.target});
+        for (const auto& field : head.headers) views_.insert(views_.end(), {field.name, field.value});
+    }
+    void check_unmoved(string_view when) const {
+        std::vector<string_view> copied{copy_.method, copy_.target};
+        std::vector<string_view> now{head_.method, head_.target};
+        for (const auto& field : copy_.headers) copied.insert(copied.end(), {field.name, field.value});
+        for (const auto& field : head_.headers) now.insert(now.end(), {field.name, field.value});
+        check(views_ == copied && now == copied, "the head changed " + string(when));
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            check(now[i].data() == views_[i].data(), "the head moved " + string(when));
+        }
+    }
+    // Reads the body to its end, whichever it is.
+    RequestBody::Status drain(RequestBody& body) const {
+        for (;;) {
+            const auto piece = body.read();
+            check_unmoved("while its body was read");
+            if (piece.status != RequestBody::Status::Data) return piece.status;
+        }
+    }
+
+private:
+    const RequestHead& head_;
+    const RequestHead copy_;
+    std::vector<string_view> views_;
+};
+
+void head_outlives_its_body() {
+    std::vector<RequestBody::Status> ends;
+    const Responder respond = [&](const RequestHead& head, RequestBody& body, ResponseWriter& writer,
+                                  ConnectionClock::time_point) {
+        const HeldHead held(head);
+        ends.push_back(held.drain(body));
+        const auto started = writer.start(200, {}, head.target.size());
+        held.check_unmoved("when the response began");
+        if (started != StreamStatus::Ready) return;
+        (void)writer.write(head.target);
+        held.check_unmoved("when the response was written");
+        (void)writer.finish();
+        held.check_unmoved("when the response ended");
+    };
+    const auto post_with = [](string_view target, string_view field, string_view rest) {
+        return "POST " + string(target) + " HTTP/1.1\r\nHost: example.test\r\nAuthorization: " + string(field) + "\r\n" +
+               string(rest);
+    };
+    // Every body, trailer and later head goes through the one buffer; the
+    // trailers name the fields of the head.
+    const string trailers = "0\r\nHost: other.test\r\nAuthorization: " + string(300, 't') + "\r\n\r\n";
+    string large;
+    for (int i = 0; i < 20; ++i) large += "2000\r\n" + string(0x2000, static_cast<char>('a' + i)) + "\r\n";
+    const string wire = post_with("/first", "Bearer one", "Transfer-Encoding: chunked\r\n\r\n") + large + trailers +
+        post_with("/" + string(900, 's'), string(2000, 'q'), "Transfer-Encoding: chunked\r\n\r\n") + "1\r\nx\r\n" + trailers +
+        post_with("/3", "", "Content-Length: 5\r\n\r\nshort") + post_with("/4", "z", "Content-Length: 0\r\n\r\n");
+    {
+        Loopback client(respond);
+        client.send(wire);
+        client.finish_writes();
+        check(client.receive_to_close() == ok("/first") + ok("/" + string(900, 's')) + ok("/3") + ok("/4"),
+              "requests with bodies and trailers were not answered in order");
+        check(client.end() == ConnectionEnd::PeerClosed, "the connection did not end cleanly");
+        check(ends == std::vector(4, RequestBody::Status::End), "a body did not end");
+    }
+    // A client that leaves within the body, and one that stops sending it.
+    ends.clear();
+    {
+        Loopback client(respond);
+        client.send(post_with("/left", "Bearer two", "Content-Length: 70000\r\n\r\n") + string(40000, 'l'));
+        client.finish_writes();
+        (void)client.receive_to_close_or_reset();
+        (void)client.end();
+    }
+    ConnectionLimits limits;
+    limits.request_timeout = 100ms;
+    {
+        Loopback client(respond, limits);
+        client.send(post_with("/late", "Bearer three", "Content-Length: 70000\r\n\r\n") + string(40000, 'l'));
+        (void)client.receive_to_close_or_reset();
+        (void)client.end();
+    }
+    check(ends == std::vector{RequestBody::Status::Failed, RequestBody::Status::TimedOut}, "a cut-off body ended otherwise");
+}
+
 // The first read of a connection, and a read for the rest of a head that
 // pipelined bytes began, try the stream at once; the first read after a
 // complete response uses read_after_response().
@@ -755,6 +844,46 @@ StreamStatus h2_finish_after_close(bool taken) {
     return *finished;
 }
 
+// As head_outlives_its_body(), for streams that share one connection: a body
+// with trailers, a stream reset within its body, other streams' heads and
+// bodies in between, and a client that closes while streams are open.
+void http2_head_outlives_its_stream() {
+    std::atomic<int> ended{0};
+    std::atomic<int> failed{0};
+    std::atomic<int> held_well{0}; // The connection answers what a responder throws with 500.
+    const auto limits = h2_limits();
+    {
+        Loopback client([&](const RequestHead& head, RequestBody& body, ResponseWriter& writer, ConnectionClock::time_point) {
+            const HeldHead held(head);
+            const auto end = held.drain(body);
+            ++(end == RequestBody::Status::End ? ended : failed);
+            // The connection goes on with other streams, or away, meanwhile.
+            std::this_thread::sleep_for(20ms);
+            held.check_unmoved("after its body");
+            if (writer.start(200, {}, 0) == StreamStatus::Ready) (void)writer.finish();
+            held.check_unmoved("after its response");
+            ++held_well;
+        }, limits);
+        const auto open = [](std::uint32_t id) {
+            return h2_frame(1, end_headers, id, post_block + literal_field("authorization", "Bearer " + string(20 + id, 'a')));
+        };
+        const string trailers = literal_field("authorization", string(100, 't')) + literal_field("host", "other.test");
+        string wire = h2_start() + open(1) + h2_frame(0, 0, 1, string(9000, 'x')) + open(3) + open(5) +
+                      h2_frame(0, 0, 3, string(9000, 'y')) + h2_frame(1, end_headers | end_stream, 1, trailers) +
+                      h2_frame(0, 0, 5, string(9000, 'z')) + h2_frame(3, 0, 3, be32(8)) +
+                      h2_frame(1, end_headers | end_stream, 5, trailers) + open(7) + h2_frame(0, 0, 7, "open");
+        client.send(wire);
+        const auto until = ConnectionClock::now() + 10s;
+        while (ended + failed < 3 && ConnectionClock::now() < until) std::this_thread::sleep_for(1ms);
+        client.finish_writes();
+        (void)read_to_close(client);
+        (void)client.end();
+    }
+    check(ended == 2 && failed == 2, "the streams' bodies ended otherwise: " + std::to_string(ended) + " whole, " +
+                                         std::to_string(failed) + " cut off");
+    check(held_well == 4, "the head of a stream changed or moved while its responder ran");
+}
+
 void http2_finish_after_close() {
     check(h2_finish_after_close(true) == StreamStatus::Ready, "a response the client has whole did not finish");
     check(h2_finish_after_close(false) == StreamStatus::Failed, "a response that never left finished");
@@ -902,6 +1031,7 @@ void response_limit() {
 int main(int argc, char** argv) {
     constexpr std::pair<string_view, void (*)()> cases[] = {
         {"keep-alive pipeline", pipeline},
+        {"head outlives its body", head_outlives_its_body},
         {"read after response", read_after_response},
         {"continue and chunked", continue_and_chunked},
         {"rejection", rejection},
@@ -924,6 +1054,7 @@ int main(int argc, char** argv) {
         {"HTTP/2 field with leading space", http2_field_with_leading_space},
         {"HTTP/2 field not UTF-8", http2_field_not_utf8},
         {"HTTP/2 finish after close", http2_finish_after_close},
+        {"HTTP/2 head outlives its stream", http2_head_outlives_its_stream},
 #endif
     };
     const string_view only = argc > 1 ? argv[1] : "";

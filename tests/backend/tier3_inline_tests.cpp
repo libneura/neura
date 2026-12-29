@@ -170,6 +170,44 @@ NEURA_TEST(tier3, shared_caller_inlines_a_late_callee_with_a_cold_sibling) {
     check(!inlines(*first, step), "the original code remains valid");
 }
 
+NEURA_TEST(tier3, an_early_second_build_waits_only_for_callees_that_are_nearly_warm) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "slow-callee.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    const auto step = function_named(image, "step");
+    const auto slow = function_named(image, "settle");
+    const auto start = function_named(image, "start");
+    // Each run calls the slow callee six times. After one run it is far from
+    // the 64 calls, and would take many more; after six it is over half way.
+    // After 17 it is warm, and the callee that a run calls twice is over half
+    // way: that one is never worth a build, nor the wait for it.
+    for (const int runs : {1, 6, 17}) {
+        const auto label = std::to_string(runs) + " runs before the steps are enough: ";
+        auto options = inline_options(64);
+        options.region_after = 64;
+        nvm::TierCache cache(image, options);
+        for (int run = 0; run < runs; ++run) compare_with_tier_0(image, cache, label + "a run", {});
+        const auto* first = native_ir(cache, caller);
+        check(first && !inlines(*first, step) && !inlines(*first, slow), label + "both callees came too late");
+        cache.note_run_steps(std::uint64_t{1} << 32);
+        compare_with_tier_0(image, cache, label + "the next run", {});
+        const auto* next = native_ir(cache, caller);
+        if (runs == 1) {
+            check(next && next != first && inlines(*next, step) && !inlines(*next, slow), label + "it is not waited for");
+            continue;
+        }
+        if (runs == 17) {
+            check(next && next != first && inlines(*next, step) && inlines(*next, slow) && !inlines(*next, start),
+                  label + "the callee outside loops is not waited for");
+            continue;
+        }
+        check(next == first, label + "it is waited for");
+        for (int run = 0; run < 12; ++run) compare_with_tier_0(image, cache, label + "a later run", {});
+        next = native_ir(cache, caller);
+        check(next && next != first && inlines(*next, step) && inlines(*next, slow), label + "one build takes both");
+    }
+}
+
 NEURA_TEST(tier3, traps_inside_inlined_callees_match_tier_0_at_every_step_limit) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);

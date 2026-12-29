@@ -326,118 +326,118 @@ The following public declarations are taken from the module source; each links t
   Opens a stream and publishes its first buffered item, if present.
 - **Ui** · [`export const Component = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1755)
   A state and the function that renders a view of its value, mounted at most once at a time. Build one with `component`. It renders when it is mounted and after each turn in which its state notified; unmounting closes its subscription and raises its generation. Tagged `.NotThreadSafe`.
-- **Ui.Component** · [`export const generation = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1819)
+- **Ui.Component** · [`export const generation = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1821)
   Raised by each unmount; a completion or event that carries an older generation is discarded.
-- **Ui.Component** · [`export const is_mounted = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1822)
+- **Ui.Component** · [`export const is_mounted = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1824)
   Reports whether the component is part of a root.
-- **Ui.Component** · [`export const render_count = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1825)
+- **Ui.Component** · [`export const render_count = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1827)
   The number of times the component has rendered.
-- **Ui.Component** · [`export const current_view = func -> View?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1828)
+- **Ui.Component** · [`export const current_view = func -> View?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1830)
   The view of the last render, or nil before the first.
-- **Ui.Component** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1964)
+- **Ui.Component** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1967)
   `Component(generation N, mounted)` or `Component(generation N)`.
-- **Ui** · [`export let component = func<T>(state: State<T>, render: func(T) -> View) -> Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1975)
+- **Ui** · [`export let component = func<T>(state: State<T>, render: func(T) -> View) -> Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1978)
   A component that renders `state`'s value with `render`. `render` is retained, so a capturing function is written `new func`. Rendering should only read and allocate; the compiler does not check that yet.
-- **Ui** · [`export let slot = func(child: Component) -> View`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1992)
+- **Ui** · [`export let slot = func(child: Component) -> View`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1995)
   A view that embeds `child`. The child renders by itself when its own state changes; the parent's render does not run again for it.
-- **Ui** · [`export const RenderFailure = enum (Invalid(Diagnostic), Fault(Error))`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1996)
+- **Ui** · [`export const RenderFailure = enum (Invalid(Diagnostic), Fault(Error))`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1999)
   A failed commit, as given to a root's render-failure handler. `Fault` means the host failed while applying: the root stops taking events until `reset`.
-- **Ui** · [`export const RootEvent = enum (InputOverflow(uint32))`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1999)
+- **Ui** · [`export const RootEvent = enum (InputOverflow(uint32))`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2002)
   A root-level event: events were dropped while the root was overloaded.
-- **Ui** · [`export const Rendered = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2003)
+- **Ui** · [`export const Rendered = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2006)
   One component and the view it rendered in a turn. Tagged `.NotThreadSafe`.
-- **Ui.Rendered** · [`export last component: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2004)
-- **Ui.Rendered** · [`export last view: View`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2005)
-- **Ui.Rendered** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2014)
+- **Ui.Rendered** · [`export last component: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2007)
+- **Ui.Rendered** · [`export last view: View`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2008)
+- **Ui.Rendered** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2017)
   `Rendered(` the component `)`.
-- **Ui** · [`export const Commit = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2020)
+- **Ui** · [`export const Commit = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2023)
   The renders of one turn, parents before children, sent to the host as one request. A host that reconciles builds the root's tree from `top`: the components that did not render keep their views. Tagged `.NotThreadSafe`.
-- **Ui.Commit** · [`export last sequence: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2021)
-- **Ui.Commit** · [`export last rendered: List<Rendered>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2022)
-- **Ui.Commit** · [`export last top: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2024)
+- **Ui.Commit** · [`export last sequence: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2024)
+- **Ui.Commit** · [`export last rendered: List<Rendered>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2025)
+- **Ui.Commit** · [`export last top: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2027)
   The component the root was mounted with.
-- **Ui.Commit** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2034)
+- **Ui.Commit** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2037)
   `Commit(` the sequence number and the number of renders `)`.
-- **Ui** · [`export let Host = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2040)
+- **Ui** · [`export let Host = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2043)
   The services a root needs from the document or window that shows it. The web, desktop and model hosts implement it; `mount` takes one.
-- **Ui** · [`export const HostStats = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2060)
+- **Ui** · [`export const HostStats = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2063)
   What a host holds for one root (budget B-W9): its nodes (the container excluded), installed listeners, registered templates and queued events. A host that keeps no document reports zeros. Tagged `.Immutable`.
-- **Ui.HostStats** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2062)
+- **Ui.HostStats** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2065)
   Every count, by name.
-- **Ui.HostStats** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2067)
+- **Ui.HostStats** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2070)
   Other stats with equal counts.
-- **Ui.HostStats** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2076)
+- **Ui.HostStats** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2079)
   Combines the hashes of the counts.
-- **Ui** · [`export const RootStats = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2214)
+- **Ui** · [`export const RootStats = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2220)
   Counts that show what a root holds and has done. Tagged `.Immutable`.
-- **Ui.RootStats** · [`export last components: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2215)
-- **Ui.RootStats** · [`export last subscriptions: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2216)
-- **Ui.RootStats** · [`export last queued: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2217)
-- **Ui.RootStats** · [`export last turns: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2218)
-- **Ui.RootStats** · [`export last renders: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2219)
-- **Ui.RootStats** · [`export last commits: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2220)
-- **Ui.RootStats** · [`export last dropped: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2221)
-- **Ui.RootStats** · [`export last discarded: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2222)
-- **Ui.RootStats** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2238)
+- **Ui.RootStats** · [`export last components: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2221)
+- **Ui.RootStats** · [`export last subscriptions: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2222)
+- **Ui.RootStats** · [`export last queued: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2223)
+- **Ui.RootStats** · [`export last turns: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2224)
+- **Ui.RootStats** · [`export last renders: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2225)
+- **Ui.RootStats** · [`export last commits: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2226)
+- **Ui.RootStats** · [`export last dropped: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2227)
+- **Ui.RootStats** · [`export last discarded: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2228)
+- **Ui.RootStats** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2244)
   Every count, by name.
-- **Ui.RootStats** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2244)
+- **Ui.RootStats** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2250)
   Other stats with equal counts.
-- **Ui.RootStats** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2252)
+- **Ui.RootStats** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2258)
   The hash of the counts' text.
-- **Ui** · [`export const Root = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2259)
+- **Ui** · [`export const Root = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2265)
   A mounted component tree and its event loop. One turn takes the next event, calls its handler, renders each component whose state notified, once, parents before children, and commits the renders as one host request. Tagged `.NotThreadSafe`.
-- **Ui.Root** · [`export const on_render_failure = func(handler: func(RenderFailure) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2310)
+- **Ui.Root** · [`export const on_render_failure = func(handler: func(RenderFailure) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2316)
   Replaces the handler of failed commits. The default prints the failure and keeps the previous view.
-- **Ui.Root** · [`export const on_overflow = func(handler: func(RootEvent) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2315)
+- **Ui.Root** · [`export const on_overflow = func(handler: func(RootEvent) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2321)
   Sets the handler of `RootEvent.InputOverflow`, delivered before the first event accepted after an overflow.
-- **Ui.Root** · [`export const set_queue_limit = func(limit: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2321)
+- **Ui.Root** · [`export const set_queue_limit = func(limit: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2327)
   Sets the number of queued events at which the root is overloaded (U-7, default 1,024; at most 65,536).
-- **Ui.Root** · [`export const component = func -> Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2333)
+- **Ui.Root** · [`export const component = func -> Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2339)
   The component the root was mounted with.
-- **Ui.Root** · [`export const is_faulted = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2336)
+- **Ui.Root** · [`export const is_faulted = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2342)
   Reports whether the root stopped after a host failure.
-- **Ui.Root** · [`export const is_closed = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2339)
+- **Ui.Root** · [`export const is_closed = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2345)
   Reports whether the root was closed.
-- **Ui.Root** · [`export const is_overloaded = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2342)
+- **Ui.Root** · [`export const is_overloaded = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2348)
   Reports whether events are being dropped because the queue is full.
-- **Ui.Root** · [`export const post = func(listener: uint64, target: Component?, coalesce: bool, deliver: func() -> void) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2348)
+- **Ui.Root** · [`export const post = func(listener: uint64, target: Component?, coalesce: bool, deliver: func() -> void) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2354)
   Queues an event for `listener` of `target`, called by a host. A coalesced event replaces the queued one of the same listener and keeps its place. Over the queue limit an event that cannot be coalesced is dropped and counted, and false is returned. An event whose component unmounted before its turn is discarded.
-- **Ui.Root** · [`export const host_stats = func -> HostStats`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2392)
+- **Ui.Root** · [`export const host_stats = func -> HostStats`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2398)
   The host's counts for this root: nodes, listeners, templates and queued events.
-- **Ui.Root** · [`export const turn = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2395)
+- **Ui.Root** · [`export const turn = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2401)
   Runs one turn. Returns false when the root is closed or faulted, or the host has no more events.
-- **Ui.Root** · [`export const run = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2441)
+- **Ui.Root** · [`export const run = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2447)
   Runs turns until the root is closed or faulted, or the host has no more events. A root whose components run commands is run by `Std.Ui.Commands.run` instead: a command started under `run` traps with `a command needs Std.Ui.Commands.run(root)`.
-- **Ui.Root** · [`export const set_command_limit = func(limit: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2522)
+- **Ui.Root** · [`export const set_command_limit = func(limit: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2528)
   Sets the number of commands in flight at which `Std.Ui.Commands.Command.run` is rejected (U-10, default 32; at most 1,024).
-- **Ui.Root** · [`export const commands_in_flight = func -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2530)
+- **Ui.Root** · [`export const commands_in_flight = func -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2536)
   The number of command runs started and not yet finished, the stopped ones included.
-- **Ui.Root** · [`export const stale_completions = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2533)
+- **Ui.Root** · [`export const stale_completions = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2539)
   How many command completions were discarded because their generation was old.
-- **Ui.Root** · [`export const history = func -> HistoryHost?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2536)
+- **Ui.Root** · [`export const history = func -> HistoryHost?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2542)
   The host as a `HistoryHost`, or nil when it keeps no history.
-- **Ui.Root** · [`export const on_navigation = func(listener: func(string) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2545)
+- **Ui.Root** · [`export const on_navigation = func(listener: func(string) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2551)
   Adds a listener for navigations the program did not make (back, forward, an edited address), which the host reports with `post_navigation`.
-- **Ui.Root** · [`export const post_navigation = func(path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2559)
+- **Ui.Root** · [`export const post_navigation = func(path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2565)
   Queues a navigation to `path`, called by a host. A queued navigation is replaced by a later one, and navigations are never dropped by the queue limit.
-- **Ui.Root** · [`export const request_focus = func(element_id: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2605)
+- **Ui.Root** · [`export const request_focus = func(element_id: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2611)
   Asks the host to focus the element whose `id` is `element_id` once the current turn has committed. A later request in the same turn replaces it; a host that is not a `FocusHost` ignores it.
-- **Ui.Root** · [`export const reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2679)
+- **Ui.Root** · [`export const reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2685)
   Clears a fault: the host empties the root, every component renders again and the root takes events.
-- **Ui.Root** · [`export const close = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2690)
+- **Ui.Root** · [`export const close = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2696)
   Unmounts the component tree and closes the root on the host.
-- **Ui.Root** · [`export const stats = func -> RootStats`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2705)
+- **Ui.Root** · [`export const stats = func -> RootStats`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2711)
   The root's counts.
-- **Ui.Root** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2909)
+- **Ui.Root** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2919)
   `Root(open)`, `Root(faulted)` or `Root(closed)`.
-- **Ui** · [`export const Wake = enum (  Events,  Completed(uint64),   Idle )`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2997)
+- **Ui** · [`export const Wake = enum (  Events,  Completed(uint64),   Idle )`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3007)
   What a root's `TaskHost.wait_with` saw first.
-- **Ui** · [`export let TaskHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3014)
+- **Ui** · [`export let TaskHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3024)
   A host that can wait for its own events and for command completions together. A root run by `Std.Ui.Commands.run`, with commands in flight and no event queued, calls `wait_with` instead of `wait`. The host returns `Events` after posting events, or `Completed` with a ticket it received from `completions`, whichever comes first; or `Idle` when it will post nothing until a command completes. A host may open a scope of its own for the wait, for example to race a cancellable host request against the channel, as long as every task it starts has finished when `wait_with` returns.
-- **Ui** · [`export let HistoryHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3021)
+- **Ui** · [`export let HistoryHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3031)
   A host that keeps the history of a document: the router reads and changes the location through it. Paths are absolute (`/parts/7`). The host reports a navigation the program did not make with `root.post_navigation(path)`.
-- **Ui** · [`export let FocusHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3033)
+- **Ui** · [`export let FocusHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3043)
   A host that can move the keyboard focus to an element of a root, named by its `id`.
-- **Ui** · [`export let mount = func(host: Host, target: string, top: Component) -> result.Result<Root>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3040)
+- **Ui** · [`export let mount = func(host: Host, target: string, top: Component) -> result.Result<Root>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L3050)
   Opens a root on `target` of `host`, renders `top` and commits it. `Err` when the host refuses the target (a second root on one element, more than U-9 roots) or `top` is mounted.
 <!-- END SOURCE API -->

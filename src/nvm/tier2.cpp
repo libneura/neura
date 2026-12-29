@@ -714,9 +714,10 @@ private:
 class Compiler {
 public:
     Compiler(const nvr::Image& image, std::uint32_t function, const std::vector<std::uint32_t>& blocks,
-             const std::vector<BlockForm>& forms, bool program = false, bool checkable = false)
+             const std::vector<BlockForm>& forms, bool program = false, bool checkable = false,
+             bool channels_wait = false)
         : image_(image), function_(image.functions[function]), blocks_(blocks), forms_(forms), program_(program),
-          checkable_(checkable) {
+          checkable_(checkable), channels_wait_(channels_wait) {
         region_.function = function;
         const auto uses = [&](nvr::StateOp operation) {
             return std::ranges::any_of(function_.blocks, [&](const nvr::Block& block) {
@@ -893,8 +894,8 @@ private:
 #else
         if (!task_operation_in_place(exit) || exit.result_slot >= function_.frame_types.size()) return false;
         switch (exit.scheduler) {
-        case nvr::SchedulerOp::ChannelSend: return !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
-        case nvr::SchedulerOp::ChannelReceive: return !takes_reference();
+        case nvr::SchedulerOp::ChannelSend: return !channels_wait_ && !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
+        case nvr::SchedulerOp::ChannelReceive: return !channels_wait_ && !takes_reference();
         case nvr::SchedulerOp::Take: {
             const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
             return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
@@ -2180,6 +2181,7 @@ private:
     // A function program (Region::program), compiled for the region check.
     bool program_ = false;
     bool checkable_ = false;
+    bool channels_wait_ = false;
     bool opens_hook_ = false;
     std::map<std::uint32_t, std::uint32_t> local_;
     Region region_;
@@ -2307,7 +2309,7 @@ const Region::Entry* Region::entry_at(std::uint32_t block) const {
 }
 
 Formation form_program(const nvr::Image& image, std::uint32_t function,
-                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable) {
+                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable, bool channels_wait) {
     Formation result;
     const auto& decoded = image.functions.at(function);
     if (decoded.blocks.empty() || decoded.blocks.size() > 4096 || decoded.frame_types.size() > 65535) {
@@ -2332,7 +2334,7 @@ Formation form_program(const nvr::Image& image, std::uint32_t function,
                                               : "the entry block of the function is not lifted, wired, or empty";
         return result;
     }
-    Compiler compiler(image, function, blocks, forms, true, checkable);
+    Compiler compiler(image, function, blocks, forms, true, checkable, channels_wait);
     result.region = compiler.compile();
     return result;
 }
@@ -2723,7 +2725,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
         }
         return result;
     };
-    auto formation = tier2::form_program(image_, function, form, options_.checkable);
+    auto formation = tier2::form_program(image_, function, form, options_.checkable, channels_wait());
 
     std::unique_lock lock(mutex_);
     auto& found = programs_[function];

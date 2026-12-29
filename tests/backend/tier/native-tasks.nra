@@ -197,12 +197,21 @@ const run_mode = func(mode: string) -> int {
             answer = answer + receive_tickets(incoming, 8);
         }
         closer.close();
+    } else if (mode == "unbuffered") {
+        let (out, incoming, closer) = channels.open<int>(0);
+        scope {
+            spawn send_all(out, 40);
+            answer = receive_all(incoming, 40);
+        }
+        closer.close();
     } else if (mode == "filled") {
         let (out, incoming, closer) = channels.open<int>(256);
         send_all(out, 200);
         answer = receive_all(incoming, 200);
         closer.close();
     } else if (mode == "rendezvous" || mode == "refill" || mode == "cancel-send") {
+        // With a buffered channel open too, the operations are tried in place.
+        let (spare_out, spare_in, spare) = channels.open<int>(1);
         let (out, incoming, closer) = channels.open<int>(if (mode == "refill") 2 else 0);
         scope (group) {
             spawn send_all(out, 9);
@@ -235,6 +244,7 @@ const run_mode = func(mode: string) -> int {
             answer = spin(1, 30) + a.join();
         }
     } else if (mode == "cancel-receive" || mode == "close-receive") {
+        let (spare_out, spare_in, spare) = channels.open<int>(1);
         let (out, incoming, closer) = channels.open<int>(0);
         scope (group) {
             let first = spawn receive_all(incoming, 4);

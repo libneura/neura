@@ -1,5 +1,6 @@
 """Compile-time evaluation, specialization and materialization through the public tools."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -380,6 +381,108 @@ let Lib = module (
         ("comptime X = [1, 2][2];", "index out of bounds: index 2 for length 2"),
     ]:
         assert "expression operation" not in reject(source, reason)
+
+    # A construction runs the field initializers of the class and its bases
+    # wherever the class is declared, and gives what the built program gives
+    # (Comptime.md, What runs at compile time).
+    cases = [
+        ("X: int = new C().a", ["let C = class (export let a: int = 5;);"], 5),
+        ("X: int = new C(2).a", ["let C = class (export let a: int = 5; export let b: int; "
+                                 "export const init = func(n: int) { b = n; a = a + n; };);"], 7),
+        ("X: int = new C().a", ["let C = class (export let o: int?; export let a: int = if (o == nil) 3 else 0;);"], 3),
+        # The body of a header class reads the components, and an optional
+        # component keeps the value the construction gives it.
+        ("X: int = new C(2).b", ["let C = class (export let x: int) (export let b: int = x * 3;);"], 6),
+        ("X: int = new C(2, 4).b", ["let C = class (export let x: int, export let y: int?) (export let o: int?; "
+                                    "let c = x + 1; "
+                                    "export let b: int = if (o == nil) c * 3 + (y ?? 0) else 0;);"], 13),
+        # Bases: only fields, a constructor the derived class does not name,
+        # and one it does.
+        ("X: int = new D().a + new D().b", ["let D = class:C (export let b: int = 7;);",
+                                            "let C = class (export let a: int = 5;);"], 12),
+        ("X: int = new D().a + new D().b",
+         ["let D = class:C (export let b: int = 7;);",
+          "let C = class (export let a: int = 5; export const init = func() { a = a * 2; };);"], 17),
+        ("X: int = new D(3).a + new D(3).b",
+         ["let D = class:C (export let b: int = 7; export const init = func(n: int) { super.init(n); b = b + a; };);",
+          "let C = class (export let a: int = 5; export const init = func(n: int) { a = a * n; };);"], 37),
+        # What an initializer reaches is declared later too.
+        ("X: int = new C().e.a", ["let C = class (export let e: E = new E(););",
+                                  "let E = class (export let a: int = h(););",
+                                  ".Pure const h = func() -> int { return 9; };"], 9),
+        ("X: int = new C<int>().a", ["let C = class<T> (export let a: int = 5; export let t: T?;);"], 5),
+        ("X: int = new M.C().a", ["const M = module (export const C = class (export let a: int = 5;););"], 5),
+        # A method of the class uses the value, or evaluates one itself.
+        ("X: int = new C().a", ["let C = class (export let a: int = 5; export const m = func() -> int => X;);"], 5),
+        ("X: int = new C().m()", ["let C = class (export let a: int = 5; .Pure export const m = func() -> int => a; "
+                                  "export const n = func() -> int => comptime new C().a;);"], 5),
+    ]
+    # Every case in one program for each order of declarations, its names
+    # numbered apart; then the same constructions at run time.
+    def numbered(index, declarations):
+        return [re.sub(r"\b[A-Zfh]\b", lambda name: name.group() + str(index), item) for item in declarations]
+
+    orders = [lambda uses, classes: uses + classes, lambda uses, classes: classes + uses,
+              lambda uses, classes: uses + classes[::-1]]
+
+    def ordered(cases, order, word="comptime "):
+        texts = []
+        for index, (uses, declarations, _) in enumerate(cases):
+            uses = [word + use + ";" for use in (uses if isinstance(uses, list) else [uses])]
+            texts += numbered(index, order(uses, declarations))
+        line = " ".join(f"{{X{index}}}" for index in range(len(cases)))
+        images(write(program % ("\n".join(texts), f'console.print_line($"{line}");')),
+               " ".join(str(case[2]) for case in cases) + "\n")
+
+    for order in orders:
+        ordered(cases, order)
+    ordered(cases, orders[1], "const ")
+    # The class in a module of another file, given first or last, and in an
+    # imported artifact.
+    other = write("export let Other = module (export let C = class (export let x: int) "
+                  "(export let a: int = x * step();); .Pure export const step = func() -> int => 4;);", "other.nra")
+    run("emit-ir", other, "-o", root / "other.nir")
+    for module, given in [("Other", [(0, 1), (1, 0)]), ('"other.nir".Other', [(0,)])]:
+        client = write(program % (f"import {module} as lib;\ncomptime X: int = new lib.C(3).a;",
+                                  'console.print_line($"{X}");'))
+        for order in given:
+            run("build", *([client, other][i] for i in order), "-o", root / "main.nvr")
+            assert run("run", root / "main.nvr").stdout == "12\n", (module, order)
+    # So is the method that dynamic dispatch runs: an override, an interface's
+    # default body, and the value members of an object.
+    dispatched = [
+        ("let c: C = new C(); let first = c.m(); c = new D(); return first + c.m();",
+         ["let D = class:C (export let k: int = 4; .Pure export override let m = func() -> int => k * two(););",
+          "let C = class (.Pure export let m = func() -> int => 1;);", ".Pure const two = func() -> int => 2;"], 9),
+        ("let c: I = new D(); return c.m();",
+         ["let D = class implements I (export let k: int = 4;);",
+          "let I = interface (.Pure let m = func() -> int => 8;);"], 8),
+        ('return if ($"{(new D(), 1)}" == "(d4, 1)") 3 else 0;',
+         ["let D = class (export let k: int = 4; "
+          '.Pure export override let to_string = func() -> string => $"d{k}";);'], 3),
+        ("return if ((new D(), 1) == (new D(), 1)) 3 else 0;",
+         ["let D = class (.Pure export override let equals = func(other: class) -> bool => true; "
+          ".Pure export override let hash_code = func() -> uint32 => 3;);"], 3),
+        ("return if ((new D(), 1).hash_code() == (new D(), 1).hash_code()) 3 else 0;",
+         ["let D = class (.Pure export override let equals = func(other: class) -> bool => true; "
+          ".Pure export override let hash_code = func() -> uint32 => 5;);"], 3),
+    ]
+    for order in orders:
+        ordered([(["f = func() -> int { " + main + " }", "X: int = f()"], declarations, printed)
+                 for main, declarations, printed in dispatched], order)
+    # A field that needs the value itself is a cycle, not a missing value.
+    for source, message in [
+        ("comptime X: int = new C().a; let C = class (export let a: int = X;);", "cyclic declaration of 'X'"),
+        ("let C = class (export let a: int = X;); comptime X: int = new C().a;", "cyclic declaration of 'a'"),
+        ("let C = class (export let a: int = 5; let b: int = comptime new C().a;);", "cyclic declaration of 'b'"),
+    ]:
+        assert "E0309" in reject(source, message), source
+    # An initializer that traps stops the build, although nothing reads the
+    # field it was for.
+    trap = "let C = class (export let a: int; let b: int = 9 / zero(); export const init = func() { a = 1; };);"
+    zero = ".Pure const zero = func() -> int => 0;"
+    for order in ([trap, zero, "comptime X: int = new C().a;"], ["comptime X: int = new C().a;", trap, zero]):
+        assert "E1502" in reject(" ".join(order), "division by zero"), order
 
     # Limits: unrolled size (E1503), tuple projection (E1505), int64 array
     # lengths (E1506), and a stack printed with its middle elided.

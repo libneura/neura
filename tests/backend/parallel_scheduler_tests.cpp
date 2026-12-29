@@ -2113,7 +2113,7 @@ private:
                             {nvr::TypeKind::Unsigned, 32}};
 };
 
-enum class Handed { Call, Store, Spawn, Send, Select, Guard, Host };
+enum class Handed { Call, Store, Spawn, Send, Select, Guard, Host, Channel, Timer };
 
 // Hands over a leaf with 22, or its text, `rounds` times while `others`
 // tasks allocate. Every round traps if the leaf is gone.
@@ -2133,6 +2133,7 @@ nvr::Image overwritten_reference_image(Handed handed, int rounds, int others) {
     const auto text = root.add_slot(3);
     const auto trash = root.add_slot(13);
     const auto empty = root.add_slot(3);
+    const auto opened = root.add_slot(8);
     root.state(nvr::StateOp::WriteField, 0, {slot(9, spare), constant(2, 1)});
     root.state(nvr::StateOp::ScalarText, 0, {constant(2, 1)}, empty);
     root.state(nvr::StateOp::AllocateObject, 0, {}, channel);
@@ -2198,8 +2199,20 @@ nvr::Image overwritten_reference_image(Handed handed, int rounds, int others) {
             root.state(nvr::StateOp::ReadField, 0, {given}, number);
             break;
         }
+        case Handed::Channel:
+        case Handed::Timer:
+            // The object itself is all that the operation gets.
+            root.state(nvr::StateOp::AllocateObject, 0, {}, opened);
+            if (handed == Handed::Channel)
+                root.sched(nvr::SchedulerOp::ChannelOpen, 9, {slot(8, opened), constant(7, 5)});
+            else
+                root.sched(nvr::SchedulerOp::TimerOpen, 0, {slot(8, opened), constant(7, 6)});
+            replace(opened, slot(8, channel));
+            root.state(nvr::StateOp::ReadField, 0, {given}, number);
+            break;
         }
-        if (handed != Handed::Call && handed != Handed::Spawn && handed != Handed::Host)
+        if (handed != Handed::Call && handed != Handed::Spawn && handed != Handed::Host &&
+            handed != Handed::Channel && handed != Handed::Timer)
             root.state(nvr::StateOp::ReadField, 0, {slot(9, received)}, number);
     }
     root.sched(nvr::SchedulerOp::ScopeExit, 0, {});
@@ -2227,10 +2240,10 @@ nvr::Image overwritten_reference_image(Handed handed, int rounds, int others) {
 }
 
 void test_scheduler_keeps_overwritten_arguments() {
-    constexpr std::array<std::pair<Handed, std::string_view>, 7> cases{{
+    constexpr std::array<std::pair<Handed, std::string_view>, 9> cases{{
         {Handed::Call, "a call"}, {Handed::Store, "a field write"}, {Handed::Spawn, "a spawn"},
         {Handed::Send, "a channel send"}, {Handed::Select, "a select send"}, {Handed::Guard, "a guard"},
-        {Handed::Host, "a host call"}}};
+        {Handed::Host, "a host call"}, {Handed::Channel, "a new channel"}, {Handed::Timer, "a new timer"}}};
     std::string wrong;
     const auto run = [&](const nvr::Image& image, std::string_view name, std::size_t workers, std::uint64_t cells) {
         StandardHostFixture host;

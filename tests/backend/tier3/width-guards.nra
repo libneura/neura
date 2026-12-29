@@ -22,7 +22,8 @@ const nested = func(values: List<int32>, rounds: int32) -> int64 {
     return total;
 };
 
-// The outer loop appends: each inner loop has a guard of its own.
+// The outer loop appends to another list, which a guard tells from this one:
+// one guard of the width before both.
 const logged = func(values: List<int32>, log: List<int32>, rounds: int32) -> int64 {
     let total: int64 = 0;
     for (let round = 0; round < rounds; round = round + 1) {
@@ -35,6 +36,22 @@ const logged = func(values: List<int32>, log: List<int32>, rounds: int32) -> int
         }
     }
     return total + (log.length as int64);
+};
+
+// The outer loop appends to the list itself: each inner loop has a guard of
+// its own.
+const extended = func(values: List<int32>, rounds: int32) -> int64 {
+    let total: int64 = 0;
+    for (let round = 0; round < rounds; round = round + 1) {
+        for (let i = 1; i < values.length; i = i + 1) {
+            values[i] = values[i] ^ round;
+        }
+        values.append(round);
+        for (let i = 1; i < values.length; i = i + 2) {
+            total = total + (values[i] as int64);
+        }
+    }
+    return total;
 };
 
 let P = module:program.Entry (
@@ -50,7 +67,7 @@ let P = module:program.Entry (
         }
         let total: int64 = 0;
         for (let k = 0; k < 12; k = k + 1) {
-            total = total + nested(values, rounds) + logged(values, log, rounds);
+            total = total + nested(values, rounds) + logged(values, log, rounds) + extended(values, rounds);
         }
         console.println("{}", total);
         return program.ExitCode.Ok;

@@ -1571,6 +1571,92 @@ NEURA_TEST(tier3, a_resume_block_shared_with_a_kernel_keeps_its_checkpoint) {
     check(found, "a call was inlined beside a kernel");
 }
 
+// As above for an append run, whose helper charges the steps of the turns it
+// takes: a call that goes on at the same block keeps that block's checkpoint.
+NEURA_TEST(tier3, a_resume_block_shared_with_an_append_run_keeps_its_checkpoint) {
+    auto model = build_program({backend_dir(environment) / "tier3" / "shared-append-run.nra"});
+    const auto small = function_named(model, "small");
+    const auto runs_four = [](const nvr::Exit& exit) {
+        return exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::AppendRun && exit.immediate == 4;
+    };
+    std::optional<nvr::Exit> call;
+    nvr::Function* join = nullptr;
+    std::uint32_t latch = 0;
+    for (auto& function : model.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Call && exit.target == small) call = exit;
+                if (!runs_four(exit)) continue;
+                join = &function;
+                latch = exit.resume;
+            }
+        }
+    }
+    check(call && call->arguments.size() == 1 && join != nullptr, "the program calls the function and has the join's loop");
+    // The loop's head leaves for the loop of the last bytes. Between the two
+    // comes a test of that loop's own condition: while it holds, the function
+    // is called with the index and goes on at the latch, as the append run does.
+    auto& blocks = join->blocks;
+    const auto head = blocks[latch].exits[0].resume;
+    const auto tail = blocks[head].exits[1].resume;
+    check(blocks[tail].exits.size() == 2 && blocks[tail].inputs.size() == 2 && blocks[tail].exits[1].assignments.empty(),
+          "the loop of the last bytes tests its index");
+    const auto between = static_cast<std::uint32_t>(blocks.size());
+    auto test = blocks[tail];
+    test.exits[0].resume = between + 1;
+    test.exits[1].resume = tail;
+    nvr::Block calls;
+    call->arguments[0] = test.inputs[0];
+    call->resume = latch;
+    calls.exits.push_back(*call);
+    blocks[head].exits[1].resume = between;
+    blocks.push_back(std::move(test));
+    blocks.push_back(std::move(calls));
+    const auto image = nvr::load(nvr::encode(model));
+
+    // The regions form late enough for the test's graph to be proven first.
+    auto options = inline_options();
+    options.region_after = 200;
+    nvm::TierCache cache(image, options);
+    const auto ended = [&](nvm::TierCache* tiers, std::uint64_t limit) {
+        auto limits = limits_at(tiers ? 2 : 0, tiers);
+        limits.max_steps = limit;
+        const auto run = run_captured(image, limits, std::nullopt, {"41"}).result;
+        return "steps " + std::to_string(run.steps) + ", " + describe_trap(run, image);
+    };
+    const auto whole = run_captured(image, limits_at(0), std::nullopt, {"41"}).result.steps;
+    for (int warm = 0; warm < 3; ++warm) ended(&cache, whole);
+    for (std::uint64_t limit = whole - 1200; limit <= whole + 1; limit += 7) {
+        check_equal(ended(&cache, limit), ended(nullptr, limit), "with " + std::to_string(limit) + " steps");
+    }
+    if (!programs_run() || !thresholds_kept()) return;
+    for (const auto& [reason, count] : cache.statistics().native_rejections) {
+        check(reason.find("V8") == std::string::npos, "no program was refused: " + reason);
+    }
+    // The run's exit itself is looked for: the check must not rest on what
+    // the inliner and the verifier take for an operation with own steps.
+    const auto* ir = native_ir(cache, static_cast<std::uint32_t>(join - model.functions.data()));
+    check(ir != nullptr && ir->inlined_calls > 0, "the call was inlined into the join");
+    check(t3::verify(image, *ir).empty(), "the join passes the verifier");
+    bool found = false;
+    for (const auto& block : ir->blocks) {
+        const auto appends = [&](std::uint32_t id) {
+            const auto& in = ir->insts[id];
+            return in.op == t3::Op::Helper && in.aux < ir->exits.size() && runs_four(*ir->exits[in.aux]);
+        };
+        if (std::ranges::none_of(block.insts, appends)) continue;
+        auto unchecked = *ir;
+        for (const auto next : block.succs) {
+            std::erase_if(unchecked.blocks[next].insts, [&](std::uint32_t id) { return ir->insts[id].op == t3::Op::Budget; });
+        }
+        const auto violations = t3::verify(image, unchecked);
+        check(std::ranges::any_of(violations, [](const std::string& v) { return v.rfind("V8:", 0) == 0 && v.find("charges steps") != std::string::npos; }),
+              "V8 rejects the append run without the checkpoint after it");
+        found = true;
+    }
+    check(found, "the join has the append run");
+}
+
 NEURA_TEST(tier3, dispatch_records_keep_the_first_eight_distinct_tags_then_turn_megamorphic) {
     t3::DispatchRecord record;
     std::vector<std::uint64_t> tags;

@@ -17,77 +17,77 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **BigInteger** · [`export const BigInteger = class implements Comparable<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L30)
+- **BigInteger** · [`export const BigInteger = class implements Comparable<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L34)
   An immutable signed integer with a normalized little-endian magnitude. Tagged `.NoDiscard`.
-- **BigInteger.BigInteger** · [`export const init = func(sign: int, limbs: List<uint32>)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L41)
+- **BigInteger.BigInteger** · [`export const init = func(sign: int, limbs: List<uint32>)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L45)
   The value sign * limbs, limbs least significant first. Zero limbs at the top are dropped, and a zero magnitude has sign 0 whatever `sign` says; otherwise only the sign of `sign` matters. The new value owns `limbs`: the caller must not change the list afterwards.
-- **BigInteger.BigInteger** · [`export const sign = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L61)
+- **BigInteger.BigInteger** · [`export const sign = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L65)
   Returns minus one, zero, or one according to the sign. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const is_zero = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L65)
+- **BigInteger.BigInteger** · [`export const is_zero = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L69)
   Reports whether this integer is zero. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const is_even = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L69)
+- **BigInteger.BigInteger** · [`export const is_even = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L73)
   Tests divisibility by two, including zero. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const negate = func -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L72)
+- **BigInteger.BigInteger** · [`export const negate = func -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L76)
   Returns the value with its sign reversed.
-- **BigInteger.BigInteger** · [`export const abs = func -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L75)
+- **BigInteger.BigInteger** · [`export const abs = func -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L79)
   Returns the nonnegative magnitude.
-- **BigInteger.BigInteger** · [`export const add = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L78)
+- **BigInteger.BigInteger** · [`export const add = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L82)
   Returns the exact sum, subject to the limb limit.
-- **BigInteger.BigInteger** · [`export const subtract = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L82)
+- **BigInteger.BigInteger** · [`export const subtract = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L86)
   Returns the exact difference, subject to the limb limit.
-- **BigInteger.BigInteger** · [`export const multiply = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L87)
+- **BigInteger.BigInteger** · [`export const multiply = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L91)
   Schoolbook with uint64 partial products; Karatsuba when both operands have at least 48 limbs. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L96)
+- **BigInteger.BigInteger** · [`export const divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L100)
   The quotient truncated toward zero and the remainder with the dividend's sign, from one division. A zero divisor traps (reason 1) in the division by the divisor's sign.
-- **BigInteger.BigInteger** · [`export const divide = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L103)
+- **BigInteger.BigInteger** · [`export const divide = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L107)
   Returns the quotient truncated toward zero. A zero divisor traps.
-- **BigInteger.BigInteger** · [`export const remainder = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L109)
+- **BigInteger.BigInteger** · [`export const remainder = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L113)
   Returns the remainder from truncating division. A zero divisor traps.
-- **BigInteger.BigInteger** · [`export const floor_mod = func(m: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L116)
+- **BigInteger.BigInteger** · [`export const floor_mod = func(m: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L120)
   The remainder with the modulus's sign: non-negative for a positive modulus. A zero modulus traps (reason 1).
-- **BigInteger.BigInteger** · [`export const pow = func(exponent: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L123)
+- **BigInteger.BigInteger** · [`export const pow = func(exponent: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L127)
   Square and multiply. pow(0) is 1; a negative exponent traps. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const gcd = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L158)
+- **BigInteger.BigInteger** · [`export const gcd = func(other: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L162)
   Euclid's algorithm with remainders; the result is non-negative and gcd(0, 0) is 0.
-- **BigInteger.BigInteger** · [`export const mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L171)
+- **BigInteger.BigInteger** · [`export const mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L175)
   this^exponent mod modulus, in 0 through modulus - 1: left-to-right binary exponentiation reducing after each step. A negative exponent or a modulus that is not positive traps.
-- **BigInteger.BigInteger** · [`export const mod_inverse = func(modulus: BigInteger) -> BigInteger?`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L194)
+- **BigInteger.BigInteger** · [`export const mod_inverse = func(modulus: BigInteger) -> BigInteger?`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L198)
   The x in 0 through modulus - 1 with this * x = 1 (mod modulus), by extended Euclid, or nil when gcd(this, modulus) is not 1. A modulus that is not positive traps.
-- **BigInteger.BigInteger** · [`export const shift_left = func(n: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L218)
+- **BigInteger.BigInteger** · [`export const shift_left = func(n: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L222)
   this * 2^n. A negative n traps. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const shift_right = func(n: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L227)
+- **BigInteger.BigInteger** · [`export const shift_right = func(n: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L231)
   floor(this / 2^n): rounds toward negative infinity. A negative n traps. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const bit_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L240)
+- **BigInteger.BigInteger** · [`export const bit_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L244)
   The number of bits of the magnitude; 0 for zero. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const test_bit = func(n: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L250)
+- **BigInteger.BigInteger** · [`export const test_bit = func(n: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L254)
   Bit n of the magnitude. A negative n traps. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const compare_to = func(other: BigInteger) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L260)
+- **BigInteger.BigInteger** · [`export const compare_to = func(other: BigInteger) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L264)
   Compares signed values by sign and then magnitude. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L273)
+- **BigInteger.BigInteger** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L277)
   Tests whether another BigInteger has the same sign and magnitude. Reading the argument can run its class hook.
-- **BigInteger.BigInteger** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L283)
+- **BigInteger.BigInteger** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L287)
   Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a negative value. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const to_int64 = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L293)
+- **BigInteger.BigInteger** · [`export const to_int64 = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L297)
   Returns Some when the value fits in int64, or None otherwise. Tagged `.NoDiscard`, `.Pure`.
-- **BigInteger.BigInteger** · [`export const to_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L321)
+- **BigInteger.BigInteger** · [`export const to_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L325)
   The nearest float64, ties to even; an infinity beyond the range. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L341)
+- **BigInteger.BigInteger** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L345)
   Decimal, by repeated division by 10^9 and nine-digit groups. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export const to_string_radix = func(radix: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L345)
+- **BigInteger.BigInteger** · [`export const to_string_radix = func(radix: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L349)
   Lowercase digits. A radix outside 2 through 36 traps. Tagged `.Pure`.
-- **BigInteger** · [`export const Zero: BigInteger = new BigInteger(0, new)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L354)
+- **BigInteger** · [`export const Zero: BigInteger = new BigInteger(0, new)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L358)
   The methods above build their own zero and one instead of reading these constants: a constant object is module state, which a spawned task may not read (Concurrency.md section 5.2). The integer zero.
-- **BigInteger** · [`export const One: BigInteger = new BigInteger(1, new([1]))`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L356)
+- **BigInteger** · [`export const One: BigInteger = new BigInteger(1, new([1]))`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L360)
   The integer one.
-- **BigInteger** · [`export const Ten: BigInteger = new BigInteger(1, new([10]))`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L358)
+- **BigInteger** · [`export const Ten: BigInteger = new BigInteger(1, new([10]))`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L362)
   The integer ten.
-- **BigInteger** · [`export let of_int64 = func(value: int64) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L362)
+- **BigInteger** · [`export let of_int64 = func(value: int64) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L366)
   Constructs a BigInteger from any int64, including the minimum signed value. Tagged `.Pure`, `.ThreadSafe`.
-- **BigInteger** · [`export let of_uint64 = func(value: uint64) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L373)
+- **BigInteger** · [`export let of_uint64 = func(value: uint64) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L377)
   Constructs a nonnegative BigInteger from an unsigned 64-bit value. Tagged `.Pure`, `.ThreadSafe`.
-- **BigInteger** · [`export let parse = func(text: string) -> Result<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L377)
+- **BigInteger** · [`export let parse = func(text: string) -> Result<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L381)
   Parses base-10 integer text or returns a parse error. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **BigInteger** · [`export let parse_radix = func(text: string, radix: int) -> Result<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L382)
+- **BigInteger** · [`export let parse_radix = func(text: string, radix: int) -> Result<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L386)
   An optional `+` or `-`, then one or more digits of the radix in either case (Stdlib.md section 7.1), with no range failure. A radix outside 2 through 36 traps. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

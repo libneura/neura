@@ -238,6 +238,9 @@ def check(args, image, openssl):
         assert user == "alice" and "no-store" in who.getheader("Cache-Control")
         assert send("anonymous", cookie=alice)[1] == ""
         assert send("leaked", cookie=bob)[1] is False
+        # Neither name of the host's cookie, whichever this origin uses.
+        for name in ("__Host-neura_session", "neura_session_dev"):
+            assert send("leaked", cookie=f"{name}={'0' * 64}")[1] is False
         # A static token authenticates in the host and never reaches the
         # application, as a Bearer header or as the legacy cookie.
         assert send("leaked", headers=[("Authorization", "Bearer credential-from-environment")])[1] is False

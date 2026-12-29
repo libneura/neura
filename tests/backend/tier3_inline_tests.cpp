@@ -9,6 +9,7 @@
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
+#include "nvm/compile_observer.hpp"
 #include "nvm/heap.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
@@ -389,6 +390,35 @@ NEURA_TEST(tier3, a_program_waits_for_callees_that_are_warming_up_and_not_for_ca
         check(native_ir(cache, function_named(image, "sparse")) != nullptr,
               "the wait for a callee that keeps running but has no program is bounded");
     }
+}
+
+// Counts the second builds of each function, made once its callees settled.
+struct SecondBuilds final : nvm::CompileObserver {
+    std::map<std::uint32_t, int> first, second;
+    void compilation(const nvm::CompileEvent& event) noexcept override {
+        if (event.kind == "initial") ++first[event.function];
+        if (event.kind == "settlement_rebuild") ++second[event.function];
+    }
+};
+
+NEURA_TEST(tier3, a_caller_is_compiled_again_for_calls_in_loops_and_waits_for_the_others) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "second-builds.nra"}, {}, false);
+    auto options = inline_options(100);
+    options.region_after = 128;
+    nvm::TierCache cache(image, options);
+    SecondBuilds builds;
+    cache.observe_compilation(&builds);
+    compare_with_tier_0(image, cache, "second builds", {});
+    if (!thresholds_kept() || !cache.machine_code()) return;
+    const auto check_builds = [&](const char* name, int second, const char* what) {
+        const auto function = function_named(image, name);
+        check(builds.first[function] > 0, std::string(name) + " is compiled");
+        check_equal(builds.second[function], second, what);
+    };
+    check_builds("steps_only", 1, "a call in a loop is a reason to compile the caller again");
+    check_builds("with_finish", 0, "a call made once is no reason, though its callee has settled");
+    check_builds("with_setup", 0, "a callee called once that has not settled is waited for");
 }
 
 NEURA_TEST(tier3, native_calls_enter_their_callee_from_its_cell_and_a_program_formed_again_clears_the_cell) {

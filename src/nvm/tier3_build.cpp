@@ -3357,6 +3357,59 @@ bool TierCache::native_ready(const tier2::Region& program, std::uint64_t arrival
     return arrivals >= after * 16 || waiting.idle >= 2;
 }
 
+bool TierCache::called_outside_loops(std::uint32_t function) {
+    auto& found = called_outside_loops_;
+    if (!found.empty()) return found[function] != 0;
+    // Every function that something but such a call enters is taken out, with
+    // what it calls. A function that nothing calls stays, and never runs.
+    const auto& functions = image_.functions;
+    found.assign(functions.size(), 1);
+    std::vector<std::uint32_t> work;
+    const auto take_out = [&](std::uint32_t target) {
+        if (target < found.size() && std::exchange(found[target], 0)) work.push_back(target);
+    };
+    const auto each_resume = [](const nvr::Exit& exit, const auto& visit) {
+        if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
+            exit.kind == nvr::ExitKind::MessageTrap) return;
+        visit(exit.resume);
+        if (exit.kind == nvr::ExitKind::Host) visit(exit.error_resume);
+    };
+    for (std::uint32_t f = 0; f < functions.size(); ++f) {
+        const auto& blocks = functions[f].blocks;
+        const auto on_cycle = [&](std::uint32_t block) {
+            std::vector<std::uint8_t> seen(blocks.size(), 0);
+            std::vector<std::uint32_t> next{block};
+            while (!next.empty()) {
+                const auto b = next.back();
+                next.pop_back();
+                for (const auto& exit : blocks[b].exits) {
+                    each_resume(exit, [&](std::uint32_t to) {
+                        if (to < blocks.size() && !std::exchange(seen[to], 1)) next.push_back(to);
+                    });
+                }
+            }
+            return seen[block] != 0;
+        };
+        for (std::uint32_t b = 0; b < blocks.size(); ++b) {
+            for (const auto& exit : blocks[b].exits) {
+                if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Spawn) take_out(exit.target);
+                if (exit.kind == nvr::ExitKind::Call && exit.target < found.size() && found[exit.target] &&
+                    (exit.target == f || on_cycle(b))) take_out(exit.target);
+            }
+        }
+    }
+    while (!work.empty()) {
+        const auto f = work.back();
+        work.pop_back();
+        for (const auto& block : functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Call) take_out(exit.target);
+            }
+        }
+    }
+    return found[function] != 0;
+}
+
 const tier3::Program* TierCache::native_code(const tier2::Region& program, tier3::Variant variant) const {
     if (program.program_id >= native_capacity_) return nullptr;
     const auto* found =
@@ -3428,8 +3481,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 return programs_[callee].state == RegionEntry::State::Settled;
             })) return previous;
         previous->rebuild_attempted = true;
+        // This build costs what the first did: inlining calls that a run
+        // makes a few times does not pay for it.
         if (std::none_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
-                return programs_[callee].region != nullptr;
+                return programs_[callee].region != nullptr && !called_outside_loops(callee);
             })) return previous;
     }
     CompileScope work(compile_observer_, program, variant,

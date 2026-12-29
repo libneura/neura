@@ -1,0 +1,41 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tally = class (
+    export let visits: int = 0;
+    export let extras: int = 0;
+);
+
+.NoInline
+const bonus = func(value: int) -> int {
+    return value + 7;
+};
+
+.NoInline
+const update = func(tally: Tally, value: int, extra: bool) -> int {
+    tally.visits += 1;
+    if (extra) {
+        tally.extras += 1;
+        return bonus(value);
+    }
+    return value + 1;
+};
+
+.NoInline
+const accumulate = func(tally: Tally, start: int, count: int, extras_from: int) -> int {
+    let total = start;
+    for (let i = 0; i < count; i += 1) {
+        total = update(tally, total, i == 0 || i >= extras_from);
+    }
+    return total;
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last tally: Tally = new;
+        last hot = args.length > 0;
+        last value = accumulate(tally, 0, 3000, if (hot) 0 else 2999);
+        console.println("{} {} {}", value, tally.visits, tally.extras);
+        return program.ExitCode.Ok;
+    };
+);

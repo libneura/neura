@@ -111,6 +111,14 @@ Captured run_captured(const nvr::Image& image, nvm::RunLimits limits = {},
 nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<fs::path>& roots = {},
                          bool optimize = true);
 
+// `image`, whose blocks that schedule tasks trap, as an image without a
+// scheduler and without polls. One of them anywhere in an image gives every run of it native
+// code's form for tasks, also a run that starts none.
+nvr::Image without_tasks(nvr::Image image);
+// That runs of `image` with `cache` entered native code, and that a program of
+// the form the image asks for ran: the one for tasks where it has any.
+void check_native_form(const nvr::Image& image, nvm::TierCache& cache, const std::string& label);
+
 std::string describe_trap(const nvm::RunResult& result, const nvr::Image& image);
 
 // Calls `run` with `limits` at tier 0, at tier 1 and tier 2 with a tier cache,

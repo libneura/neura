@@ -1,0 +1,31 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let RecursiveRegister = module:program.Entry (
+    // Keep the narrow argument live across the call and use it on return.
+    let sum_down = func(value: uint8) -> int {
+        if (value == 0) {
+            return 0;
+        }
+        last previous = sum_down(value - 1);
+        return previous + (value as int);
+    };
+
+    // The argument is used up before the call.
+    let digits = func(value: uint64) -> int {
+        if (value < 10) {
+            return 1;
+        }
+        return digits(value / 10) + 1;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum = 0;
+        for (let i = 0; i < 300; i++) {
+            sum += sum_down(15);
+            sum += digits(18446744073709551615 / ((i as uint64) + 1));
+        }
+        console.println("{} {}", sum, sum_down(250));
+        return program.ExitCode.Ok;
+    };
+);

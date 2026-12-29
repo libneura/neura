@@ -64,6 +64,11 @@ struct Code {
     std::uint64_t cost = 0;
     // The runs of appends whose checks and counts are made once.
     std::uint32_t append_runs = 0;
+    // Of those, runs that store the bytes of one word in a single move.
+    std::uint32_t packed_append_runs = 0;
+    // The branches with no way on to the next block whose conditional jump is
+    // the one that goes back, into a loop.
+    std::uint32_t back_branches = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.
@@ -89,6 +94,9 @@ bool supported();
 // allocation is checked (mir::check), and a failure aborts the process with
 // the checker's report.
 Generated generate(const nvm::tier3::Function& function, bool verify);
+
+// The trampoline alone, for a program whose entries are all made later.
+Generated generate_trampoline();
 
 // The code of a `lazy` entry of `function`, at offset `entries[entry]`; no
 // trampoline (the one generate made enters it).

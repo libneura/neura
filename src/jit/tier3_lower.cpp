@@ -280,6 +280,19 @@ private:
         return text.op == Op::RunConst ? static_cast<std::uint32_t>(text.imm) : t3::none;
     }
 
+    // Whether the end of a TextRun is the length of its own text, or that
+    // length converted: a conversion that reports a failure keeps the value of
+    // a length that fits, and a proven one has a length that fits.
+    bool runs_to_length(const t3::Inst& in) const {
+        auto end = in.operands[3];
+        while (end != t3::none && f_.insts[end].op == Op::Lift &&
+               f_.insts[end].lifted.op == lift::Opcode::ConvertInteger && f_.insts[end].type.type == t3::Type::Int) {
+            end = f_.insts[end].operands[0];
+        }
+        return end != t3::none && f_.insts[end].op == Op::LoadLength &&
+               f_.insts[end].operands[0] == f_.extras[in.extra + 1];
+    }
+
     template <typename F>
     void for_each_value_use(const t3::Inst& in, F&& f) const {
         if (literal_of(in) != t3::none) {
@@ -2237,6 +2250,7 @@ private:
                 inst.clobbers_xmm = allocatable_xmm;
                 return;
             }
+            out_.steps[inst.opcode].to_length = runs_to_length(in);
             use(inst, 3);
             for (std::uint32_t i = 0; i < 2; ++i) inst.uses.push_back(reg(value(f_.extras[in.extra + i])));
             if (in.operands[1] != t3::none) use(inst, 1);
@@ -2299,7 +2313,7 @@ private:
                                      (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
-                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+                                    (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
                                     in.count == 0 && ((in.imm >> 40) & 1U) != 0;
             const auto temps = in.op == Op::AllocObject ? 4U
                              : in.op == Op::Append      ? 3U

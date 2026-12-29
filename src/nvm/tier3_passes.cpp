@@ -1161,9 +1161,9 @@ public:
     // may free an entry the frames still name changes them: a helper, a call
     // or a state call (a destroy, the end of a storage region, another
     // task's turn). An inline allocation, append or fast op frees nothing
-    // but what its own collection finds unreachable, and every reference
-    // native code reads after one is in a frame there (verifier rules V6 and
-    // V7), so a lookup or a kind check made before one holds after it.
+    // but what its own collection finds unreachable. Every reference
+    // read after a collection that resumes the activation is in a frame
+    // there (V6 and V7). A prior lookup or kind check therefore holds.
     static constexpr std::uint64_t identity = std::uint64_t{7} << 56;
     // Reference-typed heap reads (V7 forbids extending an unrooted ref across a safepoint).
     static constexpr std::uint64_t ref_reads = std::uint64_t{8} << 56;
@@ -1281,6 +1281,10 @@ std::uint64_t depends_on(const Inst& in) {
     // (including the one implied by a store) survives allocation and
     // append. Destruction, calls and unknown effects still kill identity.
     case Op::CheckInit: return Memory::identity;
+    // The length operand may itself be invariant, for example when a
+    // guard proves an append targets a different list. V10 still requires
+    // the bounds check and its access to follow the same last resize.
+    case Op::CheckIndex:
     case Op::CheckGlobalInit:
     case Op::LoadLength:
     case Op::LoadVersion:
@@ -1922,6 +1926,7 @@ bool remove_dead(Function& f, Counts& counts) {
         case Op::Phi:
         case Op::Mask:
         case Op::Gather:
+        case Op::RunByte:
         case Op::Select: return true;
         case Op::Lift: return (in.flags & Checked) == 0;
         default: return is_heap_read(in.op);

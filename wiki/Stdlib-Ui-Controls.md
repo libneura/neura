@@ -48,9 +48,9 @@ The following public declarations are taken from the module source; each links t
   A `form` element over `form`, rendering `content` with the form's state. Submitting it (the Enter key or a submit button) validates every field without a page load and, when all are valid, calls `action`; otherwise the first invalid field gets the focus. `content` and `action` are retained.
 - **Controls** · [`export let list = func<T>(items: ui.State<frozen.FrozenList<T>>, key: func(T) -> string, item: func(T) -> ui.View) -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L217)
   A `ul` with one `li` per item of `items`, keyed by `key` so that an item keeps its element when items move. `key` and `item` are retained; `item` renders one item.
-- **Controls** · [`export let table = func(caption: string, columns: frozen.FrozenList<string>, rows: ui.State<frozen.FrozenList<TableRow>>) -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L279)
+- **Controls** · [`export let table = func(caption: string, columns: frozen.FrozenList<string>, rows: ui.State<frozen.FrozenList<TableRow>>) -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L281)
   A `table` with a caption, a header row of `columns` and one row per `TableRow` of `rows`, keyed by the row's key; each row has one cell per column, and a row with another number of cells traps when it renders. Two columns with one name are refused by the host (a duplicate key).
-- **Controls** · [`export let dialog = func(id: string, title: string, open: ui.State<bool>, content: func() -> ui.View) -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L300)
+- **Controls** · [`export let dialog = func(id: string, title: string, open: ui.State<bool>, content: func() -> ui.View) -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/controls.nra#L302)
   A non-modal `dialog` whose `open` state is `open`, titled `title`, with the view `content` renders and a Close button. Closing it (the button, or the browser's own close) sets `open` to false. `content` is retained.
 <!-- END SOURCE API -->
 

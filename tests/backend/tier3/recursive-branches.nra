@@ -1,0 +1,43 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let BuildBranches = module:program.Entry (
+    let Branch = class (
+        export let first: Branch? = nil;
+        export let second: Branch? = nil;
+        export let third: Branch? = nil;
+    );
+
+    // Three calls make more objects than a tree of two branches has, for
+    // which the room is estimated: at the end of a page a construction
+    // begins that does not fit and has to start again.
+    let grow = func(depth: int) -> Branch {
+        last branch = new Branch();
+        if (depth > 0) {
+            branch.first = grow(depth - 1);
+            branch.second = grow(depth - 1);
+            branch.third = grow(depth - 1);
+        }
+        return branch;
+    };
+
+    let count = func(branch: Branch?) -> int {
+        if (branch == nil) {
+            return 0;
+        }
+        last own = branch as Branch;
+        return 1 + count(own.first) + count(own.second) + count(own.third);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kept: Branch[] = [grow(1), grow(2), grow(3), grow(1)];
+        let total: int64 = 0;
+        for (let turn = 0; turn < 700; turn += 1) {
+            // Each is read after later ones have been built beside it.
+            kept[turn & 3] = grow(3);
+            total += count(kept[(turn + 2) & 3]) as int64;
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

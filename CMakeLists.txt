@@ -2490,7 +2490,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(server-runner-diagnostics PROPERTIES TIMEOUT 30)
 
         add_executable(neura_request_execution_tests tests/server/request_execution_tests.cpp)
-        target_link_libraries(neura_request_execution_tests PRIVATE neura_nvm Threads::Threads)
+        target_link_libraries(neura_request_execution_tests PRIVATE neura_server_worker neura_runner neura_nvm Threads::Threads)
         neura_target_defaults(neura_request_execution_tests)
         add_test(NAME server-request-execution COMMAND neura_request_execution_tests)
         set_tests_properties(server-request-execution PROPERTIES TIMEOUT 30)
@@ -2727,6 +2727,12 @@ if(BUILD_TESTING AND NEURA_SDK)
     target_link_libraries(neura_project_bundle_tests PRIVATE neura_project)
     neura_target_defaults(neura_project_bundle_tests)
     add_test(NAME project-bundle COMMAND neura_project_bundle_tests)
+    if(NOT WIN32)
+        add_executable(neura_project_spawn_tests tests/project/spawn_tests.cpp)
+        target_link_libraries(neura_project_spawn_tests PRIVATE neura_app neura_cli_core)
+        neura_target_defaults(neura_project_spawn_tests)
+        add_test(NAME project-spawn COMMAND neura_project_spawn_tests)
+    endif()
 
     # Project builds end to end: every target kind, two paths compared, the refusals of
     # docs/design/Projects030.md and `neura run` of a bundle (tests/project/build.py).
@@ -3055,6 +3061,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/monitors.cmake"
     )
 
+    add_test(NAME concurrency-collector COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/collector/check.py" "$<TARGET_FILE:neura>")
     add_test(NAME concurrency-parallel-globals COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/parallel-globals.py" "$<TARGET_FILE:neura>")
     add_test(NAME concurrency-parallel COMMAND ${CMAKE_COMMAND}
@@ -3883,6 +3891,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/compiler-stack-reserve.py" "$<TARGET_FILE:neura>")
         set_tests_properties(tools-compiler-stack-reserve PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
     endif()
+    # A device, FIFO or socket named by -o is written into, and a regular file
+    # is replaced whole or not at all. Windows has none of the former.
+    if(NOT WIN32)
+        add_test(NAME tools-output-files COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/output-files.py" "$<TARGET_FILE:neura>")
+    endif()
     # The migration checker's listing comparison, on a throwaway repository
     # with this tree's standard library (scripts/check-migration-images.py).
     add_test(NAME migration-listings COMMAND "${Python3_EXECUTABLE}"
@@ -4052,6 +4066,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME expressions-string-joins COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/string-joins.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-string-joins PROPERTIES TIMEOUT 300)
+    # A large slice or decoded list whose source a collection takes meanwhile.
+    add_test(NAME expressions-collected-slices COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/collected-slices.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-collected-slices PROPERTIES TIMEOUT 300)
     # The character type: literals, conversions, ranges, the companion and
     # collections, in every tier, optimized or not and through `.nir`.
     add_test(NAME expressions-characters COMMAND "${Python3_EXECUTABLE}"
@@ -4105,6 +4123,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
+    # The steps that a removal from a hash collection spends on finding its slot.
+    add_test(NAME stdlib-hash-release-steps COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/hash-core/release-steps.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-hash-release-steps PROPERTIES TIMEOUT 300)
     # The order of a sequence's callbacks and of the trap for a changed list
     # source, against a model (docs/lang/Stdlib.md, section 9.12).
     add_test(NAME stdlib-sequence-order COMMAND "${Python3_EXECUTABLE}" -I
@@ -4228,6 +4250,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME app-web-stream-node COMMAND "${NEURA_TEST_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/stream-test.mjs")
         set_tests_properties(app-web-stream-node PROPERTIES TIMEOUT 30)
+        # The bytes of event batches and of answers to host requests (docs/runtime/Providers.md).
+        add_test(NAME app-web-wire-node COMMAND "${NEURA_TEST_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/wire-node-test.mjs")
+        set_tests_properties(app-web-wire-node PROPERTIES TIMEOUT 60)
     endif()
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
@@ -4773,6 +4799,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-guarded-preheader COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/guarded-preheader.py" "$<TARGET_FILE:neura>")
         set_tests_properties(backend-tier3-guarded-preheader PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-hash-walk COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/hash-walk.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(backend-tier3-hash-walk PROPERTIES TIMEOUT 300)
         set(neura_path_check)
         if(NOT NEURA_TEST_FRAME_HOOKS)
             set(neura_path_check "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:--check-paths>")
@@ -4785,6 +4814,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --byte-loops ${neura_path_check})
         set_tests_properties(backend-tier3-byte-loops PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-allocation-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --allocations ${neura_path_check})
+        set_tests_properties(backend-tier3-allocation-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-region-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --regions ${neura_path_check})
+        set_tests_properties(backend-tier3-region-paths PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-removed-elements COMMAND neura_backend_tests tier3_removals
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-tier3-removed-elements PROPERTIES TIMEOUT 300)

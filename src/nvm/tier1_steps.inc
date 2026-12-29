@@ -156,6 +156,48 @@
         return bits;
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    // Native code leaves a blocked channel operation for tier 1. The
+    // step has now been charged and its task selected. Check the channel
+    // in this turn, even when the last attempt found it full or empty.
+    // Only a plain wait with no message transfer can commit here.
+    bool try_park_channel(const nvr::Exit& exit) {
+        using Op = nvr::SchedulerOp;
+        const bool send = exit.scheduler == Op::ChannelSend;
+        if ((!send && exit.scheduler != Op::ChannelReceive) || exit.poll || !exit.assignments.empty() ||
+            exit.arguments.size() != (send ? 2U : 1U) || !frames_.hooks.empty() || !scheduler_ ||
+            limits_.observer || resident_scope_ || fleet_heap_ || writer_timeline()) return false;
+
+        auto frame = frames_.back();
+        const auto handle = read(exit.arguments[0], frame);
+        const auto value = send ? read(exit.arguments[1], frame) : 0;
+        // Leave invalid handles and types to scheduler_exit, which traps
+        // at the resume block. No frame or queue changes before then.
+        const auto found = scheduler_->channels.find(handle);
+        if (found == scheduler_->channels.end()) return false;
+        auto& queue = found->second;
+        if (queue.closed || nvr::is_reference(type(queue.type).kind)) return false;
+        if (send) {
+            if (!queue.receivers.empty() || queue.buffer.size() < queue.capacity ||
+                nvr::is_reference(type(exit.arguments[1].type).kind) ||
+                !types_.assignable(exit.arguments[1].type, queue.type)) return false;
+        } else if (!queue.senders.empty() || !queue.buffer.empty()) {
+            return false;
+        }
+
+        const auto turn = reference_turn();
+        if (cancelled(turn.task.context)) return false;
+        frame.block = exit.resume;
+        if (send) {
+            turn.task.wait_value = value;
+            turn.task.wait_value_type = exit.arguments[1].type;
+        }
+        park_waiter(turn, handle, exit.result_slot, send ? TaskState::Sending : TaskState::Receiving,
+                    send ? queue.senders : queue.receivers);
+        return true;
+    }
+#endif
+
     // Commits exit `exit` (for a wired block, the exit its selector lanes
     // name) as finish_active_step commits the reference outputs.
     std::optional<Event> finish_tier_step(TierLanes lanes, std::uint32_t exit) {
@@ -178,6 +220,10 @@
                                                          std::to_string(block.exits.size()) + " exits");
                 }
             }
+#ifndef NEURA_WASM_RUNTIME
+            if (tier3_tasks_ && lanes == TierLanes::None && block.exits[exit].kind == nvr::ExitKind::Scheduler &&
+                try_park_channel(block.exits[exit])) return std::nullopt;
+#endif
             auto event = commit_exit(block.exits[exit]);
             if (event && event->kind == Event::Kind::Completed && frames_.empty()) set_finished(*event);
             return event;

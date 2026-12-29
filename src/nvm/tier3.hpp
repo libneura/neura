@@ -124,8 +124,9 @@ enum class Op : std::uint8_t {
     // `guard`, and the guard dominates the operation (V10).
     Guard,
     // Effects.
-    StateCall,     // an inline state operation of exits[imm] on the extras (Fault: StateTraps), or, with
+    StateCall,     // an inline state or task operation of exits[aux] on the extras (Fault: StateTraps), or, with
                    // CheckReference, a reference check of operands[0] against type imm (Fault: References)
+                   // Take's only extra is the receiving slot's type index.
     WriteBack,     // writes the physical frame from the state: its slots, flags and block
     Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K.
                    // A Host exit (behind its HostReady) is the request served in place: the value is 1 when it
@@ -317,7 +318,7 @@ enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,
     ConcatText = 3,
-    AllocEmptyCollection = 4,
+    AllocCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
     // The removal of a list's last element: operands[1] is the checked list
@@ -326,7 +327,6 @@ enum class FastOpKind : std::uint8_t {
     // list in a storage region, and what the variant must record go to the
     // helper, which may move elements.
     RemoveLast = 7,
-    AllocCollection = 8,
 };
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
@@ -340,8 +340,8 @@ inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
            operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
 }
 
-// The most elements a list or array is made with by AllocCollection. More go
-// through the reference operation.
+// The most words of elements a list or array is made with by AllocCollection.
+// More go through the reference operation.
 inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {
@@ -477,6 +477,9 @@ struct FrameState {
     // A guard of the value a loop's variable starts with. It is no heap
     // preflight, and is backed off by itself as well.
     bool start_guard = false;
+    // A rarely taken call in an inlined callee resumes here before
+    // committing. Repeated hits retire the speculation for this run.
+    bool outlined_call = false;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by
@@ -699,7 +702,7 @@ struct Function {
     // sites given class tests from recorded tags.
     std::uint64_t inlined_calls = 0;
     std::uint64_t class_tested_dispatches = 0;
-    // AppendRun edges lowered to precommit exits for inlining.
+    // Helper and call edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
     // The bytes of the text constants that a TextRun appends without reading
     // their entries, by image constant index.
@@ -728,6 +731,9 @@ struct Function {
     // frame state holds. Without them K is not an SSA value at all, and the
     // context's K stays what the activation chain has charged.
     bool inline_kernels = false;
+    // K is a value only for a kernel that a callee is expected to bring:
+    // the function has none itself (expects_inline_kernel).
+    bool kernel_steps_ahead = false;
     // Whether the function has an EnterRegion exit (NVR 1.7; from the image,
     // lifted or not, tier2::Region::enters_region): its frame may own storage
     // regions, which the return helper releases. In the Tasks variant also a
@@ -749,6 +755,15 @@ struct Function {
     // canonicalizes a phi of a deferred value and of such an entry value.
     std::vector<std::vector<std::uint32_t>> clean_slots;
 };
+
+// Whether an operation charges the run steps besides those of its block, which
+// no Budget before it covers: a helper that runs a kernel or an append run.
+inline bool charges_own_steps(const Function& function, const Inst& in) {
+    if (in.op != Op::Helper || in.aux >= function.exits.size()) return false;
+    const auto& exit = *function.exits[in.aux];
+    return exit.kind == nvr::ExitKind::State &&
+           (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
+}
 
 struct Context;
 
@@ -791,9 +806,12 @@ struct WaitingGraphs {
     };
 };
 
-// Tests: every function entry built from now on is refused, as if its graph
-// were too large to count its polls, or as if the generator had refused it.
-enum class EntryFailure : std::uint8_t { None, Size, Code };
+// Tests: every function entry from now on is refused. Size: as if the graph
+// were too large to count its polls, so that one graph, optimized with the
+// program, serves every entry. Code: as if the generator had refused the
+// entry's own graph when a run enters there; the graph with every entry
+// serves it. Every: as if it had refused that as well; it gets no code.
+enum class EntryFailure : std::uint8_t { None, Size, Code, Every };
 void set_function_entry_failure_for_testing(EntryFailure failure);
 
 // What making the code of an entry took (Program::entry): the size of the
@@ -810,20 +828,33 @@ struct EntryWork {
 // Without code the IR interpreter runs the IR.
 struct Program {
     Function ir;
-    // The code of entry 0, read-only and executable; null without code.
+    // The code of entry 0 and the stub that enters code, read-only and
+    // executable; null without code. The stub alone where entry 0 has a graph
+    // of its own.
     std::shared_ptr<jit::Program> machine;
     // Entry zero may have its own graph, with all interpreter resume roots
-    // removed. It owns the same code mapping and uses its own IR metadata.
-    std::unique_ptr<Program> function_entry;
+    // removed, and its own code. Both are made when a run first enters there
+    // (entry): a function whose loops turned it native is often never called
+    // again. No arrivals are counted first, so that a function that is called
+    // has its code with that call. Set once, under lazy_mutex, before
+    // `start` says Made; read by others only after it does.
+    mutable std::unique_ptr<Program> function_entry;
+    // Shared: entry zero is served by this program, as every other entry is.
+    // Waits: no run has entered there. Failed: its code could not be made,
+    // and the program interpreter runs from there.
+    enum class Start : std::uint8_t { Shared, Waits, Made, Failed };
+    mutable std::atomic<Start> start = Start::Shared;
+    bool starts_apart() const { return start.load(std::memory_order_relaxed) != Start::Shared; }
     const Program& for_entry(std::uint32_t index) const {
-        return index == 0 && function_entry ? *function_entry : *this;
+        return index == 0 && start.load(std::memory_order_acquire) == Start::Made ? *function_entry : *this;
     }
-    // With a function entry, `ir` is the graph as it was built and inlined,
-    // from which the other entries' graphs are specialized. What serves the
-    // entries without one, the optimized graph with every entry (index for
-    // index those of `ir`), is made here, once, when one needs its code: many
-    // programs run in their specialized code alone. Without a function entry
-    // `ir` itself is optimized, and this is the program.
+    // With a graph of its own for entry zero, `ir` is the graph as it was
+    // built and inlined, from which every entry's own graph is specialized.
+    // What serves the entries without one, the optimized graph with every
+    // entry (index for index those of `ir`), is made here, once, when one
+    // needs its code: many programs run in their specialized code alone.
+    // Without a graph of entry zero's own `ir` itself is optimized, and this
+    // is the program.
     const Program& generic(const nvr::Image& image) const;
     // The offset in `machine` of each IR entry's code (Function::entries),
     // or jit::native::lazy for an entry whose code is made when a run first
@@ -835,6 +866,8 @@ struct Program {
     CompileObserver* compile_observer = nullptr;
     // The cache's: what the graphs that wait for their code may hold.
     std::shared_ptr<WaitingGraphs> waiting_graphs;
+    // The cache's too: what its machine code may map.
+    std::shared_ptr<jit::CodeRoom> code_room;
 
     struct EntryCode {
         const Program* program;
@@ -894,6 +927,7 @@ struct Program {
     // that every run of a shared cache reaches is worth its code even when
     // each does so once, on the way into a long loop.
     bool wants_entry(std::uint32_t index, std::uint64_t run) const {
+        if (index == 0 && starts_apart()) return start.load(std::memory_order_relaxed) != Start::Failed;
         const auto& code = for_entry(index);
         return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
                code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr || code.count_arrival(index, run);
@@ -918,6 +952,8 @@ struct Program {
     std::vector<LoopSite> checked_loops;
     // generic(), under lazy_mutex, and in that program the one it belongs to.
     const Program& make_generic(const nvr::Image& image) const;
+    // Makes function_entry; null when it cannot be. Under lazy_mutex.
+    const Program* make_start(const nvr::Image& image, EntryWork& work) const;
     mutable std::unique_ptr<Program> generic_program;
     const Program* generic_of = nullptr;
     // The code of a specialization without a heap preflight is made once the
@@ -927,11 +963,16 @@ struct Program {
     mutable unsigned osr_attempts = 0;
     mutable std::vector<std::unique_ptr<Program>> osr_programs;
 
-    // Unsettled Tier 2 callee programs seen by the first inlining pass.
+    // Calls the first inlining pass left because the callee's Tier 2 program
+    // was not settled: the callee, and the function whose body has the call.
     // Only the cache's publication path reads or writes this metadata,
     // under its mutex. The IR and machine code of both versions stay live.
-    std::vector<std::uint32_t> pending_callees;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
     mutable bool rebuild_attempted = false;
+    // Whether a call left out of this code runs often after all
+    // (TierCache::retire_call_exits), and a rebuild without such exits was
+    // tried. Under the cache's mutex.
+    mutable bool call_exits_retired = false;
 };
 
 // The speculation record of one Dispatch op of a function program: the first
@@ -954,12 +995,24 @@ struct DispatchRecord {
 // What the inliner reads from the cache: each function's Tier 2 program and
 // readiness, and the speculation record of a dispatch table (if any).
 struct InlineSource {
+    // Not settled with a region: an open callee, whose program was formed for
+    // a caller before the callee had run often enough for one.
     struct CalleeProgram {
         const tier2::Region* region = nullptr;
         bool settled = true;
+        // An observed call target still well below native warm-up.
+        bool cold = false;
     };
 
-    std::function<CalleeProgram(std::uint32_t function)> program;
+    // The program of `function` for a call in the body of `within`.
+    std::function<CalleeProgram(std::uint32_t function, std::uint32_t within)> program;
+    // The inlining left a call in the body of `within` of a callee that is
+    // not settled.
+    std::function<void(std::uint32_t function, std::uint32_t within)> left;
+    // What an open callee needs for a program now, in graph nodes to prove
+    // (nothing: it can have none), and that program.
+    std::function<std::optional<std::uint64_t>(std::uint32_t function)> can_form;
+    std::function<const tier2::Region*(std::uint32_t function)> form;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
     std::map<std::string, std::uint64_t>& refusals;
 };
@@ -970,6 +1023,15 @@ struct InlineSource {
 // any inlined graph and returns a violation if it is unsuitable to publish.
 // In verification mode, always checks the result and aborts on a violation.
 std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify);
+
+// Whether inlining into `program` is likely to bring an inline kernel into a
+// function that has none. Its graph is then built with K from the start. The
+// inliner builds it again when this was wrong, so the guess changes no code.
+bool expects_inline_kernel(const nvr::Image& image, const tier2::Region& program, const InlineSource& source);
+
+// Whether `program` itself has a kernel that is inline wherever it is
+// inlined: a square root or a text kernel.
+bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program);
 
 struct BuildResult {
     std::unique_ptr<Program> program;
@@ -989,7 +1051,7 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ve
 // Builds a callee clone in its caller's variant. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps = false);
+                                bool carry_kernel_steps = false, std::span<const std::uint32_t> cold_blocks = {});
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.

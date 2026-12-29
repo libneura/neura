@@ -1,0 +1,95 @@
+// The collector's helper beside parked tasks. Forty tasks each hold a chain
+// that only their own frame reaches and wait at one channel while the root
+// replaces links in a retained ring. Every chain is read after the wait.
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+const Waiting = 40;
+const Links = 24;
+
+const ring = func(length: int) -> Node {
+    last head = new Node(0);
+    let tail = head;
+    for (let i = 1; i < length; i += 1) {
+        last node = new Node(i);
+        tail.next = node;
+        tail = node;
+    }
+    tail.next = head;
+    return head;
+};
+
+const chain = func(first: int) -> Node {
+    last head = new Node(first);
+    let tail = head;
+    for (let i = 1; i < Links; i += 1) {
+        last node = new Node(first + i);
+        tail.next = node;
+        tail = node;
+    }
+    return head;
+};
+
+const sum = func(head: Node) -> int {
+    let total = 0;
+    let cursor: Node? = head;
+    while (cursor != nil) {
+        last node = cursor as Node;
+        total += node.id;
+        cursor = node.next;
+    }
+    return total;
+};
+
+// Leaves one short-lived node behind each link of the ring.
+const turn = func(head: Node, steps: int) -> Node {
+    let cursor = head;
+    for (let i = 0; i < steps; i += 1) {
+        last fresh = new Node(i);
+        fresh.next = cursor;
+        cursor.extra = fresh;
+        cursor = cursor.next as Node;
+    }
+    return cursor;
+};
+
+const wait = func(incoming: channels.Receiver<int>, id: int) -> int {
+    last own = chain(id * 100);
+    return match (incoming.receive()) {
+        channels.Received.Value(value) => sum(own) + value,
+        _ => 0 - 1,
+    };
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last head = ring(300);
+        let (out, incoming, closer) = channels.open<int>(0);
+        let total = 0;
+        let cursor = head;
+        scope {
+            let pending: List<tasks.Task<int>> = new;
+            for (let id = 0; id < Waiting; id += 1) {
+                pending.append(spawn wait(incoming, id));
+            }
+            cursor = turn(cursor, 6000);
+            for (let id = 0; id < Waiting; id += 1) {
+                out.send(1);
+                cursor = turn(cursor, 150);
+            }
+            for (let task in pending) {
+                total += task.join();
+            }
+        }
+        closer.close();
+        console.print_line("chains " + total.to_string() + ", closed " + (if (cursor === head) "true" else "false"));
+        return program.ExitCode.Ok;
+    };
+);

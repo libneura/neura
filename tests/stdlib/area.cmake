@@ -23,6 +23,11 @@
 #                          runs of the same files, so the repeat check of the
 #                          determinism contract is still made on these sources.
 #   <area>/support/        Modules the test files import; passed with -I.
+#   <area>/library-files.txt
+#                          Library files, relative to stdlib/, one a line. The
+#                          test files import copies of them as modules of their
+#                          own, which reaches an Internal module that only
+#                          library source may import.
 #   <area>/traps/*.nra     Programs that must stop with a diagnostic. Header
 #                          lines give `// status: N`, `// stderr: <regex>`,
 #                          and optionally `// run-options: ...` and
@@ -50,6 +55,13 @@ file(MAKE_DIRECTORY "${TEST_DIR}")
 set(support)
 if(IS_DIRECTORY "${area_dir}/support")
     set(support -I "${area_dir}/support")
+endif()
+if(EXISTS "${area_dir}/library-files.txt")
+    file(STRINGS "${area_dir}/library-files.txt" library_files)
+    foreach(file IN LISTS library_files)
+        file(COPY "${SOURCE_DIR}/stdlib/${file}" DESTINATION "${TEST_DIR}/library")
+    endforeach()
+    list(APPEND support -I "${TEST_DIR}/library")
 endif()
 
 function(neura prefix directory)

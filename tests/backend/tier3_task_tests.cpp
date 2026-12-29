@@ -21,6 +21,7 @@
 #include <chrono>
 #include <functional>
 #include <set>
+#include <stdexcept>
 
 namespace neura::testing {
 namespace {
@@ -110,6 +111,8 @@ struct Subject {
             check_equal(describe_trap(actual.captured.result, image), want, name + ": the ending");
             check_equal(actual.captured.result.peak_heap_cells, expected.captured.result.peak_heap_cells, name + ": peak cells");
             check_equal(actual.captured.result.peak_tasks, expected.captured.result.peak_tasks, name + ": peak tasks");
+            check_equal(actual.captured.result.peak_queued_messages, expected.captured.result.peak_queued_messages,
+                        name + ": peak queued messages");
             check_equal(actual.captured.output, expected.captured.output, name + ": output");
             check_equal(actual.events, expected.events, name + ": scheduler events");
         }
@@ -247,6 +250,267 @@ NEURA_TEST(tier3_tasks, a_return_with_a_scope_open_traps_in_native_code) {
         const auto ended = subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
         check(describe_trap(ended.captured.result, edited).find("return leaves an open scope") != std::string::npos,
               "the return traps: " + describe_trap(ended.captured.result, edited));
+    }
+}
+
+// The loader accepts a Take with any destination type. A receipt is typed
+// dynamically, including in the inlined body of a channel operation.
+NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
+    auto image = native_tasks(environment);
+    std::uint32_t boolean = nvr::absent;
+    for (std::uint32_t i = 0; i < image.types.size(); ++i) {
+        if (image.types[i].kind == nvr::TypeKind::Bool) boolean = i;
+    }
+    check(boolean != nvr::absent, "the program has a boolean type");
+    bool changed = false;
+    for (auto& function : image.functions) {
+        for (std::uint32_t at = 0; at < function.blocks.size(); ++at) {
+            for (auto& exit : function.blocks[at].exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Take) continue;
+                const auto slot = exit.result_slot, type = function.frame_types.at(slot);
+                if (image.types[type].kind != nvr::TypeKind::Signed) continue;
+                exit.result_slot = static_cast<std::uint32_t>(function.frame_types.size());
+                function.frame_types.push_back(boolean);
+                // The code after the take reads the slot it wrote before. The
+                // way to the take sets it, or no native program enters here.
+                std::uint32_t constant = nvr::absent;
+                for (std::uint32_t i = 0; i < image.constants.size(); ++i) {
+                    if (image.constants[i].type == type) constant = i;
+                }
+                check(constant != nvr::absent, "the program has an integer constant");
+                bool set = false;
+                for (auto& block : function.blocks) {
+                    for (auto& before : block.exits) {
+                        if (before.kind != nvr::ExitKind::Continue || before.resume != at) continue;
+                        before.assignments.push_back({slot, {nvr::ValueKind::Constant, type, constant}});
+                        set = true;
+                    }
+                }
+                changed |= set;
+            }
+        }
+    }
+    check(changed, "the channel has an integer receipt");
+    const auto edited = nvr::load(nvr::encode(image));
+    Subject subject{edited, {"channels"}, "a mistyped receipt"};
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL, 1'024ULL, 1'024ULL}) {
+        const auto run = subject.compare("with quantum " + std::to_string(quantum), quantum_of(quantum));
+        const auto reason = describe_trap(run.captured.result, edited);
+        check(reason.find("no received value of the slot's type to take") != std::string::npos,
+              "the receipt type is checked: " + reason);
+    }
+}
+
+NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_committing) {
+    const auto image = native_tasks(environment);
+    Subject buffered{image, {"buffered"}, "a task filling and draining its own channel"};
+    Subject shared{image, {"channels"}, "a channel with blocked readers or writers"};
+    // Observers need an event for each operation and use the reference path.
+    // Drop the observer here so native code can commit the uncontended cases.
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+        const auto name = "with quantum " + std::to_string(quantum);
+        const auto unobserved = [quantum](nvm::RunLimits& limits) {
+            limits.observer = nullptr;
+            limits.task_quantum = quantum;
+        };
+        shared.compare(name, unobserved);
+        const auto whole = buffered.compare(name, unobserved).captured.result;
+        check(whole.completed && whole.peak_queued_messages == 2, "the channel fills before either receive");
+        for (const auto count : {0U, 1U, 2U}) {
+            const auto run = buffered.compare(name + " and " + std::to_string(count) + " messages", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_queued_messages = count;
+            }).captured.result;
+            check(run.peak_queued_messages == count && (count == 2 ? run.completed :
+                  !run.completed && run.trap.kind == nvm::TrapKind::MessageLimit), "check before buffering a message");
+        }
+        if (quantum != 1'024) continue;
+        for (const auto steps : sample(1, whole.steps + 1, 200)) {
+            buffered.compare(std::to_string(steps) + " steps", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_steps = steps;
+            });
+        }
+        for (const auto cells : sample(1, whole.peak_heap_cells + 1, 100)) {
+            const auto limited = [&](nvm::RunLimits& limits) {
+                unobserved(limits);
+                limits.max_heap_cells = cells;
+            };
+            buffered.compare(std::to_string(cells) + " heap cells", limited);
+            buffered.compare_heap(std::to_string(cells) + " heap cells", limited);
+        }
+    }
+}
+
+// A buffered message is a heap cell, and the send that would pass the limit
+// is the trap. One task fills a large channel, so that for many limits the
+// cells run out between two sends.
+NEURA_TEST(tier3_tasks, a_buffered_send_stops_at_the_heap_limit_of_tier_0) {
+    const auto image = native_tasks(environment);
+    Subject subject{image, {"filled"}, "a task filling a large channel"};
+    const auto unobserved = [](nvm::RunLimits& limits) {
+        limits.observer = nullptr;
+        limits.gc = nvm::GCMode::Serial;
+    };
+    const auto whole = subject.compare("whole", unobserved).captured.result;
+    check(whole.completed && whole.peak_queued_messages == 200, "one task fills the channel");
+    std::set<std::uint64_t> stopped;
+    for (std::uint64_t cells = whole.peak_heap_cells > 230 ? whole.peak_heap_cells - 230 : 1; cells <= whole.peak_heap_cells;
+         ++cells) {
+        const auto limited = [&](nvm::RunLimits& limits) {
+            unobserved(limits);
+            limits.max_heap_cells = cells;
+        };
+        const auto name = std::to_string(cells) + " heap cells";
+        const auto run = subject.compare(name, limited).captured.result;
+        subject.compare_heap(name, limited);
+        if (!run.completed && run.trap.kind == nvm::TrapKind::HeapLimit) stopped.insert(run.peak_queued_messages);
+    }
+    check(stopped.size() > 150, "the limits stop the task at many places between its sends");
+    if (nvm::tier_ceiling() < 2) return;
+    check(subject.interpreter.statistics().native.steps > 0, "the sends run in native programs");
+    if (jit::native::supported()) check(subject.machine.statistics().native.steps > 0, "the sends run in machine code");
+}
+
+// A receive of a scalar is tried in place and deoptimizes when it cannot be
+// done there. For a channel of references, and where no channel has a buffer,
+// that would be nearly every time, so the operation runs as a helper.
+NEURA_TEST(tier3_tasks, a_channel_that_refuses_each_time_is_not_tried_in_place) {
+    if (nvm::tier_ceiling() < 2) return;
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"tickets", "unbuffered", "buffered"}) {
+        Subject subject{image, {mode}, mode};
+        const auto unobserved = [](nvm::RunLimits& limits) { limits.observer = nullptr; };
+        for (int run = 0; run < 3; ++run) subject.compare("run " + std::to_string(run), unobserved);
+        subject.compare_heap("whole", unobserved);
+        const auto interpreted = subject.interpreter.statistics().native;
+        check(interpreted.steps > 0 && interpreted.state_traps == 0, mode + ": no operation is refused on the IR interpreter");
+        if (!jit::native::supported()) continue;
+        const auto compiled = subject.machine.statistics().native;
+        check(compiled.steps > 0 && compiled.state_traps == 0, mode + ": no operation is refused in machine code");
+    }
+}
+
+// The program interpreter does the same operations itself in a run without
+// tier 3.
+NEURA_TEST(tier3_tasks, the_program_interpreter_runs_plain_task_operations) {
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"buffered", "tickets", "filled", "unbuffered", "channels", "rendezvous", "refill", "cancel",
+                                   "cancel-send", "cancel-receive", "close-send", "close-receive"}) {
+        nvm::TierCache cache{image, native_options(Tier3::Off)};
+        for (const auto quantum : {1ULL, 2ULL, 3ULL, 7ULL, 32ULL, 1'024ULL}) {
+            const auto run = [&](nvm::TierCache* tiers, std::uint64_t steps) {
+                return run_tasks(image, tiers, {mode}, [&](nvm::RunLimits& limits) {
+                    limits.observer = nullptr;
+                    limits.task_quantum = quantum;
+                    limits.max_steps = steps;
+                }).captured;
+            };
+            const auto whole = run(nullptr, 20'000'000).result.steps;
+            for (const auto steps : sample(1, whole + 1, 60)) {
+                const auto name = mode + " with quantum " + std::to_string(quantum) + " and " + std::to_string(steps) + " steps";
+                const auto expected = run(nullptr, steps), actual = run(&cache, steps);
+                check_same_run(actual.result, expected.result, name);
+                check_equal(describe_trap(actual.result, image), describe_trap(expected.result, image), name + ": the ending");
+                check_equal(actual.result.peak_heap_cells, expected.result.peak_heap_cells, name + ": peak cells");
+                check_equal(actual.result.peak_queued_messages, expected.result.peak_queued_messages, name + ": peak messages");
+                check_equal(actual.output, expected.output, name + ": output");
+            }
+        }
+        if (nvm::tier_ceiling() < 2) continue;
+        const auto statistics = cache.statistics();
+        check(statistics.region_counts.program_steps > 0, mode + ": blocks ran in function programs");
+        check(statistics.native.steps == 0, mode + ": no block ran in tier 3");
+        if (mode == "buffered") check(statistics.region_counts.state_traps == 0, "no operation is refused");
+    }
+}
+
+// A run that records the commits of its channels gets each of them, whichever
+// tier makes the operation. Such a run ends with an exception where it cannot
+// record an operation, a close among them: at the same commit in every tier.
+NEURA_TEST(tier3_tasks, recorded_channel_commits_are_those_of_tier_0) {
+    using Kind = nvm::ChannelCommit::Kind;
+    struct Commits final : nvm::ChannelCommitObserver {
+        std::string text;
+        std::set<Kind> kinds;
+        void committed(const nvm::ChannelCommit& e) override {
+            kinds.insert(e.kind);
+            text += std::to_string(static_cast<int>(e.kind)) + " tick " + std::to_string(e.tick) + " task " +
+                    std::to_string(e.task) + " channel " + std::to_string(e.channel) + " peer " +
+                    std::to_string(e.peer) + " value " + std::to_string(e.value) + '\n';
+        }
+    };
+    struct Setting {
+        std::string name;
+        nvm::TierOptions options;
+    };
+    std::vector<Setting> settings{{"programs off", native_options(Tier3::Off)},
+                                  {"tier 3 off", native_options(Tier3::Off)},
+                                  {"tier 3 interpreted", native_options(Tier3::Interp)},
+                                  {"tier 3 native", native_options(Tier3::Native)}};
+    settings[0].options.programs = nvm::TierOptions::Programs::Off;
+    std::set<Kind> kinds;
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"buffered", "filled", "tickets", "unbuffered", "channels", "rendezvous", "refill",
+                                   "cancel-send", "cancel-receive", "close-send", "close-receive"}) {
+        for (const auto& setting : settings) {
+            const bool programs = setting.options.programs == nvm::TierOptions::Programs::On;
+            nvm::TierCache cache{image, setting.options};
+            for (const auto quantum : {7ULL, 1'024ULL, 7ULL, 1'024ULL}) {
+                const auto run = [&](nvm::TierCache* tiers) {
+                    Commits commits;
+                    std::string ending;
+                    try {
+                        const auto captured = run_tasks(image, tiers, {mode}, [&](nvm::RunLimits& limits) {
+                            limits.observer = nullptr;
+                            limits.channel_commit_observer = &commits;
+                            limits.task_quantum = quantum;
+                        }).captured;
+                        ending = captured.output + describe_trap(captured.result, image) + " steps " +
+                                 std::to_string(captured.result.steps);
+                    } catch (const std::invalid_argument& refused) {
+                        ending = refused.what();
+                    }
+                    if (!tiers) kinds.insert(commits.kinds.begin(), commits.kinds.end());
+                    return commits.text + ending;
+                };
+                const auto name = mode + " with quantum " + std::to_string(quantum) + " and " + setting.name;
+                const auto expected = run(nullptr);
+                check(expected.find(" channel ") != std::string::npos, name + ": the run commits messages");
+                check_equal(run(&cache), expected, name);
+            }
+            if (nvm::tier_ceiling() < 2) continue;
+            check((cache.statistics().region_counts.program_steps > 0) == programs,
+                  mode + " with " + setting.name + ": where the blocks ran");
+        }
+    }
+    for (const auto kind : {Kind::BufferedSend, Kind::BufferedReceive, Kind::HandOffSend, Kind::HandOffReceive,
+                            Kind::CancelledSend, Kind::CancelledReceive}) {
+        check(kinds.contains(kind), "a mode makes commits of kind " + std::to_string(static_cast<int>(kind)));
+    }
+}
+
+NEURA_TEST(tier3_tasks, waking_a_channel_peer_keeps_fifo_order_and_the_remaining_quantum) {
+    const auto image = native_tasks(environment);
+    for (const std::string mode : {"rendezvous", "refill", "cancel-send",
+                                   "cancel-receive", "close-send", "close-receive"}) {
+        Subject subject{image, {mode}, mode};
+        for (const auto quantum : {1ULL, 2ULL, 3ULL, 5ULL, 13ULL, 32ULL, 1'024ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum);
+            const auto unobserved = [&](nvm::RunLimits& limits) {
+                limits.observer = nullptr;
+                limits.task_quantum = quantum;
+            };
+            const auto whole = subject.compare(name, unobserved).captured.result;
+            check(whole.completed, mode + " " + name + " completes: " + describe_trap(whole, image));
+            subject.compare_heap(name, unobserved);
+            for (const auto steps : sample(1, whole.steps + 1, 48)) {
+                subject.compare(name + " and " + std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) {
+                    unobserved(limits);
+                    limits.max_steps = steps;
+                });
+            }
+        }
     }
 }
 

@@ -425,6 +425,8 @@ public:
 #ifndef NEURA_WASM_RUNTIME
     // What the machine code of the cache maps.
     const jit::CodeRoom& code_room() const { return *code_room_; }
+    // As if other code had used the room up.
+    void close_code_room_for_testing() { code_room_->take(~std::uint64_t{0}); }
 #endif
     bool hinted(std::uint32_t function, std::uint32_t block) const;
     // Executions of a block with neurons before it is first lifted.
@@ -613,7 +615,7 @@ public:
     void note_native(bool machine, const std::string& off);
     // A run made the code of an entry made on first use (tier3::Program::
     // entry), or could not.
-    void note_native_entry(const tier3::EntryWork& work, bool osr);
+    void note_native_entry(const tier3::Program& program, const tier3::EntryWork& work, bool osr);
     // `program`'s start was refused, and with it the program. Where it is
     // still published, the code that it replaced is published again, and
     // without such code the function goes on without native code, as after a
@@ -881,6 +883,18 @@ private:
         std::atomic<std::uint64_t> steps_before = 0;
     };
     std::unique_ptr<CallExits[]> call_exits_;
+    // Code whose dispatches leave targets out has to be replaceable at any
+    // time: until then a phase of new targets leaves it over and over. An
+    // eighth of the room for native code is set aside for that when the first
+    // such code is made, and code of at most a quarter of it leaves targets
+    // out. Where that share is not to be had, or is too small to rely on, a
+    // dispatch keeps all its targets.
+    static constexpr std::uint64_t least_replacement_room = std::uint64_t{1} << 20;
+    std::shared_ptr<jit::CodeRoom> replacement_room_;
+    std::uint64_t replaceable_bytes_ = 0;
+    bool may_leave_targets_out();
+    // Counts such a program with the first code it gets, of `bytes`.
+    void note_replaceable(const tier3::Program& program, std::uint64_t bytes);
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
@@ -901,7 +915,8 @@ private:
     // all made later, with its offset. Under mutex_; null before the first.
     std::shared_ptr<jit::Program> native_stub_;
     std::uint32_t native_stub_offset_ = 0;
-    std::pair<std::shared_ptr<jit::Program>, std::uint32_t> native_stub(std::string& failure);
+    std::pair<std::shared_ptr<jit::Program>, std::uint32_t> native_stub(const std::shared_ptr<jit::CodeRoom>& room,
+                                                                       std::string& failure);
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

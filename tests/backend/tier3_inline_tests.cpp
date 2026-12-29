@@ -500,6 +500,42 @@ NEURA_TEST(tier3, a_dispatch_that_has_seen_three_classes_does_not_leave_at_a_new
     }
 }
 
+// Code that leaves targets out is replaced also where other code has used up
+// the room for native code meanwhile. Where nothing can be set aside for that,
+// every target stays in the code.
+NEURA_TEST(tier3, code_that_leaves_targets_out_is_replaced_without_room_for_other_code) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto leaves = [&](nvm::TierCache& cache, const std::string& function) {
+        const auto* code = native_ir(cache, function_named(image, function));
+        check(code != nullptr, function + " is compiled");
+        return code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+    };
+    for (const std::string kind : {"second", "nested"}) {
+        const std::string function = kind == "nested" ? "nested" : "work";
+        nvm::TierCache cache(image, inline_options(4));
+        if (!cache.machine_code()) return;
+        compare_with_tier_0(image, cache, function + ", one class", {kind, "400", "400"});
+        check(leaves(cache, function), function + " leaves at a class it has not seen");
+        cache.close_code_room_for_testing();
+        check(cache.code_room().closed(), "no other code is made");
+        compare_with_tier_0(image, cache, function + ", many exits", {kind, "4000", "40"});
+        check(!leaves(cache, function), function + " is replaced by code with every target");
+        const auto before = cache.statistics().native.exits;
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, function + " afterwards", {kind, "4000", "40"});
+        const auto left = cache.statistics().native.exits - before;
+        check(left <= 3 * 4, function + " no longer leaves at the class: " + std::to_string(left));
+    }
+    for (const auto limit : {std::uint64_t{4} << 20, std::uint64_t{7} << 20}) {
+        auto options = inline_options(4);
+        options.native_code_bytes = limit;
+        nvm::TierCache cache(image, options);
+        compare_with_tier_0(image, cache, "a small room, one class", {"second", "400", "400"});
+        check(!leaves(cache, "work"), "every target stays with a limit of " + std::to_string(limit));
+        check(cache.code_room().held() < limit / 8, "and nothing is set aside");
+    }
+}
+
 // The exit records the class, so the code built next inlines its method: where
 // the dispatch is in the function itself, and in one that was inlined there. That
 // one is called afterwards, as it keeps calls of classes that never came.

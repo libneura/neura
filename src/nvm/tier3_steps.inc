@@ -36,20 +36,24 @@
 
     bool tier3_ready() const { return tier3_ && (!scheduler_ || tier3_tasks_); }
 
-    // Whether native programs may run beside this run's scheduler: the
-    // reference scheduler's ordinary run, with the serial collector. The
-    // profile, the region check, a journal and the evidence modes keep the
-    // program interpreter.
-    bool tier3_tasks_allowed() const {
+    // The reference scheduler's ordinary run of an image with tasks: without
+    // the region check, a journal and the modes that collect evidence. Those
+    // follow each task operation, which only the scheduler's own path reports.
+    bool ordinary_task_run() const {
         return image_.transferable_layouts && !item_ &&
-               limits_.scheduler_execution == SchedulerExecution::Reference && !limits_.profile && !tier_check_ &&
-               !concurrent_gc_ && !gc_journal_.has_value() && !limits_.graph_device && !limits_.block_observer &&
+               limits_.scheduler_execution == SchedulerExecution::Reference && !tier_check_ &&
+               !gc_journal_.has_value() && !limits_.graph_device && !limits_.block_observer &&
                !limits_.background_heap_release && !limits_.verify_background_mark &&
                !limits_.verify_concurrent_object_mark && !limits_.scalar_pair_evidence &&
                !limits_.channel_commit_observer && !limits_.join_commit_observer && !limits_.observable_stream &&
                !limits_.worker_heap_read_evidence && !limits_.scoped_app_request_steps &&
                !limits_.scoped_app_credit_lanes && !limits_.reference_pair_reservation && !limits_.prepared_spawn_evidence;
     }
+
+    // Whether native programs may run beside this run's scheduler: in an
+    // ordinary run with the serial collector. The profile and every other run
+    // keep the program interpreter.
+    bool tier3_tasks_allowed() const { return ordinary_task_run() && !limits_.profile && !concurrent_gc_; }
 
     // The condition of poll() for a task that keeps running past its quantum.
     // A helper that makes another task runnable computes the room again. Any
@@ -254,12 +258,13 @@
         }
     }
 
-    // No task switch, collection, observed event or poll.
+    // No task switch, collection, observed event or poll. Only in an ordinary
+    // run: in any other the operation would be missing from the evidence.
     // On refusal leave the task intact for tier 1 to rerun the block.
     tier3::Status tier3_task_operation(const nvr::Exit& exit, const std::uint64_t* arguments,
                                        std::uint32_t count, std::uint64_t* result) {
         using Status = tier3::Status;
-        if (!scheduler_ || !frames_.hooks.empty()) return Status::Fault;
+        if (!task_operations_in_place_ || !scheduler_ || !frames_.hooks.empty()) return Status::Fault;
         auto& task = current_task();
         switch (exit.scheduler) {
         case nvr::SchedulerOp::TaskCancelled:

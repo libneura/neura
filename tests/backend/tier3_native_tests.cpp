@@ -1755,6 +1755,7 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
                     ++made;
                     check(code->function_entry->machine && &code->for_entry(0) == code->function_entry.get(),
                           label + ": it serves the start");
+                    check_equal(code->function_entry->verify, t3::verify_enabled(), label + ": and is verified as its program is");
                     if (c.failure != t3::EntryFailure::None) {
                         check_equal(code->function_entry->ir.entries.size(), code->ir.entries.size(),
                                     label + ": the graph with every entry");
@@ -1780,6 +1781,15 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
         check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": second run");
         check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": third run");
         check_equal(starts.again(), std::size_t{0}, label + ": and never again, also where it was refused");
+        // With every start made: a native call enters one only where the
+        // frames of what is inlined there fit as well.
+        const auto depth = depth_of(image, {"40"});
+        for (std::uint32_t frames = 1; frames <= depth + 2; ++frames) {
+            compare(image, cache, label + " with " + std::to_string(frames) + " frames", {"40"}, [&](nvm::RunLimits& limits) {
+                serial(limits);
+                limits.max_frames = frames;
+            });
+        }
         // Runs on several threads reach the starts together: one makes each.
         for (int round = 0; round < 8; ++round) {
             StartsMade together;

@@ -17,6 +17,7 @@
 #include "scalar_text.hpp"
 #include "scoped_request_escrow.hpp"
 #include "block_plan.hpp"
+#include "task_receipt.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
 #include "released_handles.hpp"
@@ -2741,6 +2742,7 @@ public:
     std::uint64_t soft_evictions() const { return soft_evictions_; }
     std::uint64_t live_stack_cells() const { return live_stack_cells_; }
     std::uint64_t peak_stack_cells() const { return peak_stack_cells_; }
+    std::uint64_t small_children() const { return scheduler_ ? scheduler_->small_children : 0; }
     std::uint64_t text_allocations() const { return heap_.text_counters().allocations - text_baseline_.allocations; }
     std::uint64_t text_bytes_copied() const { return heap_.text_counters().bytes_copied - text_baseline_.bytes_copied; }
     std::vector<HeapEntryWidth> heap_entry_widths() const {
@@ -2861,10 +2863,12 @@ private:
         FrameStack() = default;
         FrameStack(FrameStack&& other) noexcept { *this = std::move(other); }
         FrameStack& operator=(FrameStack&& other) noexcept {
+            initial_ = std::move(other.initial_);
             headers_ = std::move(other.headers_);
             slots_ = std::move(other.slots_);
             initialized_ = std::move(other.initialized_);
             record_ = std::exchange(other.record_, tier3::FrameRecord{});
+            small_entry_ = std::exchange(other.small_entry_, nvr::absent);
             regions = std::exchange(other.regions, {});
             hooks = std::exchange(other.hooks, {});
             budgets = std::exchange(other.budgets, {});
@@ -2874,22 +2878,41 @@ private:
         FrameStack(const FrameStack&) = delete;
         FrameStack& operator=(const FrameStack&) = delete;
 
+        // Most spawned tasks need only a few frames. Give a fresh
+        // continuation one small allocation for all three arrays. A
+        // wider entry starts on the ordinary growth path immediately.
+        void prepare_child(std::uint32_t entry, std::size_t slots) {
+            if (slots > Initial::slots_per_task || record_.capacity || record_.slot_capacity) return;
+            initial_ = std::make_unique_for_overwrite<Initial>();
+            small_entry_ = entry;
+            record_.headers = initial_->headers;
+            record_.capacity = std::size(initial_->headers);
+            record_.slots = initial_->slots;
+            record_.initialized = initial_->initialized;
+            record_.slot_capacity = std::size(initial_->slots);
+        }
+
+        // The entry function of a stack that started small and has since
+        // outgrown its slots, else nvr::absent. Outgrown headers do not
+        // count: they are a few bytes, and native frames mostly write none.
+        std::uint32_t outgrown_entry() const noexcept { return slots_ ? small_entry_ : nvr::absent; }
+
         std::size_t size() const { return record_.size; }
         bool empty() const { return record_.size == 0; }
         std::size_t slot_count() const noexcept { return record_.slot_size; }
-        const FrameHeader& header(std::size_t index) const { return headers_[index]; }
+        const FrameHeader& header(std::size_t index) const { return frame_headers()[index]; }
         // The innermost frame's FrameHeader::called_from.
-        void set_called_from(const void* program) { headers_[record_.size - 1].called_from = program; }
+        void set_called_from(const void* program) { frame_headers()[record_.size - 1].called_from = program; }
 
         Frame operator[](std::size_t index) {
-            auto& header = headers_[index];
+            auto& header = frame_headers()[index];
             return Frame{header.function, header.block, header.return_slot, header.return_block, header.boundary,
-                         slots_.get() + header.base, initialized_.get() + header.base};
+                         record_.slots + header.base, record_.initialized + header.base};
         }
         Frame back() { return (*this)[record_.size - 1]; }
         // Slot values and flags of a frame, for reading in const contexts.
-        const std::uint64_t* slots(std::size_t index) const { return slots_.get() + headers_[index].base; }
-        const std::uint8_t* initialized(std::size_t index) const { return initialized_.get() + headers_[index].base; }
+        const std::uint64_t* slots(std::size_t index) const { return record_.slots + frame_headers()[index].base; }
+        const std::uint8_t* initialized(std::size_t index) const { return record_.initialized + frame_headers()[index].base; }
 
         // Pushes a frame of `slot_count` slots whose first slots hold the
         // arguments. The other slots are zero and uninitialized.
@@ -2900,11 +2923,11 @@ private:
             const auto frames = detail::add_elements(record_.size, 1, frame_limit);
             const auto slots = detail::add_elements(base, slot_count, max_slots);
             reserve(frames, slots, frame_limit);
-            headers_[record_.size] = FrameHeader{function, 0, return_slot, return_block, base, false, nullptr};
-            std::fill_n(slots_.get() + base, slot_count, std::uint64_t{0});
-            std::fill_n(initialized_.get() + base, slot_count, std::uint8_t{0});
-            std::ranges::copy(arguments, slots_.get() + base);
-            std::fill_n(initialized_.get() + base, arguments.size(), std::uint8_t{1});
+            frame_headers()[record_.size] = FrameHeader{function, 0, return_slot, return_block, base, false, nullptr};
+            std::fill_n(record_.slots + base, slot_count, std::uint64_t{0});
+            std::fill_n(record_.initialized + base, slot_count, std::uint8_t{0});
+            std::ranges::copy(arguments, record_.slots + base);
+            std::fill_n(record_.initialized + base, arguments.size(), std::uint8_t{1});
             record_.size = frames;
             record_.slot_size = slots;
         }
@@ -2920,7 +2943,7 @@ private:
             reserve(detail::add_elements(record_.size, count, frame_limit), record_.slot_size, frame_limit);
         }
         void set_native(std::size_t ahead, const tier3::NativeLink& link, std::size_t base, std::uint32_t block) {
-            headers_[record_.size - 1 + ahead] =
+            frame_headers()[record_.size - 1 + ahead] =
                 FrameHeader{link.callee, block, link.return_slot, link.return_block, base, false, link.called_from};
         }
         void add_native(std::size_t count, std::size_t slot_size) {
@@ -2931,7 +2954,7 @@ private:
         void pop_back() {
             if (!budgets.empty() && budgets.back().depth == record_.size) budgets.pop_back();
             --record_.size;
-            record_.slot_size = headers_[record_.size].base;
+            record_.slot_size = frame_headers()[record_.size].base;
         }
 
         void clear() {
@@ -2979,6 +3002,17 @@ private:
         std::vector<HookEvent> hooks;
 
     private:
+        struct Initial {
+            static constexpr std::size_t slots_per_task = 64;
+            FrameHeader headers[4];
+            std::uint64_t slots[slots_per_task];
+            std::uint8_t initialized[slots_per_task];
+        };
+
+        // The record always names the live arrays. The headers can
+        // outgrow the initial block independently of the slot arenas.
+        FrameHeader* frame_headers() const { return static_cast<FrameHeader*>(record_.headers); }
+
         static constexpr std::size_t max_slots = detail::addressable_bytes / sizeof(std::uint64_t);
 
         // Room for `frames` headers and `slots` slots, keeping what is there.
@@ -2986,7 +3020,7 @@ private:
             if (frames > record_.capacity) {
                 const auto capacity = detail::grow_capacity(record_.capacity, frames, 16, frame_limit);
                 auto grown = std::make_unique<FrameHeader[]>(capacity);
-                std::copy_n(headers_.get(), record_.size, grown.get());
+                std::copy_n(frame_headers(), record_.size, grown.get());
                 headers_ = std::move(grown);
                 record_.headers = headers_.get();
                 record_.capacity = capacity;
@@ -2995,16 +3029,19 @@ private:
                 const auto capacity = detail::grow_capacity(record_.slot_capacity, slots, 256, max_slots);
                 auto grown_slots = std::make_unique_for_overwrite<std::uint64_t[]>(capacity);
                 auto grown_flags = std::make_unique_for_overwrite<std::uint8_t[]>(capacity);
-                std::copy_n(slots_.get(), record_.slot_size, grown_slots.get());
-                std::copy_n(initialized_.get(), record_.slot_size, grown_flags.get());
+                std::copy_n(record_.slots, record_.slot_size, grown_slots.get());
+                std::copy_n(record_.initialized, record_.slot_size, grown_flags.get());
                 slots_ = std::move(grown_slots);
                 initialized_ = std::move(grown_flags);
                 record_.slots = slots_.get();
                 record_.initialized = initialized_.get();
                 record_.slot_capacity = capacity;
             }
+            if (initial_ && headers_ && slots_) initial_.reset();
         }
 
+        std::unique_ptr<Initial> initial_;
+        std::uint32_t small_entry_ = nvr::absent;
         std::unique_ptr<FrameHeader[]> headers_;
         std::unique_ptr<std::uint64_t[]> slots_;
         std::unique_ptr<std::uint8_t[]> initialized_;
@@ -3180,9 +3217,7 @@ private:
         std::vector<std::pair<std::uint64_t, std::uint64_t>> armed_timers;
         std::size_t armed_timers_pruned = 0;
         // A received value or a selected join's result, until Take.
-        bool stashed = false;
-        std::uint64_t stash = 0;
-        std::uint32_t stash_type = nvr::absent;
+        TaskReceipt receipt;
         // HostWait: where the response goes.
         Pending pending;
         bool cancellable = false;
@@ -3216,7 +3251,7 @@ private:
             const Task made{};
             auto& [parent, parent_scope, context, unjoinable, spawn_function, spawn_block, result_type, result,
                    state, continuation, scopes, waiting_for, join_slot, close_on_wake, wait_value, wait_value_type,
-                   select, selects, armed_timers, armed_timers_pruned, stashed, stash, stash_type, pending,
+                   select, selects, armed_timers, armed_timers_pruned, receipt, pending,
                    cancellable, cancel_sent, started_wait, deferred_fault, deferred_kind, deferred_detail,
                    fault_block, started, steps, since_tick, runnable_ticks, channel_ticks, host_ticks] = *this;
             auto& frames = continuation.suspended();
@@ -3245,9 +3280,7 @@ private:
             same("selects", selects == made.selects);
             same("armed_timers", armed_timers == made.armed_timers);
             same("armed_timers_pruned", armed_timers_pruned == made.armed_timers_pruned);
-            same("stashed", stashed == made.stashed);
-            same("stash", stash == made.stash);
-            same("stash_type", stash_type == made.stash_type);
+            same("receipt", receipt == made.receipt);
             same("pending", pending == made.pending);
             same("cancellable", cancellable == made.cancellable);
             same("cancel_sent", cancel_sent == made.cancel_sent);
@@ -3391,8 +3424,28 @@ private:
         std::map<std::uint64_t, Budget> budgets;
         // Looked up by handle only, so their order never affects a run.
         std::unordered_map<std::uint64_t, Channel> channels;
+        // Workers often receive on one channel and send on another.
+        // Rehash preserves pointers to these records. Opening or removing
+        // a channel invalidates both lookups before changing its record.
+        struct ScalarChannel {
+            std::uint64_t handle = 0;
+            Channel* queue = nullptr;
+            bool operator==(const ScalarChannel&) const = default;
+        };
+        ScalarChannel last_send, last_receive;
+        void forget_channel(std::uint64_t handle) {
+            if (last_send.handle == handle) last_send.queue = nullptr;
+            if (last_receive.handle == handle) last_receive.queue = nullptr;
+        }
         std::unordered_map<std::uint64_t, Timer> timers;
         std::unordered_map<std::uint64_t, Guard> guards;
+        // Only channels and guards opened for references can add edges
+        // to the heap graph. A clear bit rules out both map lookups.
+        // Never clear a bit on release, since handles can share a bit.
+        std::uint64_t reference_owners = 0;
+        static constexpr std::uint64_t owner_bit(std::uint64_t handle) {
+            return std::uint64_t{1} << (handle & 63);
+        }
         std::uint64_t next_channel = 1;
         std::uint64_t next_timer = 1;
         std::uint64_t next_guard = 1;
@@ -3418,6 +3471,29 @@ private:
         // What released tasks did, by spawn site in order of first spawn.
         std::vector<TaskSiteProfile> sites;
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> site_index;
+        // By entry function, how many of its next children start on the
+        // ordinary growth path, because one that started small outgrew its
+        // stack (FrameStack::prepare_child). Empty until the first one does.
+        // It only decides where frames lie, so no result depends on it.
+        static constexpr std::uint8_t grown_starts = 15;
+        std::vector<std::uint8_t> deep_entries;
+        // Test-only: the children that were given the small stack, or were too
+        // wide for it (FrameStack::prepare_child).
+        std::uint64_t small_children = 0;
+        void note_outgrown(std::uint32_t entry, std::size_t functions) {
+            if (deep_entries.empty()) deep_entries.resize(functions);
+            deep_entries[entry] = grown_starts;
+        }
+        // Whether the next child of this entry starts small. It is asked
+        // once a spawn, and starts small again after enough of the others.
+        bool starts_small(std::uint32_t entry) {
+            if (deep_entries.empty() || deep_entries[entry] == 0) {
+                ++small_children;
+                return true;
+            }
+            --deep_entries[entry];
+            return false;
+        }
 
 #ifndef NEURA_WASM_RUNTIME
         // Back to a new scheduler with the root task, for the next run of a
@@ -3428,10 +3504,11 @@ private:
         // storage it grew stays. Every member is named here: a new one does
         // not compile until it has its place in both lists.
         void start_over() {
-            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope, scopes,
-                   budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued, peak_queued, requests,
-                   peak_requests, started, held, held_answer_cells, over_limit_records, deadlines, cancellations, sites,
-                   site_index] = *this;
+            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
+                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+                   next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
+                   small_children] = *this;
             const bool root_only = tasks.size() == 1 && tasks.begin()->first == 0 && next_id == 1 && live == 1 && peak_live == 1;
             const bool untouched = next_scope == 1 && next_channel == 1 && next_timer == 1 && next_guard == 1 &&
                                    peak_queued == 0 && peak_requests == 0 && runnable.empty() && scopes.empty() &&
@@ -3444,8 +3521,11 @@ private:
                 return;
             }
             tasks.begin()->second = Task{};
-            current = polls = ticks = queued = held = held_answer_cells = over_limit_records = 0;
+            current = polls = ticks = reference_owners = queued = held = held_answer_cells = over_limit_records = 0;
             deciding = polled = false;
+            last_send = last_receive = {};
+            deep_entries.clear();
+            small_children = 0;
         }
 
         // Test-only: the members that differ from those of a new scheduler
@@ -3453,9 +3533,10 @@ private:
         std::string differs_from_new() {
             const Scheduler made{};
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued,
-                   peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
-                   deadlines, cancellations, sites, site_index] = *this;
+                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+                   next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
+                   small_children] = *this;
             std::string out;
             const auto same = [&](const char* name, bool equal) {
                 if (!equal) out += std::string(" ") + name;
@@ -3476,8 +3557,11 @@ private:
             same("scopes", scopes.empty());
             same("budgets", budgets.empty());
             same("channels", channels.empty());
+            same("last_send", last_send == made.last_send);
+            same("last_receive", last_receive == made.last_receive);
             same("timers", timers.empty());
             same("guards", guards.empty());
+            same("reference_owners", reference_owners == made.reference_owners);
             same("next_channel", next_channel == made.next_channel);
             same("next_timer", next_timer == made.next_timer);
             same("next_guard", next_guard == made.next_guard);
@@ -3493,6 +3577,8 @@ private:
             same("cancellations", cancellations.empty());
             same("sites", sites.empty());
             same("site_index", site_index.empty());
+            same("deep_entries", deep_entries.empty());
+            same("small_children", small_children == made.small_children);
             return out;
         }
 
@@ -3500,9 +3586,10 @@ private:
         // task, and names it; empty past the last.
         std::string change_member(std::size_t index) {
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued,
-                   peak_queued, requests, peak_requests, started, held, held_answer_cells, over_limit_records,
-                   deadlines, cancellations, sites, site_index] = *this;
+                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+                   next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
+                   small_children] = *this;
             std::string changed;
             const auto change = [&](const char* name, auto&& apply) {
                 if (index-- == 0) {
@@ -3524,8 +3611,11 @@ private:
             change("scopes", [&] { scopes[7] = {}; });
             change("budgets", [&] { budgets[7] = {}; });
             change("channels", [&] { channels[7] = {}; });
+            change("last_send", [&] { last_send.handle = 7; });
+            change("last_receive", [&] { last_receive.handle = 7; });
             change("timers", [&] { timers[7] = {}; });
             change("guards", [&] { guards[7] = {}; });
+            change("reference_owners", [&] { reference_owners += 7; });
             change("next_channel", [&] { next_channel += 7; });
             change("next_timer", [&] { next_timer += 7; });
             change("next_guard", [&] { next_guard += 7; });
@@ -3541,7 +3631,9 @@ private:
             change("cancellations", [&] { cancellations.push_back(7); });
             change("sites", [&] { sites.emplace_back(); });
             change("site_index", [&] { site_index[{7, 7}] = 7; });
-            change("root.stash", [&] { tasks.at(0).stash = 7; });
+            change("deep_entries", [&] { deep_entries.push_back(7); });
+            change("small_children", [&] { small_children += 7; });
+            change("root.receipt", [&] { tasks.at(0).receipt.value = 7; });
             return changed;
         }
 #endif
@@ -4425,7 +4517,8 @@ private:
             }
             // A reachable channel keeps the values buffered in it, and a
             // reachable guard the value it owns.
-            if (scheduler_ && (scheduler_->channels.contains(handle) || scheduler_->guards.contains(handle))) {
+            if (scheduler_ && (scheduler_->reference_owners & Scheduler::owner_bit(handle)) != 0 &&
+                (scheduler_->channels.contains(handle) || scheduler_->guards.contains(handle))) {
                 channel_work_.push_back(handle);
             }
         }
@@ -4568,7 +4661,7 @@ private:
                         visit_task(id, arm.handle, TaskRootSource::Select);
                     if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type, TaskRootSource::Select);
                 }
-                if (task.stashed) mark_typed(task.stash, task.stash_type, TaskRootSource::Stash);
+                if (task.receipt.ready) mark_typed(task.receipt.value, task.receipt.type, TaskRootSource::Stash);
             }
             // An armed timer is reachable through the deadline set until it
             // fires: collection then never removes a deadline, so it cannot
@@ -4659,7 +4752,7 @@ private:
         // order, and marking has no other effect, so only memory locality
         // depends on the order.
 
-        // Tracing cannot create a storage alias or scheduler. Select the
+        // Tracing cannot create a storage alias, channel or guard. Select the
         // visitor once, after the common root scan; all use the same edges.
 #ifndef NEURA_WASM_RUNTIME
         if (in_pages) {
@@ -4673,7 +4766,10 @@ private:
             return rows;
         }
 #endif
-        if (!scheduler_ && !heap_.has_storage_aliases()) {
+        // The root scan still visits every task. Only channels and guards
+        // add edges from heap objects back into scheduler storage.
+        const bool scheduler_edges = scheduler_ && scheduler_->reference_owners != 0;
+        if (!scheduler_edges && !heap_.has_storage_aliases()) {
             const PlainMark mark_child{*this};
             while (!mark_work_.empty()) {
                 const auto item = mark_work_.back();
@@ -7964,9 +8060,7 @@ private:
     }
 
     void stash(Task& task, std::uint64_t value, std::uint32_t value_type) {
-        task.stashed = true;
-        task.stash = value;
-        task.stash_type = value_type;
+        task.receipt = {value, value_type, true};
     }
 
     // Commits one arm of the select `task` is evaluating or parked in.
@@ -8086,9 +8180,9 @@ private:
             // Only canonical rendezvous writes the stash for a successful receiver.
             // Closed/Cancelled and successful senders never authorize imported bytes.
             if (receiving && outcome == nvr::SchedulerOutcome::Done) {
-                if (!task.stashed || task.stash_type != target.type || task.stash > UINT32_MAX)
+                if (!task.receipt.ready || task.receipt.type != target.type || task.receipt.value > UINT32_MAX)
                     std::terminate();
-                delivered = static_cast<std::uint32_t>(task.stash);
+                delivered = static_cast<std::uint32_t>(task.receipt.value);
             }
         }
 #endif
@@ -9352,6 +9446,11 @@ private:
         child.spawn_function = function;
         child.spawn_block = block;
         child.result_type = image_.functions[exit.target].result_type;
+#ifndef NEURA_WASM_RUNTIME
+        if (scheduler_->starts_small(exit.target)) {
+            child.continuation.suspended().prepare_child(exit.target, image_.functions[exit.target].frame_types.size());
+        }
+#endif
         make_frame(child.continuation.suspended(), exit.target, arguments, nvr::absent, 0);
         child.state = TaskState::Runnable;
         child.since_tick = scheduler_->ticks;
@@ -9816,22 +9915,28 @@ private:
             break;
         case Op::Take: {
             const auto& types = image_.functions[frame.function].frame_types;
-            if (!task.stashed || !types_.assignable(task.stash_type, types[exit.result_slot])) {
+            if (!task.receipt.ready || !types_.assignable(task.receipt.type, types[exit.result_slot])) {
                 fault(TrapKind::InvalidTaskOperation, "no received value of the slot's type to take");
             }
-            write_result(frame, exit.result_slot, task.stash);
-            task.stashed = false;
+            write_result(frame, exit.result_slot, task.receipt.value);
+            task.receipt.ready = false;
             break;
         }
         case Op::ChannelOpen: {
             if (limits_.observable_stream &&
                 (arguments[1] != 0 || type(exit.target).kind != nvr::TypeKind::Signed || type(exit.target).width != 32))
                 unsupported_observable("observable profile requires signed i32 unbuffered channels");
+#ifndef NEURA_WASM_RUNTIME
+            scheduler_->forget_channel(arguments[0]);
+#endif
             auto& opened = scheduler_->channels[arguments[0]];
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
             opened.capacity = arguments[1];
             if (tier_) tier_->note_channel(opened.capacity);
+            if (nvr::is_reference(type(opened.type).kind)) {
+                scheduler_->reference_owners |= Scheduler::owner_bit(arguments[0]);
+            }
             add_live_cells(channel_record_cells);
             break;
         }
@@ -9900,6 +10005,9 @@ private:
             opened.number = scheduler_->next_guard++;
             opened.value = arguments[1];
             opened.type = exit.arguments[1].type;
+            if (nvr::is_reference(type(opened.type).kind)) {
+                scheduler_->reference_owners |= Scheduler::owner_bit(arguments[0]);
+            }
             add_live_cells(guard_record_cells);
             break;
         }
@@ -10306,9 +10414,12 @@ private:
         // A finished task keeps only what a join needs.
         release_regions_from(frames_, 0);
         release_regions_from(child.continuation.suspended(), 0);
+        if (const auto entry = frames_.outgrown_entry(); entry != nvr::absent) {
+            scheduler_->note_outgrown(entry, image_.functions.size());
+        }
         child.continuation.suspended() = FrameStack{};
         std::vector<TaskScope>().swap(child.scopes);
-        child.stashed = false;
+        child.receipt.ready = false;
         // The deadlines this task armed by taking `_` end with it: a timer no
         // task waits on is disarmed, and parking on it later arms it again.
         for (const auto& [handle, number] : child.armed_timers) {
@@ -10484,7 +10595,7 @@ private:
             head == queue.end() ? 0 : head->generation, registered == observable_waits_->end() ? 0 : registered->second,
             static_cast<std::size_t>(std::distance(queue.begin(), head)), queue.size(),
             static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context),
-            task->second.stashed, std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), completion};
+            task->second.receipt.ready, std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), completion};
     }
 
     std::optional<Execution::ObservableSenderFirstDebug> observable_sender_first_debug(
@@ -10504,7 +10615,7 @@ private:
             entry == queue.end() ? 0 : entry->generation,
             registration == observable_waits_->end() ? 0 : registration->second,
             queue.size(), static_cast<std::size_t>(std::distance(queue.begin(), entry)),
-            state.state == TaskState::Sending, state.stashed,
+            state.state == TaskState::Sending, state.receipt.ready,
             std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), {}, {}};
         if (result.sending && state.waiting_for == pipe->first && !state.continuation.suspended().empty()) {
             result.offer = static_cast<std::uint32_t>(state.wait_value);
@@ -10581,6 +10692,9 @@ private:
         if (const auto found = scheduler_->channels.find(handle); found != scheduler_->channels.end()) {
             scheduler_->queued -= found->second.buffer.size();
             remove_live_cells(channel_record_cells + found->second.buffer.size());
+#ifndef NEURA_WASM_RUNTIME
+            scheduler_->forget_channel(handle);
+#endif
             scheduler_->channels.erase(found);
         } else if (const auto timed = scheduler_->timers.find(handle); timed != scheduler_->timers.end()) {
             // An armed timer is a root (collect), so only an unarmed one is
@@ -15074,8 +15188,8 @@ private:
             head.task != prepared.witness.receiver || head.generation != prepared.witness.park_tick ||
             turn.id != prepared.witness.sender || target.number != prepared.witness.channel ||
             parked.since_tick != head.generation || parked.waiting_for != prepared.handle ||
-            cancelled(parked.context) || frame.empty() || parked.stashed || parked.close_on_wake || parked.deferred_fault ||
-            (parked_sender && (turn.task.stashed || parked.wait_value != prepared.witness.payload ||
+            cancelled(parked.context) || frame.empty() || parked.receipt.ready || parked.close_on_wake || parked.deferred_fault ||
+            (parked_sender && (turn.task.receipt.ready || parked.wait_value != prepared.witness.payload ||
                 !resident_spawn_i32(parked.wait_value_type) || !types_.assignable(parked.wait_value_type, target.type))) ||
             exit.result >= send_types.size() || type(send_types[exit.result]).kind != nvr::TypeKind::Unsigned ||
             type(send_types[exit.result]).width != 32 ||
@@ -15109,9 +15223,9 @@ private:
         const auto init = frame.initialized(top)[slot];
         const auto active_cursor = exit.frame.block;
         const auto queue_size = fifo.size();
-        const auto active_stashed = turn.task.stashed;
-        const auto active_stash = turn.task.stash;
-        const auto active_stash_type = turn.task.stash_type;
+        const auto active_stashed = turn.task.receipt.ready;
+        const auto active_stash = turn.task.receipt.value;
+        const auto active_stash_type = turn.task.receipt.type;
         const auto offer = parked.wait_value;
         const auto offer_type = parked.wait_value_type;
         const auto active_result = exit.frame.slots[exit.result];
@@ -15120,12 +15234,12 @@ private:
             return resident_scope_->coordinator.can_notify_parked_claim(live_wait) &&
                 cell.wait == live_wait && !cell.spent_wait && cell.provenance && !cell.provenance->result &&
                 !cell.provenance->reclaimed && cell.provenance->park == prior && frame.slots(top)[slot] == bits &&
-                frame.initialized(top)[slot] == init && !parked.stashed && exit.frame.block == active_cursor &&
+                frame.initialized(top)[slot] == init && !parked.receipt.ready && exit.frame.block == active_cursor &&
                 fifo.size() == queue_size && fifo.front().generation == head.generation &&
                 fifo.front().task == head.task && parked.state == expected &&
                 parked.wait_value == offer && parked.wait_value_type == offer_type &&
-                turn.task.stashed == active_stashed && turn.task.stash == active_stash &&
-                turn.task.stash_type == active_stash_type &&
+                turn.task.receipt.ready == active_stashed && turn.task.receipt.value == active_stash &&
+                turn.task.receipt.type == active_stash_type &&
                 exit.frame.slots[exit.result] == active_result && exit.frame.initialized[exit.result] == active_initialized &&
                 scheduler_->runnable.size() + 1 == prepared.successor.size() &&
                 std::equal(scheduler_->runnable.begin(), scheduler_->runnable.end(), prepared.successor.begin());
@@ -15194,7 +15308,7 @@ private:
         if (found == scheduler_->channels.end()) return false;
         auto& target = found->second;
         if (target.closed || target.capacity || !target.buffer.empty() || !target.receivers.empty() ||
-            !resident_spawn_i32(target.type) || active.result == nvr::absent || turn.task.stashed ||
+            !resident_spawn_i32(target.type) || active.result == nvr::absent || turn.task.receipt.ready ||
             turn.task.close_on_wake || turn.task.deferred_fault || cancelled(turn.task.context)) return false;
         const auto value = args[1];
         const auto value_type = exit.arguments[1].type;
@@ -15262,7 +15376,7 @@ private:
             const auto old_slot = turn.task.join_slot;
             const auto old_value = turn.task.wait_value;
             const auto old_type = turn.task.wait_value_type;
-            const auto old_stashed = turn.task.stashed;
+            const auto old_stashed = turn.task.receipt.ready;
             const auto old_previous = native.previous;
             return [&, cursor, bits, init, old_handle, old_slot, old_value, old_type, old_stashed, old_previous] {
                 return active.frame.block == cursor && active.frame.slots[active.result] == bits &&
@@ -15271,7 +15385,7 @@ private:
                     turn.frames.initialized(top) == initialized && root_intact(turn.frames) &&
                     turn.task.continuation.suspended().empty() && turn.task.waiting_for == old_handle &&
                     turn.task.join_slot == old_slot && turn.task.wait_value == old_value &&
-                    turn.task.wait_value_type == old_type && turn.task.stashed == old_stashed &&
+                    turn.task.wait_value_type == old_type && turn.task.receipt.ready == old_stashed &&
                     !native.wait && !native.spent_wait && native.previous == old_previous &&
                     resident_scope_->coordinator.owns_claim(resident_scope_->current_worker, owner) &&
                     target.senders.size() + 1 == next->size() &&
@@ -15347,14 +15461,14 @@ private:
         if (source.closed || source.capacity || !source.buffer.empty() || !source.receivers.empty() ||
             source.senders.empty() || !resident_spawn_i32(source.type) ||
             source.senders.front().select_arm() || active.result == nvr::absent ||
-            turn.task.stashed || cancelled(turn.task.context)) return false;
+            turn.task.receipt.ready || cancelled(turn.task.context)) return false;
         const auto head = source.senders.front();
         const auto found = scheduler_->tasks.find(head.task);
         if (found == scheduler_->tasks.end())
             fault(TrapKind::InvalidTaskOperation, "stale ready-receive wake reservation");
         const auto& sender = found->second;
         // Unsupported dispositions still use the existing canonical path.
-        if (sender.stashed || sender.close_on_wake || sender.deferred_fault || cancelled(sender.context)) return false;
+        if (sender.receipt.ready || sender.close_on_wake || sender.deferred_fault || cancelled(sender.context)) return false;
         if (sender.state != TaskState::Sending || sender.since_tick != head.generation || sender.waiting_for != handle ||
             sender.wait_value > UINT32_MAX || !resident_spawn_i32(sender.wait_value_type) ||
             !types_.assignable(sender.wait_value_type, source.type))
@@ -15543,7 +15657,7 @@ private:
         const auto& suspended = parked.continuation.suspended();
         if (parked.state != TaskState::Receiving || parked.waiting_for != args[0] ||
             parked.since_tick != head.generation || cancelled(parked.context) || suspended.empty() ||
-            parked.stashed || parked.close_on_wake || parked.deferred_fault ||
+            parked.receipt.ready || parked.close_on_wake || parked.deferred_fault ||
             parked.join_slot >= image_.functions[suspended.header(suspended.size() - 1).function].frame_types.size() ||
             std::ranges::find(scheduler_->runnable, head.task) != scheduler_->runnable.end()) return refuse();
         const auto& ticket = resident_scope_->find(head.task);
@@ -24431,6 +24545,7 @@ std::uint64_t Execution::peak_heap_cells() const { return state_->peak_heap_cell
 std::uint64_t Execution::collections() const { return state_->collections(); }
 std::uint64_t Execution::next_collection() const { return state_->next_collection(); }
 std::uint64_t Execution::soft_evictions() const { return state_->soft_evictions(); }
+std::uint64_t Execution::small_children() const { return state_->small_children(); }
 std::uint64_t Execution::text_allocations() const { return state_->text_allocations(); }
 std::uint64_t Execution::text_bytes_copied() const { return state_->text_bytes_copied(); }
 std::uint64_t Execution::live_stack_cells() const { return state_->live_stack_cells(); }

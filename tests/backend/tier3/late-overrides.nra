@@ -1,0 +1,65 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Virtual calls whose receivers are a class and classes derived from it. The
+// base's method accepts them all, so only the dispatch tells them apart.
+let LateOverrides = module:program.Entry (
+    let Meter = class (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value + calls % 7;
+        };
+    );
+
+    let Second = class:Meter (
+        export override let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value ^ calls;
+        };
+    );
+
+    let Third = class:Meter (
+        export override let add = func(value: int32) -> int32 {
+            calls += 3;
+            return value + 2 * calls;
+        };
+    );
+
+    .NoInline
+    let work = func(first: Meter, second: Meter, third: Meter, count: int32, turn: int32) -> int32 {
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) {
+            let meter = if (i % 3 == 1) second else first;
+            if (i >= turn && i % 2 == 0) {
+                meter = third;
+            }
+            sum = meter.add(sum) & 65535;
+        }
+        return sum;
+    };
+
+    let make = func(kind: string) -> Meter {
+        if (kind == "second") {
+            return new Second();
+        }
+        if (kind == "third") {
+            return new Third();
+        }
+        return new Meter();
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last count = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last turn = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last first = make(args[2]);
+        last second = make(args[3]);
+        last third = make(args[4]);
+        console.println("{}", work(first, second, third, count, turn));
+        console.println("{} {} {}", first.calls, second.calls, third.calls);
+        return program.ExitCode.Ok;
+    };
+);

@@ -418,6 +418,8 @@ public:
 #ifndef NEURA_WASM_RUNTIME
     // What the machine code of the cache maps.
     const jit::CodeRoom& code_room() const { return *code_room_; }
+    // As if other code had used the room up.
+    void close_code_room_for_testing() { code_room_->take(~std::uint64_t{0}); }
 #endif
     bool hinted(std::uint32_t function, std::uint32_t block) const;
     // Executions of a block with neurons before it is first lifted.
@@ -586,9 +588,11 @@ public:
     // A run's preflights at `site` in `function` failed too often: the runs
     // after it start with the checked code of the function.
     void note_failed_loop(std::uint32_t function, tier3::LoopSite site);
+#ifndef NEURA_WASM_RUNTIME
     bool starts_checked(std::uint32_t function) const {
         return checked_starts_[function].load(std::memory_order_relaxed) != 0;
     }
+#endif
     // The checked code of `program` for a run that starts with it, and the
     // loops it is for. Null while another thread builds it, and for one run in
     // `checked_start_runs`: it and those after it start with the preflights
@@ -866,6 +870,16 @@ private:
         std::atomic<std::uint64_t> steps_before = 0;
     };
     std::unique_ptr<CallExits[]> call_exits_;
+    // Code whose dispatches leave targets out has to be replaceable at any
+    // time: until then a phase of new targets leaves it over and over. An
+    // eighth of the room for native code is set aside for that when the first
+    // such code is made, and code of at most a quarter of it leaves targets
+    // out. Where that share is not to be had, or is too small to rely on, a
+    // dispatch keeps all its targets.
+    static constexpr std::uint64_t least_replacement_room = std::uint64_t{1} << 20;
+    std::shared_ptr<jit::CodeRoom> replacement_room_;
+    std::uint64_t replaceable_bytes_ = 0;
+    bool may_leave_targets_out();
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,

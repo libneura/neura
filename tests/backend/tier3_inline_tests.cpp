@@ -493,6 +493,75 @@ NEURA_TEST(tier3, a_dispatch_that_has_seen_three_classes_does_not_leave_at_a_new
     }
 }
 
+// With two classes kept, each is called with its own method, and a third leaves.
+// A base's method accepts the classes derived from it as well, so there nothing
+// after the dispatch would notice a wrong one.
+NEURA_TEST(tier3, a_dispatch_that_keeps_two_classes_calls_the_method_of_each) {
+    if (!programs_run()) return;
+    const bool counts = thresholds_kept() && !nvm::tier_check_enabled();
+    const auto check_kept = [&](const nvr::Image& image, const std::string& label, const std::vector<std::string>& both,
+                                const std::vector<std::string>& third) {
+        nvm::TierCache cache(image, inline_options(40));
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label + ", two classes", both);
+        const auto* code = native_ir(cache, function_named(image, "work"));
+        if (counts) {
+            check(code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; }),
+                  label + ": work leaves at a third class");
+        }
+        const auto before = deoptimizations(cache.statistics().native);
+        compare_with_tier_0(image, cache, label + ", two classes in native code", both);
+        if (counts) check_equal(deoptimizations(cache.statistics().native), before, label + ": neither of the two leaves");
+        compare_with_tier_0(image, cache, label + ", a third", third);
+        if (counts) check(deoptimizations(cache.statistics().native) > before, label + ": the third leaves");
+        compare_with_tier_0(image, cache, label + ", the two again", both);
+    };
+    const auto unrelated = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    check_kept(unrelated, "second, then building", {"second", "300", "0"}, {"building", "300", "280"});
+    check_kept(unrelated, "second, then failing", {"second", "300", "0"}, {"failing", "300", "280"});
+    const auto derived = build_program({backend_dir(environment) / "tier3" / "late-overrides.nra"}, {}, false);
+    for (const auto& [first, second, third] :
+         {std::array<std::string, 3>{"base", "second", "third"}, {"second", "base", "third"}, {"base", "third", "second"},
+          {"second", "third", "base"}}) {
+        check_kept(derived, first + " and " + second, {"300", "300", first, second, third}, {"300", "280", first, second, third});
+    }
+}
+
+// Code that leaves targets out is replaced also where other code has used up
+// the room for native code meanwhile. Where nothing can be set aside for that,
+// every target stays in the code.
+NEURA_TEST(tier3, code_that_leaves_targets_out_is_replaced_without_room_for_other_code) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto leaves = [&](nvm::TierCache& cache, const std::string& function) {
+        const auto* code = native_ir(cache, function_named(image, function));
+        check(code != nullptr, function + " is compiled");
+        return code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+    };
+    for (const std::string kind : {"second", "nested"}) {
+        const std::string function = kind == "nested" ? "nested" : "work";
+        nvm::TierCache cache(image, inline_options(4));
+        if (!cache.machine_code()) return;
+        compare_with_tier_0(image, cache, function + ", one class", {kind, "400", "400"});
+        check(leaves(cache, function), function + " leaves at a class it has not seen");
+        cache.close_code_room_for_testing();
+        check(cache.code_room().closed(), "no other code is made");
+        compare_with_tier_0(image, cache, function + ", many exits", {kind, "4000", "40"});
+        check(!leaves(cache, function), function + " is replaced by code with every target");
+        const auto before = cache.statistics().native.exits;
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, function + " afterwards", {kind, "4000", "40"});
+        const auto left = cache.statistics().native.exits - before;
+        check(left <= 3 * 4, function + " no longer leaves at the class: " + std::to_string(left));
+    }
+    for (const auto limit : {std::uint64_t{4} << 20, std::uint64_t{7} << 20}) {
+        auto options = inline_options(4);
+        options.native_code_bytes = limit;
+        nvm::TierCache cache(image, options);
+        compare_with_tier_0(image, cache, "a small room, one class", {"second", "400", "400"});
+        check(!leaves(cache, "work"), "every target stays with a limit of " + std::to_string(limit));
+        check(cache.code_room().held() < limit / 8, "and nothing is set aside");
+    }
+}
+
 // The exit records the class, so the code built next inlines its method: where
 // the dispatch is in the function itself, and in one that was inlined there. That
 // one is called afterwards, as it keeps calls of classes that never came.
@@ -515,6 +584,16 @@ NEURA_TEST(tier3, code_built_again_inlines_the_method_of_a_late_class) {
         const auto* seen = cache.dispatch_record(*cache.program(function_named(image, dispatches), std::uint64_t{1} << 40).region, 0);
         std::vector<std::uint64_t> tags;
         check(seen && seen->read(tags) && tags.size() == 2, dispatches + " has the late class in its record");
+        // The interpreter records what it dispatches on.
+        nvm::TierCache interpreted(image, inline_options(1'000'000));
+        compare_with_tier_0(image, interpreted, caller + ", interpreted", {kind, "400", "200"});
+        const auto* meant = interpreted.dispatch_record(
+            *interpreted.program(function_named(image, dispatches), std::uint64_t{1} << 40).region, 0);
+        std::vector<std::uint64_t> right;
+        check(meant && meant->read(right) && right.size() == 2, dispatches + " sees both classes interpreted");
+        std::ranges::sort(tags);
+        std::ranges::sort(right);
+        check(tags == right, dispatches + " has recorded the class that left it");
         for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, caller + ", a late class", {kind, "4000", "40"});
         const auto* after = native_ir(cache, function_named(image, dispatches));
         check(after && inlines(*after, first), dispatches + " inlines the first class");

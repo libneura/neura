@@ -681,6 +681,7 @@ private:
                 a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
                 a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
                 a.input_preflight != b.input_preflight || a.start_guard != b.start_guard ||
+                a.outlined_call != b.outlined_call || a.tag != b.tag || a.table != b.table ||
                 !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
                     return s.kind == t.kind && s.value == t.value;
                 }) ||
@@ -1075,6 +1076,24 @@ private:
         return found;
     }
 
+    // A binary32 read from four-byte storage clears the high bits in
+    // XMM. A mask on its way to another XMM operand would copy it into
+    // a general register and back. A widened list must keep that mask.
+    void fold_float_mask(std::uint32_t id) {
+        const auto& mask = f_.insts[id];
+        if (mask.imm != 32 || canon(id) != id || uses_[id] != 1 || user_[id] == t3::none) return;
+        const auto& use = f_.insts[user_[id]];
+        if (use.op != Op::Lift || use.lifted.format != lift::FloatType::Binary32) return;
+        const auto shape = lift_shape(use.lifted, Step{});
+        if (!(shape.a_xmm && use.operands[0] == id) && !(shape.b_xmm && use.operands[1] == id)) return;
+        const auto source = canon(mask.operands[0]);
+        const auto& load = f_.insts[source];
+        if (load.op == Op::LoadElement && load.type.type == t3::Type::F32 && load.imm == 4 &&
+            known(load.operands[2]) && known_value(load.operands[2]) == 4) {
+            canon_[id] = source;
+        }
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -1099,6 +1118,7 @@ private:
                 }
             }
             for (const auto id : insts) {
+                if (f_.insts[id].op == Op::Mask) fold_float_mask(id);
                 if (const auto r = match_rotate(f_.insts[id])) {
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
                     if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;
@@ -1855,6 +1875,21 @@ private:
             step.index = in.aux;
             step.reason = static_cast<std::uint8_t>(t3::Reason::StateTraps);
             if (in.aux >= f_.exits.size()) refuse("an exit out of range");
+            const auto* exit = f_.exits[in.aux];
+            if (t3::task_variant(f_.variant) && exit && exit->kind == nvr::ExitKind::Scheduler &&
+                exit->scheduler == nvr::SchedulerOp::Take && in.count == 1 && in.type.type == t3::Type::Int) {
+                // The builder passes the type of the receiving slot, even
+                // when the operation came from an inlined callee.
+                const auto& type = f_.insts[f_.extras[in.extra]];
+                if (type.op == Op::Const && type.imm < nvr::absent) {
+                    step.kind = Kind::Take;
+                    step.index = static_cast<std::uint32_t>(type.imm);
+                    auto& inst = emit(std::move(step));
+                    inst.defs.push_back(reg(vreg(id)));
+                    add_state(inst, in.state);
+                    return;
+                }
+            }
             auto& inst = emit(std::move(step));
             add_arguments(inst, in);
             if (in.type.type != t3::Type::None) inst.defs.push_back(fixed(vreg(id), rax));

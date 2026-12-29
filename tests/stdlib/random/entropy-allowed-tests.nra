@@ -42,22 +42,31 @@ let EntropyAllowedTests = module (
     export let test_secure_distribution = func() -> void {
         let r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
         let counts: List<int> = new([0, 0, 0, 0, 0, 0, 0]);
-        let low = 1.0;
-        let high = 0.0;
         for (let i = 0; i < 7000; i = i + 1) {
             let k = r.next_int_below(7);
             counts[k] = counts[k] + 1;
             let f = r.next_float64();
             test.assert(f >= 0.0 && f < 1.0);
+        }
+        for (let count in counts) {
+            test.assert(count > 850 && count < 1150);
+        }
+    };
+
+    // next_float64 reaches both ends of its range. 20,000 values miss one of them about four times in 10^9 runs; the
+    // 7,000 of test_secure_distribution would once in about 550.
+    export let test_secure_range = func() -> void {
+        let r = test.assert_ok<secure_randoms.SecureRandom>(secure_randoms.create());
+        let low = 1.0;
+        let high = 0.0;
+        for (let i = 0; i < 20000; i = i + 1) {
+            let f = r.next_float64();
             if (f < low) {
                 low = f;
             }
             if (f > high) {
                 high = f;
             }
-        }
-        for (let count in counts) {
-            test.assert(count > 850 && count < 1150);
         }
         test.assert(low < 0.001 && high > 0.999);
     };

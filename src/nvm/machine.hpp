@@ -1369,6 +1369,9 @@ public:
     // run that never entered a region.
     std::uint64_t live_stack_cells() const;
     std::uint64_t peak_stack_cells() const;
+    // Test-only: the spawned tasks of the run that were not kept from starting
+    // with a small frame stack.
+    std::uint64_t small_children() const;
     // Test-only (RunResult::text_allocations): text entries created and
     // payload bytes copied since the constants were loaded.
     std::uint64_t text_allocations() const;

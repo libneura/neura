@@ -1,0 +1,74 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Calls through an interface in a loop. Up to a given turn one class is
+// called, then another, which is new to code compiled before.
+let Late = module:program.Entry (
+    let Meter = interface (
+        let add = func(value: int32) -> int32;
+    );
+    let First = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value + calls % 7;
+        };
+    );
+    let Second = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value ^ calls;
+        };
+    );
+    // Fails at its third call, after a write.
+    let Failing = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            return value % 5 + 12 / (3 - calls);
+        };
+    );
+    // Its calls are not inlined.
+    let Building = class implements Meter (
+        export last seen: List<int32> = new;
+        export let init = func() {};
+        export let add = func(value: int32) -> int32 {
+            seen.append(value % 100);
+            return value + seen.length;
+        };
+    );
+
+    .NoInline
+    let work = func(first: Meter, later: Meter, count: int32, turn: int32) -> int32 {
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) {
+            let meter = first;
+            if (i >= turn && i % 2 == 0) {
+                meter = later;
+            }
+            sum = meter.add(sum) & 65535;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last count = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last turn = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last first = new First();
+        let later: Meter = new Second();
+        if (args[0] == "failing") {
+            later = new Failing();
+        } else if (args[0] == "building") {
+            later = new Building();
+        }
+        console.println("{}", work(first, later, count, turn));
+        console.println("{}", first.calls);
+        return program.ExitCode.Ok;
+    };
+);

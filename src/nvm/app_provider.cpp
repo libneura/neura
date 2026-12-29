@@ -38,11 +38,12 @@ std::vector<HostValue>& put_elements(HostValue& value, std::size_t count) {
     return value.elements;
 }
 
-void put(HostValue& value, const HeaderPairs& pairs) {
-    auto& list = put_elements(value, pairs.size() * 2);
-    for (std::size_t i = 0; i < pairs.size(); ++i) {
-        put(list[2 * i], std::string_view(pairs[i].first));
-        put(list[2 * i + 1], std::string_view(pairs[i].second));
+void put(HostValue& value, const HeaderViews& fields) {
+    auto& list = put_elements(value, fields.size() * 2);
+    std::size_t at = 0;
+    for (const auto& [name, text] : fields) {
+        put(list[at++], name);
+        put(list[at++], text);
     }
 }
 
@@ -129,7 +130,7 @@ HeaderPairs header_pairs(std::span<const Text> fields) {
 }
 
 // The texts of a request cross as text, which must be UTF-8.
-bool valid_texts(const ServerRequest& request) {
+bool valid_texts(const ServerRequestView& request) {
     bool text = nvr::valid_utf8(request.request_id) && nvr::valid_utf8(request.method) &&
                 nvr::valid_utf8(request.target) && nvr::valid_utf8(request.peer) && nvr::valid_utf8(request.scheme);
     for (const auto& [name, value] : request.headers) text = text && nvr::valid_utf8(name) && nvr::valid_utf8(value);
@@ -190,7 +191,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             if (!state->http_server) return refuse(host_error::capability_denied);
             if (state->assigned) return refuse(host_error::invalid_input);
             state->assigned = true;
-            if (const auto* view = state->exchange->peek_next()) {
+            if (const auto view = state->exchange->peek_next()) {
                 if (!valid_texts(*view)) return refuse(host_error::invalid_input);
                 auto& fields = put_elements(succeed(completion), 9);
                 put(fields[0], std::uint64_t{view->kind});
@@ -222,7 +223,7 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         const auto refuse = [&](std::uint32_t code) { answer.fail(code); return true; };
         if (!state->http_server) return refuse(host_error::capability_denied);
         if (state->assigned) return refuse(host_error::invalid_input);
-        const auto* view = state->exchange->peek_next();
+        const auto view = state->exchange->peek_next();
         if (!view) return false;
         state->assigned = true;
         if (!valid_texts(*view)) return refuse(host_error::invalid_input);

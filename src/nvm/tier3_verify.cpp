@@ -1779,11 +1779,13 @@ private:
                 // An inline allocation, append or fast op frees no entry a
                 // frame names and moves none, so an entry pointer may live
                 // across one: roots() checks that a frame holds its handle
-                // there. A data pointer may not (an append moves the data),
-                // and nothing may across a helper, a call or a state call.
+                // there. A data pointer may only across an append to another
+                // list (an append moves the data of its own), and nothing
+                // may across a helper, a call or a state call.
                 const bool keeps_entries = fast_path(f_.insts[insts[k]].op);
                 for (const auto v : after) {
                     if (keeps_entries && f_.insts[v].op == Op::Lookup) continue;
+                    if (f_.insts[v].op == Op::LoadData && separate_append(v, insts[k])) continue;
                     fail("V6", "pointer %" + std::to_string(v) + " is live across " + at(insts[k]));
                 }
             }
@@ -1914,8 +1916,9 @@ private:
         if (!any) return;
         const auto live = liveness(is_ref);
         // V6 checks live entries as well as live references. A pointer
-        // can outlive the last direct use of its handle.
-        const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup; });
+        // can outlive the last direct use of its handle, and a pointer to
+        // the elements the last use of its entry.
+        const auto entries = liveness([](const Inst& in) { return in.op == Op::Lookup || in.op == Op::LoadData; });
         const auto frame_slot = frame_slots();
         std::vector<std::uint32_t> carried;  // detail::carried_values(), once a frame needs it
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
@@ -2006,7 +2009,10 @@ private:
                 }
                 // V6 also covers an entry whose handle is never read again.
                 for (const auto pointer : entries_after) {
-                    const auto handle = f_.insts[pointer].operands[0];
+                    auto handle = f_.insts[pointer].operands[0];
+                    if (f_.insts[pointer].op == Op::LoadData) {
+                        handle = handle < f_.insts.size() && f_.insts[handle].op == Op::Lookup ? f_.insts[handle].operands[0] : none;
+                    }
                     if (handle != none && handle < f_.insts.size() && f_.insts[handle].type.type == Type::Ref &&
                         (!is_ref(f_.insts[handle]) || retained(handle))) {
                         continue;
@@ -2649,7 +2655,7 @@ private:
                 fail("V16", at(id) + " has a data pointer that is not read from an entry");
                 continue;
             }
-            if (const auto change = change_between(in.operands[0], block_of_[id], position_[id], moves_elements); change != none) {
+            if (const auto change = change_between(in.operands[0], block_of_[id], position_[id], moves_elements, in.operands[0]); change != none) {
                 fail("V16", at(id) + " uses the data pointer %" + std::to_string(in.operands[0]) + " read before %" +
                                 std::to_string(change) + ", which may move the elements");
             }
@@ -2689,7 +2695,7 @@ private:
         if (read.op == Op::LoadStorage) {
             if (read.operands[0] != entry) {
                 fail("V16", at(id) + " uses the storage width %" + std::to_string(width) + " of another entry");
-            } else if (const auto change = change_between(width, block_of_[id], position_[id], moves_elements); change != none) {
+            } else if (const auto change = change_between(width, block_of_[id], position_[id], moves_elements, width); change != none) {
                 fail("V16", at(id) + " uses the storage width %" + std::to_string(width) + " read before %" +
                                 std::to_string(change) + ", which may change it");
             }
@@ -2716,7 +2722,7 @@ private:
             const auto& value = f_.insts[compare.operands[1]];
             if (storage.op != Op::LoadStorage || storage.operands[0] != entry || value.op != Op::Const || value.imm != read.imm) continue;
             if (available(g, block_of_[id], position_[id]) &&
-                change_between(compare.operands[0], block_of_[id], position_[id], moves_elements) == none) return;
+                change_between(compare.operands[0], block_of_[id], position_[id], moves_elements, compare.operands[0]) == none) return;
         }
         fail("V16", at(id) + " has a constant storage width that no guard shows to be its entry's");
     }
@@ -2795,19 +2801,19 @@ private:
                ((in.operands[0] == v && one(in.operands[1])) || (in.operands[1] == v && one(in.operands[0])));
     }
 
-    // The loop preheader can read one list's length across appends to
-    // another. Check the proof independently of the motion pass. Only
+    // The loop preheader can read one list's length, data pointer and
+    // storage width across appends to another. Check the proof independently of the motion pass. Only
     // objects have storage aliases. The guard must compare the exact
     // handles used by both lookups and the append's helper. Both the
-    // length read and the guard must dominate the append. Their order
-    // can vary: value numbering can reuse a length from before the loop.
+    // read and the guard must dominate the append. Their order can vary:
+    // value numbering can reuse a length from before the loop.
     // Both see the same SSA handle at the append, since re-entering its
     // definition would also pass the read and the guard again.
-    bool separate_append(std::uint32_t length, std::uint32_t id) const {
+    bool separate_append(std::uint32_t read, std::uint32_t id) const {
         const auto& append = f_.insts[id];
         if (append.op != Op::Append || !append.count || append.extra >= f_.extras.size()) return false;
-        const auto block = block_of_[length];
-        if (block == none || !available(length, block_of_[id], position_[id])) return false;
+        const auto block = block_of_[read];
+        if (block == none || !available(read, block_of_[id], position_[id])) return false;
         const auto handle = [&](std::uint32_t entry) {
             if (entry >= f_.insts.size()) return none;
             const auto& lookup = f_.insts[entry];
@@ -2816,7 +2822,7 @@ private:
                 return none;
             return h;
         };
-        const auto entry = f_.insts[length].operands[0];
+        const auto entry = f_.insts[read].operands[0];
         const auto source = handle(entry);
         const auto destination = handle(append.operands[1]);
         if (source == none || destination == none || source == destination || destination != f_.extras[append.extra])
@@ -2829,7 +2835,7 @@ private:
             if (block_of_[g] == none) continue;
             if (guard.op == Op::CheckKind && guard.operands[0] == entry && guard.imm < f_.type_tests.size() &&
                 static_cast<EntryKind>(f_.type_tests[guard.imm].kind) == EntryKind::List &&
-                available(g, block, position_[length])) list = true;
+                available(g, block, position_[read])) list = true;
             if (guard.op != Op::Guard || !f_.blocks[block_of_[g]].preheader || guard.operands[0] >= f_.insts.size() ||
                 !available(g, block_of_[id], position_[id])) continue;
             const auto& test = f_.insts[guard.operands[0]];
@@ -2843,15 +2849,16 @@ private:
     // The first op that `changes` selects on some path from `from` to the
     // place `to` in block `to_block` (which `from` dominates), or none.
     // A path that returns to `from`'s block passes `from` again, so within
-    // one block only the ops between the two count.
+    // one block only the ops between the two count. An append that cannot
+    // reach the list that `read` reads does not count.
     template <typename Changes>
     std::uint32_t change_between(std::uint32_t from, std::uint32_t to_block, std::size_t to, Changes changes,
-                                 std::uint32_t length = none) const {
+                                 std::uint32_t read = none) const {
         const auto from_block = block_of_[from];
         const auto scan = [&](std::uint32_t b, std::size_t begin, std::size_t end) -> std::uint32_t {
             const auto& insts = f_.blocks[b].insts;
             for (auto k = begin; k < end && k < insts.size(); ++k) {
-                if (changes(f_.insts[insts[k]]) && (length == none || !separate_append(length, insts[k]))) return insts[k];
+                if (changes(f_.insts[insts[k]]) && (read == none || !separate_append(read, insts[k]))) return insts[k];
             }
             return none;
         };

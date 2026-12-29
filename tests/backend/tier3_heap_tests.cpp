@@ -3733,6 +3733,117 @@ NEURA_TEST(tier3, a_loop_that_appends_to_its_own_source_reads_the_length_it_ends
     });
 }
 
+// A loop reads the elements and the storage width of its source once in front
+// of it, where a guard tells the source from the list it appends to
+// (tests/backend/tier3/append-source.nra).
+NEURA_TEST(tier3, a_loop_that_appends_to_another_list_keeps_its_sources_elements_and_width) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-source.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, "two lists", {"plain"});
+        std::size_t elements = 0, widths = 0, constants = 0;
+        for (const auto* ir : native_functions(image, cache)) {
+            if (!ir->pass_counts.contains("licm.list_disjoint")) continue;
+            const auto valid = t3::verify(image, *ir);
+            check(valid.empty(), valid.empty() ? "" : valid.front());
+            constants += ir->pass_counts.contains("licm.storage_guard");
+            for (const auto& block : ir->blocks) {
+                if (!block.preheader) continue;
+                std::uint32_t apart = t3::none;
+                for (const auto id : block.insts) {
+                    if (ir->insts[id].op != t3::Op::Guard) continue;
+                    const auto& test = ir->insts[ir->insts[id].operands[0]];
+                    if (test.op == t3::Op::Lift && test.lifted.op == lift::Opcode::NotEqual && test.lifted.width == 64) apart = id;
+                }
+                if (apart == t3::none) continue;
+                const auto test = ir->insts[apart].operands[0];
+                for (const auto id : block.insts) {
+                    const auto op = ir->insts[id].op;
+                    if (op != t3::Op::LoadData && op != t3::Op::LoadStorage) continue;
+                    const auto value = "%" + std::to_string(id);
+                    const auto rejected = [&](const t3::Function& broken, const char* rule, const char* what) {
+                        const auto errors = t3::verify(image, broken);
+                        return std::ranges::any_of(errors, [&](const auto& e) {
+                            return e.starts_with(rule) && e.find(what + value + " ") != std::string::npos;
+                        });
+                    };
+                    auto same = *ir;
+                    same.insts[test].lifted.op = lift::Opcode::Equal;
+                    if (op == t3::Op::LoadStorage) {
+                        // The accesses name the constant its guard compared it with.
+                        const auto errors = t3::verify(image, same);
+                        widths += std::ranges::any_of(errors, [](const auto& e) {
+                            return e.starts_with("V16:") && e.find("has a constant storage width that no guard") != std::string::npos;
+                        });
+                        continue;
+                    }
+                    if (!rejected(same, "V16:", "data pointer ")) continue;
+                    ++elements;
+                    check(rejected(same, "V6:", "pointer "), "a data pointer lives only across an append to another list");
+                    auto unguarded = *ir;
+                    for (auto& b : unguarded.blocks) std::erase(b.insts, apart);
+                    check(rejected(unguarded, "V6:", "pointer ") && rejected(unguarded, "V16:", "data pointer "),
+                          "without the guard the append may move the elements");
+                    auto half = *ir;
+                    half.insts[test].lifted.width = 32;
+                    check(rejected(half, "V6:", "pointer "), "half of two handles does not tell the lists apart");
+                    // The collector must find the list, so some frame names it.
+                    auto unowned = *ir;
+                    for (auto& state : unowned.states) {
+                        for (auto& slot : state.slots) slot.kind = t3::StateSlot::Kind::Dead;
+                    }
+                    check(rejected(unowned, "V6:", "pointer "), "a data pointer needs its list in a frame");
+                }
+            }
+        }
+        check(elements >= 2, "both loops keep the elements of their source");
+        check(constants >= 2, "both loops guard the width of their source");
+        check(widths >= 2, "the guarded width holds only across an append to another list");
+        for (int turn = 0; turn < 2; ++turn) {
+            for (const auto* arguments : {"alias", "once", "both", "plain"}) same_as_tier_0(image, cache, arguments, {arguments});
+        }
+        const auto reference = same_as_tier_0(image, cache, "one list twice", {"alias"});
+        const auto stride = nvm::tier_eager() ? 29U : 61U;
+        for (std::uint64_t limit = 40; limit <= reference.result.peak_heap_cells + stride; limit += 1 + limit / stride * 5) {
+            for (const auto* arguments : {"alias", "plain"}) {
+                same_as_tier_0(image, cache, std::string(arguments) + " with heap limit " + std::to_string(limit), {arguments},
+                               [limit](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
+            }
+        }
+        for (std::uint64_t steps = 1; steps <= reference.result.steps + 1; steps += 1 + reference.result.steps / 19) {
+            same_as_tier_0(image, cache, "one list twice with step limit " + std::to_string(steps), {"alias"},
+                           [steps](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    });
+}
+
+// The source's storage is wider than its type declares, from the first call
+// or from a later one on: the guard of its width fails and backs off.
+NEURA_TEST(tier3, a_loop_that_appends_to_another_list_reads_a_widened_source) {
+    auto image = build_program({backend_dir(environment) / "tier3" / "append-source.nra"});
+    const auto type = [&](nvr::TypeKind kind, std::uint32_t bits) {
+        for (std::uint32_t k = 0; k < image.types.size(); ++k)
+            if (image.types[k].kind == kind && image.types[k].width == bits) return k;
+        throw std::runtime_error("the image has the type");
+    };
+    const auto byte = type(nvr::TypeKind::Unsigned, 8);
+    const auto wide = type(nvr::TypeKind::Unsigned, 32);
+    std::size_t replaced = 0;
+    for (auto& constant : image.constants) {
+        if (constant.type != byte || constant.payload != std::vector<std::uint8_t>{201}) continue;
+        constant = nvr::Constant{wide, {0x2c, 0x01, 0, 0}};
+        ++replaced;
+    }
+    check_equal(replaced, std::size_t{1}, "the constant that widens the list");
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (int turn = 0; turn < 3; ++turn) {
+            same_as_tier_0(image, cache, "a source that widens later", {"wide"});
+            same_as_tier_0(image, cache, "a narrow source", {"plain"});
+        }
+    });
+}
+
 // --- The verifier on heap operations --------------------------------------------------------
 
 NEURA_TEST(tier3, the_verifier_rejects_pointers_where_they_must_not_be) {
@@ -3816,6 +3927,7 @@ void a_storage_width_is_tested_once_for_all_the_loops_that_keep_it(const Environ
     };
     const auto nested = function_of("nested");
     const auto logged = function_of("logged");
+    const auto extended = function_of("extended");
     {
         nvm::TierCache cache(image, options);
         same_as_tier_0(image, cache, "narrow", {"narrow", "9"});
@@ -3837,7 +3949,8 @@ void a_storage_width_is_tested_once_for_all_the_loops_that_keep_it(const Environ
         };
         if (machine_code_runs() && heap_mode == nvm::TierOptions::Tier3::Native && t3::passes_enabled()) {
             check_equal(guards_of(nested), std::uint64_t{1}, "one guard before both loops");
-            check_equal(guards_of(logged), std::uint64_t{2}, "a guard before each loop beside an append");
+            check_equal(guards_of(logged), std::uint64_t{1}, "one guard before both loops beside an append to another list");
+            check_equal(guards_of(extended), std::uint64_t{2}, "a guard before each loop beside an append to the list");
         }
     }
     auto wide = image;

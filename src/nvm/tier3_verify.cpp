@@ -425,6 +425,7 @@ public:
         floats();
         guards();
         entry_states();
+        known_initialized();
         regions();
         entries();
         frame_cells();
@@ -2618,6 +2619,39 @@ private:
         }
     }
 
+    // --- V18: a store that leaves the initialized bit alone ------------------------------------
+    //
+    // A StoreField with FieldInitialized does not set its field's bit. So a CheckInit or another
+    // StoreField of the same field of the same entry comes before it on every path. The entry is
+    // the same value, so the object is the same and still alive, and the bit of a field never
+    // clears while its object lives.
+
+    void known_initialized() {
+        using Field = std::pair<std::uint32_t, std::uint64_t>;  // the entry and the field
+        std::map<Field, std::vector<std::uint32_t>> evidence;
+        std::vector<std::uint32_t> claims;
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if ((in.flags & FieldInitialized) == 0 || block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if (in.op == Op::StoreField) claims.push_back(id);
+            else fail("V18", at(id) + " claims an initialized field and is no store to one");
+        }
+        if (claims.empty()) return;
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if ((in.op != Op::CheckInit && in.op != Op::StoreField) || block_of_[id] == none) continue;
+            evidence[{in.operands[0], in.imm}].push_back(id);
+        }
+        for (const auto id : claims) {
+            const auto& in = f_.insts[id];
+            const auto& before = evidence[{in.operands[0], in.imm}];
+            if (std::none_of(before.begin(), before.end(),
+                             [&](std::uint32_t other) { return other != id && available(other, block_of_[id], position_[id]); })) {
+                fail("V18", at(id) + " leaves the initialized bit alone, and no check of the field or store to it comes first");
+            }
+        }
+    }
+
     // --- V16: an element access uses one state of its entry ------------------------------------
     //
     // The data pointer and the storage width of a LoadElement or StoreElement, and the length its
@@ -2629,7 +2663,6 @@ private:
     // passes after dead code removal: they copy heads without effects and change branches, and
     // none carries a read across an op that may change a list. A pass that does has to keep the
     // names. A constant width is what a Guard compared the entry's width with.
-    // Only a load of a reference may ask for a later element's entry (Ahead).
 
     static bool moves_elements(const Inst& in) { return in.op == Op::Widen || detail::changes_lengths(in); }
 
@@ -2639,9 +2672,6 @@ private:
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
             const bool element = in.op == Op::LoadElement || in.op == Op::StoreElement;
-            if ((in.flags & Ahead) != 0 && (in.op != Op::LoadElement || in.type.type != Type::Ref || in.imm != 8)) {
-                fail("V16", at(id) + " asks for the entry of a later element and loads no reference");
-            }
             if (!element && in.op != Op::Widen) continue;
             if (in.guard < f_.insts.size() && block_of_[in.guard] != none && !checked[in.guard]) {
                 checked[in.guard] = 1;
@@ -3438,7 +3468,7 @@ std::string describe(const Function& f) {
             if ((in.flags & Unsettled) != 0) out << " unsettled";
             if (in.op == Op::Canon && in.aux != none) out << " settles %" << in.aux;
             if ((in.flags & BoundsProven) != 0) out << " bounds proved";
-            if ((in.flags & Ahead) != 0) out << " ahead";
+            if ((in.flags & FieldInitialized) != 0) out << " initialized";
             if (in.state != none) out << " state " << in.state;
             if (in.guard != none) out << " guard %" << in.guard;
             if (in.op == Op::Jump || in.op == Op::Branch || in.op == Op::Switch || in.op == Op::Dispatch) {

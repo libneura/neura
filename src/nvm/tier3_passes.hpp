@@ -19,9 +19,7 @@ using Counts = std::map<std::string, std::uint64_t>;
 // root over them (so a block an entry reaches directly is dominated only by
 // itself and the root).
 struct Cfg {
-    // With `first_only`, as if the first entry were the only one: for a pass
-    // that gives hints and needs no proof.
-    explicit Cfg(const Function& function, bool first_only = false);
+    explicit Cfg(const Function& function);
 
     std::uint32_t root = 0;
     // The reachable blocks in reverse postorder.
@@ -195,8 +193,6 @@ bool remove_dead(Function& f, Counts& counts);
 bool name_written_values(Function& f, Counts& counts);
 // Clears RefWrite barriers on StoreFields to freshly allocated objects with no intervening safepoint.
 bool elide_fresh_ref_writes(Function& f, Counts& counts);
-// Marks the element loads whose later elements native code asks for early (Ahead).
-bool mark_walked_elements(Function& f, Counts& counts);
 // Whether any function in `image` registers a soft cell (which GC may clear at a safepoint).
 bool image_uses_soft_cells(const nvr::Image& image);
 // The fields of a soft cell, all of which an eviction clears (evict_soft_cells in machine.cpp): the target, `armed` and

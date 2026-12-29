@@ -15,7 +15,7 @@ namespace detail {
 
 // --- The graph --------------------------------------------------------------------------------
 
-Cfg::Cfg(const Function& f, bool first_only) {
+Cfg::Cfg(const Function& f) {
     const auto n = static_cast<std::uint32_t>(f.blocks.size());
     root = n;
     std::vector<std::uint8_t> seen(n + 1, 0);
@@ -28,7 +28,6 @@ Cfg::Cfg(const Function& f, bool first_only) {
     for (const auto& entry : f.entries) {
         roots.push_back(entry.ir_block);
         entered[entry.ir_block] = 1;
-        if (first_only) break;
     }
     order.reserve(n + 1);
     while (!stack.empty()) {
@@ -1437,7 +1436,11 @@ bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
                 // The write's own key: the check after it, under the
                 // versions after the write.
                 implied_check(in, repl, memory, own);
-                if (!table.contains(own)) {
+                // The bit never clears while the entry is alive. Use the
+                // same evidence as for eliminating a redundant check.
+                if (table.contains(own)) {
+                    if (in.op == Op::StoreField) f.insts[id].flags |= FieldInitialized;
+                } else {
                     table[own] = id;
                     frame.added.push_back(std::move(own));
                 }
@@ -2061,7 +2064,6 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         remove_dead(f, counts);
     });
     run("fresh write barriers", [&] { elide_fresh_ref_writes(f, counts); });
-    run("walked elements", [&] { mark_walked_elements(f, counts); });
     run("counted loops", [&] { chunk_counted_loops(f, counts); });
     if (invert_loops(f, counts)) {
         // The edges the copies share join equal values, and the last turn's

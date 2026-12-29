@@ -108,13 +108,6 @@ enum class Kind : std::uint8_t {
     RunByte,
 };
 
-// A walk over the references of a list asks for the entry this many elements
-// further on (Step::ahead), but only in a list with more elements than
-// `long_walk`: the entries of a shorter one stay in the caches from one walk
-// to the next.
-inline constexpr std::int32_t elements_ahead = 4;
-inline constexpr std::uint32_t long_walk = 4096;
-
 struct Step {
     Kind kind = Kind::Const;
     // The IR instruction it comes from.
@@ -150,9 +143,8 @@ struct Step {
     bool ref_write = false;
     // LoadElement reads the data and storage directly from the entry.
     bool from_entry = false;
-    // LoadElement of references: native code prefetches the entry of a later
-    // element; the last use is the entry of the list or array.
-    bool ahead = false;
+    // StoreField: a prior check, store or the allocation itself sets the bit.
+    bool initialized = false;
     // Gather: one run of lanes for each use (gather_runs.hpp).
     std::vector<GatherRun> runs;
     // AllocObject, Append: the uses that are the helper's arguments (the

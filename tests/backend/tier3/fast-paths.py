@@ -333,32 +333,6 @@ with tempfile.TemporaryDirectory() as directory:
             if not re.search(rb"zero constructor f\d+ mask %d\n" % ((1 << fields) - 1), dump):
                 raise AssertionError((fields, "the constructor's zeros were stored one by one"))
 
-    # Loops that walk references up by one ask for the entry of a later element,
-    # which reads nothing past the list and changes nothing that a run shows.
-    image = build("walked-elements")
-    # A way counts the loads that must ask, in its function and in the program
-    # that is entered at the loop. Calls lead back into the middle of "growing".
-    for way, marked in (("forward", 2), ("part", 2), ("merge", 4), ("growing", 2), ("down", 0),
-                        ("strided", 0), ("search", 0), ("jumps", 0), ("copy", 0)):
-        args = [way, "300", "0", "1", "2", "3", "5", "40"]
-        if marked:
-            steps = compare(image, args)
-        # Only a list with more than 4,096 elements asks, and does so up to its end.
-        # The last of the program's 40 rounds walks one.
-        if way in ("forward", "growing"):
-            compare(image, [way, *["2"] * 39, "4200"])
-        if way == "merge":
-            for limit in (steps // 2, steps - 1):
-                compare(image, args, ["--max-steps", str(limit)])
-        if way == "growing":
-            for cells in (1500, 3000):
-                compare(image, args, ["--max-heap-cells", str(cells)])
-        if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, NEURA_TIER3_AFTER="1", NEURA_TIER_DUMP="1")[2]
-            asking = len(re.findall(rb"loadelement ref .* ahead", dump))
-            if asking < marked or (asking and not marked):
-                raise AssertionError((way, "loads that ask for a later element's entry", asking, marked))
-
     # Alternate valid and invalid bytes. Check the slow fallback when
     # either the text or the two-field result is the last allocation.
     image = build("../tier/program-helpers")

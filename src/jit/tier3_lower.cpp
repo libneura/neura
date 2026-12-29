@@ -2125,14 +2125,7 @@ private:
                 const auto& data = f_.insts[in.operands[0]];
                 if ((in.flags & t3::RefWrite) && data.op == Op::LoadData)
                     inst.uses.push_back(reg(value(data.operands[0])));
-            } else {
-                const auto& data = f_.insts[in.operands[0]];
-                if ((in.flags & t3::Ahead) != 0 && in.imm == 8 && data.op == Op::LoadData) {
-                    out_.steps[inst.opcode].ahead = true;
-                    inst.uses.push_back(reg(value(data.operands[0])));
-                }
-                def(inst);
-            }
+            } else def(inst);
             return;
         }
         case Op::LoadGlobal: {
@@ -2153,6 +2146,7 @@ private:
         }
         case Op::StoreField: {
             step.kind = Kind::StoreField;
+            step.initialized = (in.flags & t3::FieldInitialized) != 0;
             step.index = in.aux;
             step.ref_write = (in.flags & t3::RefWrite) != 0;
             auto& inst = emit(std::move(step));

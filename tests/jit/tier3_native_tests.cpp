@@ -37,7 +37,6 @@
 #include <vector>
 
 #ifndef _WIN32
-#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -1857,95 +1856,6 @@ NEURA_TEST(jit, tier_3_type_tests_accept_exactly_their_kind_and_types) {
         check_equal(nothing.left_at, 9U, "a check lets nil through");
     }
 }
-
-#ifndef _WIN32
-// A load that asks for the entry of a later element reads that element only
-// below the length the list has, and the handle table only as far as it goes:
-// the page behind either cannot be read.
-NEURA_TEST(jit, tier_3_a_load_that_asks_for_a_later_entry_stays_within_the_list_and_the_handle_table) {
-    if (!native_runs()) return;
-    using H = nvm::Heap;
-    const auto function = [](bool ahead) {
-        Builder b(3);
-        const auto list = b.value(0, t3::Op::EntryLoad, 64, 0);
-        b.f.insts[list].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
-        const auto index = b.value(0, t3::Op::EntryLoad, 64, 1);
-        const auto c = b.value(0, t3::Op::EntryCounter, 64);
-        t3::Inst jump;
-        jump.op = t3::Op::Jump;
-        b.add(0, jump);
-        const auto data = b.value(1, t3::Op::LoadData, 64, 0, list);
-        b.f.insts[data].type = {t3::Type::Ptr, 0};
-        t3::Inst load;
-        load.op = t3::Op::LoadElement;
-        load.type = b.f.slot_types[2] = {t3::Type::Ref, 64};
-        load.imm = 8;
-        load.flags = static_cast<std::uint16_t>(ahead ? t3::BoundsProven | t3::Ahead : t3::BoundsProven);
-        load.operands[0] = data;
-        load.operands[1] = index;
-        load.operands[2] = b.value(1, t3::Op::Const, 8, 8);
-        const auto element = b.add(1, load);
-        const auto commit = b.state(c, 3);
-        b.f.states[commit].slots[2] = {t3::StateSlot::Kind::Value, element};
-        b.f.states[commit].flags[2] = {t3::StateFlag::Kind::One, 0};
-        t3::Inst back;
-        back.op = t3::Op::WriteBack;
-        back.flags = t3::Effect;
-        back.state = commit;
-        b.add(1, back);
-        t3::Inst leave;
-        leave.op = t3::Op::Leave;
-        leave.operands[0] = c;
-        leave.imm = 9;
-        b.add(1, leave);
-        return std::move(b.f);
-    };
-    const auto plain = compile(function(false));
-    const auto asking = compile(function(true));
-    check(plain.program && asking.program, "both compile: " + plain.failure + asking.failure);
-    check(asking.bytes.size() > plain.bytes.size(), "the hint has code of its own");
-
-    // The words that end where a page begins that cannot be read.
-    const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
-    const auto room = [&](std::size_t count) { return (count * 8 + page - 1) / page * page; };
-    const auto words_before_a_hole = [&](std::size_t count) {
-        auto* pages = static_cast<std::uint8_t*>(mmap(nullptr, room(count) + page, PROT_READ | PROT_WRITE,
-                                                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-        check(pages != MAP_FAILED && mprotect(pages + room(count), page, PROT_NONE) == 0, "pages before a hole");
-        return reinterpret_cast<std::uint64_t*>(pages + room(count)) - count;
-    };
-    // No reference, a handle without an entry, two of the table, the first
-    // one past it and one far away.
-    constexpr std::uint64_t handles = 4;
-    const std::array<std::uint64_t, 6> references{0, 1, 2, 3, handles, ~std::uint64_t{0}};
-    auto* table = words_before_a_hole(handles);
-    alignas(64) std::array<std::uint64_t, 8> entry{};
-    for (std::uint64_t i = 0; i < handles; ++i) table[i] = i == 1 ? 0 : reinterpret_cast<std::uint64_t>(entry.data());
-    // A list of `long_walk` elements asks for nothing: it does not even read
-    // the table, which is the hole itself for it.
-    for (const std::uint64_t length : {std::uint64_t{jit::native::long_walk}, std::uint64_t{jit::native::long_walk} + 1,
-                                       std::uint64_t{jit::native::long_walk} + 7}) {
-        const bool asks = length > jit::native::long_walk;
-        auto* elements = words_before_a_hole(length);
-        for (std::uint64_t i = 0; i < length; ++i) elements[i] = references[i % references.size()];
-        alignas(8) std::array<std::uint8_t, 64> list{};
-        const auto put = [&](std::size_t offset, std::uint64_t value) { std::memcpy(list.data() + offset, &value, sizeof value); };
-        put(H::count_offset(), length);
-        put(H::data_offset(), reinterpret_cast<std::uint64_t>(elements));
-        for (std::uint64_t i = length - 12; i < length; ++i) {
-            t3::Context context;
-            context.flat_handles = asks ? table : table + handles;
-            context.flat_capacity = handles;
-            const auto label = "element " + std::to_string(i) + " of " + std::to_string(length);
-            const auto got = run_with_context(context, *asking.program, {reinterpret_cast<std::uint64_t>(list.data()), i, 0x77});
-            check_equal(got.slots[2], references[i % references.size()], label);
-            check_equal(got.left_at, 9U, label + ": the run goes on");
-        }
-        munmap(reinterpret_cast<std::uint8_t*>(elements + length) - room(length), room(length) + page);
-    }
-    munmap(reinterpret_cast<std::uint8_t*>(table + handles) - page, 2 * page);
-}
-#endif
 
 NEURA_TEST(jit, tier_3_float_heap_field_and_global_moves_preserve_raw_words) {
     if (!native_runs()) return;

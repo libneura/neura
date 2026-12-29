@@ -15,6 +15,12 @@ export let ZeroFields = module:program.Entry (
         export let next: Node? = nil;
         export let mark: int = 0;
         export let set: int = 3;
+        // A zero after another value is not left out. The walk reads it back.
+        export let cleared: int = 7;
+
+        export let init = func {
+            cleared = 0;
+        };
     );
 
     let chain = func(length: int) -> int {
@@ -29,7 +35,7 @@ export let ZeroFields = module:program.Entry (
         }
         let sum = 0;
         while (head != nil) {
-            sum += head.count * 5 + head.mark + head.set;
+            sum += head.count * 5 + head.mark + head.set + head.cleared;
             head = head.next;
         }
         return sum;

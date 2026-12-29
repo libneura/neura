@@ -1324,6 +1324,106 @@ NEURA_TEST(tier3, a_bounds_check_on_an_invariant_length_is_repeated_after_a_poss
     }
 }
 
+NEURA_TEST(tier3, a_store_that_leaves_the_initialized_bit_alone_needs_a_check_or_a_store_before_it) {
+    enum Before { Nothing, Check, Store, OtherField, OtherEntry, After, OneWay };
+    for (const auto before : {Nothing, Check, Store, OtherField, OtherEntry, After, OneWay}) {
+        const auto label = "evidence " + std::to_string(before);
+        Straight s(3, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        make_reference(ir, 1, {s.entry.slot[1]});
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        const auto other = lookup_of(ir, s.body, s.entry.slot[1], s.state);
+        ir.image.layouts.push_back({nvr::absent, {1, 1, 1}});
+        t3::TypeTest object;
+        object.kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+        object.types = {static_cast<std::uint32_t>(ir.image.layouts.size() - 1)};
+        ir.f.type_tests.push_back(object);
+        for (const auto found : {entry, other}) kind_check_of(ir, s.body, found, ir.f.type_tests.size() - 1, s.state);
+        const auto store = [&](std::uint32_t block, std::uint32_t object, std::uint64_t field, std::uint16_t flags = 0) {
+            t3::Inst write;
+            write.op = t3::Op::StoreField;
+            write.flags = static_cast<std::uint16_t>(t3::Effect | flags);
+            write.operands[0] = object;
+            write.operands[1] = s.entry.slot[2];
+            write.imm = field;
+            return ir.add(block, write);
+        };
+        auto last = s.body;
+        if (before == Check) {
+            t3::Inst check;
+            check.op = t3::Op::CheckInit;
+            check.flags = t3::Checked;
+            check.state = s.state;
+            check.operands[0] = entry;
+            check.imm = 1;
+            ir.add(s.body, check);
+        } else if (before == OneWay) {
+            const auto way = ir.block(2);
+            last = ir.block(2);
+            ir.branch(s.body, ir.lift(s.body, Opcode::Less, s.entry.slot[2], ir.konst(s.body, 1, 64)), way, last);
+            store(way, entry, 1);
+            ir.jump(way, last);
+        } else if (before != Nothing && before != After) {
+            store(s.body, before == OtherEntry ? other : entry, before == OtherField ? 2 : 1);
+        }
+        store(last, entry, 1, t3::FieldInitialized);
+        if (before == After) store(last, entry, 1);
+        ir.deopt(last, s.entry.counter, s.state);
+        ir.finish();
+        if (before == Check || before == Store) {
+            ir.expect_valid(label);
+            continue;
+        }
+        const auto violations = ir.violations();
+        check(violations.size() == 1 && violations.front().starts_with("V18:"),
+              label + ": V18 alone reports it" + (violations.empty() ? "" : ", not " + violations.front()));
+    }
+}
+
+NEURA_TEST(tier3, a_field_store_reuses_only_the_initialized_bits_of_the_same_live_entry) {
+    for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
+        Straight s(3, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        make_reference(ir, 1, {s.entry.slot[1]});
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        t3::Inst prior;
+        prior.op = t3::Op::CheckInit;
+        prior.flags = t3::Checked;
+        prior.state = s.state;
+        prior.operands[0] = entry;
+        prior.imm = 65;
+        ir.add(s.body, prior);
+        ir.effect(s.body, op, s.state, op == t3::Op::StateCall ? t3::none : s.entry.counter);
+        const auto next = ir.block(2);
+        ir.jump(s.body, next);
+        const auto store = [&](std::uint32_t object, std::uint64_t field) {
+            t3::Inst write;
+            write.op = t3::Op::StoreField;
+            write.flags = t3::Effect;
+            write.operands[0] = object;
+            write.operands[1] = s.entry.slot[2];
+            write.imm = field;
+            return ir.add(next, write);
+        };
+        const auto same = lookup_of(ir, next, s.entry.slot[0], s.state);
+        const auto other = lookup_of(ir, next, s.entry.slot[1], s.state);
+        const auto checked = store(same, 65);
+        const auto first = store(same, 1);
+        const auto again = store(same, 1);
+        const auto separate = store(other, 65);
+        ir.deopt(next, s.entry.counter, s.state);
+        ir.finish();
+        d3::number_values(ir.f, ir.counts);
+        const auto known = [&](std::uint32_t id) { return (ir.f.insts[id].flags & t3::FieldInitialized) != 0; };
+        check_equal(known(checked), keeps_entries(op), std::string("the prior check across ") + effect_name(op));
+        check(!known(first), "another field needs its own initialized bit");
+        check(known(again), "a repeated store keeps the first store's initialized bit");
+        check(!known(separate), "another entry needs its own initialized bit");
+    }
+}
+
 // An entry never moves and its kind and type are written once, and an
 // inline allocation, append or fast op frees no entry a frame names: a
 // lookup, a kind check and a tag read made before one hold after it. Its
@@ -2672,47 +2772,6 @@ NEURA_TEST(tier3, an_op_that_may_change_a_length_separates_a_bounds_check_from_i
 // rejected, in the block and across blocks, and so is a width that no read of
 // the entry shows. A length from before the append that is no bound is a value
 // like any other.
-NEURA_TEST(tier3, only_a_load_of_a_reference_asks_for_a_later_elements_entry) {
-    for (const bool reference : {true, false}) {
-        for (const bool ahead : {false, true}) {
-            const auto label = std::string(reference ? "a reference" : "a word") + (ahead ? " that asks" : "");
-            Ir ir(2, 64);
-            const auto head = ir.block(1);
-            const auto entry = ir.entry(1, head);
-            const auto state = ir.state(1, entry.counter);
-            make_reference(ir, 0, {entry.slot[0]});
-            const auto found = lookup_of(ir, head, entry.slot[0], state);
-            kind_check_of(ir, head, found, list_test(ir), state);
-            t3::Inst bounds;
-            bounds.op = t3::Op::CheckIndex;
-            bounds.operands[0] = entry.slot[1];
-            bounds.operands[1] = entry_read(ir, head, t3::Op::LoadLength, {t3::Type::Int, 64}, found);
-            bounds.flags = t3::Checked;
-            bounds.state = state;
-            t3::Inst access;
-            access.op = t3::Op::LoadElement;
-            access.type = {reference ? t3::Type::Ref : t3::Type::Int, 64};
-            access.imm = 8;
-            access.guard = ir.add(head, bounds);
-            access.flags = ahead ? t3::Ahead : 0;
-            access.operands[0] = entry_read(ir, head, t3::Op::LoadData, {t3::Type::Ptr, 0}, found);
-            access.operands[1] = entry.slot[1];
-            access.operands[2] = ir.konst(head, 8, 8);
-            ir.add(head, access);
-            ir.deopt(head, entry.counter, state);
-            ir.finish();
-            if (reference || !ahead) {
-                ir.expect_valid(label);
-                continue;
-            }
-            const auto violations = ir.violations();
-            check(violations.size() == 1 && violations.front().starts_with("V16:") &&
-                      violations.front().find("loads no reference") != std::string::npos,
-                  label + ": V16 reports it" + (violations.empty() ? "" : ", not " + violations.front()));
-        }
-    }
-}
-
 NEURA_TEST(tier3, an_element_access_uses_one_state_of_its_entry) {
     enum class Plant {
         None, OldLength, OldPointer, OldWidth, OldLengthAsValue, OldProvenLength, OtherWidth, PhiWidth,
@@ -5110,6 +5169,47 @@ NEURA_TEST(tier3, a_path_that_decided_a_branch_gets_a_copy_of_the_block_that_mak
     ir.expect_valid("folded");
     check_equal(ir.all_of(t3::Op::Branch).size(), std::size_t{2}, "each test is made once, and no third");
     check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
+}
+
+NEURA_TEST(tier3, the_paths_of_a_copied_block_join_no_count_of_a_caller) {
+    // The join counts its block, and both exits stand in a frame called from
+    // there: the caller's count has two definitions afterwards.
+    Both both;
+    auto& ir = both.ir;
+    t3::Inst step;
+    step.op = t3::Op::CounterAdd;
+    step.type = {t3::Type::Int, 64};
+    step.operands[0] = both.entry.counter;
+    step.imm = 1;
+    const auto called = ir.add(both.join, step);
+    std::swap(ir.f.blocks[both.join].insts.back(), *(ir.f.blocks[both.join].insts.end() - 2));
+    auto& exit = ir.f.insts[both.leave];
+    exit.operands[0] = called;
+    ir.f.states[exit.state].blocks = called;
+    const auto caller = ir.state(4, called);
+    ir.f.states[exit.state].caller = caller;
+    // The other exit counts a block of its own: only its caller's count is one of the join's.
+    const auto other = ir.f.blocks[both.yes].insts.back();
+    step.operands[0] = called;
+    const auto later = ir.add(both.yes, step);
+    std::swap(ir.f.blocks[both.yes].insts.back(), *(ir.f.blocks[both.yes].insts.end() - 2));
+    ir.f.insts[other].operands[0] = later;
+    ir.f.states[ir.f.insts[other].state] = ir.f.states[ir.state(5, later)];
+    ir.f.states[ir.f.insts[other].state].caller = caller;
+    check(d3::thread_branches(ir.f, ir.counts), "the path past the first test is sent on");
+    const auto& leaf = ir.f.states[ir.f.insts[both.leave].state];
+    std::size_t counts = 0;
+    for (const auto id : ir.f.blocks[both.no].insts) {
+        const auto& in = ir.f.insts[id];
+        counts += in.op == t3::Op::Phi && in.type.width == 64 && ir.f.insts[ir.f.extras[in.extra]].op == t3::Op::CounterAdd;
+    }
+    check_equal(counts, std::size_t{1}, "one phi joins the counts");
+    check(leaf.blocks != t3::none && ir.f.insts[leaf.blocks].op == t3::Op::Phi, "the innermost frame has it");
+    check(leaf.caller != t3::none && ir.f.states[leaf.caller].blocks == t3::none, "its caller has no count");
+    const auto& behind = ir.f.states[ir.f.insts[other].state];
+    check_equal(behind.blocks, later, "the other innermost frame has its own");
+    check(behind.caller != t3::none && ir.f.states[behind.caller].blocks == t3::none, "its caller has none either");
+    check_equal(ir.f.states[caller].blocks, called, "another reader of the caller's state keeps it as it was");
 }
 
 NEURA_TEST(tier3, dispatch_threading_requires_the_same_word_and_an_unambiguous_incoming_tag) {

@@ -155,9 +155,11 @@ with tempfile.TemporaryDirectory() as directory:
                 outside = re.search(rb"with native frames (\d+)", stats)
                 if int(inside[1]) <= (int(outside[1]) if outside else 0):
                     raise AssertionError((name, "the recursive calls left the probe", stats))
-            # Entry, main and 64 invocations of sum_down, including the base case.
-            compare(image, args, ["--max-frames", "65"], trap=b"frame depth limit")
-            for frames in (66, 67):
+            # Entry, main and 251 invocations of sum_down, including the base
+            # case: deep enough that a probe with room for too many frames
+            # goes past the limit, whatever few frames its bound leaves spare.
+            compare(image, args, ["--max-frames", "252"], trap=b"frame depth limit")
+            for frames in (253, 254):
                 if compare(image, args, ["--max-frames", str(frames)]) != steps:
                     raise AssertionError((name, frames, "frame limit changed steps"))
         if name in ("recursive-inputs", "recursive-fields", "recursive-build"):

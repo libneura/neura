@@ -25,7 +25,7 @@ export let RecursiveRegister = module:program.Entry (
             sum += sum_down(15);
             sum += digits(18446744073709551615 / ((i as uint64) + 1));
         }
-        console.println("{} {}", sum, sum_down(63));
+        console.println("{} {}", sum, sum_down(250));
         return program.ExitCode.Ok;
     };
 );

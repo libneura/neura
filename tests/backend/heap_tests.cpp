@@ -190,6 +190,19 @@ NEURA_TEST(heap, the_handle_table_stays_small_while_the_live_entries_do) {
         check(resident <= 2 * page, std::to_string(resident) + " bytes of the handle table in memory past the first stretch");
         check_equal(heap.check(), std::string(), "consistent past the first stretch");
     }
+    // A first collection far past that stretch returns what lies behind it too.
+    {
+        Heap heap;
+        heap.prepare_native_handles();
+        while (heap.last_handle() < 600'000) heap.create_object(1, 2);
+        const auto last = heap.last_handle();
+        heap.mark_in_page(last, live(heap, last));
+        heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto resident = resident_table_bytes(heap);
+        check(resident <= 2 * page, std::to_string(resident) + " bytes of the handle table in memory after a late first collection");
+        check_equal(heap.check(), std::string(), "consistent after a late first collection");
+    }
     // Entries that live on far apart hold a page of the system's each, and not
     // the stretch between them: 300 of them, over several stretches of 2 MiB.
     for (const auto way : {Way::Pages, Way::Single}) {

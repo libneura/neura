@@ -2281,6 +2281,26 @@ private:
             }
         }
         if (cycle) fail("V8", "a cycle of the control-flow graph has no Budget");
+        // No Budget before it covers the steps an operation charges itself:
+        // the next one comes before the next counted block.
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b)) continue;
+            const auto& insts = f_.blocks[b].insts;
+            for (std::size_t i = 0; i < insts.size(); ++i) {
+                if (!charges_own_steps(f_, f_.insts[insts[i]])) continue;
+                bool counted = false;
+                bool checked = false;
+                for (std::size_t j = i + 1; j < insts.size() && !counted && !checked; ++j) {
+                    const auto op = f_.insts[insts[j]].op;
+                    counted = op == Op::CounterAdd || op == Op::Return;
+                    checked = op == Op::Budget || op == Op::BudgetHeld;
+                }
+                if (!checked) {
+                    for (const auto s : f_.blocks[b].succs) counted = counted || (!starts[s] && longest[s] != 0);
+                }
+                if (counted) fail("V8", at(insts[i]) + " charges steps, and a block after it is counted before a Budget");
+            }
+        }
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!reachable(b)) continue;
             for (const auto id : f_.blocks[b].insts) {

@@ -750,6 +750,15 @@ struct Function {
     std::vector<std::vector<std::uint32_t>> clean_slots;
 };
 
+// Whether an operation charges the run steps besides those of its block, which
+// no Budget before it covers: a helper that runs a kernel or an append run.
+inline bool charges_own_steps(const Function& function, const Inst& in) {
+    if (in.op != Op::Helper || in.aux >= function.exits.size()) return false;
+    const auto& exit = *function.exits[in.aux];
+    return exit.kind == nvr::ExitKind::State &&
+           (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
+}
+
 struct Context;
 
 // The IR instructions of the specialized graphs that wait for their machine

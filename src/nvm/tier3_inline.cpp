@@ -1184,8 +1184,9 @@ private:
         // The callee's entry checkpoint, and the caller's resume checkpoint.
         if (starts_with_budget(f, first) && !on_open_cycle(f, first)) remove_budget(f, first);
         // A resume block that a call not inlined returns to keeps its check:
-        // the callee's blocks run before the caller's next ones.
-        const bool after_call = also_called || std::any_of(
+        // the callee's blocks run before the caller's next ones. So does one
+        // that an operation with steps of its own goes on at.
+        const bool after_call = also_called || follows_charge(f, resume) || std::any_of(
             f.blocks[resume].preds.begin(), f.blocks[resume].preds.end(), [&](std::uint32_t p) {
                 return call_site(f, p).has_value() || std::ranges::any_of(f.blocks[p].preds, [&](std::uint32_t q) {
                     return f.blocks[q].succs.size() == 1 && call_site(f, q).has_value();
@@ -1208,6 +1209,27 @@ private:
         }
         f.class_tested_dispatches += g.class_tested_dispatches;
         return join;
+    }
+
+    // Whether some path to `block` has an operation that charges steps of its
+    // own (charges_own_steps) after its last Budget and its last counted block.
+    static bool follows_charge(const Function& f, std::uint32_t block) {
+        std::vector<std::uint8_t> seen(f.blocks.size(), 0);
+        std::vector<std::uint32_t> work(f.blocks[block].preds.begin(), f.blocks[block].preds.end());
+        while (!work.empty()) {
+            const auto b = work.back();
+            work.pop_back();
+            if (seen[b]) continue;
+            seen[b] = 1;
+            const auto& insts = f.blocks[b].insts;
+            const auto last = std::find_if(insts.rbegin(), insts.rend(), [&](std::uint32_t id) {
+                const auto& in = f.insts[id];
+                return in.op == Op::Budget || in.op == Op::BudgetHeld || in.op == Op::CounterAdd || charges_own_steps(f, in);
+            });
+            if (last == insts.rend()) work.insert(work.end(), f.blocks[b].preds.begin(), f.blocks[b].preds.end());
+            else if (charges_own_steps(f, f.insts[*last])) return true;
+        }
+        return false;
     }
 
     static void remove_budget(Function& f, std::uint32_t block) {

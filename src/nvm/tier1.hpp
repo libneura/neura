@@ -556,6 +556,18 @@ public:
     };
     CheckedCode checked_native(const tier2::Region& program, tier3::Variant variant,
                                std::span<const tier3::LoopSite> failed);
+    // A run's preflights at `site` in `function` failed too often: the runs
+    // after it start with the checked code of the function.
+    void note_failed_loop(std::uint32_t function, tier3::LoopSite site);
+    bool starts_checked(std::uint32_t function) const {
+        return checked_starts_[function].load(std::memory_order_relaxed) != 0;
+    }
+    // The checked code of `program` for a run that starts with it, and the
+    // loops it is for. Null while another thread builds it, and for one run in
+    // `checked_start_runs`: it and those after it start with the preflights
+    // again, until they fail too often in one of them.
+    const tier3::Program* checked_start(const tier2::Region& program, tier3::Variant variant,
+                                        std::vector<tier3::LoopSite>& sites);
     // The speculation record of dispatch table `table` of `program`
     // (tier3::DispatchRecord), or null: programs have them only while tier 3
     // is on.
@@ -811,6 +823,12 @@ private:
         std::vector<std::unique_ptr<tier3::Program>> versions;
     };
     std::map<std::uint32_t, std::vector<tier3::LoopSite>> checked_sites_;
+    // By function, how many more runs start with its checked code. Written
+    // under mutex_, read without it. A process that forks workers must not
+    // run the program before: with 1 here, each worker would be the run that
+    // starts with the preflights again.
+    static constexpr std::uint32_t checked_start_runs = 32;
+    std::unique_ptr<std::atomic<std::uint32_t>[]> checked_starts_;
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,

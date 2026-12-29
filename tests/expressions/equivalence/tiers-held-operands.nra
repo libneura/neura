@@ -44,6 +44,12 @@ const calls = func(x: int, n: int) {
     v = x; if (n == 3) { v = 1; }
     check("call twice", three(v, g(v++), g(v++)), 181819);
     v = x; if (n == 3) { v = 1; }
+    // The second operand ends the block, but only the third stores.
+    check("call before the store", three(v, g(1), g(v++)), 180118);
+    // The last operand stores to both, the later declared one first.
+    let first = x; let second = x + 1; if (n == 3) { first = 1; second = 2; }
+    check("call stores two", three(first, second, g(second++) - g(first++)), 181901);
+    v = x; if (n == 3) { v = 1; }
     check("call named", pair(b: v, a: g(v++)), 18018);
     v = x; if (n == 3) { v = 1; }
     check("call variadic", rest(v, g(v++)), 1818);

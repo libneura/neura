@@ -1676,6 +1676,17 @@ int sort_suite() {
         for (const auto& shape : sort_shapes(n, random)) {
             check_sorted(neura_k_sort_i64, shape, std::less<std::int64_t>{});
             check_sorted(neura_k_sort_u64, std::vector<std::uint64_t>(shape.begin(), shape.end()), std::less<std::uint64_t>{});
+            // As 32-bit integers: the lower half of each, and the upper.
+            for (int shift : {0, 32}) {
+                std::vector<std::int32_t> narrow(n);
+                std::vector<std::uint32_t> unsigned_narrow(n);
+                for (std::size_t i = 0; i < n; ++i) {
+                    unsigned_narrow[i] = static_cast<std::uint32_t>(static_cast<std::uint64_t>(shape[i]) >> shift);
+                    narrow[i] = static_cast<std::int32_t>(unsigned_narrow[i]);
+                }
+                check_sorted(neura_k_sort_i32, narrow, std::less<std::int32_t>{});
+                check_sorted(neura_k_sort_u32, unsigned_narrow, std::less<std::uint32_t>{});
+            }
             // As floats of their value, as floats of their bits (NaNs of many
             // payloads among them), and with a NaN here and there.
             std::vector<double> values(shape.begin(), shape.end());
@@ -1727,6 +1738,18 @@ int sort_suite() {
                             values[i] = from_bits(keys[i]);
                         }
                         check_sorted(neura_k_sort_u64, keys, std::less<std::uint64_t>{});
+                        // The same span in 32 bits, where it fits: from the least, across zero, to the greatest.
+                        if (span <= 0xFFFFFFFF) {
+                            std::vector<std::uint32_t> narrow(n);
+                            std::vector<std::int32_t> signed_narrow(n);
+                            const auto start = static_cast<std::uint32_t>(least == ~span ? 0xFFFFFFFF - span : 0x80000000 - span / 2);
+                            for (std::size_t i = 0; i < n; ++i) {
+                                narrow[i] = start + static_cast<std::uint32_t>(keys[i] - least);
+                                signed_narrow[i] = static_cast<std::int32_t>(narrow[i] ^ (least == 0 ? 0 : 0x80000000));
+                            }
+                            check_sorted(neura_k_sort_u32, narrow, std::less<std::uint32_t>{});
+                            check_sorted(neura_k_sort_i32, signed_narrow, std::less<std::int32_t>{});
+                        }
                         check_sorted(neura_k_sort_i64, items, std::less<std::int64_t>{});
                         check_sorted(neura_k_sort_f64, values, [](double x, double y) { return total_compare(x, y) < 0; });
                     }
@@ -1783,6 +1806,10 @@ int sort_suite() {
     CHECK(neura_k_sort_i64(neura_mut_i64{items.data(), 3}, neura_mut_i64{scratch.data(), 2}) ==
           NEURA_TRAP_SCRATCH_TOO_SMALL);
     CHECK((items == std::vector<std::int64_t>{3, 2, 1}));
+    std::vector<std::int32_t> narrow = {3, 2, 1}, narrow_scratch(2);
+    CHECK(neura_k_sort_i32(neura_mut_i32{narrow.data(), 3}, neura_mut_i32{narrow_scratch.data(), 2}) ==
+          NEURA_TRAP_SCRATCH_TOO_SMALL);
+    CHECK((narrow == std::vector<std::int32_t>{3, 2, 1}));
     return failures;
 }
 

@@ -1,6 +1,7 @@
 /* Sorting kernels: Sorting.sort (stdlib/std/collections/sorting.nra) over
- * int64, uint64, and float64 arrays with the companion comparators
- * Int64.compare, UInt64.compare, and Float64.total_compare.
+ * int64, uint64, float64, int32, and uint32 arrays with the companion
+ * comparators Int64.compare, UInt64.compare, Float64.total_compare,
+ * Int32.compare, and UInt32.compare.
  *
  * The result is the only stable order of the comparator, so it does not
  * depend on the algorithm, which is the kernel's own: for float64, -Infinity,
@@ -34,6 +35,16 @@ neura_status neura_k_sort_u64(neura_mut_u64 items, neura_mut_u64 scratch);
 NEURA_KERNEL("neura.sort.f64", 1, "1 + items * (1 + log2(items)) / 8")
 NEURA_KERNEL_BUFFER("scratch", "items")
 neura_status neura_k_sort_f64(neura_mut_f64 items, neura_mut_f64 scratch);
+
+/* Sorting.sort of an int32 list with Int32.compare. */
+NEURA_KERNEL("neura.sort.i32", 1, "1 + items * (1 + log2(items)) / 8")
+NEURA_KERNEL_BUFFER("scratch", "items")
+neura_status neura_k_sort_i32(neura_mut_i32 items, neura_mut_i32 scratch);
+
+/* Sorting.sort of a uint32 list with UInt32.compare. */
+NEURA_KERNEL("neura.sort.u32", 1, "1 + items * (1 + log2(items)) / 8")
+NEURA_KERNEL_BUFFER("scratch", "items")
+neura_status neura_k_sort_u32(neura_mut_u32 items, neura_mut_u32 scratch);
 
 #ifdef __cplusplus
 }

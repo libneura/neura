@@ -278,6 +278,127 @@ function 0 parameters 1 result 2 frame [ 1 3 2 ]
     }
 }
 
+// The arguments of a return are read before its assignments, which go to a
+// frame that ends (docs/runtime/NVR.md). A program that leaves its return to
+// the interpreter, as the last one of a task, has it taken again from the
+// start of the block, which must find the slots as they were. The compiler
+// gives no return an assignment.
+NEURA_TEST(tier, a_return_that_assigns_the_slot_it_returns_gives_the_old_value) {
+    const std::string head = R"(nvr 1.7 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 64
+type 4 object 0
+layout 0 parent - fields [ 2 ] interfaces [ ]
+constant 0 type 2 bytes 07000000
+constant 1 type 2 bytes 08000000
+transferable-layouts [ 0 ]
+
+graph 0 inputs 0 outputs [ ]
+)";
+    // Function 1 returns what function 2 gave it, 7 or an object whose field
+    // is 7, and assigns 8 or an object whose field is 8 to that slot.
+    const std::string number = R"(
+function 1 parameters 1 result 2 frame [ 2 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit call target 2 arguments [ slot:2:0 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:1 ] assign [ 1 = constant:2:1 ]
+
+function 2 parameters 1 result 2 frame [ 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:0 ] assign [ 0 = constant:2:1 ]
+)";
+    const std::string object = R"(
+function 1 parameters 1 result 4 frame [ 2 4 4 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit call target 2 arguments [ constant:2:1 ] result 2 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit call target 2 arguments [ slot:2:0 ] result 1 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:4:1 ] assign [ 1 = slot:4:2 ]
+
+function 2 parameters 1 result 4 frame [ 2 4 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state allocate-object immediate 0 arguments [ ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state write-field immediate 0 arguments [ slot:4:1 slot:2:0 ] result - resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:4:1 ] assign [ ]
+)";
+    const std::string calls_number = R"(
+function 0 parameters 1 result 2 frame [ 1 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit call target 1 arguments [ constant:2:0 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:1 ] assign [ 1 = constant:2:1 ]
+)";
+    const std::string calls_object = R"(
+function 0 parameters 1 result 2 frame [ 1 4 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit call target 1 arguments [ constant:2:0 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state read-field immediate 0 arguments [ slot:4:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:2 ] assign [ 2 = constant:2:1 ]
+)";
+    const auto spawns = [](const std::string& type, const std::string& rest) {
+        return "\nfunction 0 parameters 1 result 2 frame [ 1 3 " + type + R"( 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit scheduler scope-enter target 0 arguments [ ] result - resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit scheduler spawn target 1 arguments [ constant:2:0 ] result 1 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit scheduler join target 0 arguments [ slot:3:1 ] result 2 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit scheduler scope-exit target 0 arguments [ ] result - resume 4 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+)" + rest;
+    };
+    const auto spawns_number = spawns("2", "    exit return arguments [ slot:2:2 ] assign [ ]\n");
+    const auto spawns_object = spawns("4", R"(    exit state read-field immediate 0 arguments [ slot:4:2 ] result 3 resume 5 assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:3 ] assign [ ]
+)");
+    const std::pair<std::string, std::string> programs[] = {
+        {"a call that returns a number", head + calls_number + number},
+        {"a call that returns an object", head + calls_object + object},
+        {"a task that returns a number", head + spawns_number + number},
+        {"a task that returns an object", head + spawns_object + object},
+    };
+    using Tier3 = nvm::TierOptions::Tier3;
+    for (const auto& [name, text] : programs) {
+        const auto image = nvr::load(nvr::encode(decompiler::assemble(text)));
+        // Tier 3 does not run in a profiled run.
+        auto plain = limits_at(0);
+        plain.profile = false;
+        const auto expected = run_captured(image, plain);
+        check(expected.result.completed && expected.result.status == 7,
+              name + " at tier 0: " + describe_trap(expected.result, image));
+        for (const auto& [mode, label] : {std::pair{Tier3::Off, std::string("program interpreter")},
+                                          std::pair{Tier3::Interp, std::string("tier 3 interpreter")},
+                                          std::pair{Tier3::Native, std::string("native code")}}) {
+            auto options = eager_programs();
+            options.tier3 = mode;
+            options.native_after = 1;
+            nvm::TierCache cache(image, options);
+            for (int run = 0; run < 4; ++run) {
+                auto limits = limits_at(2, &cache);
+                limits.profile = false;
+                check_same(run_captured(image, limits), expected, name + ", " + label + ", run " + std::to_string(run));
+            }
+            if (!programs_run()) continue;
+            const auto statistics = cache.statistics();
+            const bool native = mode == Tier3::Interp || (mode == Tier3::Native && jit::native::supported());
+            check((native ? statistics.native.steps : statistics.region_counts.program_steps) > 0,
+                  name + ", " + label + ": blocks ran in programs");
+        }
+    }
+}
+
 NEURA_TEST(tier, function_programs_have_their_entries_and_early_reads) {
     const auto image = build_program({tier_program(environment, "program-calls")});
     nvm::TierCache cache(image, eager_programs());

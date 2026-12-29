@@ -109,6 +109,7 @@ backend-tier3-6
 backend-tier3-7
 backend-tier3-8
 backend-tier3-9
+backend-tier3-allocation-paths
 backend-tier3-byte-loops
 backend-tier3-check
 backend-tier3-fast-paths
@@ -126,6 +127,7 @@ backend-tier3-parts
 backend-tier3-poisoned-callbacks
 backend-tier3-poisoned-requests
 backend-tier3-preflight-backoff
+backend-tier3-region-paths
 backend-tier3-refused-entry
 backend-tier3-removals
 backend-tier3-removed-elements

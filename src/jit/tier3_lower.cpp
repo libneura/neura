@@ -318,13 +318,15 @@ private:
     }
 
     // The slot and flag values a frame state names, at every level of its
-    // chain (a deoptimization materializes the inlined frames too), and K.
+    // chain (a deoptimization materializes the inlined frames too), K, and the
+    // tag of a dispatch.
     template <typename F>
     void for_each_state_value(std::uint32_t s, F&& f) const {
         for (std::uint32_t depth = 0; s != t3::none; s = f_.states[s].caller) {
             if (s >= f_.states.size() || ++depth > 64) refuse("a frame state chain that does not end");
             const auto& state = f_.states[s];
             if (state.kernel_steps != t3::none) f(state.kernel_steps);
+            if (state.tag != t3::none) f(state.tag);
             for (const auto& slot : state.slots) {
                 if (slot.kind == t3::StateSlot::Kind::Value) f(static_cast<std::uint32_t>(slot.value));
             }

@@ -100,6 +100,7 @@ void for_each_state_value(const Function& f, std::uint32_t state, Visit&& visit)
         const auto& s = f.states[state];
         if (s.blocks != none) visit(s.blocks);
         if (s.kernel_steps != none) visit(s.kernel_steps);
+        if (s.tag != none) visit(s.tag);
         for (const auto& slot : s.slots) {
             if (slot.kind == StateSlot::Kind::Value) visit(static_cast<std::uint32_t>(slot.value));
         }

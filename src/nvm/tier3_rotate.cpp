@@ -70,6 +70,7 @@ template <typename Visit>
 void visit_state_ids(FrameState& state, Visit&& visit) {
     if (state.blocks != none) visit(state.blocks);
     if (state.kernel_steps != none) visit(state.kernel_steps);
+    if (state.tag != none) visit(state.tag);
     for (auto& slot : state.slots) {
         if (slot.kind != StateSlot::Kind::Value) continue;
         auto v = static_cast<std::uint32_t>(slot.value);
@@ -393,7 +394,8 @@ protected:
             if (asked[s] != 0) return asked[s] == 2;
             const auto& state = f_.states[s];
             const auto ours = [&](std::uint32_t v) { return owner(v) != none; };
-            bool found = (state.blocks != none && ours(state.blocks)) || (state.kernel_steps != none && ours(state.kernel_steps));
+            bool found = (state.blocks != none && ours(state.blocks)) || (state.kernel_steps != none && ours(state.kernel_steps)) ||
+                         (state.tag != none && ours(state.tag));
             for (std::size_t k = 0; k < state.slots.size() && !found; ++k) {
                 found = state.slots[k].kind == StateSlot::Kind::Value && ours(static_cast<std::uint32_t>(state.slots[k].value));
             }

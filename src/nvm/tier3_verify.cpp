@@ -1286,6 +1286,7 @@ private:
                     };
                     named(f_.states[in.state].blocks);
                     named(f_.states[in.state].kernel_steps);
+                    named(f_.states[in.state].tag);
                     for (auto s = in.state; s != none; s = f_.states[s].caller) {
                         for (const auto& slot : f_.states[s].slots) {
                             known.omits = known.omits || slot.kind == StateSlot::Kind::Dead;
@@ -1450,6 +1451,16 @@ private:
         };
         if (!counter(leaf.blocks, "block count")) fail("V3", at(id) + " has a frame state without a block count");
         counter(leaf.kernel_steps, "kernel step count");
+        if (leaf.tag != none) {
+            if (leaf.tag >= f_.insts.size() || block_of_[leaf.tag] == none ||
+                !available(leaf.tag, block_of_[id], position_[id]) || f_.insts[leaf.tag].type.type != Type::Int) {
+                fail("V3", at(id) + " has a frame state whose dispatch tag is not a number that dominates it");
+            }
+            if (!leaf.outlined_call || leaf.program >= f_.programs.size() || f_.programs[leaf.program] == nullptr ||
+                leaf.table >= f_.programs[leaf.program]->dispatch_tables.size()) {
+                fail("V3", at(id) + " has a frame state with a tag of no dispatch");
+            }
+        }
     }
 
     // Slots that share an entry flag (Region::Entry::flags) are one value in
@@ -1714,6 +1725,7 @@ private:
             const auto& state = f_.states[s];
             if (state.blocks != none) list.push_back(state.blocks);
             if (state.kernel_steps != none) list.push_back(state.kernel_steps);
+            if (state.tag != none) list.push_back(state.tag);
             for (const auto& slot : state.slots) {
                 if (slot.kind == StateSlot::Kind::Value) list.push_back(static_cast<std::uint32_t>(slot.value));
             }

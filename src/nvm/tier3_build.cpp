@@ -531,7 +531,7 @@ private:
             arms.push_back(whole.fallback);
             f_->dispatch_tables[op.index] = std::move(table);
             arms_[op.index] = std::move(arms);
-            left_out_.push_back(&region_.code[fallback]);
+            left_out_.emplace(&region_.code[fallback], &op);
         }
     }
 
@@ -2270,11 +2270,15 @@ private:
             in.operands[0] = read(c_var(), cur_);
             in.flags = Effect;
             in.state = entry_state(op.block);
-            if (std::ranges::find(left_out_, &op) != left_out_.end() && error_.empty()) {
+            if (const auto left = left_out_.find(&op); left != left_out_.end() && error_.empty()) {
                 // The mark counts every exit with this state, so it is not
                 // the one that other checks of the block use.
                 auto state = f_->states[in.state];
                 state.outlined_call = true;
+                if (f_->blocks[cur_].preds.size() == 1) {
+                    state.tag = value(left->second->a);
+                    state.table = left->second->index;
+                }
                 in.state = static_cast<std::uint32_t>(f_->states.size());
                 f_->states.push_back(std::move(state));
                 in.flags |= Checked;
@@ -2654,6 +2658,7 @@ private:
             auto& state = f_->states[s];
             if (state.blocks != none) state.blocks = find(state.blocks);
             if (state.kernel_steps != none) state.kernel_steps = find(state.kernel_steps);
+            if (state.tag != none) state.tag = find(state.tag);
             slot_values[s].assign(count, none);
             flag_values[s].assign(count, none);
             for (std::uint32_t r = 0; r < count; ++r) {
@@ -2810,6 +2815,7 @@ private:
                 const auto& state = f_->states[s];
                 mark(state.blocks);
                 mark(state.kernel_steps);
+                mark(state.tag);
                 for (const auto& slot : state.slots) {
                     if (slot.kind == StateSlot::Kind::Value) mark(static_cast<std::uint32_t>(slot.value));
                 }
@@ -2877,6 +2883,7 @@ private:
         for (auto& state : states) {
             state.blocks = map(state.blocks);
             state.kernel_steps = map(state.kernel_steps);
+            state.tag = map(state.tag);
             for (auto& slot : state.slots) {
                 if (slot.kind == StateSlot::Kind::Value) slot.value = map(static_cast<std::uint32_t>(slot.value));
             }
@@ -3005,9 +3012,9 @@ private:
     const std::span<const std::uint32_t> cold_blocks_;
     const KeptTags* const kept_;
     // Per dispatch table the exits it keeps, its default last, and the
-    // default arms that stand for a target left out.
+    // default arms that stand for a target left out, with their dispatch.
     std::vector<std::vector<std::uint32_t>> arms_;
-    std::vector<const tier2::Op*> left_out_;
+    std::map<const tier2::Op*, const tier2::Op*> left_out_;
     nvr::TypeSystem types_{image_};
     Function* f_ = nullptr;
     std::string error_;

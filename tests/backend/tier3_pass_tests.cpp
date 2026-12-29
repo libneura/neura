@@ -5071,6 +5071,47 @@ NEURA_TEST(tier3, a_path_that_decided_a_branch_gets_a_copy_of_the_block_that_mak
     check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
 }
 
+NEURA_TEST(tier3, the_paths_of_a_copied_block_join_no_count_of_a_caller) {
+    // The join counts its block, and both exits stand in a frame called from
+    // there: the caller's count has two definitions afterwards.
+    Both both;
+    auto& ir = both.ir;
+    t3::Inst step;
+    step.op = t3::Op::CounterAdd;
+    step.type = {t3::Type::Int, 64};
+    step.operands[0] = both.entry.counter;
+    step.imm = 1;
+    const auto called = ir.add(both.join, step);
+    std::swap(ir.f.blocks[both.join].insts.back(), *(ir.f.blocks[both.join].insts.end() - 2));
+    auto& exit = ir.f.insts[both.leave];
+    exit.operands[0] = called;
+    ir.f.states[exit.state].blocks = called;
+    const auto caller = ir.state(4, called);
+    ir.f.states[exit.state].caller = caller;
+    // The other exit counts a block of its own: only its caller's count is one of the join's.
+    const auto other = ir.f.blocks[both.yes].insts.back();
+    step.operands[0] = called;
+    const auto later = ir.add(both.yes, step);
+    std::swap(ir.f.blocks[both.yes].insts.back(), *(ir.f.blocks[both.yes].insts.end() - 2));
+    ir.f.insts[other].operands[0] = later;
+    ir.f.states[ir.f.insts[other].state] = ir.f.states[ir.state(5, later)];
+    ir.f.states[ir.f.insts[other].state].caller = caller;
+    check(d3::thread_branches(ir.f, ir.counts), "the path past the first test is sent on");
+    const auto& leaf = ir.f.states[ir.f.insts[both.leave].state];
+    std::size_t counts = 0;
+    for (const auto id : ir.f.blocks[both.no].insts) {
+        const auto& in = ir.f.insts[id];
+        counts += in.op == t3::Op::Phi && in.type.width == 64 && ir.f.insts[ir.f.extras[in.extra]].op == t3::Op::CounterAdd;
+    }
+    check_equal(counts, std::size_t{1}, "one phi joins the counts");
+    check(leaf.blocks != t3::none && ir.f.insts[leaf.blocks].op == t3::Op::Phi, "the innermost frame has it");
+    check(leaf.caller != t3::none && ir.f.states[leaf.caller].blocks == t3::none, "its caller has no count");
+    const auto& behind = ir.f.states[ir.f.insts[other].state];
+    check_equal(behind.blocks, later, "the other innermost frame has its own");
+    check(behind.caller != t3::none && ir.f.states[behind.caller].blocks == t3::none, "its caller has none either");
+    check_equal(ir.f.states[caller].blocks, called, "another reader of the caller's state keeps it as it was");
+}
+
 NEURA_TEST(tier3, dispatch_threading_requires_the_same_word_and_an_unambiguous_incoming_tag) {
     for (const auto mode : {"unique", "shared", "other", "effect"}) {
         const std::string label = mode;

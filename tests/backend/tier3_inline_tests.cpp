@@ -604,6 +604,46 @@ NEURA_TEST(tier3, a_caller_is_compiled_again_for_calls_in_loops_and_waits_for_th
     check_builds("with_setup", 0, "a callee called once that has not settled is waited for");
 }
 
+// A call that two paths reach in an inlined caller has two block counts of
+// that caller. Only the innermost frame's count is read, so the code needs no
+// value that joins them. With one, the machine code was refused.
+NEURA_TEST(tier3, a_call_that_two_threaded_paths_reach_keeps_its_machine_code) {
+    if (!programs_run() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "two-counts.nra"}, {}, false);
+    struct Refused final : nvm::CompileObserver {
+        std::map<std::uint32_t, int> functions;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.outcome == "rejected" || event.kind == "entry_zero_fallback") ++functions[event.function];
+        }
+    };
+    for (const auto* mode : {"near", "far"}) {
+        nvm::TierCache cache(image, inline_options(20));
+        Refused refused;
+        cache.observe_compilation(&refused);
+        compare_with_tier_0(image, cache, mode, {mode});
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode}).result.steps;
+        for (std::uint64_t limit = 1; limit <= steps + 1; limit += limit + 100 > steps ? 1 : 211) {
+            compare_with_tier_0(image, cache, std::string(mode) + " with " + std::to_string(limit) + " steps", {mode},
+                                [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+        if (!thresholds_kept() || !cache.machine_code()) continue;
+        const auto caller = function_named(image, "called");
+        check_equal(refused.functions[caller], 0, std::string(mode) + ": no code is refused");
+        const auto* ir = native_ir(cache, caller);
+        check(ir != nullptr && inlines(*ir, function_named(image, "place")) && inlines(*ir, function_named(image, "weight")),
+              std::string(mode) + ": both callees are inlined");
+        const auto region = cache.program(caller, std::uint64_t{1} << 40).region;
+        bool threaded = false;
+        for (unsigned v = 0; region != nullptr && v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code == nullptr || !code->machine) continue;
+            const auto& start = code->function_entry ? code->function_entry->ir : code->ir;
+            threaded = threaded || start.pass_counts.contains("thread.branch");
+        }
+        check(threaded, std::string(mode) + ": a path is sent on");
+    }
+}
+
 // The code without a loop's preflights belongs to a cache as well as the code
 // that keeps a call once left out. A function that needs both gets the former
 // again only after its own code was replaced, in whichever order they come.

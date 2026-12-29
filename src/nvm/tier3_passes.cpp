@@ -2000,6 +2000,11 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     if (guard_value_ranges(f, counts, checked_loops)) {
         run("guarded value ranges", [&] { simplify(f, counts); });
     }
+    // Nothing after this asks for the range of a sum, which the wrapping form says less about.
+    if (imply_checks(f, counts)) {
+        run("implied checks", [] {});
+        forget_implied(f);
+    }
     run("guarded storage widths", [&] { guard_storage_widths(f, counts, checked_loops); });
     // No pass after this moves a read across what may change it.
     forget_lengths(f);

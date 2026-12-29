@@ -1715,6 +1715,231 @@ NEURA_TEST(tier3, branch_facts_hold_on_their_own_edge_only) {
     }
 }
 
+namespace {
+
+// A test of 8-bit values with constants, one operation with a constant on one of its arms, and the check of that.
+struct ImpliedCase {
+    Opcode kind;                 // Or, And; anything else: the first comparison alone
+    Opcode first, second;
+    std::uint64_t low, high;
+    bool turned;                 // the constants stand on the left
+    bool signed_test, signed_op;
+    bool on_true;
+    Opcode op;
+    std::uint64_t constant;
+    bool constant_first;
+};
+
+struct ImpliedIr {
+    explicit ImpliedIr(const ImpliedCase& c, bool other_value = false) : ir(2, 8) {
+        const auto head = ir.block(1);
+        const auto yes = ir.block(2);
+        const auto no = ir.block(3);
+        entry = ir.entry(1, head);
+        value = entry.slot[0];
+        const auto compare = [&](Opcode op, std::uint64_t with) {
+            const auto k = ir.konst(head, with);
+            return c.turned ? ir.lift(head, op, c.signed_test, k, value) : ir.lift(head, op, c.signed_test, value, k);
+        };
+        test = compare(c.first, c.low);
+        if (c.kind == Opcode::Or || c.kind == Opcode::And) {
+            const auto right = compare(c.second, c.high);
+            test = ir.lift(head, c.kind, false, test, right, false, t3::none, 0, 1);
+        }
+        ir.branch(head, test, yes, no);
+        const auto arm = c.on_true ? yes : no;
+        const auto rest = c.on_true ? no : yes;
+        const auto state = ir.state(c.on_true ? 2 : 3, entry.counter);
+        const auto k = ir.konst(arm, c.constant);
+        const auto x = other_value ? entry.slot[1] : value;
+        result = ir.lift(arm, c.op, c.signed_op, c.constant_first ? k : x, c.constant_first ? x : k, true, state);
+        ir.deopt(arm, entry.counter, state);
+        ir.deopt(rest, entry.counter, ir.state(c.on_true ? 3 : 2, entry.counter));
+        ir.finish();
+    }
+
+    std::uint64_t read(std::uint32_t id, std::uint64_t v) const {
+        if (id == value) return v;
+        const auto& in = ir.f.insts[id];
+        if (in.op == t3::Op::Const) return in.imm;
+        bool failed = false;
+        const auto r = lift::evaluate(in.lifted, read(in.operands[0], v), read(in.operands[1], v), failed);
+        check(!failed, "nothing in a test fails");
+        return r;
+    }
+
+    // Drops the check of the result as the pass would, whether it may or not.
+    void claim() {
+        auto& in = ir.f.insts[result];
+        in.lifted.op = in.lifted.op == Opcode::Add ? Opcode::AddWrapping : Opcode::SubtractWrapping;
+        in.flags = t3::Implied;
+        in.state = t3::none;
+    }
+
+    bool refused() const {
+        const auto violations = ir.violations();
+        return std::ranges::any_of(violations, [](const std::string& v) { return v.starts_with("V18:"); });
+    }
+
+    Ir ir;
+    Ir::Entry entry;
+    std::uint32_t value = 0;
+    std::uint32_t test = 0;
+    std::uint32_t result = 0;
+};
+
+// Whether the operation fails for some value that reaches it.
+bool implied_truth(const ImpliedCase& c) {
+    const ImpliedIr made(c);
+    const auto& operation = made.ir.f.insts[made.result];
+    bool fails = false;
+    for (std::uint64_t v = 0; v < 256; ++v) {
+        if (((made.read(made.test, v) & 1U) != 0) != c.on_true) continue;
+        bool failed = false;
+        lift::evaluate(operation.lifted, c.constant_first ? c.constant : v, c.constant_first ? v : c.constant, failed);
+        fails |= failed;
+    }
+    return fails;
+}
+
+} // namespace
+
+NEURA_TEST(tier3, a_check_that_the_tests_before_it_make_goes_exactly_where_no_value_can_fail) {
+    // Every value of 8 bits decides what is right. The verifier takes exactly the right claims where the tests say
+    // something of the value, and no wrong one anywhere; the pass makes only right ones.
+    constexpr Opcode orders[] = {Opcode::Less,  Opcode::LessEqual, Opcode::Greater, Opcode::GreaterEqual,
+                                 Opcode::Equal, Opcode::NotEqual};
+    constexpr std::uint64_t bounds[] = {0, 1, 48, 57, 127, 128, 200, 254, 255};
+    constexpr std::uint64_t constants[] = {1, 48, 128, 198, 255};
+    std::size_t removed = 0;
+    std::size_t kept = 0;
+    std::size_t wrong = 0;
+    std::uint64_t seed = 1;
+    for (unsigned n = 0; n < 60000; ++n) {
+        const auto pick = [&](std::size_t count) {
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            return static_cast<std::size_t>((seed >> 33) % count);
+        };
+        constexpr Opcode kinds[] = {Opcode::Or, Opcode::And, Opcode::Equal};
+        const ImpliedCase c{kinds[pick(3)], orders[pick(6)], orders[pick(6)], bounds[pick(9)], bounds[pick(9)], pick(2) == 1, pick(2) == 1,
+                            pick(2) == 1,   pick(2) == 1,    pick(2) == 1 ? Opcode::Add : Opcode::Subtract, constants[pick(5)], pick(4) == 0};
+        const bool fails = implied_truth(c);
+        const auto label = "kind " + std::to_string(static_cast<int>(c.kind)) + " tests " + std::to_string(static_cast<int>(c.first)) + "," +
+                           std::to_string(static_cast<int>(c.second)) + " with " + std::to_string(c.low) + "," + std::to_string(c.high) +
+                           (c.turned ? " turned" : "") + (c.signed_test ? " signed" : "") + (c.on_true ? " true" : " false") +
+                           ", op " + std::to_string(static_cast<int>(c.op)) + (c.signed_op ? " signed" : "") + " with " +
+                           std::to_string(c.constant) + (c.constant_first ? " first" : "");
+        ImpliedIr claimed(c);
+        claimed.claim();
+        // Of an || that is true, or an && that is false, no single part is known.
+        const bool parts_known = c.kind == Opcode::Equal || (c.kind == Opcode::And) == c.on_true;
+        if (parts_known) check_equal(claimed.refused(), fails, label + ": the verifier refuses exactly a check that can fail");
+        else check(claimed.refused() || !fails, label + ": the verifier refuses a check that can fail");
+        wrong += fails;
+        ImpliedIr made(c);
+        const bool changed = d3::imply_checks(made.ir.f, made.ir.counts);
+        check_equal(changed, !made.ir.checked(made.result), label + ": changed");
+        check(!changed || !fails, label + ": the pass removes no check that can fail");
+        if (changed) {
+            ++removed;
+            check((made.ir.f.insts[made.result].flags & t3::Implied) != 0, label + ": the claim is marked");
+            made.ir.expect_valid(label);
+            d3::forget_implied(made.ir.f);
+            check((made.ir.f.insts[made.result].flags & t3::Implied) == 0, label + ": the mark goes");
+        } else {
+            ++kept;
+        }
+    }
+    check(removed > 5000, "checks go: " + std::to_string(removed));
+    check(kept > 5000, "and checks stay: " + std::to_string(kept));
+    check(wrong > 5000, "wrong claims are refused: " + std::to_string(wrong));
+}
+
+NEURA_TEST(tier3, a_claim_of_an_implied_check_is_refused_at_each_wrong_bound_arm_order_and_value) {
+    // A digit: x < 48 || x > 57 is false, then x - 48, and x + 198 of 8 unsigned bits.
+    const ImpliedCase digit{Opcode::Or, Opcode::Less, Opcode::Greater, 48, 57, false, false, false, false, Opcode::Subtract, 48, false};
+    const auto refused = [](const ImpliedCase& c, bool other_value = false) {
+        ImpliedIr made(c, other_value);
+        made.claim();
+        const bool verifier = made.refused();
+        ImpliedIr passed(c, other_value);
+        check_equal(d3::imply_checks(passed.ir.f, passed.ir.counts), !verifier, "the pass agrees");
+        return verifier;
+    };
+    auto sum = digit;
+    sum.op = Opcode::Add;
+    sum.constant = 198;
+    check(!refused(digit), "x - 48");
+    check(!refused(sum), "x + 198");
+    auto c = digit;
+    c.low = 47;
+    check(refused(c), "a bound one too low");
+    c = sum;
+    c.high = 58;
+    check(refused(c), "a bound one too high");
+    c = digit;
+    c.constant = 49;
+    check(refused(c), "one more is taken off");
+    c = sum;
+    c.constant = 199;
+    check(refused(c), "one more is added");
+    c = digit;
+    c.on_true = true;
+    check(refused(c), "the other arm");
+    c = digit;
+    c.kind = Opcode::And;
+    check(refused(c), "a false && says nothing of its parts");
+    c = sum;
+    c.signed_test = true;
+    c.low = 200;
+    check(refused(c), "a signed order lets words above the range through to an unsigned sum");
+    check(refused(digit, true), "another value than the tested one");
+
+    // The variable changes between the test and its use: the next word is another value.
+    for (const bool changed : {false, true}) {
+        Ir ir(1, 8);
+        const auto head = ir.block(1);
+        const auto arm = ir.block(2);
+        const auto out = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto below = ir.lift(head, Opcode::Less, false, entry.slot[0], ir.konst(head, 9));
+        ir.branch(head, below, arm, out);
+        const auto state = ir.state(2, entry.counter);
+        const auto next = ir.lift(arm, Opcode::Multiply, false, entry.slot[0], ir.konst(arm, 40), true, state);
+        const auto add = ir.lift(arm, Opcode::Add, false, changed ? next : entry.slot[0], ir.konst(arm, 1), true, state);
+        ir.deopt(arm, entry.counter, state);
+        ir.deopt(out, entry.counter, ir.state(3, entry.counter));
+        ir.finish();
+        auto claimed = ir.f;
+        claimed.insts[add].lifted.op = Opcode::AddWrapping;
+        claimed.insts[add].flags = t3::Implied;
+        claimed.insts[add].state = t3::none;
+        const auto violations = t3::verify(ir.image, claimed);
+        check_equal(std::ranges::any_of(violations, [](const auto& v) { return v.starts_with("V18:"); }), changed, "the value of the test only");
+        check_equal(d3::imply_checks(ir.f, ir.counts), !changed, "and the pass");
+    }
+
+    // A second way into the arm that does not pass the test.
+    Ir ir(1, 8);
+    const auto head = ir.block(1);
+    const auto arm = ir.block(2);
+    const auto out = ir.block(3);
+    const auto entry = ir.entry(1, head);
+    const auto below = ir.lift(head, Opcode::Less, false, entry.slot[0], ir.konst(head, 9));
+    ir.branch(head, below, arm, out);
+    ir.jump(out, arm);
+    const auto state = ir.state(2, entry.counter);
+    const auto add = ir.lift(arm, Opcode::Add, false, entry.slot[0], ir.konst(arm, 1), true, state);
+    ir.deopt(arm, entry.counter, state);
+    ir.finish();
+    check(!d3::imply_checks(ir.f, ir.counts), "a way around the test");
+    ir.f.insts[add].lifted.op = Opcode::AddWrapping;
+    ir.f.insts[add].flags = t3::Implied;
+    ir.f.insts[add].state = t3::none;
+    const auto violations = ir.violations();
+    check(std::ranges::any_of(violations, [](const auto& v) { return v.starts_with("V18:"); }), "and the verifier sees it");
+}
+
 NEURA_TEST(tier3, a_loop_variable_nothing_bounds_widens_to_the_type_and_does_not_stop_other_proofs) {
     // i = i + 2 (checked) in a loop nothing bounds: its interval
     // grows until it is widened to the whole type, so the analysis settles; a

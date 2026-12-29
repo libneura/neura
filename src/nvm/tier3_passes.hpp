@@ -200,6 +200,12 @@ bool image_uses_soft_cells(const nvr::Image& image);
 constexpr std::uint64_t soft_cell_fields = 3;
 // Range analysis, check elimination and the guards of induction variables.
 bool eliminate_checks(const nvr::Image& image, Function& f, Counts& counts);
+// The overflow checks of `x + c`, `x - c` and `c - x` that the tests of x on the way to them already make: a test
+// that is a comparison of x with a constant, or one part of an `x || y` that was false or an `x && y` that was true.
+// Marks each with Implied.
+bool imply_checks(Function& f, Counts& counts);
+// Drops the marks once the verifier has read them.
+void forget_implied(Function& f);
 // Tests only: checks the range analysis of the lifted instruction `l` (result
 // `result_width` bits wide, operands declared `dx` and `dy` bits wide in the
 // register intervals given) against lift::evaluate on the pairs of values in

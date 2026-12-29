@@ -1825,6 +1825,89 @@ std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w
     return "";
 }
 
+bool imply_checks(Function& f, Counts& counts) {
+    const auto constant = [&](std::uint32_t v) { return v != none && f.insts[v].op == Op::Const && tracked(f.insts[v]); };
+    const auto candidate = [&](const Inst& in) {
+        return in.op == Op::Lift && (in.flags & Checked) != 0 && (in.flags & Kept) == 0 &&
+               (in.lifted.op == lift::Opcode::Add || in.lifted.op == lift::Opcode::Subtract) &&
+               constant(in.operands[0]) != constant(in.operands[1]);
+    };
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> candidates;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            if (candidate(f.insts[id])) candidates.emplace_back(b, id);
+        }
+    }
+    if (candidates.empty()) return false;
+
+    const Cfg cfg(f);
+    // Narrows `r`, the range of `x`, by what the test `test` says when it is `sense`.
+    const auto learn = [&](std::uint32_t x, std::uint32_t test, bool sense, Range& r) {
+        std::uint32_t parts[8] = {test};
+        std::size_t open = 1;
+        while (open != 0) {
+            const auto v = parts[--open];
+            const auto& in = f.insts[v];
+            if (in.op != Op::Lift) continue;
+            if (in.lifted.op == (sense ? lift::Opcode::And : lift::Opcode::Or)) {
+                if (open + 2 > std::size(parts)) continue;
+                parts[open++] = in.operands[0];
+                parts[open++] = in.operands[1];
+                continue;
+            }
+            // A NotEqual that names a guard says more than it compares.
+            if (!is_compare(f, v) || in.guard != none) continue;
+            const bool second = in.operands[1] == x;
+            const auto other = in.operands[second ? 0 : 1];
+            if ((!second && in.operands[0] != x) || !constant(other)) continue;
+            Rel rel{};
+            bool is_signed = false;
+            unsigned w = 0;
+            if (!relation_of(f, v, sense, rel, is_signed, w)) continue;
+            const auto vw = declared_width(f, x);
+            const auto ow = declared_width(f, other);
+            if (vw > w || ow > w || r.bottom) continue;
+            refine_by(second ? flip(rel) : rel, is_signed, w, r, exact(ow, f.insts[other].imm), vw, ow);
+        }
+    };
+    bool any = false;
+    for (const auto& [home, id] : candidates) {
+        if (!cfg.reachable(home)) continue;
+        auto& in = f.insts[id];
+        const unsigned side = constant(in.operands[0]) ? 1 : 0;
+        const auto x = in.operands[side];
+        const auto c = in.operands[1 - side];
+        if (x == none || !tracked(f.insts[x])) continue;
+        const auto dx = declared_width(f, x);
+        const auto dc = declared_width(f, c);
+        if (dx > in.lifted.width || dc > in.lifted.width) continue;
+        auto r = top(dx);
+        for (auto b = home; b != cfg.root && b != none; b = cfg.idom[b]) {
+            const auto& preds = f.blocks[b].preds;
+            if (preds.size() != 1 || !cfg.reachable(preds[0])) continue;
+            const auto& from = f.blocks[preds[0]];
+            if (from.succs.size() != 2 || from.succs[0] == from.succs[1] || from.insts.empty()) continue;
+            const auto& last = f.insts[from.insts.back()];
+            if (last.op == Op::Branch) learn(x, last.operands[0], from.succs[0] == b, r);
+        }
+        // No value at all: the place is never reached, and nothing is learned.
+        if (r.bottom) continue;
+        const auto k = exact(dc, f.insts[c].imm);
+        const auto& first = side == 0 ? r : k;
+        const auto& last = side == 0 ? k : r;
+        if (removable_kind(in.lifted, side == 0 ? dx : dc, side == 0 ? dc : dx, true, first, last) == nullptr) continue;
+        drop_check(in);
+        in.flags |= Implied;
+        ++counts["imply.check"];
+        any = true;
+    }
+    return any;
+}
+
+void forget_implied(Function& f) {
+    for (auto& in : f.insts) in.flags = static_cast<std::uint16_t>(in.flags & ~Implied);
+}
+
 bool eliminate_checks(const nvr::Image&, Function& f, Counts& counts) {
     bool any = false;
     {

@@ -365,6 +365,10 @@ enum Flag : std::uint16_t {
     // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
     // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
     Kept = 512,
+    // A wrapping sum or difference of a variable and a constant that lost its check because the tests on the
+    // way to it bound the variable. Only until the verifier has proved it from them (rule V18): the passes
+    // after that may move the operation, which is right anywhere, away from its tests.
+    Implied = 1024,
 };
 
 struct Inst {

@@ -6,6 +6,7 @@
 #include "tier3_bounds.hpp"
 #include "tier3_kernels.hpp"
 #include "tier3_passes.hpp"
+#include "util/int128.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -425,6 +426,7 @@ public:
         floats();
         guards();
         entry_states();
+        implied_checks();
         regions();
         entries();
         frame_cells();
@@ -2575,6 +2577,134 @@ private:
                                     std::to_string(change) + ", which may change the entry's length");
                 }
             }
+        }
+    }
+
+    // --- V18: a check that the tests before it make --------------------------------------------
+    //
+    // An Implied sum or difference of a variable and a constant does not overflow for any word of the
+    // variable that passes every test on the way to it. The set of these words is kept exactly, as
+    // intervals in the order of the unsigned words: the pass reasons with one interval in each order.
+
+    using Wide = neura::Int128;
+    using Words = std::vector<std::pair<Wide, Wide>>;
+
+    static Wide power(unsigned bits) { return Wide{1} << bits; }
+
+    // Keeps the words of `words`, of a variable `width` bits wide, for which `op` with the word `k` on
+    // its right is `sense`, both read as numbers of `w` bits.
+    static void keep_words(Words& words, unsigned width, lift::Opcode op, bool sense, bool is_signed, unsigned w, Wide k) {
+        const bool negative = is_signed && width == w;
+        if (is_signed && k >= power(w - 1)) k -= power(w);
+        // The numbers that pass, as at most two intervals.
+        const Wide lowest = -power(65);
+        const Wide highest = power(65);
+        Words pass;
+        switch (op) {
+        case lift::Opcode::Equal:
+        case lift::Opcode::NotEqual:
+            if ((op == lift::Opcode::Equal) == sense) pass = {{k, k}};
+            else pass = {{lowest, k - 1}, {k + 1, highest}};
+            break;
+        case lift::Opcode::Less: pass = {sense ? std::pair{lowest, k - 1} : std::pair{k, highest}}; break;
+        case lift::Opcode::LessEqual: pass = {sense ? std::pair{lowest, k} : std::pair{k + 1, highest}}; break;
+        case lift::Opcode::Greater: pass = {sense ? std::pair{k + 1, highest} : std::pair{lowest, k}}; break;
+        case lift::Opcode::GreaterEqual: pass = {sense ? std::pair{k, highest} : std::pair{lowest, k - 1}}; break;
+        default: return;
+        }
+        Words kept;
+        const auto keep = [&](Wide lo, Wide hi) {
+            for (const auto& [from, to] : words) {
+                const auto first = std::max(lo, from);
+                const auto last = std::min(hi, to);
+                if (first <= last) kept.emplace_back(first, last);
+            }
+        };
+        for (const auto& [lo, hi] : pass) {
+            if (!negative) {
+                keep(lo, hi);
+                continue;
+            }
+            keep(std::max<Wide>(lo, 0), std::min(hi, power(w - 1) - 1));
+            keep(std::max(lo, -power(w - 1)) + power(w), std::min<Wide>(hi, -1) + power(w));
+        }
+        words = std::move(kept);
+    }
+
+    void implied_checks() {
+        const auto constant = [&](std::uint32_t v) { return f_.insts[v].op == Op::Const && f_.insts[v].type.type == Type::Int; };
+        for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
+            const auto& in = f_.insts[id];
+            if ((in.flags & Implied) == 0 || block_of_[id] == none || !reachable(block_of_[id])) continue;
+            const bool minus = in.lifted.op == lift::Opcode::SubtractWrapping;
+            const unsigned w = in.lifted.width;
+            if (in.op != Op::Lift || (in.flags & Checked) != 0 || (!minus && in.lifted.op != lift::Opcode::AddWrapping) || w == 0 ||
+                w > 64 || in.operands[0] == none || in.operands[1] == none || constant(in.operands[0]) == constant(in.operands[1])) {
+                fail("V18", at(id) + " claims an implied check but is no wrapping sum or difference with a constant");
+                continue;
+            }
+            const unsigned side = constant(in.operands[0]) ? 1 : 0;
+            const auto x = in.operands[side];
+            const auto& type = f_.insts[x].type;
+            const Wide c = f_.insts[in.operands[1 - side]].imm;
+            if (type.type != Type::Int || type.width > w || c >= power(w)) {
+                fail("V18", at(id) + " claims an implied check of an operand wider than the operation");
+                continue;
+            }
+            Words words = {{0, power(type.width) - 1}};
+            for (const auto b : order_) {
+                if (b >= f_.blocks.size() || f_.blocks[b].preds.size() != 1 || !dominates(b, block_of_[id])) continue;
+                const auto p = f_.blocks[b].preds[0];
+                const auto& from = f_.blocks[p];
+                if (!reachable(p) || from.succs.size() != 2 || from.succs[0] == from.succs[1] || from.insts.empty()) continue;
+                const auto& last = f_.insts[from.insts.back()];
+                if (last.op != Op::Branch) continue;
+                const bool sense = from.succs[0] == b;
+                std::vector<std::uint32_t> tests = {last.operands[0]};
+                // The parts of nested tests are few; the limit is for a graph where they share.
+                for (std::size_t i = 0; i < tests.size() && i < 64; ++i) {
+                    const auto& test = f_.insts[tests[i]];
+                    if (test.op != Op::Lift || test.operands[0] == none || test.operands[1] == none) continue;
+                    if (test.lifted.op == (sense ? lift::Opcode::And : lift::Opcode::Or)) {
+                        tests.push_back(test.operands[0]);
+                        tests.push_back(test.operands[1]);
+                        continue;
+                    }
+                    auto op = test.lifted.op;
+                    auto other = test.operands[1];
+                    if (test.operands[1] == x) {
+                        other = test.operands[0];
+                        switch (op) {
+                        case lift::Opcode::Less: op = lift::Opcode::Greater; break;
+                        case lift::Opcode::LessEqual: op = lift::Opcode::GreaterEqual; break;
+                        case lift::Opcode::Greater: op = lift::Opcode::Less; break;
+                        case lift::Opcode::GreaterEqual: op = lift::Opcode::LessEqual; break;
+                        default: break;
+                        }
+                    } else if (test.operands[0] != x) {
+                        continue;
+                    }
+                    const unsigned cw = test.lifted.width;
+                    if (!constant(other) || cw == 0 || cw > 64 || type.width > cw || Wide{f_.insts[other].imm} >= power(cw)) continue;
+                    keep_words(words, type.width, op, sense, test.lifted.is_signed, cw, f_.insts[other].imm);
+                }
+            }
+            const Wide lowest = in.lifted.is_signed ? -power(w - 1) : Wide{0};
+            const Wide highest = in.lifted.is_signed ? power(w - 1) - 1 : power(w) - 1;
+            const auto number = [&](Wide word) { return in.lifted.is_signed && word >= power(w - 1) ? word - power(w) : word; };
+            const auto fits = [&](Wide word) {
+                const auto a = side == 0 ? number(word) : number(c);
+                const auto b = side == 0 ? number(c) : number(word);
+                const auto result = minus ? a - b : a + b;
+                return result >= lowest && result <= highest;
+            };
+            // The result is monotonic in the words on either side of the sign: the ends decide.
+            const bool proved = std::ranges::all_of(words, [&](const auto& part) {
+                const auto middle = power(w - 1);
+                const bool across = part.first < middle && part.second >= middle;
+                return fits(part.first) && fits(part.second) && (!across || (fits(middle - 1) && fits(middle)));
+            });
+            if (!proved) fail("V18", at(id) + " lost its overflow check, and the tests before it do not bound its operand");
         }
     }
 

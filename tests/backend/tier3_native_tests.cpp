@@ -813,6 +813,57 @@ NEURA_TEST(tier3, joined_values_that_no_state_names_share_a_frame_slot) {
 
 // The code of a loop entry is made once enough arrivals pay for it. Until then
 // the program interpreter runs the loop, also when the program has native code.
+NEURA_TEST(tier3, an_entry_after_a_call_gets_the_code_of_the_loops_ahead_of_it) {
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loops-after-calls.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image names its functions");
+    const auto named = std::ranges::find_if(names->functions, [](const auto& name) { return name.ends_with("numbers"); });
+    check(named != names->functions.end(), "a function numbers");
+    const auto numbers = static_cast<std::uint32_t>(named - names->functions.begin());
+    const auto resumes_after_numbers = [&](const nvr::Block& block, std::uint32_t resume) {
+        return std::ranges::any_of(block.exits, [&](const auto& exit) {
+            return exit.kind == nvr::ExitKind::Call && exit.target == numbers && (resume == nvr::absent || exit.resume == resume);
+        });
+    };
+    std::uint32_t caller = 0;
+    while (std::ranges::none_of(image.functions.at(caller).blocks,
+                                [&](const auto& block) { return resumes_after_numbers(block, nvr::absent); })) ++caller;
+    // Main is compiled before a callee has run, so it inlines none.
+    nvm::TierCache cache(image, machine_options());
+    const auto* region = cache.program(caller, std::uint64_t{1} << 40).region;
+    check(region != nullptr, "main has a program");
+    const auto* code = cache.compile_native(*region, t3::Variant::SparseFrames);
+    check(code && code->ir.max_inline_depth == 0, "main inlines no call");
+    std::size_t resumed = 0;
+    for (std::uint32_t e = 1; e < region->entries.size(); ++e) {
+        const auto& entry = region->entries[e];
+        const bool after_numbers = std::ranges::any_of(
+            image.functions[caller].blocks, [&](const auto& block) { return resumes_after_numbers(block, entry.block); });
+        if (!after_numbers) continue;
+        ++resumed;
+        t3::EntryWork work;
+        // The shadow oracle has no code made on demand.
+        check(!entry.loop_header && (code->entry(image, e, work).osr || nvm::tier_check_enabled()),
+              "block " + std::to_string(entry.block) + " has code of its own");
+    }
+    check_equal(resumed, std::size_t{2}, "the entries after the two calls");
+    const auto same = [&](const std::vector<std::string>& arguments, std::uint64_t steps) {
+        const auto adjust = [&](nvm::RunLimits& limits) {
+            limits.profile = false;
+            if (steps != 0) limits.max_steps = steps;
+        };
+        const auto reference = run_at(image, 0, nullptr, arguments, adjust);
+        check_same(run_at(image, 2, &cache, arguments, adjust), reference,
+                   std::to_string(arguments.size()) + " arguments, " + std::to_string(steps) + " steps");
+        return reference.result;
+    };
+    const auto whole = same({"a"}, 0);
+    check(whole.completed, "a run completes");
+    for (std::uint64_t limit = 1; limit <= whole.steps + 1; limit += 1 + limit / 64) same({"a"}, limit);
+    check(!same({"a", "b"}, 0).completed, "an index outside after the loops traps");
+}
+
 NEURA_TEST(tier3, a_loop_entry_gets_code_once_its_arrivals_pay_for_it) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "osr-deferred.nra"});
@@ -1966,6 +2017,39 @@ NEURA_TEST(tier3, steps_that_resume_after_their_exit_omit_only_what_is_dead_ther
     check_omitted_slots(image, cache);
 }
 
+// Where neither way of a loop's last test is the next block, the way back into
+// the loop is the conditional jump, for integer and float tests, also where a
+// NaN decides, and the runs are the reference's.
+NEURA_TEST(tier3, the_way_back_into_a_loop_is_the_conditional_jump) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "back-jumps.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    nvm::TierCache cache(image, machine_options());
+    for (int i = 0; i < 3; ++i) compare(image, cache, "back jumps", {}, serial);
+    const auto whole = run_at(image, 0, nullptr, {}, serial).result;
+    check(whole.completed, "the program completes");
+    for (std::uint64_t steps = 1; steps <= whole.steps + 1; steps += 97) {
+        compare(image, cache, "back jumps with " + std::to_string(steps) + " steps", {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.max_steps = steps;
+        });
+    }
+    if (!machine_code_runs() || !t3::passes_enabled()) return;
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    std::map<std::string, std::uint32_t> back;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto resolved = cache.program(function, std::uint64_t{1} << 40);
+        if (!resolved.region) continue;
+        const auto* code = cache.native_code(*resolved.region, sparse_frames_run() ? t3::Variant::SparseFrames : t3::Variant::Standard);
+        if (!code) continue;
+        const auto& ir = code->function_entry ? code->function_entry->ir : code->ir;
+        const auto& name = names->functions[function];
+        back[name.substr(name.rfind('.') + 1)] += jit::native::generate(ir, true).code.back_branches;
+    }
+    check(back["shrink"] != 0, "an integer test");
+    check(back["halve"] != 0, "a float test");
+}
+
 // A loop up to a limit whose square does not fit, with a checked product that
 // no turn computes there: the guard on the limit fails once for each loop and
 // is left out, the guards on the length stay, and a product that does not fit
@@ -2361,7 +2445,8 @@ NEURA_TEST(tier3, an_old_word_in_an_omitted_slot_does_not_keep_a_frame_out_of_na
 NEURA_TEST(tier3, no_program_entry_reads_a_slot_that_a_sparse_frame_may_omit) {
     std::size_t reads = 0, narrow = 0;
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "nan-slots", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         compare(image, cache, name, {}, [](nvm::RunLimits& limits) { limits.profile = false; });
         for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
@@ -2430,7 +2515,8 @@ NEURA_TEST(tier3_sparse, the_verifier_accepts_sparse_code_and_refuses_an_omitted
           "NEURA_TIER3_VERIFY and NEURA_TIER3_TEST_SPARSE_FRAMES are set in a build with frame test hooks");
     const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
     for (const auto* name : {"call-chains", "copy-loops", "shown-caller", "stale-words", "resumed-slots"}) {
-        const auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        auto image = build_program({backend_dir(environment) / "tier3" / (std::string(name) + ".nra")});
+        if (image.transferable_layouts) image = without_tasks(std::move(image));
         nvm::TierCache cache(image, machine_options());
         for (int i = 0; i < 2; ++i) compare(image, cache, name, {}, serial);
         if (std::string_view(name) == "resumed-slots") check_omitted_slots(image, cache);

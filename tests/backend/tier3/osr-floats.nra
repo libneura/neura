@@ -57,9 +57,11 @@ export let OsrFloats = module:program.Entry (
             }
         }
         console.println("{} {}", float64s.to_bits(energy), float64s.to_bits(largest));
-        for (let i = 0; i < Size; i += 5) {
-            console.println("{} {}", float64s.to_bits(weights[i]), float64s.to_bits(bodies[i].position));
-        }
+        // Not a loop: the tests take every call as hot, and one in a loop would
+        // have this function compiled again, without its specialized loops.
+        console.println("{} {}", float64s.to_bits(weights[0]), float64s.to_bits(bodies[0].position));
+        console.println("{} {}", float64s.to_bits(weights[5]), float64s.to_bits(bodies[5].position));
+        console.println("{} {}", float64s.to_bits(weights[10]), float64s.to_bits(bodies[10].position));
         return program.ExitCode.Ok;
     };
 );

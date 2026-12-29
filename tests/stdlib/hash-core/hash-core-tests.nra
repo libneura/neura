@@ -1,5 +1,9 @@
+import Std.Collections.IntMap as int_map;
 import Std.Collections.Map as hash_map;
+import Std.Collections.MutableMap as mutable_map;
 import Std.Collections.Set as hash_set;
+import Std.Collections.StringMap as string_map;
+import Std.Core.Cell as cells;
 import Std.Test as test;
 
 // The shared hash core (Stdlib.md section 9.6), exercised through its
@@ -140,6 +144,133 @@ let HashCoreTests = module (
         test.assert_equal_int32(53, set.size());
     };
 
+    // The arithmetic behind the probe walk, on its own copy of the formula:
+    // from any slot of a table whose size is a power of two, an odd step
+    // visits each slot once in as many probes as there are slots. The tests
+    // below exercise the walks of the library itself.
+    export let test_walk_reaches_every_slot = func() -> void {
+        for (let size in [1, 2, 4, 8, 16, 32, 64]) {
+            for (let start in 0 .. size) {
+                for (let half in 0 .. size) {
+                    last seen: List<bool> = new;
+                    for (let _ in 0 .. size) {
+                        seen.append(false);
+                    }
+                    let slot = start;
+                    for (let _ in 0 .. size) {
+                        test.assert(!seen[slot]);
+                        seen[slot] = true;
+                        slot = (slot + 2 * half + 1) & (size - 1);
+                    }
+                }
+            }
+        }
+    };
+
+    // Tables as full as entries and tombstones may make them: half of the
+    // slots. Absent keys with every kind of hash are still reported absent,
+    // and the next insertion compacts.
+    export let test_walk_in_the_fullest_table = func() -> void {
+        for (let capacity in [4, 8, 16, 32]) {
+            for (let removed in 0 .. capacity / 2) {
+                last set = hash_set.with_capacity<int>(capacity);
+                for (let i in 0 .. capacity) {
+                    test.assert(set.add(i * 5));
+                }
+                // From the last entry down, which leaves tombstones and no
+                // dead entries.
+                for (let i in 0 .. removed) {
+                    test.assert(set.remove((capacity - 1 - i) * 5));
+                }
+                set.validate();
+                for (let i in 0 .. 200) {
+                    last held = i % 5 == 0 && i / 5 < capacity - removed;
+                    test.assert_equal_bool(held, set.contains(i));
+                }
+                test.assert(set.add(1));
+                set.validate();
+                test.assert_equal_int32(capacity - removed + 1, set.size());
+            }
+        }
+    };
+
+    const Point = record (x: int, y: int);
+
+    // Adds the keys of 0 to n - 1 to an empty map, removes every third, adds
+    // half of those again, and checks every lookup and the order against the
+    // numbers. `validate` is the map's own check of its table.
+    let check_map = func<K>(
+        map: mutable_map.MutableMap<K, int>,
+        validate: func() -> void,
+        n: int,
+        key: func(int) -> K
+    ) {
+        for (let i = 0; i < n; i++) {
+            map.set(key(i), i);
+        }
+        validate();
+        for (let i = 0; i < n; i += 3) {
+            test.assert(map.delete(key(i)));
+        }
+        validate();
+        for (let i = 0; i < n; i += 6) {
+            map.set(key(i), i);
+        }
+        validate();
+        last expected: List<int> = new;
+        for (let i = 0; i < n; i++) {
+            if (i % 3 != 0) {
+                expected.append(i);
+            }
+        }
+        for (let i = 0; i < n; i += 6) {
+            expected.append(i);
+        }
+        test.assert(expected.equals(map.values()));
+        for (let i = 0; i < 2 * n; i++) {
+            last held = i < n && (i % 3 != 0 || i % 6 == 0);
+            test.assert_equal_int32(if (held) i else -1, map.get_or(key(i), -1));
+        }
+    };
+
+    let check_keys = func<K>(n: int, key: func(int) -> K) {
+        last map = hash_map.create<K, int>();
+        check_map<K>(map, func {
+            map.validate();
+        }, n, key);
+    };
+
+    // The same keys in the general map and in the map for integers.
+    let check_ints = func(n: int, key: func(int) -> int) {
+        check_keys<int>(n, key);
+        last map = int_map.create<int>();
+        check_map<int>(map, func {
+            map.validate();
+        }, n, key);
+    };
+
+    // The same keys in the general map and in the map for strings.
+    let check_strings = func(n: int, key: func(int) -> string) {
+        check_keys<string>(n, key);
+        last map = string_map.create<int>();
+        check_map<string>(map, func {
+            map.validate();
+        }, n, key);
+    };
+
+    // Keys of several types, at sizes on both sides of a growth.
+    export let test_keys_of_several_types = func() -> void {
+        for (let n in [1, 4, 5, 64, 65, 300]) {
+            check_keys<Point>(n, func(i: int) -> Point => Point(i / 20 - 7, i % 20 - 10));
+            check_keys<(int, int)>(n, func(i: int) -> (int, int) => (i / 20, i % 20));
+            check_ints(n, func(i: int) -> int => i - 150);
+            check_ints(n, func(i: int) -> int => i * 1048576);
+            check_ints(n, func(i: int) -> int => i * 6765);
+            check_keys<float64>(n, func(i: int) -> float64 => i as float64 / 2.0);
+            check_strings(n, func(i: int) -> string => "item-" + i.to_string());
+        }
+    };
+
     // with_capacity sizes the table for the given entries; the bounds are
     // 0 and 2^29 (the traps are separate programs).
     export let test_with_capacity = func() -> void {
@@ -152,6 +283,114 @@ let HashCoreTests = module (
             test.assert_equal_int32(n, set.size());
             n = n + 1;
         }
+    };
+
+    // A key comparison that adds the searched key itself and says "unequal":
+    // the search goes on past that entry and finds the key, so it is not
+    // added a second time.
+    export let test_comparison_adds_the_key = func() -> void {
+        for (let removes in [false, true]) {
+            last armed = cells.of<bool>(false);
+            last maps: List<hash_map.Map<int, int>> = new;
+            last sets: List<hash_set.Set<int>> = new;
+            last hash = new func(key: int) -> uint32 => 3;
+            maps.append(hash_map.with_keys<int, int>(hash, new func(a: int, b: int) -> bool {
+                if (armed.value) {
+                    armed.value = false;
+                    maps[0].set(a, 50);
+                    if (removes) {
+                        maps[0].delete(b);
+                    }
+                }
+                return a == b;
+            }));
+            sets.append(hash_set.with_keys<int>(hash, new func(a: int, b: int) -> bool {
+                if (armed.value) {
+                    armed.value = false;
+                    sets[0].add(a);
+                    if (removes) {
+                        sets[0].remove(b);
+                    }
+                }
+                return a == b;
+            }));
+            maps[0].set(1, 10);
+            sets[0].add(1);
+            armed.value = true;
+            maps[0].set(2, 20);
+            armed.value = true;
+            test.assert(!sets[0].add(2));
+            maps[0].validate();
+            sets[0].validate();
+            test.assert_equal_string(if (removes) "{2: 20}" else "{1: 10, 2: 20}", maps[0].to_string());
+            test.assert_equal_string(if (removes) "{2}" else "{1, 2}", sets[0].to_string());
+        }
+    };
+
+    // A key comparison may read its own collection, and change others, during
+    // every operation that searches.
+    export let test_comparison_reads_or_changes_others = func() -> void {
+        last busy = cells.of<bool>(false);
+        last calls = cells.of<int>(0);
+        last maps: List<hash_map.Map<int, int>> = new;
+        last sets: List<hash_set.Set<int>> = new;
+        last other_map = hash_map.create<int, int>();
+        last other_set = hash_set.create<int>();
+        last hash = new func(key: int) -> uint32 => (key % 3) as uint32;
+        last same = new func(a: int, b: int) -> bool {
+            if (!busy.value) {
+                busy.value = true;
+                calls.value += 1;
+                // Reads of the collections that are being searched.
+                maps[0].contains_key(b);
+                maps[0].get_or(a, 0);
+                sets[0].contains(b);
+                test.assert(maps[0].to_string().byte_length + sets[0].to_string().byte_length >= 4);
+                // Growth, removal and new indexes in two others.
+                other_map.set(calls.value, a);
+                other_set.add(calls.value);
+                if (calls.value % 5 == 0) {
+                    other_map.delete(calls.value);
+                    other_set.trim();
+                }
+                if (calls.value % 31 == 0) {
+                    other_map.clear();
+                    other_set.clear();
+                }
+                busy.value = false;
+            }
+            return a == b;
+        };
+        maps.append(hash_map.with_keys<int, int>(hash, same));
+        sets.append(hash_set.with_keys<int>(hash, same));
+        last map = maps[0];
+        last set = sets[0];
+        for (let key in 0 .. 30) {
+            map.set(key, key);
+            test.assert(set.add(key));
+        }
+        for (let key in 0 .. 30) {
+            map.set(key, key * 2);
+            test.assert(!set.add(key));
+            test.assert_equal_int32(key * 2, map.get_or(key, -1));
+            test.assert_equal_int32(key * 2 + 1, map.merge(key, 1, func(a: int, b: int) -> int => a + b));
+            test.assert_equal_int32(key * 2 + 1, map.get_or_put(key, func() -> int => -1));
+        }
+        for (let key in 0 .. 30) {
+            if (key % 2 == 0) {
+                test.assert(map.delete(key));
+                test.assert(set.remove(key));
+            }
+            test.assert(!map.contains_key(key + 30));
+            test.assert(!set.contains(key + 30));
+        }
+        test.assert(calls.value > 300);
+        test.assert_equal_int32(15, map.size());
+        test.assert_equal_int32(15, set.size());
+        map.validate();
+        set.validate();
+        other_map.validate();
+        other_set.validate();
     };
 
     // clear empties the table at its initial size.
@@ -171,5 +410,124 @@ let HashCoreTests = module (
         map.set(7, 7);
         map.validate();
         test.assert_equal_string("{7: 7}", map.to_string());
+    };
+
+    // The step of a walk comes from the high bits of the mixed hash. Here
+    // they are all zero, and the first three slots of the key are taken in
+    // a table of 16: the walk still goes on.
+    export let test_walk_with_the_smallest_step = func() -> void {
+        last key = 4739604;
+        last map = hash_map.with_capacity<int, int>(8);
+        last set = hash_set.with_capacity<int>(8);
+        last numbers = int_map.with_capacity<int>(8);
+        for (let taken in [4, 5, 8]) {
+            map.set(taken, taken);
+            set.add(taken);
+            numbers.set(taken, taken);
+        }
+        for (let _ in 0 .. 2) {
+            test.assert(!map.contains_key(key));
+            test.assert(!set.contains(key));
+            test.assert(!numbers.contains_key(key));
+            map.set(key, 1);
+            test.assert(set.add(key));
+            numbers.set(key, 1);
+            map.validate();
+            set.validate();
+            numbers.validate();
+            test.assert_equal_int32(1, map.get_or(key, 0));
+            test.assert(set.contains(key));
+            test.assert_equal_int32(1, numbers.get_or(key, 0));
+            test.assert(map.delete(key));
+            test.assert(set.remove(key));
+            test.assert(numbers.delete(key));
+        }
+
+        last text = "1237990";
+        last texts = string_map.with_capacity<int>(8);
+        for (let taken in ["k", "j", "f"]) {
+            texts.set(taken, 0);
+        }
+        for (let _ in 0 .. 2) {
+            test.assert(!texts.contains_key(text));
+            texts.set(text, 1);
+            texts.validate();
+            test.assert_equal_int32(1, texts.get_or(text, 0));
+            test.assert(texts.delete(text));
+        }
+    };
+
+    // A removal looks first at the slot of the last match. Here that slot lay
+    // in a larger table, and `remove_if` removes an entry that no lookup has
+    // found since: the slot is outside the table, and with its high bits cut
+    // off it holds another entry or none.
+    export let test_removal_after_a_match_in_a_larger_table = func() -> void {
+        for (let last_match in [1900, 1905, 1911]) {
+            last map = hash_map.create<int, int>();
+            last set = hash_set.create<int>();
+            last numbers = int_map.create<int>();
+            last texts = string_map.create<int>();
+            for (let i in 0 .. 1920) {
+                map.set(i, i);
+                set.add(i);
+                numbers.set(i, i);
+                texts.set(i.to_string(), i);
+            }
+            test.assert(map.contains_key(last_match));
+            test.assert(set.contains(last_match));
+            test.assert(numbers.contains_key(last_match));
+            test.assert(texts.contains_key(last_match.to_string()));
+            map.clear();
+            set.clear();
+            numbers.clear();
+            texts.clear();
+            for (let i in 0 .. 3) {
+                map.set(i, i);
+                set.add(i);
+                numbers.set(i, i);
+                texts.set(i.to_string(), i);
+            }
+            test.assert_equal_int32(1, map.remove_if(func(key: int, value: int) -> bool => key == 2));
+            test.assert_equal_int32(1, set.remove_if(func(value: int) -> bool => value == 2));
+            test.assert_equal_int32(1, numbers.remove_if(func(key: int, value: int) -> bool => key == 2));
+            test.assert_equal_int32(1, texts.remove_if(func(key: string, value: int) -> bool => value == 2));
+            map.validate();
+            set.validate();
+            numbers.validate();
+            texts.validate();
+            test.assert_equal_string("{0: 0, 1: 1}", map.to_string());
+            test.assert(!set.contains(2) && set.contains(0) && set.contains(1));
+            test.assert(!numbers.contains_key(2) && numbers.contains_key(0) && numbers.contains_key(1));
+            test.assert(!texts.contains_key("2") && texts.contains_key("0") && texts.contains_key("1"));
+        }
+    };
+
+    // An insertion takes the first removed slot that its search went past,
+    // also when a key and another removed slot follow. All keys share one
+    // hash, so the comparisons of a later search count the keys before it.
+    export let test_insertion_takes_the_first_removed_slot = func() -> void {
+        last calls = cells.of<int>(0);
+        last hash = func(key: int) -> uint32 => 5;
+        last same = new func(a: int, b: int) -> bool {
+            calls.value += 1;
+            return a == b;
+        };
+        last map = hash_map.with_keys_and_capacity<int, int>(hash, same, 8);
+        last set = hash_set.with_keys_and_capacity<int>(hash, same, 8);
+        for (let key in 0 .. 4) {
+            map.set(key, key);
+            set.add(key);
+        }
+        for (let key in [0, 2]) {
+            map.delete(key);
+            set.remove(key);
+        }
+        map.set(4, 4);
+        set.add(4);
+        calls.value = 0;
+        test.assert(map.contains_key(4));
+        test.assert_equal_int32(1, calls.value);
+        test.assert(set.contains(4));
+        test.assert_equal_int32(2, calls.value);
     };
 );

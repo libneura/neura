@@ -39,50 +39,50 @@ The following public declarations are taken from the module source; each links t
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
 - **Map.Map** · [`export let put = func(key: K, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L96)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **Map.Map** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L110)
+- **Map.Map** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L109)
   Removes the entry for `key`. Returns true if an entry was present.
-- **Map.Map** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L120)
+- **Map.Map** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L119)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **Map.Map** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L131)
+- **Map.Map** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L130)
   Copies the keys to a new built-in list in insertion order.
-- **Map.Map** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L146)
+- **Map.Map** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L145)
   Copies the values to a new built-in list in insertion order.
-- **Map.Map** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L161)
+- **Map.Map** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L160)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **Map.Map** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L177)
+- **Map.Map** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L176)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-- **Map.Map** · [`export let put_all = func(other: Map<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L181)
+- **Map.Map** · [`export let put_all = func(other: Map<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L180)
   Sets each entry of `other` in its iteration order.
-- **Map.Map** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L194)
+- **Map.Map** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L193)
   Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
-- **Map.Map** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L211)
+- **Map.Map** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L210)
   Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
-- **Map.Map** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L243)
+- **Map.Map** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L242)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **Map.Map** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L260)
+- **Map.Map** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L259)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **Map.Map** · [`export let compute = func(key: K, f: func(K, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L280)
+- **Map.Map** · [`export let compute = func(key: K, f: func(K, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L278)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **Map.Map** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L310)
+- **Map.Map** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L308)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **Map.Map** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L324)
+- **Map.Map** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L322)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **Map.Map** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L330)
+- **Map.Map** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L328)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **Map.Map** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L347)
+- **Map.Map** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L345)
   Another Map with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **Map.Map** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L370)
+- **Map.Map** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L368)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **Map.Map** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L387)
+- **Map.Map** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L385)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **Map** · [`export let create = func<K, V> -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L527)
+- **Map** · [`export let create = func<K, V> -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L550)
   Creates an empty map using `equals` and `hash_code` for its keys.
-- **Map** · [`export let with_capacity = func<K, V>(capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L532)
+- **Map** · [`export let with_capacity = func<K, V>(capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L555)
   Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
-- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L537)
-  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
-- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L545)
-  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
+- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L562)
+  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
+- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L572)
+  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes. Neither function changes the collection it is called for. An operation during which one does may stop with a bounds failure.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

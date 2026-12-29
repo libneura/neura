@@ -408,6 +408,38 @@ NEURA_TEST(tier3, inlining_a_first_kernel_into_an_integer_loop_keeps_the_kernel_
     }
 }
 
+// The caller is built with the kernels' step count for a callee that then is
+// not inlined, and gets its graph without it.
+NEURA_TEST(tier3, a_caller_gives_up_the_kernel_steps_of_a_callee_that_is_not_inlined) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "kernel-expected.nra"});
+    const auto names = nvr::decode_names(image).value();
+    const auto caller = std::find_if(names.functions.begin(), names.functions.end(),
+                                     [](const auto& name) { return name.ends_with(".repeat"); });
+    check(caller != names.functions.end(), "the caller is present");
+    for (const auto back : {Back::Native, Back::Interp}) {
+        nvm::TierCache cache(image, float_options(back, 3, 2));
+        compare(image, cache, "a kernel expected in vain", {});
+        const auto stop = run_at(image, 0, nullptr, {}, {}).result.steps;
+        for (const auto limit : limits_from(1, stop + 1, 60)) {
+            compare(image, cache, "a kernel expected in vain at step " + std::to_string(limit), {},
+                    [=](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+        if (!runs(back) || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
+        const auto resolved = cache.program(caller - names.functions.begin(), std::uint64_t{1} << 40);
+        check(resolved.region != nullptr, "the caller has a function program");
+        std::map<std::string, std::uint64_t> no_refusals;
+        const nvm::tier3::InlineSource settled{
+            [&](std::uint32_t function, std::uint32_t) -> nvm::tier3::InlineSource::CalleeProgram {
+                return {cache.program(function, std::uint64_t{1} << 40).region, true};
+            }, {}, {}, {}, {}, no_refusals};
+        check(nvm::tier3::expects_inline_kernel(image, *resolved.region, settled), "the kernel is expected");
+        const auto* code = cache.native_code(*resolved.region, nvm::tier3::Variant::SparseFrames);
+        if (!code) code = cache.native_code(*resolved.region, nvm::tier3::Variant::Standard);
+        check(code && !code->generic(image).ir.inline_kernels && !code->ir.pass_counts.contains("inline.kernel_counter"),
+              "the caller has no kernel counter");
+    }
+}
+
 NEURA_TEST(tier3, nbody_at_its_quick_size_calls_no_kernel_helper_in_native_code) {
     // The square roots of nbody's loops are inline: the kernel helpers its
     // native programs call are those of its last lines (formatting the

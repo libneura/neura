@@ -2,6 +2,7 @@ import Std.Collections.Frozen as frozen;
 import Std.Ui.ModelHost as model;
 import Std.Core.Result as result;
 import Std.Test as test;
+import Std.Text.Strings as strings;
 import Std.Ui as ui;
 
 .Immutable
@@ -9,6 +10,12 @@ let Stock = class (export name: string, export count: int32);
 
 let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_add}>{count}</button>
+};
+
+let detail_view = html(label: string, count: int32, detail: string, advance: func(ui.ClickEvent) -> void,
+    open: func(ui.ClickEvent) -> void) {
+    <button type="button" data-label={label} on:click={advance}>{count}</button>
+    <button type="button" on:click(once)={open}>{detail}</button>
 };
 
 let panel_view = html(title: string, child: ui.View) {
@@ -44,6 +51,7 @@ let moved_rows_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>
         @for (const index in indexes; key: keys[index]) {
             <li>{views[index]}</li>
         }
+        @empty { <li>No rows</li> }
     </ul>
 };
 
@@ -540,6 +548,111 @@ let UiStateTests = module (
         test.assert_equal_string("nodes 0, listeners 0, templates 0, queued 0", root.host_stats().to_string());
     };
 
+    // A refused value at the end of a leaf keeps the earlier text and listener.
+    // A listener delivered once stays removed through both text and attribute changes.
+    export let test_leaf_values_and_listeners = func() -> void {
+        let host = new model.Host();
+        host.reconcile_commits();
+        let step = new ui.State<int32>(0);
+        let seen: List<string> = new;
+        let failures: List<string> = new;
+        let child = ui.component<int32>(step, new func(n: int32) -> ui.View {
+            let detail = n.to_string();
+            if (n == 2) {
+                while (detail.byte_length <= 1048576) {
+                    detail += detail;
+                }
+            }
+            // Retry the refused text with a valid detail and a changed attribute.
+            // All three changes must still be sent.
+            last count = if (n == 3) 2 else n;
+            return detail_view(if (n < 3) "old" else "new", count, detail, new func(event: ui.ClickEvent) {
+                seen.append(n.to_string());
+                step.set(seen.length as int32);
+            }, new func(event: ui.ClickEvent) {
+                test.assert_equal_int32(1, n);
+            });
+        });
+        let top = ui.component<int32>(new ui.State<int32>(0), new func(n: int32) -> ui.View =>
+            panel_view("Parts", ui.slot(child)));
+        let root = mounted(host, "#app", top);
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            match (failure) {
+                ui.RenderFailure.Invalid(diagnostic) => {
+                    failures.append(diagnostic.kind.to_string());
+                },
+                ui.RenderFailure.Fault(_) => {
+                    failures.append("fault");
+                },
+            }
+        });
+        host.clear_log();
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 2 operations", host.log[0]);
+        test.assert(host.dispatch_click(root, 2, click()));
+        root.run();
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("LimitExceeded", join(failures));
+        host.clear_log();
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("0; 1; 1", join(seen));
+        test.assert_equal_string("commit 4 on root 1: 1 render, 3 operations", host.log[0]);
+        test.assert_equal_bool(false, host.dispatch_click(root, 2, click()));
+        test.assert(host.dispatch_click(root, 1, click()));
+        root.run();
+        test.assert_equal_string("0; 1; 1; 3", join(seen));
+        test.assert_equal_bool(false, host.dispatch_click(root, 2, click()));
+        root.close();
+    };
+
+    // A slot can be the whole render, without a containing template. A
+    // refused replacement must leave its old child able to render by itself.
+    export let test_slot_as_root_after_refusal = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last left = new ui.State<int32>(1);
+        last right = new ui.State<int32>(2);
+        last first = ui.component<int32>(left, new func(n: int32) -> ui.View => moved_row_view("a", n));
+        last second = ui.component<int32>(right, new func(n: int32) -> ui.View => moved_row_view("b", n));
+        last selection = new ui.State<int32>(0);
+        last parent = ui.component<int32>(selection, new func(i: int32) -> ui.View =>
+            ui.slot(if (i == 0) first else second));
+        last root = mounted(host, "#app", parent);
+        last before = parent.current_view();
+        last failures: List<ui.RenderFailure> = new;
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            failures.append(failure);
+        });
+        host.refuse_next_commit(ui.DiagnosticKind.DuplicateKey);
+        root.post(1, parent, false, new func() {
+            selection.set(1);
+        });
+        root.run();
+        test.assert(failures.length == 1);
+        test.assert(parent.current_view() === before);
+        test.assert(first.is_mounted() && first.generation() == 0);
+        test.assert(!second.is_mounted() && second.generation() == 1);
+        host.clear_log();
+        root.post(2, first, false, new func() {
+            left.set(7);
+        });
+        root.run();
+        test.assert_equal_string("  {\"op\":\"setText\",\"id\":2,\"value\":\"7\"}", host.log[1]);
+        root.post(3, parent, false, new func() {
+            selection.set(2);
+        });
+        root.run();
+        test.assert(failures.length == 1);
+        test.assert(!first.is_mounted() && first.generation() == 1);
+        test.assert(second.is_mounted() && second.generation() == 1);
+        test.assert_equal_int32(0, left.subscriber_count());
+        test.assert_equal_int32(1, right.subscriber_count());
+        root.close();
+    };
+
     // A refused child commit keeps the mounted tree; the next valid render of the child converges to it.
     export let test_refused_subtree_converges = func() -> void {
         let host = new model.Host();
@@ -680,6 +793,60 @@ let UiStateTests = module (
         root.close();
     };
 
+    // A single keyed child can also dirty its siblings while rendering.
+    // Later siblings render in this pass, earlier ones in the next.
+    export let test_keyed_notifications_during_render = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last trace: List<string> = new;
+        last states: List<ui.State<int32>> = new;
+        last rows: List<ui.Component> = new;
+        last keys: List<string> = new;
+        for (let i = 0; i < 3; i++) {
+            last key = "r" + i.to_string();
+            last state = new ui.State<int32>(0);
+            states.append(state);
+            keys.append(key);
+            rows.append(ui.component<int32>(state, new func(n: int32) -> ui.View {
+                trace.append(key + "=" + n.to_string());
+                if (key == "r1" && n == 1) {
+                    states[0].set(2);
+                    states[2].set(2);
+                }
+                return moved_row_view(key, n);
+            }));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            for (let row in rows) {
+                views.append(ui.slot(row));
+            }
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        root.post(1, top, false, new func() {
+            states[1].set(1);
+        });
+        root.run();
+        test.assert_equal_string("r0=0; r1=0; r2=0; r1=1; r2=2; r0=2", join(trace));
+        test.assert(root.stats().commits == 3);
+
+        // Multiple invalidations must use document order, including a
+        // parent that changes the order before the child renders.
+        root.post(2, top, false, new func() {
+            states[0].set(3);
+            order.set(frozen.of<int32>(2, 1, 0));
+        });
+        root.post(3, top, false, new func() {
+            states[0].set(4);
+            states[2].set(5);
+        });
+        root.run();
+        test.assert_equal_string("r0=0; r1=0; r2=0; r1=1; r2=2; r0=2; r0=3; r2=5; r0=4", join(trace));
+        root.close();
+    };
+
     // A root list can plan a permutation without reopening its retained
     // rows. Each gap moves before its own anchor, including the final gap.
     export let test_root_list_separate_move_anchors = func() -> void {
@@ -725,6 +892,261 @@ let UiStateTests = module (
             + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":null}; "
             + "commit 4 on root 1: 1 render, 1 operations; "
             + "  {\"op\":\"setText\",\"id\":10,\"value\":\"7\"}", join(host.log));
+        // Keep the first row. In the suffix the first rise follows two
+        // minima, then a new minimum starts the chosen subsequence.
+        host.clear_log();
+        root.post(4, top, false, new func() {
+            order.set(frozen.of<int32>(0, 3, 1, 2, 4, 5));
+        });
+        root.run();
+        // A decreasing suffix has no rise and keeps its last row.
+        root.post(5, top, false, new func() {
+            order.set(frozen.of<int32>(0, 5, 4, 2, 1, 3));
+        });
+        root.run();
+        test.assert_equal_string("commit 5 on root 1: 1 render, 3 operations; "
+            + "  {\"op\":\"move\",\"id\":11,\"parent\":1,\"before\":14}; "
+            + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":14}; "
+            + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":14}; "
+            + "commit 6 on root 1: 1 render, 4 operations; "
+            + "  {\"op\":\"move\",\"id\":17,\"parent\":1,\"before\":11}; "
+            + "  {\"op\":\"move\",\"id\":14,\"parent\":1,\"before\":11}; "
+            + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":11}; "
+            + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":11}", join(host.log));
+        root.close();
+    };
+
+    // A refused permutation must leave the old positions intact. A
+    // nested slot can keep the child count unchanged, yet still require
+    // a full expansion. The empty branch has its own fragment.
+    export let test_root_list_refusal_nested_child_and_empty = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last first = ui.component<int32>(new ui.State<int32>(1), new func(n: int32) -> ui.View => moved_row_view("a", n));
+        last state = new ui.State<int32>(2);
+        last second = ui.component<int32>(state, new func(n: int32) -> ui.View => moved_row_view("b", n));
+        last keys: List<string> = new;
+        keys.append("a");
+        keys.append("b");
+        keys.append("b");
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            views.append(ui.slot(first));
+            views.append(ui.slot(second));
+            views.append(section_view(ui.slot(second)));
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        last original = top.current_view();
+        last failures: List<ui.RenderFailure> = new;
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            failures.append(failure);
+        });
+        host.refuse_next_commit(ui.DiagnosticKind.DuplicateKey);
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(1, 0));
+        });
+        root.run();
+        test.assert(failures.length == 1 && top.current_view() === original);
+        host.clear_log();
+        root.post(2, top, false, new func() {
+            order.set(frozen.of<int32>(1, 0));
+        });
+        root.run();
+        test.assert(strings.contains(join(host.log), "\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":2"));
+        host.clear_log();
+        root.post(3, top, false, new func() {
+            order.set(frozen.of<int32>(0, 2));
+        });
+        root.run();
+        test.assert(strings.contains(join(host.log), "\"name\":\"section\""));
+        host.clear_log();
+        root.post(4, second, false, new func() {
+            state.set(8);
+        });
+        root.run();
+        test.assert(strings.contains(join(host.log), "\"value\":\"8\""));
+        host.clear_log();
+        root.post(5, top, false, new func() {
+            order.set(frozen.of<int32>());
+        });
+        root.run();
+        test.assert(failures.length == 1 && !first.is_mounted() && !second.is_mounted());
+        test.assert(strings.contains(join(host.log), "\"value\":\"No rows\""));
+        root.close();
+    };
+
+    // A refused commit brings back a row whose own notification is already
+    // used up. The next notification of any other row must still draw it,
+    // also when the list has rendered by itself in between.
+    export let test_refused_drop_keeps_a_pending_row = func() -> void {
+        for (let between in [false, true]) {
+            last host = new model.Host();
+            host.reconcile_commits();
+            last states: List<ui.State<int32>> = new;
+            last parts: List<ui.Component> = new;
+            last keys: List<string> = new;
+            for (let i = 0; i < 3; i++) {
+                last key = "r" + i.to_string();
+                last state = new ui.State<int32>(0);
+                keys.append(key);
+                states.append(state);
+                parts.append(ui.component<int32>(state, new func(value: int32) -> ui.View => moved_row_view(key, value)));
+            }
+            last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+            last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+                last views: List<ui.View> = new;
+                for (let part in parts) {
+                    views.append(ui.slot(part));
+                }
+                return moved_rows_view(ids, keys, views);
+            });
+            last root = mounted(host, "#app", top);
+            root.on_render_failure(new func(failure: ui.RenderFailure) {});
+            host.clear_log();
+            host.refuse_next_commit(ui.DiagnosticKind.LimitExceeded);
+            root.post(1, top, false, new func() {
+                states[1].set(7);
+                order.set(frozen.of<int32>(0, 2));
+            });
+            root.run();
+            test.assert_equal_string("commit 2 on root 1: 1 render, refused", join(host.log));
+            if (between) {
+                root.post(2, top, false, new func() {
+                    order.set(frozen.of<int32>(0, 1, 2));
+                });
+                root.run();
+            }
+            host.clear_log();
+            root.post(3, top, false, new func() {
+                states[2].set(1);
+            });
+            root.run();
+            test.assert_equal_string("commit " + (if (between) "4" else "3") + " on root 1: 2 renders, 2 operations; "
+                + "  {\"op\":\"setText\",\"id\":7,\"value\":\"7\"}; "
+                + "  {\"op\":\"setText\",\"id\":10,\"value\":\"1\"}", join(host.log));
+            // The scan happens once: afterwards one row is again drawn alone.
+            host.clear_log();
+            root.post(4, top, false, new func() {
+                states[0].set(5);
+            });
+            root.run();
+            test.assert_equal_string("commit " + (if (between) "5" else "4") + " on root 1: 1 render, 1 operations; "
+                + "  {\"op\":\"setText\",\"id\":4,\"value\":\"5\"}", join(host.log));
+            root.close();
+        }
+    };
+
+    // The key names the row, not the component in it. A component that comes
+    // back under another key gets a new row, also when all the rows move.
+    export let test_moved_child_with_a_new_key = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last parts: List<ui.Component> = new;
+        last keys: List<string> = new;
+        for (let i = 0; i < 3; i++) {
+            last key = "r" + i.to_string();
+            keys.append(key);
+            parts.append(ui.component<int32>(new ui.State<int32>(i as int32),
+                new func(value: int32) -> ui.View => moved_row_view(key, value)));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            for (let part in parts) {
+                views.append(ui.slot(part));
+            }
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            keys[1] = "other";
+            order.set(frozen.of<int32>(2, 0, 1));
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 6 operations; "
+                                 + "  {\"op\":\"remove\",\"id\":5}; "
+                                 + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":2}; "
+                                 + "  {\"op\":\"element\",\"id\":11,\"parent\":1,\"before\":null,\"name\":\"li\",\"svg\":false}; "
+                                 + "  {\"op\":\"element\",\"id\":12,\"parent\":11,\"before\":null,\"name\":\"span\",\"svg\":false}; "
+                                 + "  {\"op\":\"text\",\"id\":13,\"parent\":12,\"before\":null,\"value\":\"1\"}; "
+                                 + "  {\"op\":\"attribute\",\"id\":12,\"name\":\"data-key\",\"value\":\"r1\"}", join(host.log));
+        root.close();
+    };
+
+    // A slot view belongs to one place in one tree. One that the program kept
+    // and shows again is refused, also when only the order changes.
+    export let test_a_kept_slot_view_is_refused = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last keys: List<string> = new;
+        last kept: List<ui.View> = new;
+        for (let i = 0; i < 3; i++) {
+            last key = "r" + i.to_string();
+            keys.append(key);
+            kept.append(ui.slot(ui.component<int32>(new ui.State<int32>(0),
+                new func(value: int32) -> ui.View => moved_row_view(key, value))));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View =>
+            moved_rows_view(ids, keys, kept));
+        last root = mounted(host, "#app", top);
+        root.on_render_failure(new func(failure: ui.RenderFailure) {});
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(2, 0, 1));
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, invalid: a view appears once in one tree, in one root", join(host.log));
+        root.close();
+    };
+
+    // A keyed component can move without expanding its enclosing fragment.
+    // Mixing a plain child into the next render needs the whole view again.
+    export let test_keyed_component_then_plain_child = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last first = new ui.State<int32>(0);
+        last left = ui.component<int32>(first, new func(value: int32) -> ui.View => moved_row_view("a", value));
+        last right = ui.component<int32>(new ui.State<int32>(1), new func(value: int32) -> ui.View =>
+            moved_row_view("b", value));
+        last keys: List<string> = new;
+        keys.append("a");
+        keys.append("b");
+        keys.append("c");
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            views.append(ui.slot(left));
+            views.append(ui.slot(right));
+            views.append(moved_row_view("c", 2));
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(1, 0));
+        });
+        root.run();
+        root.post(2, top, false, new func() {
+            order.set(frozen.of<int32>(1, 2, 0));
+        });
+        root.run();
+        root.post(3, top, false, new func() {
+            first.set(9);
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 1 operations; "
+            + "  {\"op\":\"move\",\"id\":5,\"parent\":1,\"before\":2}; "
+            + "commit 3 on root 1: 1 render, 4 operations; "
+            + "  {\"op\":\"element\",\"id\":8,\"parent\":1,\"before\":2,\"name\":\"li\",\"svg\":false}; "
+            + "  {\"op\":\"element\",\"id\":9,\"parent\":8,\"before\":null,\"name\":\"span\",\"svg\":false}; "
+            + "  {\"op\":\"text\",\"id\":10,\"parent\":9,\"before\":null,\"value\":\"2\"}; "
+            + "  {\"op\":\"attribute\",\"id\":9,\"name\":\"data-key\",\"value\":\"c\"}; "
+            + "commit 4 on root 1: 1 render, 1 operations; "
+            + "  {\"op\":\"setText\",\"id\":4,\"value\":\"9\"}", join(host.log));
         root.close();
     };
 );

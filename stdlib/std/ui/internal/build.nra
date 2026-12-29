@@ -22,26 +22,72 @@ export let Build = module (
     .NotThreadSafe
     export let Item = class (
         export last key: string;
-        export last view: ui.View;
-        export let slot: ui.View? = nil;
-        export let direct: ui.Component? = nil;
+        export last fragment: uint32;
+        last descriptor: string;
+        let expanded: ui.View?;
+        export let slot: ui.View?;
+        export let direct: ui.Component?;
 
         export let init = func(key: string, view: ui.View) {
             instance.key = key;
-            instance.view = view;
+            fragment = view.fragment;
+            descriptor = view.descriptor;
+            expanded = view;
             if (view.last_slot is value: storage.Payload<ui.View> && value.next == nil &&
-                value.value.last_slot is child: storage.Payload<ui.Component>) {
+                value.value.slotted != nil) {
                 slot = value.value;
-                direct = child.value;
+                direct = value.value.slotted;
+            } else {
+                slot = nil;
+                direct = nil;
             }
+        } or func(key: string, descriptor: string, fragment: uint32, child: ui.View) {
+            instance.key = key;
+            instance.fragment = fragment;
+            instance.descriptor = descriptor;
+            if (child.slotted != nil) {
+                expanded = nil;
+                slot = child;
+                direct = child.slotted;
+            } else {
+                expanded = new ui.View(descriptor, fragment, new storage.Payload<ui.View>(0, child));
+                slot = nil;
+                direct = nil;
+            }
+        };
+
+        // The single child of a keyed fragment is already a view. A
+        // permutation needs just the child and the fragment number.
+        // Materialize the wrapper once when a full expansion needs it.
+        export let full_view = func -> ui.View {
+            if (let view = expanded; view != nil) {
+                return view;
+            }
+            last view = new ui.View(descriptor, fragment, new storage.Payload<ui.View>(0, slot as ui.View));
+            expanded = view;
+            return view;
         };
 
         /// @brief Names the item and its key.
         export override let to_string = func -> string => "Item(" + key + ")";
     );
 
+    // One unconditional child hole per iteration. Keys and views grow
+    // together in source order. All rows share a fragment, even if a
+    // child is a plain view rather than a slotted component.
+    .NotThreadSafe
+    export let ChildOrder = class (
+        export descriptor: string,
+        export fragment: uint32,
+        export keys: List<string>,
+        export slots: List<ui.View>,
+    ) (
+        export override let to_string = func -> string => "ChildOrder";
+    );
+
     .NotThreadSafe
     export let Items = class (
+        export let children: ChildOrder? = nil;
         export let ordered: List<Item> = new;
         // A projection may share unchanged immutable item views with
         // its previous revision. Tokens do not keep old revisions alive.
@@ -109,41 +155,49 @@ export let Build = module (
     let retain_view = func(before: ui.View, next: ui.View) {
         if (before !== next && next.owner == nil && before.fragment == next.fragment &&
             before.descriptor == next.descriptor) {
+            retain_children(before, next);
+        }
+    };
+
+    export let retain_children = func(before: ui.View, next: ui.View) {
+        last prior = before.slotted;
+        last proposed = next.slotted;
+        if (prior != nil && proposed != nil) {
+            if (prior.mount_signature != "" && prior.mount_signature == proposed.mount_signature &&
+                proposed.owner == nil && same_sources(prior.mount_sources, proposed.mount_sources)) {
+                next.slotted = prior;
+            }
+        } else {
             retain(before.last_slot, next.last_slot);
         }
     };
 
-    export let retain = func(before: storage.Slot?, next: storage.Slot?) {
+    let retain = func(before: storage.Slot?, next: storage.Slot?) {
         let old = before;
         let fresh = next;
         while (old != nil && fresh != nil) {
             if (old.index == fresh.index && old !== fresh) {
-                if (old is storage.Payload<ui.Component> && fresh is storage.Payload<ui.Component>) {
-                    last prior = (old as storage.Payload<ui.Component>).value;
-                    last proposed = fresh as storage.Payload<ui.Component>;
-                    if (prior.mount_signature != "" && prior.mount_signature == proposed.value.mount_signature &&
-                        proposed.value.owner == nil && same_sources(prior.mount_sources, proposed.value.mount_sources)) {
-                        proposed.value = prior;
-                    }
-                } else if (old is storage.Payload<ui.View> && fresh is storage.Payload<ui.View>) {
+                if (old is storage.Payload<ui.View> && fresh is storage.Payload<ui.View>) {
                     retain_view((old as storage.Payload<ui.View>).value, (fresh as storage.Payload<ui.View>).value);
                 } else if (old is storage.Payload<Builder> && fresh is storage.Payload<Builder>) {
                     retain((old as storage.Payload<Builder>).value.last_slot, (fresh as storage.Payload<Builder>).value.last_slot);
                 } else if (old is storage.Payload<Items> && fresh is storage.Payload<Items>) {
                     last earlier = (old as storage.Payload<Items>).value;
                     last later = (fresh as storage.Payload<Items>).value;
+                    last old_items = items_in_order(earlier);
+                    last new_items = items_in_order(later);
                     last keyed = maps.create<int>();
-                    for (let i = 0; i < earlier.ordered.length; i++) {
-                        keyed.set(earlier.ordered[i].key, i);
+                    for (let i = 0; i < old_items.length; i++) {
+                        keyed.set(old_items[i].key, i);
                     }
-                    for (let item in later.ordered) {
+                    for (let item in new_items) {
                         last index = keyed.get_or(item.key, -1);
                         if (index >= 0) {
-                            last prior = earlier.ordered[index];
+                            last prior = old_items[index];
                             keyed.set(item.key, -1);
-                            retain_view(prior.view, item.view);
+                            retain_view(prior.full_view(), item.full_view());
                             if (let slot = item.slot; slot != nil) {
-                                item.direct = (slot.last_slot as storage.Payload<ui.Component>).value;
+                                item.direct = slot.slotted;
                             }
                         }
                     }
@@ -187,9 +241,32 @@ export let Build = module (
         items.append(new Item(key, view));
     };
 
+    export let append_child = func(items: List<Item>, key: string, descriptor: string, fragment: uint32, child: ui.View) {
+        items.append(new Item(key, descriptor, fragment, child));
+    };
+
     export let finish_items = func(items: List<Item>) -> Items {
         last result = new Items();
         result.ordered = items;
+        return result;
+    };
+
+    export let begin_keys = func -> List<string> => new;
+
+    export let begin_views = func -> List<ui.View> => new;
+
+    export let add_child = func(keys: List<string>, views: List<ui.View>, key: string, view: ui.View) {
+        keys.append(key);
+        views.append(view);
+    };
+
+    export let finish_children = func(items: List<Item>, keys: List<string>, views: List<ui.View>,
+        descriptor: string, fragment: uint32) -> Items {
+        // Only @empty supplies an item here. It has a different fragment.
+        last result = finish_items(items);
+        if (views.length != 0) {
+            result.children = new ChildOrder(descriptor, fragment, keys, views);
+        }
         return result;
     };
 
@@ -222,5 +299,18 @@ export let Build = module (
     };
 
     /// @brief The items of an `@for` in iteration order.
-    export let items_in_order = func(items: Items) -> List<Item> => items.ordered;
+    export let items_in_order = func(items: Items) -> List<Item> {
+        // A permutation of retained children needs no Item objects.
+        // Cache them on first expansion so that later walks see the
+        // same views, including their ownership and mount information.
+        last result = items.ordered;
+        if (let children = items.children; children != nil && result.length == 0) {
+            last slots = children.slots;
+            last keys = children.keys;
+            for (let i = 0; i < slots.length; i++) {
+                result.append(new Item(keys[i], children.descriptor, children.fragment, slots[i]));
+            }
+        }
+        return result;
+    };
 );

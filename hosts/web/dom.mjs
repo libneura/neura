@@ -280,7 +280,7 @@ function variableText(value) {
 // The fields of each operation.
 const FIELDS = new Map([
     ["remove", ["id"]], ["element", ["id", "name", "svg", "parent", "before"]],
-    ["text", ["id", "value", "parent", "before"]], ["move", ["id", "parent", "before"]], ["setText", ["id", "value"]],
+    ["text", ["id", "value", "parent", "before"]], ["setText", ["id", "value"]],
     ["attribute", ["id", "name", "value"]], ["variable", ["id", "name", "value"]],
     ["handler", ["id", "event", "handler", "preventDefault", "stopPropagation", "capture", "passive", "once"]], ["property", ["id", "name", "value"]],
 ]);
@@ -290,6 +290,7 @@ const FIELDS = new Map([
 function snapshot(op) {
     check(op !== null && typeof op === "object", "expected one decoded operation");
     const kind = op.op;
+    if (kind === "move") return Object.freeze({ op: kind, id: op.id, parent: op.parent, before: op.before });
     const fields = typeof kind === "string" ? FIELDS.get(kind) : undefined;
     check(fields !== undefined, "unknown decoded operation");
     const record = { op: kind };
@@ -381,17 +382,25 @@ class BatchValidation {
         check(this.count <= MAX_NODES, "root node limit exceeded");
     }
 
-    move(op) {
+    move(op, previous) {
         const record = this.require(op.id);
+        // A run of sibling moves leaves the anchor in the same parent.
+        // Check ownership of each node, including the last one in a run.
+        if (record.parent === op.parent) {
+            if (previous?.op === "move" && previous.parent === op.parent && previous.before === op.before) {
+                check(op.before !== op.id, "the insertion anchor must be a sibling");
+            } else {
+                this.parentFor(op, record);
+            }
+            return;
+        }
         this.parentFor(op, record);
         for (let ancestor = op.parent; ancestor !== ROOT; ancestor = this.lookup(ancestor).parent) {
             check(ancestor !== op.id, "a node cannot move into its own subtree");
         }
-        if (record.parent !== op.parent) {
-            this.editable(record.parent).children.delete(op.id);
-            this.editable(op.parent).children.add(op.id);
-            this.editable(op.id).parent = op.parent;
-        }
+        this.editable(record.parent).children.delete(op.id);
+        this.editable(op.parent).children.add(op.id);
+        this.editable(op.id).parent = op.parent;
     }
 
     write(op) {
@@ -433,16 +442,19 @@ class BatchValidation {
         check(Array.isArray(operations), "expected decoded UI operations");
         const records = [];
         const count = operations.length;
-        for (let index = 0; index < count; ++index) {
-            const op = snapshot(operations[index]);
+        // Finish reading getters before checking any live DOM relationships.
+        // A later getter can detach an earlier move's insertion anchor.
+        for (let index = 0; index < count; ++index) records.push(snapshot(operations[index]));
+        let previous;
+        for (const op of records) {
             const phase = PHASE.get(op.op);
             check(phase >= this.phase, "invalid operation order");
             this.phase = phase;
             if (op.op === "remove") this.remove(op.id);
             else if (op.op === "element" || op.op === "text") this.create(op);
-            else if (op.op === "move") this.move(op);
+            else if (op.op === "move") this.move(op, previous);
             else this.write(op);
-            records.push(op);
+            previous = op;
         }
         return records;
     }

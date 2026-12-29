@@ -61,6 +61,20 @@ const add_all = func(rounds: int, shared: guards.Guarded<List<int>>) {
     }
 };
 
+// Lists of boxed elements that live at once: their buffers do not fit in the
+// first chunk of their size.
+const many_lists = func(count: int, size: int) -> int {
+    let lists: List<List<int64>> = new;
+    for (let i = 0; i < count; i++) {
+        let values: List<int64> = new;
+        for (let j = 0; j < size; j++) {
+            values.append(5000000000 + (i + j) as int64);
+        }
+        lists.append(values);
+    }
+    return lists.length;
+};
+
 const quiet = func(rounds: int) {
     churn(rounds);
 };
@@ -203,6 +217,8 @@ let Main = module:program.Entry (
                 console.print_line(kept[i]);
             }
             console.print_line("count " + counter.to_string());
+        } else if (name == "m") {
+            console.print_line("many lists " + many_lists(90, 120).to_string());
         } else if (name == "G") {
             console.print_line("much garbage " + churn(30000).to_string());
         } else if (name == "x") {

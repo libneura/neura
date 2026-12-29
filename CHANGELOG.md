@@ -131,6 +131,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- An optimized build sorts an `int64`, `uint64`, `float64`, `int32` or `uint32` list with the kernels of `Sorting.sort_ascending` where `Sorting.sort` is called with the type's own `compare` (`Float64.total_compare`). The result is the same and a run takes fewer steps. Programs that use tasks keep the sort with the comparator. [Sorting](docs/lang/Stdlib.md#911-sorting-and-searching)
 - `neura run`, `neura-run` and `neura test` use the serial garbage collector unless `--gc` names another one. The automatic choice that they made without a flag is `--gc=auto`. [Garbage collection](docs/runtime/NVM.md#garbage-collection)
 - `Map`, `Set`, `IntMap` and `StringMap` choose the slots of a key by a mixed hash once its first slot and that slot's neighbour are taken. Iteration order and every `hash_code` are unchanged; step counts of programs that use these collections differ. The hash and equality functions of a `Map` or `Set` must not change the collection they are called for; an operation during which they do may now stop with a bounds failure in cases where it finished before. [Hash collections](docs/lang/Stdlib.md#96-hash-collections)
 - Recursion deeper than 256 calls stays in native code as deep as the machine stack allows (x86-64 Linux), and no longer returns to the runtime for every frame. Results, traps, steps and the frame limit are the same.
@@ -359,6 +360,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- An argument, operand, element, component or index that reads a variable keeps the value it had when a later one of the same expression changes the variable with `++` or `--` and also calls, loops or branches. With `v` at 18, `f(v, g(v++))` passed 19 to `f`, `v + g(v--)` added 17, and `a[v] = g(v++)` stored in element 19, where the statements just before had not assigned `v`. Programs built with an earlier compiler keep the fault until they are built again. [Functions](docs/lang/CoreLanguage.md#functions-and-control-flow)
 - `-o` of `neura build`, `emit-ir`, `disassemble`, `package` and the other commands that make a file writes into a device or FIFO that the path names, and refuses a socket. The commands replaced it with a regular file, so `neura build -o /dev/null` run as root removed the null device. On Linux `/dev/stdout`, `/dev/stderr` and `/dev/fd/N` are written into through the descriptor. Any other symbolic link is still replaced, not followed.
 - The steps of a library operation and those of filling or joining lists and texts count towards the interval at which a request checks its deadline, in compiled code as in the reference.
 - `x.to_bits().to_string()` in a hot loop could give the digits of another number in native code, where the float was still in a vector register.

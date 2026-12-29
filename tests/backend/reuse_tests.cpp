@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -270,6 +271,18 @@ std::size_t resident_bytes() {
 #endif
 }
 
+// Whether native code has the whole heap checked again and again, as
+// NEURA_TIER3_VERIFY=1 asks for and a build with assertions does unasked.
+bool checks_whole_heap() {
+    const char* text = std::getenv("NEURA_TIER3_VERIFY");
+    if (text && (std::string(text) == "1" || std::string(text) == "code")) return std::string(text) == "1";
+#ifndef NDEBUG
+    return true;
+#else
+    return false;
+#endif
+}
+
 // What each letter does is in requests.nra.
 const std::string operations = "lornaAbBucgGkpihfsSvx";
 
@@ -297,7 +310,7 @@ NEURA_TEST(reuse, the_last_step_of_a_reused_run_returns_this_requests_status) {
 // cut short: each runs as on a new state.
 NEURA_TEST(reuse, storage_of_a_request_is_gone_for_the_next) {
     Service service(environment, "storage.nra");
-    const std::string letters = "qweycCpmtTvx";
+    const std::string letters = "qweycCpmKtTvx";
     for (const std::uint8_t level : {0, 1, 2}) {
         // Every pair on the tier that allocates in native code.
         for (const char first : level == 2 ? letters : std::string()) {
@@ -381,6 +394,24 @@ NEURA_TEST(reuse, a_kept_state_hands_its_native_exits_to_the_cache) {
 
 // Each operation after each other one, with the static arrays made for the
 // first time by the first request, by the second, and by both.
+// An early second build waits for the steps of ended runs. A kept state has
+// them counted when it starts over.
+NEURA_TEST(reuse, a_kept_state_counts_its_steps_for_the_early_second_builds) {
+    if (nvm::tier_shadow_enabled()) return;
+    Service service(environment);
+    nvm::ReusableRunner runner;
+    constexpr auto steps_for_one = nvm::TierCache::steps_per_rebuilt_operation;
+    std::uint64_t ended = 0, last = 0;
+    // Few enough steps that no build has drawn on them.
+    while (ended < 3 * steps_for_one) {
+        ended += last;
+        last = service.answer("lo", &runner).result.steps;
+        check(last != 0 && runner.held().handles != 0, "the state is kept");
+    }
+    check(service.tier.pays_for_early_rebuild(1), "the steps of the requests before the last are counted");
+    check(!service.tier.pays_for_early_rebuild((ended + last) / steps_for_one + 1), "and none twice");
+}
+
 NEURA_TEST(reuse, every_pair_of_requests_runs_as_on_a_new_state) {
     Service service(environment);
     for (const char first : operations) {
@@ -548,7 +579,7 @@ NEURA_TEST(reuse, large_regions_do_not_stay_with_the_runner) {
 
 // What each letter does is in tasks.nra. Those of `ending` end the run in the
 // middle of a scope or a trap, or collect, and leave no state.
-const std::string task_operations = "jcugtaoinskpmGxXfd";
+const std::string task_operations = "jcugtaoinskpmKGxXfd";
 const std::string ending = "GxXfd";
 
 // Each operation with tasks after each other one, on every tier.
@@ -789,7 +820,7 @@ NEURA_TEST(reuse, requests_that_need_a_second_chunk_hold_what_the_first_ones_do)
         nvm::ReusableRunner runner;
         const auto serve = [&](int count) {
             for (int i = 0; i < count; ++i) {
-                check(service.answer("m", &runner).result.completed, program + ": the request completes");
+                check(service.answer("K", &runner).result.completed, program + ": the request completes");
                 check(runner.held().handles != 0, program + ": the state is kept");
             }
         };
@@ -809,8 +840,11 @@ NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) 
     Service service(environment, "tasks.nra");
     nvm::ReusableRunner runner;
     std::string kept;
+    // With the heap checked, the request of the many lists takes several times
+    // as long as all others of a round, and only `large` serves it.
+    const bool lists_in_rounds = !checks_whole_heap();
     for (const char operation : task_operations)
-        if (ending.find(operation) == std::string::npos) kept += operation;
+        if ((operation != 'm' || lists_in_rounds) && ending.find(operation) == std::string::npos) kept += operation;
     const auto round = [&] {
         for (const char operation : kept) {
             const auto answered = service.answer(std::string{operation}, &runner);
@@ -819,9 +853,16 @@ NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) 
         // The last one is the same in each round, so what it left is too.
         service.answer("j", &runner);
     };
-    // The first rounds make the code and the plans, which stay.
+    // Now and then the many lists and a request that collects.
+    const auto large = [&] {
+        check(service.answer("m", &runner).result.completed, "request m completes");
+        service.answer("G", &runner);
+    };
+    // The first rounds make the code and the plans, which stay. An early second
+    // build waits for the steps that pay for it: here they are there at once.
+    service.tier.note_run_steps(std::uint64_t{1} << 40);
     for (int i = 0; i < 100; ++i) {
-        if (i % 50 == 49) service.answer("G", &runner);
+        if (i % 50 == 49) large();
         round();
     }
     const auto held = runner.held();
@@ -829,7 +870,7 @@ NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) 
     check(held.handles != 0, "the state is kept after requests with tasks");
     for (int i = 0; i < 850; ++i) {
         if (i % 50 == 49) {
-            service.answer("G", &runner);
+            large();
             check_equal(runner.held().handles, std::uint64_t{0}, "handles kept of a request that collected");
         }
         round();

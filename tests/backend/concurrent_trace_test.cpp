@@ -206,7 +206,7 @@ void grown_lists() {
             const auto ref = heap.find(id);
             const auto before = heap.elements(ref);
             require(!heap.gc_dirty(ref), "a copied row is clean");
-            if (!heap.try_grow_list_entry(entry_of(heap, id), 1)) continue;
+            if (!heap.try_grow_list_entry(entry_of(heap, id))) continue;
             ++grown;
             require(heap.gc_dirty(ref), "growth left a copied row clean");
             // Once the pool's current range of that size is used up, the block

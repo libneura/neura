@@ -278,6 +278,66 @@ NEURA_TEST(structure, constant_format_fields_leave_tasks_alone) {
     check_equal(only(program, "format-fields").rewrites("format-fields"), std::size_t{0}, "rewrites with tasks");
 }
 
+NEURA_TEST(structure, sorts_numbers_by_their_own_order_with_kernels) {
+    auto program = prepared(environment, "../programs/number-sorts.nra");
+    const auto original = program;
+    // One per element type and the two of App.same_comparator. A function of
+    // the pass's table that is renamed or takes other parameters is missing here.
+    const auto report = only(program, "sort-with-kernels");
+    check_equal(report.rewrites("sort-with-kernels"), std::size_t{7}, "the rewritten sorts");
+    check_equal(program.symbols.size(), original.symbols.size(), "the pass adds no symbol");
+    const auto text = [&](std::string_view function) { return shape(program, body_of(program, function)); };
+    for (const auto* list : {"App.int64_list", "App.uint64_list", "App.float64_list", "App.int32_list", "App.uint32_list",
+                             "App.same_comparator"}) {
+        check(text(list).find("(virtual_call sort_natural") != std::string::npos, std::string(list) + ": " + text(list));
+        check(text(list).find("(virtual_call sort<") == std::string::npos, std::string(list) + ": " + text(list));
+    }
+    // The call names the overload for the element.
+    for (const auto& body : program.bodies) {
+        const auto check_call = [&](const auto& self, const std::vector<IrNode>& nodes) -> void {
+            for (const auto& node : nodes) {
+                self(self, node.operands);
+                self(self, node.body);
+                self(self, node.alternative);
+                if (node.op != IrOp::VirtualCall) continue;
+                const auto& function = program.symbols[node.symbol];
+                if (!function.name.starts_with("sort_natural")) continue;
+                check(node.operands.size() == 2 && function.parameters.size() == 1, "the arguments of " + function.name);
+                check(program.symbols[function.parameters[0]].type == node.operands[1].type,
+                      "the overload that " + program.symbols[body.owner].name + " calls");
+            }
+        };
+        check_call(check_call, body.instructions);
+    }
+    // Every other comparator, a module of the program with the library's
+    // name, and sort_range stay.
+    for (const auto* kept : {"App.own_comparator", "App.own_module", "App.own_sort", "App.counted", "App.captured", "App.passed_on",
+                             "App.part"}) {
+        check_equal(text(kept), shape(original, body_of(original, kept)), kept);
+    }
+    check_equal(only(program, "sort-with-kernels").rewrites("sort-with-kernels"), std::size_t{0}, "a second run");
+
+    // Each of the two signs of a task is enough, as for format-fields.
+    auto tasks = prepared(environment, "../programs/number-sorts-tasks.nra");
+    const auto poll = [](IrProgram& of, bool polls) {
+        const auto mark = [&](const auto& self, std::vector<IrNode>& nodes) -> void {
+            for (auto& node : nodes) {
+                if (node.op == IrOp::Call || node.op == IrOp::VirtualCall) node.poll = polls;
+                self(self, node.operands);
+                self(self, node.body);
+                self(self, node.alternative);
+            }
+        };
+        for (auto& body : of.bodies) mark(mark, body.instructions);
+    };
+    poll(tasks, false);
+    check(uses_tasks(tasks), "the program uses tasks");
+    check_equal(only(tasks, "sort-with-kernels").rewrites("sort-with-kernels"), std::size_t{0}, "rewrites with tasks");
+    auto polled = original;
+    poll(polled, true);
+    check_equal(only(polled, "sort-with-kernels").rewrites("sort-with-kernels"), std::size_t{0}, "rewrites of calls that poll");
+}
+
 NEURA_TEST(structure, inlines_calls_that_cannot_trap_call_or_allocate) {
     const auto original = prepared(environment, "inlining.nra");
     auto program = original;

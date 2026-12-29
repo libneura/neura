@@ -3209,9 +3209,24 @@ private:
         return bits;
     }
 
+    // A kernel tried before its helper names its exit's kernel and types, and
+    // its counters are those of its frame state, which is no inlined callee's:
+    // native code hands them over from there.
+    void text_kernel(std::uint32_t id, const Inst& in) {
+        if (!charges_steps(in.imm)) return;
+        const auto* exit = in.aux < f_.exits.size() ? f_.exits[in.aux] : nullptr;
+        if (exit == nullptr || in.count != exit->arguments.size() || detail::text_kernel_spec(image_, *exit) != in.imm) {
+            fail("V17", at(id) + " tries a kernel, or passes operands, that its exit does not allow");
+        }
+        if (in.state == none || in.state >= f_.states.size()) return;  // V3
+        if (f_.states[in.state].caller != none) fail("V17", at(id) + " tries a kernel in an inlined callee");
+        if (f_.states[in.state].blocks != in.operands[0]) fail("V17", at(id) + " counts other blocks than its frame state");
+    }
+
     void pure_kernels() {
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
+            if (in.op == Op::FastOp && block_of_[id] != none && reachable(block_of_[id])) text_kernel(id, in);
             if (in.op != Op::PureKernel || block_of_[id] == none || !reachable(block_of_[id])) continue;
             if (!pure_kernel_shape(in)) {
                 fail("V17", at(id) + " calls a kernel, or passes operands, that the table does not allow");

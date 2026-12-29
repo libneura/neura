@@ -48,6 +48,16 @@ let Main = module:program.Entry (
         return lists.length;
     };
 
+    // Arrays that live at once and do not fit in the first chunk of their size
+    // either, each made in one step.
+    let many_ranges = func(count: int) -> int {
+        if (count == 0) {
+            return 0;
+        }
+        last range = 100000 .. 100240;
+        return many_ranges(count - 1) + range[count];
+    };
+
     let nodes = func(count: int) -> int {
         let first: Node? = nil;
         for (let i = 0; i < count; i++) {
@@ -87,6 +97,8 @@ let Main = module:program.Entry (
             console.print_line("page " + nodes(300).to_string());
         } else if (name == "m") {
             console.print_line("many lists " + many_lists(90, 120).to_string());
+        } else if (name == "K") {
+            console.print_line("many ranges " + many_ranges(90).to_string());
         } else if (name == "t") {
             names.append(long_text(9));
         } else if (name == "T") {

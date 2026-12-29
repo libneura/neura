@@ -1,0 +1,50 @@
+// Keep a scalar channel in use while other channels grow the scheduler
+// table and disappear at collection. Then switch both ends to a new one.
+import Std.Concurrent.Channel as channels;
+import Std.Program as program;
+
+let ScalarChannels = module:program.Entry (
+    let discard = func() {
+        let (outgoing, incoming, closer) = channels.open<int>(1);
+        closer.close();
+    };
+
+    let expect = func(incoming: channels.Receiver<int>, expected: int) {
+        match (incoming.receive()) {
+            channels.Received.Value(value) => {
+                if (value != expected) {
+                    trap_with_message("wrong scalar message");
+                }
+            },
+            _ => { trap_with_message("missing scalar message"); },
+        }
+    };
+
+    let exchange = func(start: int) {
+        let (outgoing, incoming, closer) = channels.open<int>(2);
+        outgoing.send(start);
+        for (let i = 0; i < 8; i++) {
+            outgoing.send(start + i + 1);
+            expect(incoming, start + i);
+            for (let j = 0; j < 32; j++) {
+                discard();
+            }
+        }
+        closer.close();
+        if (outgoing.send(0) != channels.SendOutcome.Closed) {
+            trap_with_message("send after close");
+        }
+        expect(incoming, start + 8);
+        match (incoming.receive()) {
+            channels.Received.Closed => {},
+            _ => { trap_with_message("receive after drain"); },
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let i = 0; i < 4; i++) {
+            exchange(i * 10);
+        }
+        return program.ExitCode.Ok;
+    };
+);

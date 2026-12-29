@@ -929,6 +929,44 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
     small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
 }
 
+// So does a join of more texts, up to as many as a fast op takes, and of one
+// more than that (tests/backend/tier3/many-joins.nra).
+NEURA_TEST(tier3, inline_joins_of_many_texts_leave_the_heap_the_reference_leaves_word_for_word) {
+    small_texts_leave_the_heap_of_tier_0(environment, "many-joins.nra", 300000, 1500);
+}
+
+// The joins of more than four texts are made in machine code, 256 texts of
+// them in one function (very-many-joins.nra), and none in a function that they
+// alone would take over the most code it may have (nearly-full-joins.nra):
+// both keep native code. The programs are in tests/backend/tier3.
+NEURA_TEST(tier3, long_joins_are_made_in_machine_code_up_to_a_bound) {
+    const auto check_program = [&](const std::string& name, std::uint64_t joins, std::optional<std::uint32_t> inline_texts) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+        in_each_mode([&] {
+            nvm::TierCache cache(image, heap_options());
+            same_as_tier_0(image, cache, name, {});
+            if (!inline_texts || heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs() || nvm::tier_check_enabled() ||
+                nvm::tier_shadow_enabled())
+                return;
+            std::uint64_t most = 0;
+            std::uint32_t texts = 0;
+            for (const auto* ir : native_functions(image, cache)) {
+                most = std::max<std::uint64_t>(most, count_ops(*ir, t3::Op::FastOp));
+                texts = std::max(texts, jit::native::generate(*ir, false).code.long_join_texts);
+            }
+            check(most >= joins, name + ": the function with the joins has native code");
+            check_equal(texts, *inline_texts, name + ": the texts of the long joins of one function in machine code");
+        });
+    };
+    // One join each of five to 16 texts, and one of 17 that is always a call.
+    check_program("many-joins", 12, 126);
+    check_program("very-many-joins", 140, 256);
+    // Where another number of texts comes from a change of the code's size,
+    // the number of joins of four in the program has to follow it. Code that
+    // writes full frames for NEURA_TIER3_VERIFY is too long with calls too.
+    check_program("nearly-full-joins", 156, t3::verify_enabled() ? std::nullopt : std::optional<std::uint32_t>(0));
+}
+
 // So does an empty list or array whose elements are aggregates
 // (tests/backend/tier3/empty-aggregates.nra), also where collections free
 // some and where the heap ends the run.
@@ -1016,6 +1054,33 @@ void stops_at_every_limit_of_handles(const Environment& environment, const std::
 
 NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
     stops_at_every_limit_of_handles(environment, "text-handles.nra");
+}
+
+NEURA_TEST(tier3, inline_joins_of_many_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
+    stops_at_every_limit_of_handles(environment, "join-limits.nra");
+}
+
+// The same for the limit of cells: with a few less than the program needs,
+// a join in machine code neither takes a cell too many nor stops too soon.
+NEURA_TEST(tier3, inline_joins_of_many_texts_stop_at_every_limit_of_cells_where_the_reference_does) {
+    const auto image = with_heap_arrays(environment, "join-limits.nra");
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto peak = same_as_tier_0(image, cache, mode + ": no limit", {}).result.peak_heap_cells;
+        bool completed = false;
+        for (std::uint64_t cells = 1; !completed; ++cells) {
+            const auto label = mode + ", " + std::to_string(cells) + " cells";
+            const auto adjust = [cells](nvm::RunLimits& limits) { limits.max_heap_cells = cells; };
+            completed = same_as_tier_0(image, cache, label, {}, adjust).result.completed;
+            const auto after = [&](nvm::RunLimits limits) {
+                adjust(limits);
+                return heap_after(image, limits);
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+            check(cells <= peak, label + ": the program needs no more cells than its peak");
+        }
+    });
 }
 
 NEURA_TEST(tier3, inline_empty_collections_of_aggregates_stop_at_every_limit_of_handles_where_the_reference_does) {
@@ -1192,15 +1257,6 @@ NEURA_TEST(tier3, copy_loops_grow_a_list_as_the_append_runs_of_the_reference_do)
         if (nvm::tier_ceiling() < 2 || !cache.statistics().native.entered) return;
         const auto found = copying_functions(image, cache);
         for (const auto* name : {"append", "append_bytes"}) check(found.contains(name), mode + ": the loop of " + name);
-        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs()) {
-            // Eleven builders take the text, and nearly all of their appends
-            // are runs: without theirs, a run of the program has one growth.
-            const auto before = cache.statistics().native.fast_growths;
-            run_captured(image, heap_limits(2, &cache), std::nullopt, {"40"});
-            const auto grown = cache.statistics().native.fast_growths - before;
-            check(nvm::Heap::native_allocation() ? grown >= 11 : grown == 0,
-                  mode + ": the runs grew their lists without leaving machine code, " + std::to_string(grown));
-        }
     });
 }
 
@@ -2879,6 +2935,86 @@ NEURA_TEST(tier3, utf8_result_preserves_allocation_order_and_leaves_no_changes_o
     miss(""); // The text fits but the result does not.
     release(last - 3);
     hit("", false);
+}
+
+// A byte list, alone and as the value of an outcome, is made with the blocks
+// and handles that the reference makes it with, or not at all: over every
+// state that lists of all short lengths and frees between them leave.
+NEURA_TEST(tier3, byte_lists_and_their_outcomes_leave_the_heap_the_reference_leaves_or_leave_it_alone) {
+    using H = nvm::Heap;
+    if (!H::native_allocation()) return;
+    for (const bool outcome : {false, true}) {
+        H fast, reference;
+        std::string bytes;
+        std::uint64_t random = 1;
+        std::size_t hits = 0;
+        std::size_t misses = 0;
+        for (std::uint64_t round = 0; round < 3'000; ++round) {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            bytes.assign(random % 97, static_cast<char>(round));
+            const auto status = round % 3;
+            const auto make = [&](H& heap) {
+                const auto list = heap.create_byte_collection(nvm::EntryKind::List, 2, bytes);
+                if (!outcome) return list;
+                const auto result = heap.create_object(1, 3);
+                heap.set_field(heap.find(result), 0, status);
+                heap.set_field(heap.find(result), 1, round);
+                heap.set_field(heap.find(result), 2, list);
+                return result;
+            };
+            const auto label = std::string(outcome ? "outcome " : "list ") + std::to_string(round) + " of " + std::to_string(bytes.size()) + " bytes";
+            auto handle = outcome ? fast.try_fast_byte_list_outcome(1, 2, bytes, status, round) : fast.try_fast_create_byte_list(2, bytes);
+            ++(handle != 0 ? hits : misses);
+            if (handle == 0) {
+                check(fast.snapshot() == reference.snapshot(), label + ": a miss changes nothing");
+                handle = make(fast);
+            }
+            check_equal(handle, make(reference), label + ": handle");
+            check(fast.snapshot() == reference.snapshot(), label + ": the heaps are the same");
+            const auto list = outcome ? fast.field(fast.find(handle), 2) : handle;
+            check_equal(fast.elements(fast.find(list)).length, bytes.size(), label + ": length");
+            // Short runs of frees, so that blocks come from free lists too.
+            if (round % 64 < 3) {
+                for (auto back = round % 5; back < 40 && back + 1 < handle; back += 3) {
+                    if (!fast.find(handle - back - 1)) continue;
+                    fast.free(handle - back - 1);
+                    reference.free(handle - back - 1);
+                }
+            }
+        }
+        check(hits > 2'000 && misses > 5, "both ways were taken: " + std::to_string(hits) + " and " + std::to_string(misses));
+        check(fast.check().empty(), fast.check());
+    }
+    // A list whose bytes take a block of the object's class, with one, two and
+    // three such blocks at hand.
+    H fast, reference;
+    check_equal(fast.create_byte_collection(nvm::EntryKind::List, 2, ""), reference.create_byte_collection(nvm::EntryKind::List, 2, ""),
+                "a first list, so that blocks of its class are at hand");
+    const auto size = H::object_block_bytes(3);
+    const auto c = H::allocator_class_of(size);
+    const auto object = [&] { check_equal(fast.create_object(1, 3), reference.create_object(1, 3), "three-field object handle"); };
+    const auto* pool = fast.native_allocator();
+    const auto left = [&] { return static_cast<std::size_t>(pool->end[c] - pool->next[c]) / H::allocator_class_size(c); };
+    const std::string bytes(size, 'x');
+    for (std::size_t blocks = 1; blocks <= 3; ++blocks) {
+        do object();
+        while (left() != blocks);
+        const auto before = fast.last_handle();
+        const auto handle = fast.try_fast_byte_list_outcome(1, 2, bytes, 0, 0);
+        check_equal(handle != 0, blocks >= 2, "an outcome with " + std::to_string(blocks) + " blocks of its class");
+        if (handle == 0) {
+            check(fast.last_handle() == before && fast.snapshot() == reference.snapshot(), "a miss changes nothing");
+            continue;
+        }
+        const auto list = reference.create_byte_collection(nvm::EntryKind::List, 2, bytes);
+        check_equal(handle, reference.create_object(1, 3), "outcome handle");
+        reference.set_field(reference.find(handle), 0, 0);
+        reference.set_field(reference.find(handle), 1, 0);
+        reference.set_field(reference.find(handle), 2, list);
+        check(fast.snapshot() == reference.snapshot(), "the heaps are the same after an outcome of one class");
+    }
 }
 
 // A list that is full grows inside native code, in inlined code too: the

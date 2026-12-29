@@ -60,6 +60,15 @@ let Tier3ManyJoins = module:program.Entry (
         kept.append(Letters.slice(1, 11) + rest + "é" + "€" + "😀" + "z" + Letters.slice(12, 32));
     };
 
+    // Sixteen texts whose result is far over 104 bytes, and not a multiple of
+    // a block's size: the call makes it, to its last byte.
+    let long = func(at: int32) {
+        last a = Letters.slice(at, at + 39);
+        last b = Letters.slice(at + 1, at + 41);
+        last c = Letters.slice(at + 2, at + 43) + "€";
+        kept.append(a + b + c + a + b + c + a + b + c + a + b + c + a + b + c + Letters.slice(at, at + 40 + at));
+    };
+
     export let main = func(args: string[]) -> program.ExitCode {
         let small: List<string> = new(["", "x", "é", "€", "😀", "ab", "", "abc", "e9é", "1234567", "a", "", "12345678"]);
         let mixed: List<string> = new(["alpha", "", "0123456789abcdef", "-", "0123456789abcdefg", "€uro", "0123456789abcde", "z"]);
@@ -67,6 +76,7 @@ let Tier3ManyJoins = module:program.Entry (
             for (let at = 0; at < 16; at++) {
                 join_all(small, at);
                 join_all(mixed, at);
+                long(at);
                 doubled(small[at % small.length], mixed[at % mixed.length]);
             }
             for (let length = 96; length <= 112; length++) {

@@ -191,6 +191,8 @@ struct Lowered {
     // frame_canon), which a move into its frame slot stores with the
     // canonical NaN of that format in place of a NaN; 0 otherwise.
     std::vector<std::uint8_t> canon_vreg;
+    // The texts of the joins of more than four that are made inline.
+    std::uint32_t long_join_texts = 0;
 };
 
 // How many texts the joins of more than four of one piece of code may take

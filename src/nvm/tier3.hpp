@@ -1045,6 +1045,10 @@ struct DispatchRecord {
     bool read(std::vector<std::uint64_t>& tags) const;
 };
 
+// Per dispatch table of a function program the tags whose targets its native
+// code keeps. An empty list keeps the whole table.
+using KeptTags = std::vector<std::vector<std::uint64_t>>;
+
 // What the inliner reads from the cache: each function's Tier 2 program and
 // readiness, and the speculation record of a dispatch table (if any).
 struct InlineSource {
@@ -1068,6 +1072,9 @@ struct InlineSource {
     std::function<const tier2::Region*(std::uint32_t function)> form;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
     std::map<std::string, std::uint64_t>& refusals;
+    // The targets each dispatch of `program` keeps, the same for all graphs
+    // of one native program, or null where all are kept.
+    std::function<const KeptTags*(const tier2::Region& program)> kept = {};
 };
 
 // Inlines calls into `function` (the IR of a function program, built and not
@@ -1092,6 +1099,8 @@ struct BuildResult {
     std::string reason;
 };
 
+// `kept`: a dispatch that has only seen some of its targets keeps those; at
+// any other, native code is left before the block, as at an outlined call.
 // `variant`: the profile and checkable variants write the heap and the
 // globals through the reference state operations (which log the writes of
 // NEURA_TIER_CHECK=1) instead of inline, and allocate and append through the
@@ -1099,12 +1108,13 @@ struct BuildResult {
 // Builds the IR of `program` (a function program of `image`) and verifies it
 // when `verify` is set (NEURA_TIER3_VERIFY=1 or =code, and debug builds).
 BuildResult build(const nvr::Image& image, const tier2::Region& program, bool verify,
-                  Variant variant = Variant::Standard, bool carry_kernel_steps = false);
+                  Variant variant = Variant::Standard, bool carry_kernel_steps = false, const KeptTags* kept = nullptr);
 
 // Builds a callee clone in its caller's variant. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps = false, std::span<const std::uint32_t> cold_blocks = {});
+                                bool carry_kernel_steps = false, std::span<const std::uint32_t> cold_blocks = {},
+                                const KeptTags* kept = nullptr);
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.

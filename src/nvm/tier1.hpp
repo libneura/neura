@@ -880,7 +880,8 @@ private:
     TierStatistics statistics_;
     std::atomic<std::uint64_t> runs_ = 0;
     std::atomic<std::uint64_t> ended_run_steps_ = 0;
-    // The operations of all callers compiled again early. Written under the mutex.
+    // The operations of all callers compiled again early, or because a call
+    // left out of their code ran often. Written under the mutex.
     std::atomic<std::uint64_t> early_rebuilt_operations_ = 0;
     void note_passes(const std::map<std::string, std::uint64_t>& pass_counts);
 };

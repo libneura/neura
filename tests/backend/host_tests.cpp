@@ -256,7 +256,10 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
         std::optional<nvm::ServerRequest> assigned;
         bool viewed = false; // As the server host does: next() is not asked then.
         std::optional<nvm::ServerRequest> next() override { return assigned; }
-        const nvm::ServerRequest* peek_next() override { return viewed && assigned ? &*assigned : nullptr; }
+        std::optional<nvm::ServerRequestView> peek_next() override {
+            if (!viewed || !assigned) return std::nullopt;
+            return nvm::ServerRequestView(*assigned);
+        }
         std::uint32_t read_body(std::size_t max, std::string& out) override {
             out = chunk.substr(0, max);
             return code;

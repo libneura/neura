@@ -675,10 +675,10 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
             }
         };
         all(3);
-        const auto settled = builds.kinds;
         if (modes == Modes{"below"} && thresholds_kept() && cache.machine_code() && t3::passes_enabled()) {
             // Only the loop's guards failed. The function's own code still
             // leaves the call out, the code without the guards never does.
+            const auto kinds = builds.kinds;
             const auto* program = cache.program(caller, 0).region;
             check(program != nullptr, "the function has a program");
             const auto leaves_out = [](const t3::Program& code) {
@@ -695,20 +695,33 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
                 compared = true;
             }
             check(compared, "the function's own code leaves the rare call out");
-            check(builds.kinds == settled, "asking for the code builds nothing");
+            check(builds.kinds == kinds, "asking for the code builds nothing");
             continue;
         }
-        all(6);
+        // One run in 32 starts with the preflights again, and makes the loop
+        // entries of the function's own code: one is before and one after this.
+        all(15);
+        const auto settled = builds.kinds;
+        all(18);
         if (!thresholds_kept() || !cache.machine_code() || !t3::passes_enabled()) continue;
         auto& kinds = builds.kinds;
+        check(kinds == settled, label + ": later runs build nothing");
         check_equal(kinds["initial"], 1, label + ": first builds");
-        check_equal(kinds["call_exit_rebuild"], 1, label + ": builds that keep the call");
+        // After a failed preflight the next run starts in code that leaves no
+        // call out. The function's own code is then replaced because the
+        // callee has settled, not because a run left it at the call.
+        const bool failed_first = modes.front() == "below";
+        check_equal(kinds["call_exit_rebuild"], failed_first ? 0 : 1, label + ": builds that keep the call");
+        check(!failed_first || kinds["settlement_rebuild"] == 1, label + ": one build for the settled callee");
+        const auto* own_code = native_ir(cache, caller);
+        check(own_code != nullptr && std::ranges::none_of(own_code->states, [](const t3::FrameState& state) {
+                  return state.outlined_call;
+              }), label + ": the function's own code leaves no call out");
         const int own = kinds["call_exit_rebuild"] + kinds["settlement_rebuild"];
         check(own <= 3, label + ": the function's own code is replaced three times at most");
         check(kinds["backoff_rebuild"] >= 1 && kinds["backoff_rebuild"] <= 1 + own,
               label + ": one build for the loop, and one more at most for each new code of the function: " +
                   std::to_string(kinds["backoff_rebuild"]));
-        check(kinds == settled, label + ": later runs build nothing");
     }
 }
 

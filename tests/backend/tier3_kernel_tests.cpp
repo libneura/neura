@@ -1005,6 +1005,38 @@ NEURA_TEST(tier3, kernels_that_make_a_text_match_tier_0) {
     }
 }
 
+// `subject` with every step limit of its last steps, heap limit of its last
+// cells and number of handles, and with quanta, a profile and concurrent
+// collections.
+static void check_stops_where_tier_0_does(Kernels& subject, const std::string& label, const Arguments& arguments) {
+    subject.compare(label, arguments);
+    const auto whole = subject.compare(label + " again", arguments).result;
+    const auto from = [](std::uint64_t all, std::uint64_t last) { return all > last ? all - last : 1; };
+    for (auto steps = from(whole.steps, 400); steps <= whole.steps + 1; ++steps) {
+        subject.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+    }
+    // Every way in which the heap can be full, or a collection be due, at
+    // a call: the cells of the last texts.
+    for (auto cells = from(whole.peak_heap_cells, 200); cells <= whole.peak_heap_cells + 1; ++cells) {
+        subject.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+    }
+    for (std::uint64_t handles = 1; handles <= 160; ++handles) {
+        subject.compare(label + " with " + std::to_string(handles) + " handles", arguments,
+                        [&](nvm::RunLimits& limits) { limits.max_handles = handles; });
+    }
+    for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 7ULL, 64ULL, 1'024ULL}) {
+        subject.compare(label + " with quantum " + std::to_string(quantum), arguments,
+                        [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
+    }
+    subject.compare(label + " profiled", arguments, [](nvm::RunLimits& limits) { limits.profile = true; });
+    for (int i = 0; i < 2; ++i) {
+        subject.compare(label + " with concurrent collections", arguments,
+                        [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; });
+    }
+}
+
 NEURA_TEST(tier3, kernels_that_make_a_text_stop_where_tier_0_does_at_every_limit) {
     const auto library = text_kernels_image(environment);
     const auto tasks = text_kernels_image(environment, true);
@@ -1022,32 +1054,63 @@ NEURA_TEST(tier3, kernels_that_make_a_text_stop_where_tier_0_does_at_every_limit
                            {tasks_searched, {"3", "400"}}}) {
         Kernels subject{image};
         const auto label = named(arguments) + (&image == &library_searched || &image == &tasks_searched ? ", after a search" : "");
-        subject.compare(label, arguments);
-        const auto whole = subject.compare(label + " again", arguments).result;
-        const auto from = [](std::uint64_t all, std::uint64_t last) { return all > last ? all - last : 1; };
-        for (auto steps = from(whole.steps, 400); steps <= whole.steps + 1; ++steps) {
-            subject.compare(label + " with " + std::to_string(steps) + " steps", arguments,
-                            [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        check_stops_where_tier_0_does(subject, label, arguments);
+    }
+}
+
+nvr::Image byte_kernels_image(const Environment& environment, bool tasks = false) {
+    const auto dir = backend_dir(environment) / "tier3";
+    return build_program({dir / (tasks ? "byte-kernels-tasks.nra" : "byte-kernels.nra"), dir / "byte-kernel-work.nra"});
+}
+
+// Kernels that make a byte list (byte-kernels.nra): each mode with lists that
+// are empty, short, around a block's largest size, and past it.
+NEURA_TEST(tier3, kernels_that_make_a_byte_list_match_tier_0) {
+    const auto image = byte_kernels_image(environment);
+    Kernels subject{image};
+    for (const auto* mode : {"decoded", "refused", "digested"}) {
+        for (const auto* length : {"0", "1", "2", "3", "33", "300", "1019", "1023", "1024", "1025", "2047", "2049", "5000"}) {
+            const Arguments arguments{mode, "12", length};
+            check(subject.compare(named(arguments), arguments).result.completed, named(arguments) + " completes");
         }
-        // Every way in which the heap can be full, or a collection be due, at
-        // a call: the cells of the last texts.
-        for (auto cells = from(whole.peak_heap_cells, 200); cells <= whole.peak_heap_cells + 1; ++cells) {
-            subject.compare(label + " with " + std::to_string(cells) + " cells", arguments,
-                            [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
-        }
-        for (std::uint64_t handles = 1; handles <= 160; ++handles) {
-            subject.compare(label + " with " + std::to_string(handles) + " handles", arguments,
-                            [&](nvm::RunLimits& limits) { limits.max_handles = handles; });
-        }
-        for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 7ULL, 64ULL, 1'024ULL}) {
-            subject.compare(label + " with quantum " + std::to_string(quantum), arguments,
-                            [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
-        }
-        subject.compare(label + " profiled", arguments, [](nvm::RunLimits& limits) { limits.profile = true; });
-        for (int i = 0; i < 2; ++i) {
-            subject.compare(label + " with concurrent collections", arguments,
-                            [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; });
-        }
+    }
+    const auto tasks = byte_kernels_image(environment, true);
+    Kernels beside{tasks};
+    for (const auto* length : {"0", "1", "33", "300", "1024", "5000"}) {
+        const Arguments arguments{"12", length};
+        check(beside.compare("tasks " + named(arguments), arguments).result.completed, "tasks complete");
+    }
+    if (!machine_code_runs()) return;
+    // As for the kernels that make a text.
+    for (const auto* mode : {"decoded", "refused", "digested"}) {
+        nvm::TierCache cache(image, kernel_options(Tier3::Native));
+        const auto run = [&](const char* rounds) {
+            const auto before = cache.statistics().native.kernel_helpers;
+            const auto done = run_captured(image, kernel_limits(&cache), std::nullopt, {mode, rounds, "40"});
+            check(done.result.completed, std::string(mode) + " completes");
+            return cache.statistics().native.kernel_helpers - before;
+        };
+        for (int warm = 0; warm < 3; ++warm) run("20");
+        const auto few = run("10");
+        const auto many = run("28");
+        check(cache.statistics().native.steps > 0, std::string(mode) + ": machine code ran");
+        check(few <= 6 && many <= few + 1, std::string(mode) + ": the kernels are called directly, not " + std::to_string(few) + " and " +
+                                               std::to_string(many) + " times in the helper");
+    }
+}
+
+NEURA_TEST(tier3, kernels_that_make_a_byte_list_stop_where_tier_0_does_at_every_limit) {
+    const auto library = byte_kernels_image(environment);
+    const auto tasks = byte_kernels_image(environment, true);
+    struct Case {
+        const nvr::Image& image;
+        Arguments arguments;
+    };
+    for (const auto& [image, arguments] :
+         std::vector<Case>{{library, {"decoded", "4", "40"}}, {library, {"decoded", "2", "0"}}, {library, {"refused", "3", "30"}},
+                           {library, {"digested", "4", "40"}}, {tasks, {"3", "30"}}}) {
+        Kernels subject{image};
+        check_stops_where_tier_0_does(subject, named(arguments), arguments);
     }
 }
 
@@ -1289,11 +1352,19 @@ NEURA_TEST(tier3, the_verifier_rejects_a_text_kernel_that_is_not_its_exits) {
         }
         return found;
     };
-    for (const auto variant : {t3::Variant::Standard, t3::Variant::Tasks}) {
-        const auto all = ir_of(text_kernels_image(environment), variant,
-                               {{"cases", "3", "9"}, {"replaced", "3", "9"}, {"encoded", "3", "9"}, {"formatted", "3", "0"}, {"searched", "3", "9"}},
-                               [&](const t3::Function& ir) { return !calls(ir).empty(); });
-        // Lower, upper, replace, hex, base64 and the two formats.
+    struct Case {
+        nvr::Image image;
+        std::vector<Arguments> arguments;
+        std::size_t kernels;
+    };
+    // Lower, upper, replace, hex, base64 and the two formats; the two
+    // decoders, hex and base64 for them, and the two digests.
+    const std::vector<Case> cases{
+        {text_kernels_image(environment),
+         {{"cases", "3", "9"}, {"replaced", "3", "9"}, {"encoded", "3", "9"}, {"formatted", "3", "0"}, {"searched", "3", "9"}}, 7},
+        {byte_kernels_image(environment), {{"decoded", "3", "9"}, {"refused", "3", "9"}, {"digested", "3", "9"}}, 6}};
+    for (const auto variant : {t3::Variant::Standard, t3::Variant::Tasks}) for (const auto& subject : cases) {
+        const auto all = ir_of(subject.image, variant, subject.arguments, [&](const t3::Function& ir) { return !calls(ir).empty(); });
         std::set<std::uint64_t> kernels;
         for (const auto& program : all.programs) {
             const auto clean = t3::verify(all.image, program->ir);
@@ -1330,7 +1401,7 @@ NEURA_TEST(tier3, the_verifier_rejects_a_text_kernel_that_is_not_its_exits) {
                 }
             });
         }
-        check(kernels.size() == 7, "seven kernels are tried before their helper, not " + std::to_string(kernels.size()));
+        check_equal(kernels.size(), subject.kernels, "the kernels that are tried before their helper");
     }
 }
 

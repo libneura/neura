@@ -2056,6 +2056,92 @@ NEURA_TEST(tier3, a_graph_with_every_entry_omits_dead_slots) {
     check(needed != 0, "a graph with several entries names a slot that is read");
 }
 
+// The graph that serves the later entries of a program omits dead scalars as
+// the code of its first entry does: no check names one, so an entry loads only
+// slots that a way on from it reads, not the whole frame.
+NEURA_TEST(tier3, the_graph_of_every_entry_loads_no_slot_that_nothing_reads) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "spent-slots.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the image has names");
+    const auto main = std::ranges::find(names->functions, "SpentSlots.main");
+    check(main != names->functions.end(), "one of them is main");
+    const auto own = static_cast<std::uint32_t>(main - names->functions.begin());
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto whole = run_at(image, 0, nullptr, {"40"}, serial).result;
+    const t3::detail::FrameLiveness liveness(image, own);
+
+    // Beside the code of the first entry, and in the place of that code when it is refused.
+    for (const auto failure : {t3::EntryFailure::None, t3::EntryFailure::Code}) {
+        const bool alone = failure != t3::EntryFailure::None;
+        const std::string label = alone ? "one graph: " : "beside the first entry: ";
+        struct Refusal {
+            explicit Refusal(t3::EntryFailure failure) { t3::set_function_entry_failure_for_testing(failure); }
+            ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+        } refusal(failure);
+        nvm::TierCache cache(image, machine_options());
+        for (const auto* rounds : {"0", "1", "40", "300"}) {
+            for (int i = 0; i < 3; ++i) compare(image, cache, label + rounds, {rounds}, serial);
+        }
+        for (const auto steps : limits_from(1, whole.steps + 1, 400)) {
+            compare(image, cache, label + std::to_string(steps) + " steps", {"40"}, [&](nvm::RunLimits& limits) {
+                serial(limits);
+                limits.max_steps = steps;
+            });
+        }
+        if (!machine_code_runs() || !t3::passes_enabled() || !sparse_frames_run()) continue;
+        const auto resolved = cache.program(own, std::uint64_t{1} << 40);
+        check(resolved.region != nullptr, label + "main has a program");
+        const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        check(code != nullptr && (code->function_entry == nullptr) == alone, label + "the graph main has");
+        const auto& ir = code->generic(image).ir;
+        check(ir.entries.size() > 6, label + "it serves the loops");
+        const auto violations = t3::verify(image, ir);
+        check(violations.empty(), label + (violations.empty() ? "" : violations.front()));
+
+        // Only the states of checks: those of steps that go on after their
+        // exit can need a slot that is dead at their block.
+        std::set<std::uint32_t> other;
+        std::set<std::uint32_t> checks;
+        for (const auto& block : ir.blocks) {
+            for (const auto id : block.insts) {
+                const auto& in = ir.insts[id];
+                if (in.state != t3::none) (t3::detail::precommit_deopt(in) ? checks : other).insert(in.state);
+            }
+        }
+        for (const auto& state : ir.states) other.insert(state.caller);
+        std::size_t omitted = 0;
+        std::size_t needed = 0;
+        for (const auto s : checks) {
+            const auto& state = ir.states[s];
+            if (other.contains(s) || state.function != own) continue;
+            for (std::uint32_t slot = 0; slot < state.slots.size(); ++slot) {
+                const auto kind = state.slots[slot].kind;
+                omitted += kind == t3::StateSlot::Kind::Dead ? 1 : 0;
+                if (kind != t3::StateSlot::Kind::Value) continue;
+                ++needed;
+                check(!liveness.dead_scalar(state.block, slot), label + "the state at block " + std::to_string(state.block) +
+                                                                    " names slot " + std::to_string(slot) + " for nothing");
+            }
+        }
+        check(omitted > 0 && needed > 0, label + "checks omit some slots and name others");
+
+        std::size_t spent = 0;
+        for (const auto& entry : ir.entries) {
+            for (const auto id : ir.blocks[entry.ir_block].insts) {
+                const auto& in = ir.insts[id];
+                if (in.op != t3::Op::EntryLoad) continue;
+                check(!liveness.dead_scalar(entry.block, static_cast<std::uint32_t>(in.imm)),
+                      label + "the entry at block " + std::to_string(entry.block) + " loads slot " + std::to_string(in.imm) +
+                          " for nothing");
+            }
+            for (std::uint32_t slot = 0; slot < image.functions[own].frame_types.size(); ++slot) {
+                spent += liveness.dead_scalar(entry.block, slot) ? 1 : 0;
+            }
+        }
+        check(spent > ir.entries.size(), label + "the entries have slots that nothing reads");
+    }
+}
+
 // A caller suspended at an inlined call omits what neither the call's block
 // nor the block its callee returns to reads, also when the callee goes on to
 // a host request, which reads no frame. A poll in the callee reads them all:

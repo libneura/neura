@@ -72,7 +72,8 @@ TaskRun run_tasks(const nvr::Image& image, nvm::TierCache* cache, const std::vec
 
 // What the heap and the scheduler came to at the end of a run.
 std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const std::vector<std::string>& arguments,
-                        const Adjust& adjust, std::uint64_t* collections = nullptr) {
+                        const Adjust& adjust, std::uint64_t* collections = nullptr,
+                        std::uint64_t* small_children = nullptr) {
     CapturingConsole console;
     nvm::RunLimits limits;
     limits.max_steps = 20'000'000;
@@ -89,6 +90,7 @@ std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const st
         }
     }
     if (collections) *collections = execution.collections();
+    if (small_children) *small_children = execution.small_children();
     return "collections " + std::to_string(execution.collections()) + " live " +
            std::to_string(execution.live_heap_cells()) + " peak " + std::to_string(execution.peak_heap_cells()) +
            " next " + std::to_string(execution.next_collection()) + " tick " + std::to_string(execution.tick());
@@ -279,6 +281,32 @@ NEURA_TEST(tier3_tasks, a_spawned_frame_survives_growth_of_each_part_of_its_stac
         check_equal(whole.output, expected.output, "values across child stack growth");
         check(whole.result.peak_heap_cells > expected.result.peak_heap_cells, "the larger frames count as live cells");
         subject.compare("bounded recursion", [](nvm::RunLimits& limits) { limits.max_frames = 4; });
+    }
+}
+
+// A child that outgrew its small stack makes the next children of its entry
+// function start with the ordinary one, and of no other function. After some
+// of them one starts small again. Nothing else of the run depends on it.
+NEURA_TEST(tier3_tasks, children_start_small_unless_one_of_their_entry_outgrew_its_stack) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-children.nra"});
+    struct Case {
+        const char* kind;
+        std::uint64_t small;
+    };
+    // Of 64 deep children every sixteenth starts small. The changing ones are
+    // deep up to the tenth: the first and, after fifteen more, all the rest.
+    for (const auto& [kind, small] : {Case{"deep", 4}, {"shallow", 64}, {"both", 68}, {"changing", 49}}) {
+        Subject subject{image, {kind}, std::string("children ") + kind};
+        for (const std::uint64_t quantum : {7ULL, 1'024ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum);
+            subject.compare(name, quantum_of(quantum));
+            subject.compare_heap(name, quantum_of(quantum));
+        }
+        for (auto* cache : {static_cast<nvm::TierCache*>(nullptr), &subject.machine, &subject.interpreter}) {
+            std::uint64_t started = 0;
+            heap_ending(image, cache, {kind}, [](nvm::RunLimits&) {}, nullptr, &started);
+            check_equal(started, small, std::string(kind) + (cache ? " in programs" : " in tier 0") + ": children that start small");
+        }
     }
 }
 

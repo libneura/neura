@@ -1,0 +1,49 @@
+// Children that outgrow the small stack a spawned task starts with, and
+// children that do not, one after another. The first argument names which.
+// tests/backend/tier3_task_tests.cpp counts how many start small.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3DeepChildren = module:program.Entry (
+    let descend = func(depth: int) -> int {
+        if (depth <= 0) {
+            return 1;
+        }
+        return descend(depth - 1) + depth % 3;
+    };
+
+    let deep = func(value: int) -> int {
+        return descend(60 + value % 4);
+    };
+
+    let shallow = func(value: int) -> int {
+        return value % 7 + 1;
+    };
+
+    let changing = func(value: int, end: int) -> int {
+        return if (value < end) descend(60) else value % 5;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kind = args[0];
+        let total = 0;
+        for (let i = 0; i < 64; i = i + 1) {
+            scope {
+                if (kind == "deep" || kind == "both") {
+                    let task = spawn deep(i);
+                    total = total + task.join();
+                }
+                if (kind == "shallow" || kind == "both") {
+                    let task = spawn shallow(i);
+                    total = total + task.join();
+                }
+                if (kind == "changing") {
+                    let task = spawn changing(i, 10);
+                    total = total + task.join();
+                }
+            }
+        }
+        console.println("{} {}", kind, total);
+        return program.ExitCode.Ok;
+    };
+);

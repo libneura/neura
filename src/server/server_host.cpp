@@ -660,7 +660,7 @@ class Host final : public http::Admission {
 public:
     Host(HostOptions options, fs::path executable, SqlHost& sql, std::optional<WebBundle> web)
         : options_(std::move(options)), executable_(std::move(executable)), sql_(sql), web_(std::move(web)),
-          sessions_(options_.config, options_.config_base) {
+          config_(std::move(options_.config)), sessions_(config_, options_.config_base) {
         const auto bytes = neura::runner::read_file(options_.image);
         neura::util::Sha256 digest;
         digest.update(std::span<const std::uint8_t>(bytes));
@@ -2078,6 +2078,20 @@ private:
         }
 
         std::uint32_t read_body(std::size_t max, std::string& out) override {
+            std::string_view bytes;
+            const auto code = take_body(max, bytes);
+            if (code == 0) out.assign(bytes);
+            return code;
+        }
+        bool view_body(std::size_t max, std::string_view& out, std::uint32_t& code) override {
+            code = take_body(max, out);
+            return true;
+        }
+
+    private:
+        // The bytes stay where they are, in the connection's buffer or in
+        // pending_, until the next call.
+        std::uint32_t take_body(std::size_t max, std::string_view& out) {
             std::lock_guard lock(mutex_);
             if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
             if (Clock::now() >= deadline_) {
@@ -2111,7 +2125,7 @@ private:
                 if (piece.status == http::RequestBody::Status::Data) {
                     // What fits goes to the caller at once.
                     const auto count = std::min(max, piece.data.size());
-                    out.assign(piece.data.substr(0, count));
+                    out = piece.data.substr(0, count);
                     pending_.assign(piece.data.substr(count));
                     offset_ = 0;
                     return 0;
@@ -2130,14 +2144,12 @@ private:
                                           : neura::nvm::host_error::connection_reset;
             }
             const auto count = std::min(max, pending_.size() - offset_);
-            out.assign(pending_, offset_, count);
+            out = std::string_view(pending_).substr(offset_, count);
             offset_ += count;
-            if (offset_ == pending_.size()) {
-                pending_.clear();
-                offset_ = 0;
-            }
             return 0;
         }
+
+    public:
 
         std::uint32_t respond(std::uint32_t status, const neura::nvm::HeaderPairs& headers, std::string_view body,
                               bool complete) override {
@@ -2156,7 +2168,21 @@ private:
             }}, body, complete);
         }
 
+        std::uint32_t respond_views(std::uint32_t status, std::span<const std::string_view> fields,
+                                    std::string_view body, bool complete) override {
+            return respond_view(status, {fields.data(), fields.size() / 2, [](const void* from, std::size_t i) {
+                const auto* flat = static_cast<const std::string_view*>(from);
+                return std::pair(flat[2 * i], flat[2 * i + 1]);
+            }}, body, complete);
+        }
+
     private:
+        // The host's own keys, which no program reads.
+        static bool hidden_config(std::string_view key) {
+            return key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
+                   key.find('\0') != key.npos;
+        }
+
         std::uint32_t respond_view(std::uint32_t status, http::FieldView headers, std::string_view body, bool complete) {
             std::lock_guard lock(mutex_);
             if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
@@ -2239,11 +2265,12 @@ private:
         }
 
         bool config_into(std::string_view key, std::string& value) override {
-            if (key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
-                key.find('\0') != key.npos) {
-                return false;
-            }
-            return host_.lookup_config_into(key, value);
+            return !hidden_config(key) && host_.lookup_config_into(key, value);
+        }
+
+        std::optional<std::string_view> view_config(std::string_view key, std::string& storage) override {
+            if (hidden_config(key)) return std::nullopt;
+            return host_.view_config(key, storage);
         }
 
         std::uint32_t session(neura::nvm::SessionOperation op, std::string_view policy, std::string_view identity,
@@ -2590,6 +2617,15 @@ private:
 
     // Writes the value of `key` over `value`. Whether there is one.
     bool lookup_config_into(std::string_view key, std::string& value) const {
+        const auto found = view_config(key, value);
+        if (!found) return false;
+        if (found->data() != value.data()) value.assign(*found);
+        return true;
+    }
+
+    // The value of `key`: in config_, or a copy in `storage` of an
+    // environment variable, which something else may change.
+    std::optional<std::string_view> view_config(std::string_view key, std::string& storage) const {
         if (options_.env_prefix) {
             const std::string env_key = *options_.env_prefix + std::string(key);
 #ifdef _WIN32
@@ -2602,14 +2638,13 @@ private:
             const char* text = std::getenv(env_key.c_str());
 #endif
             if (text && !secret_variable(env_key)) {
-                value = text;
-                return true;
+                storage = text;
+                return storage;
             }
         }
-        const auto found = options_.config.find(key);
-        if (found == options_.config.end()) return false;
-        value = found->second;
-        return true;
+        const auto found = config_.find(key);
+        if (found == config_.end()) return std::nullopt;
+        return found->second;
     }
 
     // A call of the worker that is not SQL (worker_calls.hpp): a
@@ -2979,6 +3014,9 @@ private:
     fs::path executable_;
     SqlHost& sql_;
     std::optional<WebBundle> web_;
+    // Const, so that a program's configuration may be read where it is
+    // (view_config) while the host serves.
+    const std::map<std::string, std::string, std::less<>> config_;
     SessionHost sessions_;
     std::vector<std::string> local_hosts_;
     worker::ImageDigest image_digest_{};

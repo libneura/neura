@@ -1851,6 +1851,69 @@ NEURA_TEST(jit, tier_3_opaque_binary32_words_match_the_reference) {
     }
 }
 
+// The operation reads the element on its right itself. The word on its left is
+// from a widened list and may have high bits, which the instruction leaves in its
+// result.
+NEURA_TEST(jit, tier_3_arithmetic_on_an_element_clears_the_high_bits_of_an_opaque_binary32_word) {
+    if (!native_runs()) return;
+    const t3::ValueType type{t3::Type::F32, 32};
+    const std::array<std::uint32_t, 2> elements{0x40400000, 0x3F400000};
+    for (const auto op : {Opcode::FloatAdd, Opcode::FloatSubtract, Opcode::FloatMultiply, Opcode::FloatDivide}) {
+        for (const auto bits : {0xABCDEF013F800000ULL, 0xFFFF000080000000ULL, 0x123456787F800123ULL}) {
+            Builder b(3);
+            const auto list = b.value(0, t3::Op::EntryLoad, 64, 0);
+            const auto wide_list = b.value(0, t3::Op::EntryLoad, 64, 1);
+            b.f.insts[list].type = b.f.insts[wide_list].type = {t3::Type::Ptr, 0};
+            b.f.slot_types[0] = b.f.slot_types[1] = {t3::Type::Ptr, 0};
+            const auto wide_bytes = b.value(0, t3::Op::EntryLoad, 8, 2);
+            const auto c = b.value(0, t3::Op::EntryCounter, 64);
+            t3::Inst jump;
+            jump.op = t3::Op::Jump;
+            b.add(0, jump);
+            const auto index = b.value(1, t3::Op::Const, 1, 1);
+            const auto bytes = b.value(1, t3::Op::Const, 8, 4);
+            t3::Inst load;
+            load.op = t3::Op::LoadElement;
+            load.type = type;
+            load.imm = 4;
+            load.operands[0] = wide_list;
+            load.operands[1] = index;
+            load.operands[2] = wide_bytes;
+            const auto left = b.add(1, load);
+            load.operands[0] = list;
+            load.operands[2] = bytes;
+            const auto element = b.add(1, load);
+            t3::Inst result;
+            result.op = t3::Op::Lift;
+            result.type = type;
+            result.lifted.op = op;
+            result.lifted.width = 32;
+            result.lifted.format = lift::FloatType::Binary32;
+            result.operands[0] = left;
+            result.operands[1] = element;
+            t3::Inst store;
+            store.op = t3::Op::StoreGlobal;
+            store.flags = t3::Effect;
+            store.operands[0] = b.add(1, result);
+            b.add(1, store);
+            t3::Inst leave;
+            leave.op = t3::Op::Leave;
+            leave.operands[0] = c;
+            leave.imm = 9;
+            b.add(1, leave);
+            const auto compiled = compile(std::move(b.f));
+            check(compiled.program != nullptr, "arithmetic on an element compiles: " + compiled.failure);
+            const std::array<std::uint64_t, 2> words{0, bits};
+            const auto fake = run(*compiled.program, {reinterpret_cast<std::uintptr_t>(elements.data()),
+                                                      reinterpret_cast<std::uintptr_t>(words.data()), 8});
+            bool failed = false;
+            const auto expected = lift::evaluate(result.lifted, bits, elements[1], failed);
+            check(!failed && fake.left_at == 9, "the operation completes");
+            check_equal(fake.globals[0], expected, "the result has no bits of the word on its left");
+        }
+    }
+}
+
 // A function that returns several words (NVR 1.7): the value is in rsi, the
 // words after the first are in the context's result_words, their count in the
 // helper's last argument, and a deferred float word is the canonical NaN where

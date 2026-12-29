@@ -378,6 +378,33 @@ NEURA_TEST(tier3_tasks, a_closed_channel_and_a_guard_keep_their_values_across_co
     check(collections > 1, "the fixture collects repeatedly with the messages buffered");
 }
 
+// Marking asks a word of the scheduler before its tables, so every collector
+// must find the buffered messages and the guarded value through it, also where
+// a helper marks beside the program.
+NEURA_TEST(tier3_tasks, every_collector_keeps_the_values_that_only_a_channel_or_a_guard_owns) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "message-roots.nra"});
+    for (const auto mode : {nvm::GCMode::Serial, nvm::GCMode::Concurrent, nvm::GCMode::Auto}) {
+        const auto name = "collector " + std::to_string(static_cast<int>(mode));
+        // The small window starts collections early; the limit forces them.
+        for (const std::uint64_t cells : {2'048ULL, 65'536ULL}) {
+            for (const unsigned tier : {0U, 2U}) {
+                nvm::TierCache cache(image, native_options(Tier3::Native));
+                const auto adjust = [&](nvm::RunLimits& limits) {
+                    limits.gc = mode;
+                    limits.soft_heap_window = 256;
+                    limits.max_heap_cells = cells;
+                };
+                const auto label = name + " tier " + std::to_string(tier) + " with " + std::to_string(cells) + " cells";
+                const auto run = run_tasks(image, tier ? &cache : nullptr, {}, adjust).captured.result;
+                check(run.completed && run.status == 0, label + ": the messages and the guarded value survive");
+                std::uint64_t collections = 0;
+                heap_ending(image, tier ? &cache : nullptr, {}, adjust, &collections);
+                check(collections > 1, label + ": the heap is collected while they are owned");
+            }
+        }
+    }
+}
+
 NEURA_TEST(tier3_tasks, scalar_channels_survive_table_growth_and_observe_closure_and_collection) {
     const auto image = build_program({backend_dir(environment) / "tier3" / "scalar-channels.nra"});
     Subject subject{image, {}, "repeated sends and receives while the channel table changes"};

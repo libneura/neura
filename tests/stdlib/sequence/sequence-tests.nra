@@ -532,6 +532,50 @@ let SequenceTests = module (
         test.assert_equal_string("[100, 200]", keys.to_string());
     };
 
+    // The second stage of a zip is asked for an element after the first one's
+    // function has taken the one that was found: it finds the next one itself.
+    export let test_element_taken_before_zip_pulls = func {
+        let expect = func(expected: string, second: sequence.Sequence<int>) {
+            let holder: List<Iterator<(int, int)>> = new;
+            let found: List<int> = new;
+            let first = list(new([1, 2, 3])).map<int>(new func(v: int) -> int {
+                if (v == 1) {
+                    let (_, taken) = holder[0].next();
+                    found.append(taken);
+                }
+                return v;
+            });
+            holder.append(first.zip<int>(second).iterator());
+            for (let i = 0; i < 2; i++) {
+                let (_, value) = holder[0].next();
+                found.append(value);
+            }
+            test.assert_equal_string(expected, found.to_string());
+            test.assert(!holder[0].has_next());
+        };
+        let some = func -> sequence.Sequence<int> => list(new([3, 1, 2]));
+        expect("[3, 1, 2]", some());
+        expect("[6, 2, 4]", some().map<int>(func(v: int) -> int => v * 2));
+        expect("[3, 1, 2]", list(new([4, 3, 4, 1, 2, 4])).filter(func(v: int) -> bool => v != 4));
+        expect("[1, 1, 2]", list(new([0, 1, 0, 2])).flat_map<int>(func(v: int) -> List<int> {
+            let several: List<int> = new;
+            for (let i = 0; i < v; i++) {
+                several.append(i + 1);
+            }
+            return several;
+        }));
+        expect("[3, 1, 2]", list(new([3, 1, 2, 9])).take(3));
+        expect("[3, 1, 2]", list(new([9, 9, 3, 1, 2])).skip(2));
+        expect("[3, 1, 2]", list(new([3, 1, 2, 9, 1])).take_while(func(v: int) -> bool => v < 9));
+        expect("[3, 1, 9]", list(new([9, 9, 3, 1, 9])).skip_while(func(v: int) -> bool => v == 9));
+        expect("[3, 1, 2]", list(new([3, 3, 1, 3, 2, 1])).distinct());
+        let digits = func(l: List<int>) -> int => l[0] * 10 + l.length;
+        expect("[12, 32, 51]", list(new([1, 2, 3, 4, 5])).chunked(2).map<int>(digits));
+        expect("[12, 22, 32]", list(new([1, 2, 3, 4])).windowed(2).map<int>(digits));
+        expect("[1, 2, 3]", some().sorted(int32.compare));
+        expect("[2, 1, 3]", some().reversed());
+    };
+
     export let test_identity_and_text = func {
         let s = sequence.range(0, 2);
         let t = sequence.range(0, 2);

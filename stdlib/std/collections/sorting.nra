@@ -216,6 +216,15 @@ export let Sorting = module (
         }
     };
 
+    /// @brief Makes the buffer of `merge_blocks` for the whole list, for a sort that has no use for it. The heap
+    /// limit does not count a kernel's scratch space, and counts this: it stops both sorts at the same length.
+    let take_buffer = func<T>(items: List<T>) {
+        let buffer: List<T> = new;
+        for (let item in items) {
+            buffer.append(item);
+        }
+    };
+
     /// @brief What `sort` with the type's own `compare` (`Float64.total_compare`) becomes in an optimized build
     /// (docs/IrOptimization.md, sort-with-kernels). A list too short to pay for the call of a kernel is sorted in
     /// place. So is a 32-bit list of one block: `sort` makes a buffer only for more, and `sort_ascending` always
@@ -237,18 +246,27 @@ export let Sorting = module (
         if (items.length <= KernelCall) {
             insertion_sort<int64>(items, 0, items.length, int64s.compare, items.version);
         } else {
+            if (items.length > BlockSize) {
+                take_buffer<int64>(items);
+            }
             sort_ascending(items);
         }
     } or func(items: List<uint64>) {
         if (items.length <= KernelCall) {
             insertion_sort<uint64>(items, 0, items.length, uint64s.compare, items.version);
         } else {
+            if (items.length > BlockSize) {
+                take_buffer<uint64>(items);
+            }
             sort_ascending(items);
         }
     } or func(items: List<float64>) {
         if (items.length <= KernelCall) {
             insertion_sort<float64>(items, 0, items.length, float64s.total_compare, items.version);
         } else {
+            if (items.length > BlockSize) {
+                take_buffer<float64>(items);
+            }
             sort_ascending(items);
         }
     };

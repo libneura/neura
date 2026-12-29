@@ -98,13 +98,31 @@ export let App = module:program.Entry (
         sorting.sort<T>(items, c);
     };
 
-    // Sorts the 32-bit lists beside another list that no longer lives when the
+    // Sorts the list beside another list that no longer lives when the
     // result is printed: the sort needs the most heap of the run, so that a
     // list it makes for a short one shows.
     let filled = func -> List<int64> {
         let ballast: List<int64> = new;
         while (ballast.length < 400) { ballast.append(7); }
         return ballast;
+    };
+
+    let beside_int64 = func(kernel: bool, items: List<int64>) {
+        last ballast = filled();
+        if (kernel) { int64_list(items); } else { merge_sorted<int64>(items, int64s.compare); }
+        if (ballast[0] != 7) { console.println("ballast"); }
+    };
+
+    let beside_uint64 = func(kernel: bool, items: List<uint64>) {
+        last ballast = filled();
+        if (kernel) { uint64_list(items); } else { merge_sorted<uint64>(items, uint64s.compare); }
+        if (ballast[0] != 7) { console.println("ballast"); }
+    };
+
+    let beside_float64 = func(kernel: bool, items: List<float64>) {
+        last ballast = filled();
+        if (kernel) { float64_list(items); } else { merge_sorted<float64>(items, float64s.total_compare); }
+        if (ballast[0] != 7) { console.println("ballast"); }
     };
 
     let beside_int32 = func(kernel: bool, items: List<int32>) {
@@ -181,14 +199,14 @@ export let App = module:program.Entry (
             let items: List<int64> = new;
             for (let i = 0; i < length; i++) { items.append(signed64(bits(shape, i, length))); }
             last version = items.version;
-            if (name == "int64") { int64_list(items); } else { merge_sorted<int64>(items, int64s.compare); }
+            beside_int64(name == "int64", items);
             for (let item in items) { hash = hashes.combine(hash, item.hash_code()); }
             print_hash(name, items.version == version, hash);
         } else if (name == "uint64" || name == "UINT64") {
             let items: List<uint64> = new;
             for (let i = 0; i < length; i++) { items.append(bits(shape, i, length)); }
             last version = items.version;
-            if (name == "uint64") { uint64_list(items); } else { merge_sorted<uint64>(items, uint64s.compare); }
+            beside_uint64(name == "uint64", items);
             for (let item in items) { hash = hashes.combine(hash, hashes.of_uint64(item)); }
             print_hash(name, items.version == version, hash);
         } else if (name == "float64" || name == "FLOAT64") {
@@ -197,7 +215,7 @@ export let App = module:program.Entry (
                 items.append(float64.from_bits(float_bits(shape, bits(shape, i, length))));
             }
             last version = items.version;
-            if (name == "float64") { float64_list(items); } else { merge_sorted<float64>(items, float64s.total_compare); }
+            beside_float64(name == "float64", items);
             for (let item in items) { hash = hashes.combine(hash, hashes.of_uint64(item.to_bits())); }
             print_hash(name, items.version == version, hash);
         } else if (name == "uint32" || name == "UINT32") {

@@ -29,8 +29,9 @@ endforeach()
 compare_builds("${programs}/number-sorts.nra" same,3,0,0,1,16,17,70 own,3,0,0,1,16,17,70 own-module,3,0,70 own-sort,3,0,70
                counted,3,0,0,1,16,17,70 captured,3,0,70 passed-on,3,0,70 part,3,0,0,1,16,17,70)
 compare_builds("${programs}/number-sorts-tasks.nra" -)
-# The replacement takes no more steps and needs no more heap cells than the
-# merge sort in the same image, at every length: a buffer is made above 16.
+# The replacement takes no more steps than the merge sort in the same image,
+# and the smallest heap limit it completes in is the merge sort's, at every
+# length: both make a buffer above 16.
 foreach(element IN ITEMS int64 uint64 float64 int32 uint32)
     string(TOUPPER "${element}" merged)
     set(image "${TEST_DIR}/run-programs-number-sorts.nvr")
@@ -46,6 +47,11 @@ foreach(element IN ITEMS int64 uint64 float64 int32 uint32)
         fits_heap(fits "${image}" "${merge_least}" "${element}" 5 1 "${length}")
         if(NOT fits)
             message(FATAL_ERROR "${length} ${element} values: the kernel sort needs more than the ${merge_least} heap cells of the merge sort")
+        endif()
+        math(EXPR too_few "${merge_least} - 1")
+        fits_heap(fits "${image}" "${too_few}" "${element}" 5 1 "${length}")
+        if(fits)
+            message(FATAL_ERROR "${length} ${element} values: ${too_few} heap cells stop the merge sort and not the kernel sort")
         endif()
     endforeach()
 endforeach()

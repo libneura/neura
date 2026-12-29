@@ -3480,6 +3480,33 @@ const tier3::Program* TierCache::retire_call_exits(const tier2::Region& program,
     return native_code(program, variant) ? compile_native(program, variant) : nullptr;
 }
 
+void TierCache::note_failed_loop(std::uint32_t function, tier3::LoopSite site) {
+    const std::lock_guard lock(mutex_);
+    auto& known = checked_sites_[function];
+    if (std::ranges::find(known, site) == known.end()) known.push_back(site);
+    checked_starts_[function].store(checked_start_runs, std::memory_order_relaxed);
+}
+
+const tier3::Program* TierCache::checked_start(const tier2::Region& program, tier3::Variant variant,
+                                               std::vector<tier3::LoopSite>& sites) {
+    auto& starts = checked_starts_[program.function];
+    {
+        const std::lock_guard lock(mutex_);
+        if (starts.load(std::memory_order_relaxed) <= 1) {
+            starts.store(0, std::memory_order_relaxed);
+            return nullptr;
+        }
+        sites = checked_sites_[program.function];
+    }
+    const auto checked = checked_native(program, variant, sites);
+    if (!checked.ready) return nullptr;
+    const std::lock_guard lock(mutex_);
+    const auto left = starts.load(std::memory_order_relaxed);
+    if (checked.code == nullptr) starts.store(0, std::memory_order_relaxed);
+    else if (left > 1) starts.store(left - 1, std::memory_order_relaxed);
+    return checked.code;
+}
+
 TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, tier3::Variant variant,
                                                  std::span<const tier3::LoopSite> failed) {
     std::vector<tier3::LoopSite> sites;

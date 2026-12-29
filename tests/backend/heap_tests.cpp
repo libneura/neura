@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <random>
@@ -31,6 +32,9 @@
 #endif
 #if defined(__linux__)
 #include <sys/resource.h>
+#endif
+#ifdef NEURA_HEAP_FLAT_TABLE
+#include <sys/mman.h>
 #endif
 
 namespace neura::testing {
@@ -53,6 +57,130 @@ std::vector<std::uint64_t> elements_of(const Heap& heap, Heap::Ref ref) {
 }
 
 } // namespace
+
+#ifdef NEURA_HEAP_FLAT_TABLE
+// The bytes of the heap's flat handle table that are in memory, up to the last
+// handle: what the system holds, not what the heap believes.
+std::size_t resident_table_bytes(const Heap& heap) {
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    const auto bytes = static_cast<std::size_t>(heap.last_handle() + 1) * sizeof(std::uint64_t);
+    std::vector<unsigned char> present((bytes + page - 1) / page);
+    void* table = nullptr;
+    std::memcpy(&table, &heap.handle_table()->flat, sizeof table);
+    check_equal(::mincore(table, bytes, present.data()), 0, "the table is mapped");
+    return static_cast<std::size_t>(std::count_if(present.begin(), present.end(), [](auto p) { return (p & 1) != 0; })) * page;
+}
+
+// Handles are not assigned again, so a program that runs on writes ever new
+// stretches of the handle table. Those whose entries are gone go back to the
+// system, however few of them each collection leaves and however it sweeps.
+NEURA_TEST(heap, the_handle_table_stays_small_while_the_live_entries_do) {
+    enum class Way { Pages, Entries, Young, Batch, Detached, Slices, Single };
+    struct Shape {
+        const char* name;
+        std::function<std::uint64_t(Heap&)> make;
+    };
+    const std::vector<Shape> shapes{
+        {"small objects", [](Heap& heap) { return heap.create_object(1, 2); }},
+        {"large objects", [](Heap& heap) { return heap.create_object(1, 40); }},
+        {"small lists", [](Heap& heap) { return heap.create_filled(EntryKind::List, 8, ElementWidth::W8, 6, 1); }},
+        {"lists past the pool", [](Heap& heap) { return heap.create_filled(EntryKind::List, 8, ElementWidth::W8, 300, 1); }},
+        {"texts", [](Heap& heap) { return heap.create_text(EntryKind::Text, 2, "some text"); }},
+    };
+    const std::vector<std::pair<const char*, Way>> ways{
+        {"page marks", Way::Pages}, {"entry marks", Way::Entries}, {"young entries", Way::Young}, {"a batch", Way::Batch},
+        {"detached blocks", Way::Detached}, {"slices", Way::Slices}, {"single frees", Way::Single}};
+    constexpr std::uint64_t per_round = 345, rounds = 900, kept = 64;
+    for (const auto& shape : shapes) {
+        for (const auto& [name, way] : ways) {
+            const auto label = std::string(shape.name) + ", " + name;
+            Heap heap;
+            heap.prepare_native_handles();
+            if (heap.mapped_handles() == 0) return;
+            if (way == Way::Batch) heap.track_gc_writes();
+            const auto forever = shape.make(heap);
+            std::uint64_t frontier = 0, dropped = 0;
+            for (std::uint64_t round = 0; round < rounds; ++round) {
+                for (std::uint64_t i = 0; i < per_round; ++i) shape.make(heap);
+                const auto last = heap.last_handle();
+                std::vector<std::uint64_t> alive;
+                if (forever > frontier || way != Way::Young) alive.push_back(forever);
+                for (auto h = last - kept + 1; h <= last; ++h) alive.push_back(h);
+                const auto count = [&](auto&&...) { ++dropped; };
+                if (way == Way::Single) {
+                    std::uint64_t at = 0;
+                    std::vector<std::uint64_t> dead;
+                    while (const auto h = heap.next_live(at)) {
+                        at = h;
+                        if (!std::ranges::binary_search(alive, h)) dead.push_back(h);
+                    }
+                    for (const auto h : dead) heap.free(h);
+                    continue;
+                }
+                if (way == Way::Batch) {
+                    for (const auto h : alive) heap.mark_page(h);
+                    Heap::SweepBatch batch;
+                    heap.sweep_pages(batch);
+                    batch.sweep();
+                    batch.merge(heap);
+                    continue;
+                }
+                // Every eighth sweep is of the whole heap, so that what a
+                // young one keeps does not live on.
+                const bool young = way == Way::Young && round % 8 != 0;
+                if (way == Way::Young && !young && forever <= frontier) alive.insert(alive.begin(), forever);
+                for (const auto h : alive) {
+                    if (way == Way::Pages) heap.mark_in_page(h, live(heap, h));
+                    else heap.mark(live(heap, h));
+                }
+                if (way == Way::Pages) heap.sweep_marked_pages(0, 0, count);
+                else if (young) heap.sweep_young(frontier, count);
+                else if (way == Way::Detached) {
+                    nvm::detail::RetiredBlocks retired;
+                    heap.sweep_detached(count, retired);
+                } else if (way == Way::Slices) {
+                    std::size_t next = 0;
+                    while (!heap.sweep_old_slice(next, last, 1, count)) {}
+                } else heap.sweep(count);
+                frontier = last;
+            }
+            check_equal(heap.check(), std::string(), label + ": consistent");
+            check(static_cast<bool>(heap.find(forever)) && static_cast<bool>(heap.find(heap.last_handle())),
+                  label + ": the live entries are there");
+            const auto resident = resident_table_bytes(heap);
+            // A page for the first entry, and those of the last nine rounds.
+            const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+            check(resident <= 3 * page + 9 * per_round * sizeof(std::uint64_t), label + ": " + std::to_string(resident) + " bytes of the handle table in memory after " +
+                                             std::to_string(heap.last_handle()) + " handles");
+        }
+    }
+    // Entries that live on far apart hold a page of the system's each, and not
+    // the stretch between them.
+    for (const auto way : {Way::Pages, Way::Single}) {
+        constexpr std::uint64_t apart = 4096, lasting = 100;
+        Heap heap;
+        heap.prepare_native_handles();
+        for (std::uint64_t kept_entries = 0; kept_entries < lasting; ++kept_entries) {
+            const auto first = heap.last_handle() + 1;
+            while (heap.last_handle() < first + apart - 1) heap.create_object(1, 2);
+            if (way == Way::Single) {
+                for (auto h = first + 1; h < first + apart; ++h) heap.free(h);
+                continue;
+            }
+            for (auto h = first; ; h -= apart) {
+                heap.mark_in_page(h, live(heap, h));
+                if (h == 1) break;
+            }
+            heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        }
+        check_equal(heap.check(), std::string(), "consistent with entries far apart");
+        const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+        const auto resident = resident_table_bytes(heap);
+        check(resident <= (lasting + 2) * page, std::to_string(resident) + " bytes of the handle table in memory for " +
+                                                    std::to_string(lasting) + " entries far apart");
+    }
+}
+#endif
 
 NEURA_TEST(heap, handles_count_up_and_are_never_reused) {
     Heap heap;

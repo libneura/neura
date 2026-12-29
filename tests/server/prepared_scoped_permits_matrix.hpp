@@ -2,6 +2,7 @@
 
 #include "http_writer_mailbox_fixture.hpp"
 #include "server/prepared_mux_worker.hpp"
+#include "worker_exit_status.hpp"
 
 #include <sys/wait.h>
 
@@ -124,6 +125,7 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
                "an HTTP 502 escaped before the failed child was reaped");
         demand(tcp::reply(held.value).first == 502, "queued receipt escaped during loss of the authenticated child");
         doomed.exited(false);
+        neura::testing::expect_trapped_worker(doomed.original_pid, "/?trap beside a queued receipt");
         close_responders(held, witness, trigger);
         demand(doomed.mailbox->active() == 0, "failed child retained host capacity after response detach");
 

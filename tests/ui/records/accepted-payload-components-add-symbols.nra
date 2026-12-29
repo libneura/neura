@@ -1,0 +1,29 @@
+// `==` on a payload enum whose payloads are records declared later: resolving
+// a component of one payload adds symbols while the next ones are compared.
+const same = func(left: Choice, right: Choice) -> bool => left == right;
+const Choice = enum (
+    V0(R0),
+    V1(R1),
+    V2(R2),
+    V3(R3),
+    V4(R4),
+    V5(R5),
+    V6(R6),
+    V7(R7)
+);
+const R0 = record (v: G0<int, int, int, int, int, int, int, int>);
+const R1 = record (v: G1<int, int, int, int, int, int, int, int>);
+const R2 = record (v: G2<int, int, int, int, int, int, int, int>);
+const R3 = record (v: G3<int, int, int, int, int, int, int, int>);
+const R4 = record (v: G4<int, int, int, int, int, int, int, int>);
+const R5 = record (v: G5<int, int, int, int, int, int, int, int>);
+const R6 = record (v: G6<int, int, int, int, int, int, int, int>);
+const R7 = record (v: G7<int, int, int, int, int, int, int, int>);
+const G0 = record<A, B, C, D, E, F, G, H> (v: A);
+const G1 = record<A, B, C, D, E, F, G, H> (v: A);
+const G2 = record<A, B, C, D, E, F, G, H> (v: A);
+const G3 = record<A, B, C, D, E, F, G, H> (v: A);
+const G4 = record<A, B, C, D, E, F, G, H> (v: A);
+const G5 = record<A, B, C, D, E, F, G, H> (v: A);
+const G6 = record<A, B, C, D, E, F, G, H> (v: A);
+const G7 = record<A, B, C, D, E, F, G, H> (v: A);

@@ -33,15 +33,17 @@ foreach(backend IN ITEMS interp native)
         set(env_${backend}-after-${after} NEURA_TIER3=${backend} NEURA_TIER3_AFTER=${after})
     endforeach()
 endforeach()
-# Beside a scheduler Tier 3 needs the serial collector. Every mode runs with
-# the automatic choice, which may not change a run, and those of Tier 3 also
-# with that one.
+# Beside a scheduler Tier 3 needs the serial collector, which the automatic
+# choice keeps for it. Every mode runs with that choice, which may not change
+# a run, and those of Tier 3 also with the serial collector by name.
 foreach(mode IN LISTS modes)
     if(mode MATCHES "^(interp|native)-")
         list(APPEND modes ${mode}-serial)
         set(env_${mode}-serial ${env_${mode}})
     endif()
 endforeach()
+# What a user gets who sets nothing, but with native code from the first turn.
+set(env_default-eager NEURA_TIER_EAGER=1)
 set(quanta 1 2 3 7 64 1024)
 
 function(neura label mode check)
@@ -256,6 +258,28 @@ function(run_program source)
     endif()
 endfunction()
 
+# Tasks that wait at a channel when it is closed, when they are cancelled and
+# when their deadline passes: recorded at tier 0 and replayed in each tier.
+function(channel_waits)
+    set(expected_status 0)
+    set(limits)
+    set(trap)
+    set(host_timed FALSE)
+    set(exact_output FALSE)
+    set(without_tasks FALSE)
+    set(capabilities --allow-clock --virtual-time)
+    build("${SOURCE_DIR}/tests/backend/tier/task-channels.nra" task-channels.nvr)
+    set(output_closed "a 1200\nb 1200000\nc 400\nrest 500000\n")
+    set(output_crowd "a 300\nb 300000\nc 200\nd 200000\ne 100000\n")
+    set(output_cancelled "a 30009\nb 12000000\nc 6\nrest 6\n")
+    set(output_deadline "a 50004\nb 3000010\nc 4\nd 220\nrest 1\n")
+    foreach(mode_name IN ITEMS closed crowd cancelled deadline)
+        set(arguments ${mode_name} x x x x x)
+        set(expected_output "${output_${mode_name}}")
+        run_fixture("channel-${mode_name}" task-channels.nvr)
+    endforeach()
+endfunction()
+
 function(run_schedules source status pattern)
     get_filename_component(name "${source}" NAME_WE)
     set(expected_status "${status}")
@@ -289,6 +313,35 @@ function(run_schedules source status pattern)
         clean("${reference}")
     endforeach()
     message(STATUS "${name}: schedule exploration agrees across tiers at quanta ${quanta}")
+endfunction()
+
+# Native programs need the serial collector beside a scheduler. The default
+# collector must keep it for an image whose linked objects would otherwise
+# select tracked writes and a helper, and so form the same native programs.
+function(default_collector)
+    set(expected_status 0)
+    build("${sources}/programs/linked-work.nra" linked-work.nvr)
+    file(READ "${sources}/programs/linked-work.expected" expected)
+    foreach(collector IN ITEMS serial default)
+        set(options)
+        if(collector STREQUAL "serial")
+            set(options --gc=serial)
+        endif()
+        neura("linked-work-${collector}" default-eager FALSE run --gpu=off --stats --tier-stats ${options} linked-work.nvr)
+        if(NOT out STREQUAL expected OR
+           NOT err MATCHES "\ntier: (native programs [1-9][^;\n]*; entered [1-9][0-9]*, [^\n]*)")
+            message(FATAL_ERROR "linked-work: no native task entries with the ${collector} collector\n${out}\n${err}")
+        endif()
+        set(programs_${collector} "${CMAKE_MATCH_1}")
+        string(REGEX MATCH "^stats: [^\n]*" stats_${collector} "${err}")
+    endforeach()
+    if(NOT err MATCHES "\ntier: GC auto: serial 1, concurrent 0\n")
+        message(FATAL_ERROR "linked-work: the default collector is not the serial one\n${err}")
+    endif()
+    if(NOT programs_serial STREQUAL programs_default OR NOT stats_serial STREQUAL stats_default)
+        message(FATAL_ERROR "linked-work: the default collector changed the run\n"
+            "${stats_serial}\n${programs_serial}\n${stats_default}\n${programs_default}")
+    endif()
 endfunction()
 
 function(nonvacuity)
@@ -330,6 +383,7 @@ endfunction()
 
 if(SECTION STREQUAL "nonvacuity")
     nonvacuity()
+    default_collector()
 elseif(SECTION STREQUAL "schedules")
     # The monitor remains schedule-independent at each of the six quanta.
     run_schedules("${sources}/monitors/tally-tests.nra" 0
@@ -344,6 +398,7 @@ elseif(SECTION STREQUAL "schedules")
 elseif(SECTION STREQUAL "special")
     run_program("${sources}/spin.nra")
     run_program("${sources}/busy-deadline.nra")
+    channel_waits()
 elseif(SECTION MATCHES "^(programs|monitors|io|parallel)$")
     file(GLOB fixtures "${sources}/${SECTION}/*.nra")
     # ONLY names the one fixture to run; each WITHOUT_<name> leaves one out,

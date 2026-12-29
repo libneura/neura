@@ -1,0 +1,20 @@
+// The adapters made for the first properties of a class add symbols; the
+// error for a later property names the class (E0504).
+let Named = interface (
+    let first: int;
+        | get;
+        | set;
+    let second: int;
+        | get;
+        | set;
+    let third: int;
+        | get;
+        | set;
+    let word: string;
+        | get;
+);
+let PlainFieldsOfAnInterface = class implements Named (
+    export let first: int = 0;
+    export let second: int = 0;
+    export let third: int = 0;
+);

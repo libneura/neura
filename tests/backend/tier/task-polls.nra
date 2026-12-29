@@ -1,0 +1,229 @@
+// Tasks that ask whether they are cancelled and when their deadline is, in
+// loops that run as native code (docs/runtime/NVM.md, "Tier 3 with tasks").
+// The first argument chooses who cancels, the second how far that one counts
+// first: by one step at a time it puts the request on every step of the asking
+// tasks. tests/backend/tier3_task_tests.cpp runs each against tier 0.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Parallel as parallel;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Time.Duration as durations;
+
+const mix = func(value: int) -> int => (value * 31 + 7) % 1009;
+
+const spin = func(rounds: int) -> int {
+    let total = 1;
+    for (let i: int = 0; i < rounds; i++) { total = mix(total + i); }
+    return total;
+};
+
+// Asks once a round.
+const asking = func(rounds: int) -> int {
+    let done = 0;
+    let total = 1;
+    while (done < rounds && !cancellation.requested()) {
+        total = mix(total + done);
+        done += 1;
+    }
+    return done * 10000 + total;
+};
+
+// Asks twice a round, with a call between, and counts what it was told.
+const asking_twice = func(rounds: int) -> int {
+    let before = 0;
+    let after = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        if (cancellation.requested()) { before += 1; }
+        let value = spin(2);
+        if (cancellation.requested()) { after += value - spin(2) + 1; }
+    }
+    return before * 1000 + after;
+};
+
+// Asks when its deadline is, once a round.
+const has_deadline = func -> bool => match (cancellation.remaining()) {
+    optional.Optional.Some(_) => true,
+    optional.Optional.None => false,
+};
+
+const asking_deadline = func(rounds: int) -> int {
+    let seen = 0;
+    let done = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        if (has_deadline()) { seen += 1; }
+        if (!cancellation.requested()) { done += 1; }
+    }
+    return seen * 1000 + done;
+};
+
+const asking_time = func(rounds: int) -> int {
+    let done = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        let left = cancellation.remaining();
+        done += 1;
+    }
+    return done;
+};
+
+const reports = func(out: channels.Sender<int>, after: int) -> void {
+    out.send(spin(after));
+};
+
+const show = func(name: string, value: int) -> void {
+    console.print_line(name + " " + value.to_string());
+};
+
+const by_parent = func(after: int) -> void {
+    scope (group) {
+        let a = spawn asking(60);
+        let b = spawn asking_twice(12);
+        spin(after);
+        group.cancel();
+        show("a", a.join());
+        show("b", b.join());
+    }
+};
+
+// A scope cannot leave the task that opened it: a sibling reports, and the
+// scope's own task, parked until then, cancels.
+const by_sibling = func(after: int) -> void {
+    let (out, incoming, closer) = channels.open<int>(0);
+    scope (group) {
+        let a = spawn asking(60);
+        spawn reports(out, after);
+        let b = spawn asking_twice(12);
+        let told = incoming.receive();
+        group.cancel();
+        show("a", a.join());
+        show("b", b.join());
+    }
+};
+
+// Only the tasks of the inner scope are cancelled, then those of the outer.
+const nested = func(after: int) -> void {
+    scope (outer) {
+        let a = spawn asking(60);
+        scope (inner) {
+            let b = spawn asking(60);
+            spin(after);
+            inner.cancel();
+            show("b", b.join());
+        }
+        console.print_line("here " + cancellation.requested().to_string());
+        outer.cancel();
+        show("a", a.join());
+    }
+};
+
+// A task whose own tasks inherit the request.
+const opens = func(rounds: int) -> int {
+    let total = 0;
+    scope {
+        let a = spawn asking(rounds);
+        total = asking(rounds) - a.join();
+    }
+    return total;
+};
+
+const inherited = func(after: int) -> void {
+    scope (group) {
+        let a = spawn opens(40);
+        spin(after);
+        group.cancel();
+        show("a", a.join());
+    }
+};
+
+// The owner asks the scope, not its own task, which is never cancelled.
+const of_scope = func(after: int) -> void {
+    scope (group) {
+        let a = spawn asking(20);
+        let told = 0;
+        for (let i: int = 0; i < 60; i++) {
+            if (group.is_cancelled()) { told += 1; }
+            if (group.deadline() != nil) { told += 1000; }
+            if (cancellation.requested()) { told += 100000; }
+            if (i == after) { group.cancel(); }
+        }
+        show("told", told);
+        show("a", a.join());
+    }
+};
+
+const by_deadline = func(after: int64) -> void {
+    scope (group) {
+        let before = spawn asking_deadline(4);
+        match (group.cancel_after(durations.of_nanos(after))) {
+            result.Result.Ok(_) => { },
+            result.Result.Err(_) => { console.print_line("no clock"); },
+        }
+        let a = spawn asking(60);
+        let b = spawn asking_deadline(10);
+        // The scope has a deadline, the task that asks it has none.
+        let set = 0;
+        for (let i: int = 0; i < 6; i++) { if (group.deadline() != nil) { set += 1; } }
+        show("set", set);
+        show("before", before.join());
+        show("a", a.join());
+        show("b", b.join());
+    }
+};
+
+let Box = class (
+    export let n: int = 0;
+);
+
+// Two functions of one signature. The tests turn the calls of `settles` into
+// calls of `polls`, where the compiler lets no code ask: in an item of a
+// parallel map.
+const settles = func(rounds: int) -> bool {
+    let total = 1;
+    for (let i: int = 0; i < rounds; i++) { total = mix(total + i); }
+    return total == 2000;
+};
+
+const polls = func(rounds: int) -> bool {
+    let told = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        if (cancellation.requested()) { told += 1; }
+    }
+    return told == 2000;
+};
+
+const item = func(n: int) -> int => if (settles(20 + n)) 0 else n;
+
+const items = func() -> void {
+    let numbers: int[] = [30, 40];
+    let answers = parallel.map<int, int>(numbers, item, parallel.limits(100000, 100000));
+    show("items", answers[0] + answers[1]);
+};
+
+// And the write here into the opening of a class hook event.
+const watched = func(box: Box, rounds: int) -> void {
+    box.n = rounds;
+    show("watched", if (polls(rounds)) 1 else 0);
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        // One argument more for each round.
+        let after = args.length - 1;
+        let mode = args[0];
+        if (mode == "parent") { by_parent(after); }
+        else if (mode == "sibling") { by_sibling(after); }
+        else if (mode == "nested") { nested(after); }
+        else if (mode == "inherited") { inherited(after); }
+        else if (mode == "scope") { of_scope(after); }
+        else if (mode == "deadline") { by_deadline(after as int64); }
+        else if (mode == "items") { items(); }
+        else if (mode == "watched") {
+            let box = new Box();
+            for (let i: int = 0; i < 6; i++) { watched(box, 20); }
+        }
+        else if (mode == "root") { show("root", asking(200 + after) + asking_twice(20) + asking_time(20)); }
+        return program.ExitCode.Ok;
+    };
+);

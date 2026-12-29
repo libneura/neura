@@ -4115,6 +4115,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME reflect-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/reflect/reflect.py" "$<TARGET_FILE:neura>")
     set_tests_properties(reflect-boundary PROPERTIES TIMEOUT 2400)
+    # Every constant default of a program's records, at many sizes of the program.
+    add_test(NAME reflect-many-defaults COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/reflect/many-defaults.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(reflect-many-defaults PROPERTIES TIMEOUT 600)
     add_test(NAME reflect-json-bridge-check COMMAND "$<TARGET_FILE:neura>" check --warn-library
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/std/reflect/codec/json-bridge.nra")
     set(NEURA_POINTER_NATIVE_TEST)

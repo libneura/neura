@@ -1971,7 +1971,8 @@ private:
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
     // there. So does a removal of an element. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
-        if (!inline_insertions(variant_)) return false;
+        // The state operation of any other exit says nothing.
+        if (!inline_insertions(variant_) || exit.kind != nvr::ExitKind::State) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
         const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();

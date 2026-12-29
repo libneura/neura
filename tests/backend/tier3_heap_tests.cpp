@@ -3502,6 +3502,20 @@ NEURA_TEST(tier3, a_loop_that_changes_a_second_list_reads_its_source_length_agai
     });
 }
 
+NEURA_TEST(tier3, a_loop_that_appends_to_its_own_source_reads_the_length_it_ends_at_again) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-to-end.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        bool distinct = false;
+        for (int turn = 0; turn < 3; ++turn) {
+            const auto run = same_as_tier_0(image, cache, "a source that grows", {});
+            check_equal(run.output, std::string("1344\n"), "39 loops of 32 turns and one of 96");
+        }
+        for (const auto* ir : native_functions(image, cache)) distinct |= ir->pass_counts.contains("licm.list_disjoint");
+        check(distinct, "the loop keeps its source's length");
+    });
+}
+
 // --- The verifier on heap operations --------------------------------------------------------
 
 NEURA_TEST(tier3, the_verifier_rejects_pointers_where_they_must_not_be) {

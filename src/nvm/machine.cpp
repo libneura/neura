@@ -3339,6 +3339,36 @@ private:
         // What released tasks did, by spawn site in order of first spawn.
         std::vector<TaskSiteProfile> sites;
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> site_index;
+
+#ifndef NEURA_WASM_RUNTIME
+        // Back to a new scheduler with the root task, for the next run of a
+        // kept state. After a run that had no other task, scope, channel,
+        // timer, guard or overlapping request, the containers are as they
+        // were made, so they stay, and only the numbers and the root's record
+        // start again. After any other run everything is made anew, and no
+        // storage it grew stays. Every member is named here: a new one does
+        // not compile until it has its place in both lists.
+        void start_over() {
+            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope, scopes,
+                   budgets, channels, timers, guards, next_channel, next_timer, next_guard, queued, peak_queued, requests,
+                   peak_requests, started, held, held_answer_cells, over_limit_records, deadlines, cancellations, sites,
+                   site_index] = *this;
+            const bool root_only = tasks.size() == 1 && tasks.begin()->first == 0 && next_id == 1 && live == 1 && peak_live == 1;
+            const bool untouched = next_scope == 1 && next_channel == 1 && next_timer == 1 && next_guard == 1 &&
+                                   peak_queued == 0 && peak_requests == 0 && runnable.empty() && scopes.empty() &&
+                                   budgets.empty() && channels.empty() && timers.empty() && guards.empty() &&
+                                   requests.empty() && started.empty() && deadlines.empty() && cancellations.empty() &&
+                                   sites.empty() && site_index.empty();
+            if (!root_only || !untouched) {
+                *this = Scheduler{};
+                tasks.try_emplace(0);
+                return;
+            }
+            tasks.begin()->second = Task{};
+            current = polls = ticks = queued = held = held_answer_cells = over_limit_records = 0;
+            deciding = polled = false;
+        }
+#endif
     };
 
     // Whether `completion`, a process exit, is a valid answer of `import`: the
@@ -6840,9 +6870,9 @@ private:
     }
 
     // Whether a finished run with tasks left only its root behind: no other
-    // task, and no host request that is under way or whose answer waits. The
-    // next run gets a new scheduler, so channels, guards, timers and numbers
-    // need no look.
+    // task, and no host request that is under way or whose answer waits. For
+    // the next run the scheduler starts over (Scheduler::start_over), so
+    // channels, guards, timers and numbers need no look.
     bool tasks_fit_reuse() const noexcept {
         return !scheduler_ || (limits_.scheduler_execution == SchedulerExecution::Reference &&
                                scheduler_->tasks.size() == 1 && scheduler_->scopes.empty() &&
@@ -6927,8 +6957,7 @@ private:
         ceiling_steps_ = limits.max_steps;
         const auto entry = entry_.value_or(image_.entry);
         if (scheduler_) {
-            *scheduler_ = Scheduler{};
-            scheduler_->tasks.try_emplace(0);
+            scheduler_->start_over();
             tier3_alone_ = false;
             // The frame of a task counts as heap cells.
             push_frame(entry, std::vector<std::uint64_t>{initial_arguments_handle_}, nvr::absent, 0);

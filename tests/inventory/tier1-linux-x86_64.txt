@@ -137,6 +137,7 @@ backend-tier3-removed-elements
 backend-tier3-return-frame-stack
 backend-tier3-return-frame-stack-words
 backend-tier3-sparse-verify
+backend-tier3-sums
 backend-tier3-tasks
 backend-tier3-tasks-shadow
 backend-tier3-tasks-shadow-deadline

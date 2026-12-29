@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory() as directory:
         for limit in (steps // 2, steps - 1, steps):
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
+            dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
             for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion"):
                 if (marker in dump) != (feature == marker):
                     raise AssertionError((name, marker, feature))
@@ -86,6 +86,14 @@ with tempfile.TemporaryDirectory() as directory:
             for frames in (25, 255, 256, 257):
                 compare(image, args, ["--max-frames", str(frames)])
         if name == "recursive-register":
+            # A probe that always fails gives the right answer slowly.
+            # Its calls are then counted as calls with native frames.
+            if "--check-paths" in sys.argv:
+                stats = run(image, args, 2, ["--tier-stats"], NEURA_TIER_PROOFS="inline")[2]
+                inside = re.search(rb"from callee cells (\d+)", stats)
+                outside = re.search(rb"with native frames (\d+)", stats)
+                if int(inside[1]) <= (int(outside[1]) if outside else 0):
+                    raise AssertionError((name, "the recursive calls left the probe", stats))
             # Entry, main and 64 invocations of sum_down, including the base case.
             compare(image, args, ["--max-frames", "65"], trap=b"frame depth limit")
             for frames in (66, 67):
@@ -99,7 +107,8 @@ with tempfile.TemporaryDirectory() as directory:
     # constructions begin that do not fit and have to stop at the last object
     # there is room for: exactly there with a heap limit around the peak.
     image = build("recursive-branches")
-    if "--check-paths" in sys.argv and b"allocating recursion" not in run(image, [], 2, NEURA_TIER_DUMP="1")[2]:
+    if "--check-paths" in sys.argv and b"allocating recursion" not in run(
+            image, [], 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]:
         raise AssertionError("recursive-branches does not build privately")
     for gc in ("--gc=serial", "--gc=concurrent"):
         steps = compare(image, [], [gc])
@@ -122,7 +131,7 @@ with tempfile.TemporaryDirectory() as directory:
             if compare(image, args, [gc, "--max-heap-cells", "18000"]) != steps:
                 raise AssertionError((args, gc, "collection changed steps"))
             if "--check-paths" in sys.argv:
-                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
                 if b"allocating recursion" not in dump:
                     raise AssertionError((args, gc, "allocating recursion"))
 

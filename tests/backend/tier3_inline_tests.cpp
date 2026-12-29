@@ -603,6 +603,53 @@ NEURA_TEST(tier3, a_caller_is_compiled_again_for_calls_in_loops_and_waits_for_th
     check_builds("with_setup", 0, "a callee called once that has not settled is waited for");
 }
 
+// The code without a loop's preflights belongs to a cache as well as the code
+// that keeps a call once left out. A function that needs both gets the former
+// again only after its own code was replaced, in whichever order they come.
+NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_built_a_bounded_number_of_times) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "two-replacements.nra"}, {}, false);
+    const auto caller = function_named(image, "accumulate");
+    struct Builds final : nvm::CompileObserver {
+        std::uint32_t function = 0;
+        std::map<std::string, int> kinds;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function) ++kinds[std::string(event.kind)];
+        }
+    };
+    using Modes = std::vector<std::string>;
+    for (const auto& modes : {Modes{"below", "hot"}, Modes{"hot", "below"}, Modes{"both"}, Modes{"below", "hot", "both"}}) {
+        std::string label;
+        for (const auto& mode : modes) label += mode + " ";
+        auto options = inline_options(1024);
+        options.region_after = 512;
+        nvm::TierCache cache(image, options);
+        Builds builds;
+        builds.function = caller;
+        cache.observe_compilation(&builds);
+        for (int i = 0; i < 2; ++i) compare_with_tier_0(image, cache, label + "warm", {});
+        const auto all = [&](int rounds) {
+            for (int round = 0; round < rounds; ++round) {
+                for (const auto& mode : modes) compare_with_tier_0(image, cache, label + mode, {mode});
+                compare_with_tier_0(image, cache, label + "neither", {});
+            }
+        };
+        all(3);
+        const auto settled = builds.kinds;
+        all(6);
+        if (!thresholds_kept() || !cache.machine_code() || !t3::passes_enabled()) continue;
+        auto& kinds = builds.kinds;
+        check_equal(kinds["initial"], 1, label + ": first builds");
+        check_equal(kinds["call_exit_rebuild"], 1, label + ": builds that keep the call");
+        const int own = kinds["call_exit_rebuild"] + kinds["settlement_rebuild"];
+        check(own <= 3, label + ": the function's own code is replaced three times at most");
+        check(kinds["backoff_rebuild"] >= 1 && kinds["backoff_rebuild"] <= 1 + own,
+              label + ": one build for the loop, and one more at most for each new code of the function: " +
+                  std::to_string(kinds["backoff_rebuild"]));
+        check(kinds == settled, label + ": later runs build nothing");
+    }
+}
+
 // Thresholds at which a callee that has not run, or ran a few times, is open
 // when its caller is compiled.
 nvm::TierOptions open_options() {

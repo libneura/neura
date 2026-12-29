@@ -2126,12 +2126,15 @@ public:
                 }
                 if (item->kind == EntryKind::Object) {
                     // Only a stray write sets a flag that belongs to no field.
+                    // It can only be in the last of the flags: those of
+                    // the header, or the last word after it.
                     const auto fields = static_cast<std::size_t>(item->count);
-                    const auto flags = header_bits + 64 * initialized_words(fields);
-                    for (auto flag = fields; flag < flags; ++flag) {
-                        if (field_initialized(*reinterpret_cast<const ObjectEntry*>(item), flag))
-                            return "an initialized field past the last of handle " + std::to_string(handle);
-                    }
+                    const auto words = initialized_words(fields);
+                    const auto& object = *reinterpret_cast<const ObjectEntry*>(item);
+                    const auto flags = words == 0 ? FieldFlags(object).header() : flag_words(object)[words - 1];
+                    const auto used = words == 0 ? fields : fields - header_bits - 64 * (words - 1);
+                    if (used < 64 && (flags >> used) != 0)
+                        return "an initialized field past the last of handle " + std::to_string(handle);
                 }
                 if ((item->flags & adopted_wide_flag) != 0 &&
                     (item->kind != EntryKind::Array || (item->flags & inline_flag) != 0 ||
@@ -2653,6 +2656,8 @@ private:
             if (field < header_bits) return ((header_ >> field) & 1U) != 0;
             return field_initialized(item_, field);
         }
+        // The first header_bits of them.
+        std::uint64_t header() const { return header_; }
 
     private:
         const ObjectEntry& item_;

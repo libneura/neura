@@ -371,8 +371,9 @@ constexpr std::size_t max_dense_entries = std::size_t{1} << 18;
 class Builder {
 public:
     Builder(const nvr::Image& image, const tier2::Region& region, Variant variant, bool inline_callee = false,
-            std::span<const std::uint32_t> cold_blocks = {})
-        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee), cold_blocks_(cold_blocks) {}
+            std::span<const std::uint32_t> cold_blocks = {}, const KeptTags* kept = nullptr)
+        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee), cold_blocks_(cold_blocks),
+          kept_(kept) {}
 
     BuildResult run(bool check, bool carry_kernel_steps) {
         BuildResult result;
@@ -485,6 +486,7 @@ private:
         for (std::uint32_t table = 0; table < region_.dispatch_tables.size(); ++table) {
             f_->dispatch_origins.emplace_back(0, table);
         }
+        keep_seen_targets();
         for (const auto type : fn.frame_types) {
             const auto& t = image_.types[type];
             ValueType v;
@@ -502,6 +504,35 @@ private:
         for (const auto& [reg, value] : region_.immediates) immediates_[reg] = value;
         for (const auto& constant : region_.constants) constants_[constant.reg] = constant;
         assigned_.assign(slots_, 0);
+    }
+
+    // Drops the targets a dispatch has not seen from its table. What selects
+    // one then takes the arm of an unknown tag, which leaves native code with
+    // the frame from before the block.
+    void keep_seen_targets() {
+        arms_.resize(region_.dispatch_tables.size());
+        if (!kept_) return;
+        for (const auto& op : region_.code) {
+            if (op.code != Code::Dispatch || op.index >= kept_->size() || (*kept_)[op.index].empty()) continue;
+            const auto& tags = (*kept_)[op.index];
+            const auto& whole = region_.dispatch_tables[op.index];
+            const auto fallback = region_.operands.at(op.other + whole.fallback);
+            if (fallback >= region_.code.size() || region_.code[fallback].code != Code::Deopt) continue;
+            tier2::Region::DispatchTable table;
+            std::vector<std::uint32_t> arms;
+            for (const auto& [tag, exit] : whole.exits) {
+                if (std::ranges::find(tags, tag) == tags.end()) continue;
+                const auto found = std::ranges::find(arms, exit);
+                table.exits.emplace_back(tag, static_cast<std::uint32_t>(found - arms.begin()));
+                if (found == arms.end()) arms.push_back(exit);
+            }
+            if (arms.empty() || std::ranges::find(arms, whole.fallback) != arms.end()) continue;
+            table.fallback = static_cast<std::uint32_t>(arms.size());
+            arms.push_back(whole.fallback);
+            f_->dispatch_tables[op.index] = std::move(table);
+            arms_[op.index] = std::move(arms);
+            left_out_.push_back(&region_.code[fallback]);
+        }
     }
 
     // Follow graph work to a selector or the terminal operation of an arm.
@@ -585,6 +616,10 @@ private:
         }
         case Code::Dispatch: {
             std::vector<std::uint32_t> next;
+            if (const auto& arms = arms_[op.index]; !arms.empty()) {
+                for (const auto arm : arms) next.push_back(region_.operands[op.other + arm]);
+                return next;
+            }
             for (unsigned i = 0; i < op.width; ++i) next.push_back(region_.operands[op.other + i]);
             return next;
         }
@@ -2235,6 +2270,16 @@ private:
             in.operands[0] = read(c_var(), cur_);
             in.flags = Effect;
             in.state = entry_state(op.block);
+            if (std::ranges::find(left_out_, &op) != left_out_.end() && error_.empty()) {
+                // The mark counts every exit with this state, so it is not
+                // the one that other checks of the block use.
+                auto state = f_->states[in.state];
+                state.outlined_call = true;
+                in.state = static_cast<std::uint32_t>(f_->states.size());
+                f_->states.push_back(std::move(state));
+                in.flags |= Checked;
+                ++f_->outlined_helper_exits;
+            }
             emit(std::move(in));
             return true;
         }
@@ -2958,6 +3003,11 @@ private:
     std::vector<std::uint8_t> written_globals_;
     const bool inline_callee_;
     const std::span<const std::uint32_t> cold_blocks_;
+    const KeptTags* const kept_;
+    // Per dispatch table the exits it keeps, its default last, and the
+    // default arms that stand for a target left out.
+    std::vector<std::vector<std::uint32_t>> arms_;
+    std::vector<const tier2::Op*> left_out_;
     nvr::TypeSystem types_{image_};
     Function* f_ = nullptr;
     std::string error_;
@@ -2994,8 +3044,9 @@ private:
 
 } // namespace
 
-BuildResult build(const nvr::Image& image, const tier2::Region& program, bool check, Variant variant, bool carry_kernel_steps) {
-    return Builder(image, program, variant).run(check, carry_kernel_steps);
+BuildResult build(const nvr::Image& image, const tier2::Region& program, bool check, Variant variant, bool carry_kernel_steps,
+                  const KeptTags* kept) {
+    return Builder(image, program, variant, false, {}, kept).run(check, carry_kernel_steps);
 }
 
 bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program) {
@@ -3006,8 +3057,8 @@ bool has_inline_kernel(const nvr::Image& image, const tier2::Region& program) {
 }
 
 BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
-                                bool carry_kernel_steps, std::span<const std::uint32_t> cold_blocks) {
-    return Builder(image, program, variant, true, cold_blocks).run(false, carry_kernel_steps);
+                                bool carry_kernel_steps, std::span<const std::uint32_t> cold_blocks, const KeptTags* kept) {
+    return Builder(image, program, variant, true, cold_blocks, kept).run(false, carry_kernel_steps);
 }
 
 namespace {
@@ -3630,6 +3681,9 @@ std::uint64_t TierCache::entry_activity(std::uint32_t function) const {
     return count_of(first).load(std::memory_order_relaxed) + region_count_of(first).load(std::memory_order_relaxed);
 }
 
+// The most targets of a dispatch that its native code keeps alone.
+constexpr std::size_t most_kept_targets = 2;
+
 bool TierCache::settled_in_part(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending,
                                 std::uint32_t root) {
     // A cold error path may never form a program. Don't let it block a
@@ -3824,6 +3878,15 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::uint64_t bytes = 0;
     std::optional<jit::native::Generated> generated;
     try {
+        // Profile and Checkable retain every call and return.
+        const bool inlines = tier3::fast_calls(variant) && options_.native_inlining;
+        // Other runs record targets meanwhile: one answer for the whole build.
+        std::map<const tier2::Region*, tier3::KeptTags> kept_tags;
+        bool leaves_targets_out = inlines && !replacement;
+        if (leaves_targets_out) {
+            const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+            leaves_targets_out = !programs_[program.function].keeps_rare_calls;
+        }
         const tier3::InlineSource source{
             [this, &program, variant, replacement](std::uint32_t function, std::uint32_t within)
                 -> tier3::InlineSource::CalleeProgram {
@@ -3846,11 +3909,24 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             [this](std::uint32_t function) { return form_open(function); },
             [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
             inline_refusals,
+            [this, leaves_targets_out, &kept_tags](const tier2::Region& region) -> const tier3::KeptTags* {
+                if (!leaves_targets_out || region.dispatch_tables.empty()) return nullptr;
+                const auto [found, inserted] = kept_tags.try_emplace(&region);
+                if (inserted) {
+                    found->second.resize(region.dispatch_tables.size());
+                    for (std::uint32_t table = 0; table < region.dispatch_tables.size(); ++table) {
+                        const auto* record = dispatch_record(region, table);
+                        auto& tags = found->second[table];
+                        // With more targets, a further one is likely.
+                        if (!record || !record->read(tags) || tags.size() > most_kept_targets ||
+                            tags.size() >= region.dispatch_tables[table].exits.size()) tags.clear();
+                    }
+                }
+                return &found->second;
+            },
         };
-        // Profile and Checkable retain every call and return.
-        const bool inlines = tier3::fast_calls(variant) && options_.native_inlining;
         built = tier3::build(image_, program, tier3::verify_enabled(), variant,
-                             inlines && tier3::expects_inline_kernel(image_, program, source));
+                             inlines && tier3::expects_inline_kernel(image_, program, source), source.kept(program));
         if (built.program && inlines) {
             const auto failure = tier3::inline_calls(image_, built.program->ir, source, tier3::verify_enabled());
             if (!failure.empty()) {

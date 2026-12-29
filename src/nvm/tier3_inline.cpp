@@ -309,6 +309,7 @@ public:
 
 private:
     void refuse(const char* reason) { ++source_.refusals[reason]; }
+    const KeptTags* kept(const tier2::Region& program) const { return source_.kept ? source_.kept(program) : nullptr; }
     void leave(std::uint32_t open, std::uint32_t within) {
         if (source_.left) source_.left(open, within);
     }
@@ -320,6 +321,9 @@ private:
         std::vector<std::pair<std::uint32_t, LeafPath>> leaf_paths;
         using ClassTests = std::vector<std::pair<std::uint64_t, std::uint32_t>>;
         std::vector<std::pair<std::uint32_t, ClassTests>> dispatches;
+        // Dispatches inlined without tests of their own that leave native code
+        // at a class they have not seen.
+        std::uint32_t leaving_dispatches = 0;
     };
 
     // Inlines what the rules allow into `f`, at `level` below the root, with
@@ -493,8 +497,8 @@ private:
             // It threads K from every entry through phis, budgets, frame
             // states, calls and their reloads. The underlying CFG is identical.
             // Or take K out again, which was expected here in vain.
-            auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, brings_kernel)
-                                      : build_inline_callee(image_, *f.region, variant_, brings_kernel, cold_blocks);
+            auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, brings_kernel, kept(*f.region))
+                                      : build_inline_callee(image_, *f.region, variant_, brings_kernel, cold_blocks, kept(*f.region));
             if (!rebuilt.program) {
                 refuse("caller kernel counter could not be lowered");
                 total_ = initial_total;
@@ -512,6 +516,7 @@ private:
             class_tests(f, dispatch, tests);
             ++f.class_tested_dispatches;
         }
+        f.class_tested_dispatches += plan.leaving_dispatches;
         return own;
     }
 
@@ -587,7 +592,12 @@ private:
         if (!room(added, growth)) return;
         for (const auto& [site, callee] : chosen) plan.calls.emplace_back(site.block, callee.ir);
         grow(added, growth);
+        // A dispatch that keeps only the targets it has seen tests the class
+        // itself, and leaves native code at any other.
+        const auto [origin, original] = f.dispatch_origins[table_index];
+        const bool leaves = table.exits.size() < f.programs[origin]->dispatch_tables[original].exits.size();
         if (!tests.empty()) plan.dispatches.emplace_back(d, std::move(tests));
+        else if (leaves) ++plan.leaving_dispatches;
     }
 
     static void restrict_to_function_entry(Function& ir) {
@@ -681,7 +691,7 @@ private:
     void prepare_body(const tier2::Region& program, std::vector<std::uint32_t>& chain, std::uint32_t level, const Size& base,
                       bool settled, std::span<const std::uint32_t> cold_blocks, PreparedCallee& prepared) {
         prepared.refusal = nullptr;
-        auto built = build_inline_callee(image_, program, variant_, false, cold_blocks);
+        auto built = build_inline_callee(image_, program, variant_, false, cold_blocks, kept(program));
         if (!built.program) {
             prepared.refusal = "callee could not be lowered";
             return;
@@ -927,7 +937,7 @@ private:
         }
         const auto base = size_of(region);
         if (base.blocks > max_callee_blocks || base.ops > max_callee_ops) return std::nullopt;
-        auto built = build_inline_callee(image_, region, variant_);
+        auto built = build_inline_callee(image_, region, variant_, false, {}, kept(region));
         if (!built.program) return std::nullopt;
         auto& g = built.program->ir;
         restrict_to_function_entry(g);

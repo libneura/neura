@@ -802,8 +802,12 @@ export let Sequence = module (
             return accepted.length > 0;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> T {
-            if (accepted.length == 0 && !more()) {
+            if (accepted.length == 0 && !unasked()) {
                 trap_with_message("no such element");
             }
             last value = accepted[0];
@@ -860,11 +864,15 @@ export let Sequence = module (
             return refill() || position < buffer.length;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> U {
             // Tested in the same direction as in `more`: the image then holds
             // one circuit for both tests.
             if (position < buffer.length) {
-            } else if (!more()) {
+            } else if (!unasked()) {
                 trap_with_message("no such element");
             }
             last value = buffer[position];
@@ -1068,8 +1076,12 @@ export let Sequence = module (
             return waiting.length > 0 || refill() || waiting.length > 0;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> T {
-            if (waiting.length == 0 && !refill() && waiting.length == 0) {
+            if (waiting.length == 0 && !unasked()) {
                 trap_with_message("no such element");
             }
             last value = waiting[0];
@@ -1139,8 +1151,12 @@ export let Sequence = module (
             return waiting.length > 0 || refill() || waiting.length > 0;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> T {
-            if (waiting.length == 0 && !refill() && waiting.length == 0) {
+            if (waiting.length == 0 && !unasked()) {
                 trap_with_message("no such element");
             }
             last value = waiting[0];
@@ -1211,8 +1227,12 @@ export let Sequence = module (
             return waiting.length > 0 || refill() || waiting.length > 0;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> T {
-            if (waiting.length == 0 && !refill() && waiting.length == 0) {
+            if (waiting.length == 0 && !unasked()) {
                 trap_with_message("no such element");
             }
             last value = waiting[0];
@@ -1342,11 +1362,15 @@ export let Sequence = module (
             return refill() || position < buffer.length;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> List<T> {
             // Tested in the same direction as in `more`: the image then holds
             // one circuit for both tests.
             if (position < buffer.length) {
-            } else if (!more()) {
+            } else if (!unasked()) {
                 trap_with_message("no such element");
             }
             last value = buffer[position];
@@ -1433,11 +1457,15 @@ export let Sequence = module (
             return refill() || position < buffer.length;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> List<T> {
             // Tested in the same direction as in `more`: the image then holds
             // one circuit for both tests.
             if (position < buffer.length) {
-            } else if (!more()) {
+            } else if (!unasked()) {
                 trap_with_message("no such element");
             }
             last value = buffer[position];
@@ -1538,11 +1566,15 @@ export let Sequence = module (
             return refill() || position < buffer.length;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> T {
             // Tested in the same direction as in `more`: the image then holds
             // one circuit for both tests.
             if (position < buffer.length) {
-            } else if (!more()) {
+            } else if (!unasked()) {
                 trap_with_message("no such element");
             }
             last value = buffer[position];
@@ -1604,11 +1636,15 @@ export let Sequence = module (
             return refill() || position < buffer.length;
         };
 
+        /// Asks `more` for `pull`, where nothing asked before it. Apart from `pull`, so that code which always
+        /// asks first need not hold this way as well.
+        let unasked = func -> bool => more();
+
         export let pull = func -> T {
             // Tested in the same direction as in `more`: the image then holds
             // one circuit for both tests.
             if (position < buffer.length) {
-            } else if (!more()) {
+            } else if (!unasked()) {
                 trap_with_message("no such element");
             }
             last value = buffer[position];

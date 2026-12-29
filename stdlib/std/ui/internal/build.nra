@@ -76,8 +76,12 @@ export let Build = module (
     // together in source order. All rows share a fragment, even if a
     // child is a plain view rather than a slotted component.
     .NotThreadSafe
-    export let ChildOrder = class (export descriptor: string, export fragment: uint32,
-        export keys: List<string>, export slots: List<ui.View>) (
+    export let ChildOrder = class (
+        export descriptor: string,
+        export fragment: uint32,
+        export keys: List<string>,
+        export slots: List<ui.View>,
+    ) (
         export override let to_string = func -> string => "ChildOrder";
     );
 

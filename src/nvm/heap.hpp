@@ -224,7 +224,7 @@ public:
         for (auto* page : free_pages_) delete page;
 #endif
 #ifdef NEURA_HEAP_FLAT_TABLE
-        if (flat_) release_flat_table(flat_, blocks_.native.last < flat_high_ ? blocks_.native.last + 1 : flat_high_);
+        if (flat_) release_flat_table(flat_, flat_capacity_, blocks_.native.last < flat_high_ ? blocks_.native.last + 1 : flat_high_);
 #endif
     }
 
@@ -1986,7 +1986,7 @@ public:
     std::string check() const {
         const auto last = blocks_.native.last;
         const auto expected_flat_limit =
-            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
+            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity_) : 0;
         if (handle_table_.pages != pages_.data() || handle_table_.count != pages_.size() ||
             handle_table_.flat != flat_ || handle_table_.flat_limit != expected_flat_limit) {
             return "the handle table record";
@@ -2317,9 +2317,25 @@ public:
         Entry* const* flat;
         std::uint64_t flat_limit;
     };
-    // The mapping is initially zero, and every freed slot is cleared.
-    // It is never relocated or shrunk, even when the page list grows.
-    std::uint64_t mapped_handles() const noexcept { return flat_ ? flat_capacity : 0; }
+    // The mapping is initially zero, and every freed slot is cleared. Only
+    // extend_flat_table() moves it.
+    std::uint64_t mapped_handles() const noexcept { return flat_ ? flat_capacity_ : 0; }
+    // For the owner at a collection: a heap whose handles have passed the end
+    // of its flat table gets one of extended_flat_capacity handles. True when
+    // the table moved, so that whoever keeps its address reads it again. No
+    // other thread reads the table: what a helper marks or releases is handed
+    // to it as copies. Without that many free addresses the heap keeps the
+    // table it has, and the handles past it are looked up through the pages.
+    bool extend_flat_table() noexcept {
+#ifdef NEURA_HEAP_FLAT_TABLE
+        if (blocks_.native.last < flat_capacity_ || !flat_ || flat_capacity_ != flat_capacity || flat_kept_) [[likely]]
+            return false;
+        flat_kept_ = true;
+        return move_flat_table();
+#else
+        return false;
+#endif
+    }
     // Small interpreter-only heaps use the first page directly. A native
     // chain can benefit from a flat lookup even on a single hot object.
     void prepare_native_handles() noexcept { ensure_flat(); }
@@ -3161,7 +3177,7 @@ private:
         handle_table_.count = pages_.size();
         handle_table_.flat = flat_;
         handle_table_.flat_limit =
-            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity) : 0;
+            flat_ ? std::min<std::uint64_t>(static_cast<std::uint64_t>(pages_.size()) << page_bits, flat_capacity_) : 0;
 #ifdef NEURA_HEAP_FLAT_TABLE
         flat_high_ = std::max(flat_high_, handle_table_.flat_limit);
 #endif
@@ -3234,9 +3250,10 @@ private:
     }
     // `written` bounds the entries ever written: every store goes below the
     // largest published flat_limit.
-    static void release_flat_table(Entry** table, std::uint64_t written) noexcept {
+    static void release_flat_table(Entry** table, std::uint64_t capacity, std::uint64_t written) noexcept {
         const auto bytes = written * sizeof(Entry*);
-        if (bytes <= max_pooled_flat_bytes) {
+        // The next heap expects a table of flat_capacity handles.
+        if (capacity == flat_capacity && bytes <= max_pooled_flat_bytes) {
             if (auto* tls = detail::thread_cache<TlsFlatCache>(); tls && tls->table == nullptr) {
                 std::memset(table, 0, static_cast<std::size_t>(bytes));
                 tls->table = table;
@@ -3248,7 +3265,46 @@ private:
                 if (pool.put(table)) return;
             }
         }
-        ::munmap(table, flat_capacity * sizeof(Entry*));
+        ::munmap(table, capacity * sizeof(Entry*));
+    }
+    // The table takes small pages from its start up to handle page `end`, which
+    // is on a 2 MiB border. The advice stays with the mapping when it moves.
+    void take_small_pages(std::size_t end) noexcept {
+        if (end <= flat_small_until_) return;
+        (void)::madvise(flat_ + (flat_small_until_ << page_bits), (end - flat_small_until_) * page_size * sizeof(Entry*),
+                        MADV_NOHUGEPAGE);
+        flat_small_until_ = end;
+    }
+    // Moves the mapping, not what is in it, to the start of a larger one, whose
+    // rest asks for huge pages as a new table does.
+    bool move_flat_table() noexcept {
+        constexpr std::size_t before = flat_capacity * sizeof(Entry*), after = extended_flat_capacity * sizeof(Entry*);
+        void* mapped = ::mmap(nullptr, after, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (mapped == MAP_FAILED) return false;
+        // What moves in one piece must be one mapping: all of it takes small
+        // pages. Its handles have all been assigned.
+        take_small_pages(static_cast<std::size_t>(flat_capacity >> page_bits));
+        if (::mremap(flat_, before, before, MREMAP_MAYMOVE | MREMAP_FIXED, mapped) == MAP_FAILED) {
+            // The table is where it was.
+            ::munmap(mapped, after);
+            return false;
+        }
+        (void)::madvise(static_cast<char*>(mapped) + before, after - before, MADV_HUGEPAGE);
+        flat_ = static_cast<Entry**>(mapped);
+        flat_capacity_ = extended_flat_capacity;
+        constexpr auto moved = static_cast<std::size_t>(flat_capacity >> page_bits);
+        const auto covered = std::min<std::uint64_t>(pages_.size(), extended_flat_capacity >> page_bits);
+        for (std::size_t page = 0; page < covered; ++page) {
+            auto* stored = pages_[page];
+            if (!stored) continue;
+            auto* slots = std::exchange(stored->entries, flat_ + (page << page_bits));
+            if (page < moved) continue;
+            // An array of the page's own is kept for another page, all null.
+            std::copy_n(slots, page_size, stored->entries);
+            std::fill_n(slots, page_size, nullptr);
+        }
+        publish_handle_table();
+        return true;
     }
 #endif
 
@@ -3282,7 +3338,7 @@ private:
         } else {
             page = std::make_unique<Page>();
         }
-        if (flat_ && index < (flat_capacity >> page_bits)) {
+        if (flat_ && index < (flat_capacity_ >> page_bits)) {
             page->entries = flat_ + (index << page_bits);
         } else {
             if (!page->own) page->own = new Entry*[page_size]();
@@ -3365,17 +3421,13 @@ private:
         const auto above = (end + together - 1) & ~(together - 1);
         const auto first = gone(below, start) ? below : below + together;
         const auto last = std::min(gone(end, above) ? above : above - together,
-                                   static_cast<std::size_t>(flat_capacity >> page_bits));
+                                   static_cast<std::size_t>(flat_capacity_ >> page_bits));
         if (last > first) {
             // The system joins the pages of a stretch that asks for huge
             // pages again, those that went back included.
             constexpr std::size_t stretch = flat_small_page_bytes / (page_size * sizeof(Entry*));
-            if (last > flat_small_until_) {
-                const auto until = (last + stretch - 1) & ~(stretch - 1);
-                ::madvise(flat_ + (flat_small_until_ << page_bits),
-                          (until - flat_small_until_) * page_size * sizeof(Entry*), MADV_NOHUGEPAGE);
-                flat_small_until_ = until;
-            }
+            static_assert((flat_capacity >> page_bits) % stretch == 0 && (extended_flat_capacity >> page_bits) % stretch == 0);
+            take_small_pages((last + stretch - 1) & ~(stretch - 1));
             ::madvise(flat_ + (first << page_bits), (last - first) * page_size * sizeof(Entry*), MADV_DONTNEED);
         }
 #else
@@ -3681,7 +3733,11 @@ private:
     std::vector<Page*> pages_;
     std::vector<Page*> free_pages_;
     static constexpr std::size_t max_free_pages = 256;
+    // The handles a flat table has room for, first and once extended.
     static constexpr std::uint64_t flat_capacity = std::uint64_t{1} << 28;
+    static constexpr std::uint64_t extended_flat_capacity = std::uint64_t{1} << 32;
+    std::uint64_t flat_capacity_ = flat_capacity;
+    bool flat_kept_ = false; // extending it has been tried
     // The start of the table takes small pages: this much at first, then all
     // of it up to the last page that went back (in handle pages).
     static constexpr std::size_t flat_small_page_bytes = std::size_t{2} << 20;

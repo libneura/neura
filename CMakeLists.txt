@@ -4107,6 +4107,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
     # The order of a sequence's callbacks and of the trap for a changed list
     # source, against a model (docs/lang/Stdlib.md, section 9.12).
+    add_test(NAME stdlib-hash-release-steps COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/hash-core/release-steps.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-hash-release-steps PROPERTIES TIMEOUT 300)
     add_test(NAME stdlib-sequence-order COMMAND "${Python3_EXECUTABLE}" -I
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/sequence/order/order.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-sequence-order PROPERTIES TIMEOUT 300)

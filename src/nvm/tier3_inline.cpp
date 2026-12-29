@@ -128,6 +128,8 @@ struct Size {
     std::uint64_t extended = 0;
     // The ops among `ops` that come from open callees.
     std::uint64_t open = 0;
+    // Those of `open` that no settled callee has around them.
+    std::uint64_t bare = 0;
 };
 
 Size size_of(const tier2::Region& program) { return {program.blocks.size(), program.code.size()}; }
@@ -383,6 +385,7 @@ private:
             own.blocks += add.blocks;
             own.extended += growth.program;
             own.open += add.open;
+            own.bare += add.bare;
             caller_growth += growth.caller;
             if (level == 0) {
                 total_ += add.ops - add.open;
@@ -689,13 +692,16 @@ private:
         chain.push_back(program.function);
         auto own = inline_into(ir, chain, level, base, cold_blocks);
         chain.pop_back();
-        if (!settled) own.open = own.ops;
+        if (!settled) own.open = own.bare = own.ops;
         prepared.refusal = inlining_refusal(ir, own);
         const auto most = settled ? max_opened_ops : level == 1 ? max_root_open_ops : max_callee_ops;
-        if (!prepared.refusal && own.open != 0 && own.ops > most) {
+        if (!prepared.refusal && own.bare != 0 && own.ops > most) {
             prepared.refusal = "open callees make the callee large";
         }
         if (prepared.refusal) return;
+        // Only the function that calls them has to be small. Its callers would
+        // otherwise lose their inlining to a call on a path that never ran.
+        if (settled) own.bare = 0;
         detail::remove_unreachable(ir);
         detail::compact(ir);
         if (!cold_blocks.empty() && std::ranges::none_of(ir.insts, [](const Inst& in) { return in.op == Op::Return; })) {

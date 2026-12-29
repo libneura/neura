@@ -641,6 +641,7 @@ add_library(neura_compiler STATIC
     src/ir-optimization/nil_proof.cpp
     src/ir-optimization/analysis_cache.cpp
     src/ir-optimization/format_fields.cpp
+    src/ir-optimization/standard_sorts.cpp
     src/ir-optimization/inlining.cpp
     src/ir-optimization/integer_folding.cpp
     src/ir-optimization/locals.cpp
@@ -2490,7 +2491,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(server-runner-diagnostics PROPERTIES TIMEOUT 30)
 
         add_executable(neura_request_execution_tests tests/server/request_execution_tests.cpp)
-        target_link_libraries(neura_request_execution_tests PRIVATE neura_nvm Threads::Threads)
+        target_link_libraries(neura_request_execution_tests PRIVATE neura_server_worker neura_runner neura_nvm Threads::Threads)
         neura_target_defaults(neura_request_execution_tests)
         add_test(NAME server-request-execution COMMAND neura_request_execution_tests)
         set_tests_properties(server-request-execution PROPERTIES TIMEOUT 30)
@@ -4693,7 +4694,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         foreach(part RANGE 1 ${parts})
             list(APPEND arguments --part=${part}/${parts})
         endforeach()
-        add_test(NAME backend-${suite}-parts COMMAND "${Python3_EXECUTABLE}"
+        string(REPLACE "_" "-" name "${suite}")
+        add_test(NAME backend-${name}-parts COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/suite-parts.py" "$<TARGET_FILE:neura_backend_tests>"
             "${CMAKE_CURRENT_SOURCE_DIR}" ${suite} ${arguments})
     endfunction()
@@ -4742,8 +4744,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME backend-tier3-check COMMAND neura_backend_tests tier3_check "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(backend-tier3-check PROPERTIES ENVIRONMENT "NEURA_TIER_CHECK=1;NEURA_TIER3=interp")
     # Native programs beside a task scheduler (docs/runtime/NVM.md, "Tier 3 with tasks").
-    add_test(NAME backend-tier3-tasks COMMAND neura_backend_tests tier3_tasks "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(backend-tier3-tasks PROPERTIES TIMEOUT 900)
+    # Two parts, because ThreadSanitizer brings the whole suite near the time limit.
+    neura_divide_suite(backend-tier3-tasks tier3_tasks 2 TIMEOUT 900)
+    neura_check_parts(tier3_tasks 2)
     add_test(NAME backend-tier2-portable-fallback COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/check-tier2-fallback.py" "$<TARGET_FILE:neura>")
     set_tests_properties(backend-tier2-portable-fallback PROPERTIES TIMEOUT 120)
@@ -4772,6 +4775,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-osr-preheader COMMAND neura_backend_tests tier3_osr
             "${CMAKE_CURRENT_SOURCE_DIR}" specialised_heap_preheaders_replay_and_back_off)
         set_tests_properties(backend-tier3-osr-preheader PROPERTIES TIMEOUT 120)
+        # The whole group: the nests of loops entered at an inner one as well.
+        add_test(NAME backend-tier3-nests COMMAND neura_backend_tests tier3_osr "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(backend-tier3-nests PROPERTIES TIMEOUT 300 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # The flag check of NEURA_TIER3_VERIFY aborts: each case is a child process.
         add_test(NAME backend-tier3-flag-facts COMMAND neura_backend_tests tier3_flag_facts
             "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -4818,10 +4824,26 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --allocations ${neura_path_check})
         set_tests_properties(backend-tier3-allocation-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-construction-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --constructions ${neura_path_check})
+        set_tests_properties(backend-tier3-construction-paths PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-region-paths COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --regions ${neura_path_check})
         set_tests_properties(backend-tier3-region-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-sums COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --sums ${neura_path_check})
+        set_tests_properties(backend-tier3-sums PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-overflowing-sums COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --overflowing-sums ${neura_path_check})
+        set_tests_properties(backend-tier3-overflowing-sums PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-subscripts COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --subscripts ${neura_path_check})
+        set_tests_properties(backend-tier3-subscripts PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-removed-elements COMMAND neura_backend_tests tier3_removals
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-tier3-removed-elements PROPERTIES TIMEOUT 300)
@@ -5477,6 +5499,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/ir-optimization-tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ir-optimization/cli.cmake"
     )
+    add_test(NAME ir-optimization-number-sorts COMMAND ${CMAKE_COMMAND}
+        "-DNEURA=$<TARGET_FILE:neura>"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/ir-optimization-number-sorts-tests"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ir-optimization/number-sorts.cmake"
+    )
 
     # The runtime service (docs/design/Service030.md): the protocol codec.
     add_executable(neura_service_protocol_tests tests/service/protocol_tests.cpp)
@@ -5661,7 +5689,7 @@ if(BUILD_TESTING)
         program-fuzz 370 lifecycle-update 360 decompiler-lift 350 stdlib-crypto-pki 330
         expressions-equivalence 300 stdlib-crypto-advanced-oprf-suites 110 stdlib-crypto-advanced 90
         lift-corpus 260 stdlib-crypto-token 250
-        backend-placement 240 ir-optimization-behavior 220 lift-floats 175 backend-fleet 150
+        backend-placement 240 ir-optimization-behavior 220 ir-optimization-number-sorts 200 lift-floats 175 backend-fleet 150
         stdlib-crypto-enclave 150)
     while(neura_test_costs)
         list(POP_FRONT neura_test_costs test cost)

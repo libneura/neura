@@ -182,7 +182,8 @@ Cfg analyze(const t3::Function& f, const std::vector<std::uint32_t>& roots) {
 
 class Lowering {
 public:
-    Lowering(const t3::Function& f, const std::vector<std::uint32_t>& entries) : f_(f), entries_(entries) {}
+    Lowering(const t3::Function& f, const std::vector<std::uint32_t>& entries, std::uint32_t long_join_texts)
+        : f_(f), entries_(entries), long_join_texts_(long_join_texts) {}
 
     Lowered run() {
         if (f_.blocks.empty() || f_.entries.empty()) refuse("a function without entries");
@@ -237,6 +238,7 @@ private:
     const t3::Function& f_;
     // The IR entries this unit's code has.
     const std::vector<std::uint32_t>& entries_;
+    std::uint32_t long_join_texts_;
     Lowered out_;
     // The IR blocks of the unit, and the predecessors of each among them (by
     // index in Block::preds).
@@ -1041,6 +1043,54 @@ private:
         return std::nullopt;
     }
 
+    // (x & bits) == 0 or != 0, where nothing else reads the masked value: one
+    // test of x, which leaves x as it is. The bits are such that an
+    // instruction can hold them.
+    struct BitTest {
+        std::uint32_t masked = t3::none;
+        std::uint32_t x = t3::none;
+        std::uint64_t bits = 0;
+    };
+
+    std::optional<BitTest> match_bit_test(const t3::Inst& compare, std::uint32_t b) {
+        if (compare.lifted.op != Opcode::Equal && compare.lifted.op != Opcode::NotEqual) return std::nullopt;
+        const auto masked = compare.operands[0];
+        const auto zero = compare.operands[1];
+        if (!is_const(zero) || known_value(zero) != 0 || is_const(masked)) return std::nullopt;
+        if (canon(masked) != masked || uses_[masked] != 1 || block_of_[masked] != b) return std::nullopt;
+        const auto& in = f_.insts[masked];
+        BitTest found{masked, in.operands[0], 0};
+        if (in.op == Op::Mask) {
+            found.bits = lift::mask_of(static_cast<unsigned>(in.imm));
+        } else if (in.op == Op::Lift && in.lifted.op == Opcode::BitAnd && (in.flags & t3::Checked) == 0) {
+            const unsigned k = is_const(in.operands[1]) ? 1 : 0;
+            if (!is_const(in.operands[k])) return std::nullopt;
+            found.x = in.operands[1 - k];
+            found.bits = known_value(in.operands[k]);
+            if (width_of(in.operands[0]) > in.lifted.width || width_of(in.operands[1]) > in.lifted.width) return std::nullopt;
+        }
+        if (found.bits == 0 || found.bits > 0xFFFFFFFFU || is_const(found.x)) return std::nullopt;
+        return found;
+    }
+
+    // A binary32 read from four-byte storage clears the high bits in
+    // XMM. A mask on its way to another XMM operand would copy it into
+    // a general register and back. A widened list must keep that mask.
+    void fold_float_mask(std::uint32_t id) {
+        const auto& mask = f_.insts[id];
+        if (mask.imm != 32 || canon(id) != id || uses_[id] != 1 || user_[id] == t3::none) return;
+        const auto& use = f_.insts[user_[id]];
+        if (use.op != Op::Lift || use.lifted.format != lift::FloatType::Binary32) return;
+        const auto shape = lift_shape(use.lifted, Step{});
+        if (!(shape.a_xmm && use.operands[0] == id) && !(shape.b_xmm && use.operands[1] == id)) return;
+        const auto source = canon(mask.operands[0]);
+        const auto& load = f_.insts[source];
+        if (load.op == Op::LoadElement && load.type.type == t3::Type::F32 && load.imm == 4 &&
+            known(load.operands[2]) && known_value(load.operands[2]) == 4) {
+            canon_[id] = source;
+        }
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -1065,6 +1115,7 @@ private:
                 }
             }
             for (const auto id : insts) {
+                if (f_.insts[id].op == Op::Mask) fold_float_mask(id);
                 if (const auto r = match_rotate(f_.insts[id])) {
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
                     if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;
@@ -1090,6 +1141,7 @@ private:
             if (!is_compare(compare.lifted.op) && !is_float_compare(compare.lifted.op)) continue;
             if (lift_shape(compare.lifted, lift_step(c)).evaluate) continue;
             fused_[c] = 1;
+            if (const auto bits = match_bit_test(compare, b)) fused_[bits->masked] = 1;
         }
         // A known value is materialized only for an operand that needs it
         // in a register (frame states and write-backs store its bits), at
@@ -1668,7 +1720,7 @@ private:
             return;
         }
         case Op::Mask: {
-            if (canon(id) != id) return;
+            if (fused_[id] || canon(id) != id) return;
             const auto operand = use_as(in.operands[0], mir::RegClass::Gpr);
             Step step;
             step.kind = Kind::Mask;
@@ -1820,6 +1872,21 @@ private:
             step.index = in.aux;
             step.reason = static_cast<std::uint8_t>(t3::Reason::StateTraps);
             if (in.aux >= f_.exits.size()) refuse("an exit out of range");
+            const auto* exit = f_.exits[in.aux];
+            if (t3::task_variant(f_.variant) && exit && exit->kind == nvr::ExitKind::Scheduler &&
+                exit->scheduler == nvr::SchedulerOp::Take && in.count == 1 && in.type.type == t3::Type::Int) {
+                // The builder passes the type of the receiving slot, even
+                // when the operation came from an inlined callee.
+                const auto& type = f_.insts[f_.extras[in.extra]];
+                if (type.op == Op::Const && type.imm < nvr::absent) {
+                    step.kind = Kind::Take;
+                    step.index = static_cast<std::uint32_t>(type.imm);
+                    auto& inst = emit(std::move(step));
+                    inst.defs.push_back(reg(vreg(id)));
+                    add_state(inst, in.state);
+                    return;
+                }
+            }
             auto& inst = emit(std::move(step));
             add_arguments(inst, in);
             if (in.type.type != t3::Type::None) inst.defs.push_back(fixed(vreg(id), rax));
@@ -1927,6 +1994,12 @@ private:
             if (fused_[c]) {
                 auto step = lift_step(c);
                 step.kind = Kind::CompareBranch;
+                if (const auto bits = match_bit_test(f_.insts[c], block_of_[id])) {
+                    const auto x = use_as(bits->x, mir::RegClass::Gpr);
+                    step.test = bits->bits;
+                    emit(std::move(step)).uses.push_back(reg(x));
+                    return;
+                }
                 const auto shape = lift_shape(f_.insts[c].lifted, step);
                 const auto uses = lift_uses(f_.insts[c], shape);
                 auto& inst = emit(std::move(step));
@@ -2305,12 +2378,13 @@ private:
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
-            // So do the text of an integer (int_text) and a join of up to
-            // four texts (concat_text).
+            // So do the text of an integer (int_text) and a join of texts
+            // (concat_text), as long as the code may grow by it; a join
+            // without them is a call.
             const auto fast_kind = static_cast<t3::FastOpKind>(in.op == Op::FastOp ? in.imm & 0xFFU : 0U);
             const bool small_text = in.op == Op::FastOp &&
                                     ((fast_kind == t3::FastOpKind::IntText && ((in.imm >> 40) & 0xFFU) != 0) ||
-                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
+                                     (fast_kind == t3::FastOpKind::ConcatText && inline_join(in.count)));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
                                     (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
@@ -2357,6 +2431,16 @@ private:
         default: break;
         }
         refuse("an operation the code generator does not handle");
+    }
+
+    // Whether a join of `count` texts is made inline. More than four count
+    // against long_join_texts_.
+    bool inline_join(std::uint32_t count) {
+        if (count <= 4) return true;
+        if (count > t3::max_fast_concat || count > long_join_texts_) return false;
+        long_join_texts_ -= count;
+        out_.long_join_texts += count;
+        return true;
     }
 
     // The operands of a Lift (or a fused compare), in the register files its
@@ -3071,8 +3155,9 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
     }
 }
 
-Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries) {
-    return Lowering(function, entries).run();
+Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries,
+              std::uint32_t long_join_texts) {
+    return Lowering(function, entries, long_join_texts).run();
 }
 
 std::vector<std::vector<std::uint32_t>> entry_units(const nvm::tier3::Function& function) {

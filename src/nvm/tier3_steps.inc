@@ -113,7 +113,20 @@
             const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
             if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
         }
-        if (const auto* code = tier_->native_code(program, variant)) return code;
+        if (const auto* code = tier_->native_code(program, variant)) {
+            if (!tier_->starts_checked(program.function)) return code;
+            // Loops of the function failed their preflights in earlier runs.
+            // This one has seen no failure: it need not wait for a build.
+            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+            std::vector<tier3::LoopSite> sites;
+            const auto* checked_code = tier_->checked_start(program, variant, sites);
+            if (checked_code == nullptr) return code;
+            auto& checked = tier3_checked_loops_[program.function];
+            checked.sites = std::move(sites);
+            checked.compiled_sites = checked.sites.size();
+            checked.versions.emplace(&program, checked_code);
+            return checked_code;
+        }
         if (!count) return nullptr;
         const auto arrivals = tier_->count_native(program.program_id);
         if (arrivals < tier_->options().native_after || !tier_->native_ready(program, arrivals)) return nullptr;
@@ -125,7 +138,8 @@
     void tier3_note_preflight_failure(std::uint32_t function, tier3::LoopSite site) {
         // Count failures at the original loop header, including across OSR,
         // direct native entry and Tier 2 program refreshes. Other runs using
-        // the same cache have independent feedback and callee cells.
+        // the same cache count for themselves; those that begin after a run
+        // has reached the limit start with the checked code (tier3_code).
         // One failure is enough for the guards of a loop's inputs: the size a
         // program works on does not change back, and the call that failed goes
         // on in the code of a loop entry.
@@ -133,6 +147,7 @@
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
         tier3_checked_loops_[function].sites.push_back(site);
+        if (tier_) tier_->note_failed_loop(function, site);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
         ++native_counts_.loop_preflight_backoffs;
     }
@@ -246,6 +261,20 @@
         context.room = std::min(limit, context.allowance);
     }
 
+    // Task switches and hook operations leave the activation chain. Bind
+    // the running task once per entry, including after a park and resume.
+    // A hook in progress keeps all scheduler operations on the slow path.
+    tier3::Context& tier3_begin() {
+        auto& context = tier3_context_;
+        context.owner = this;
+        context.receipt = task_operations_in_place_ && scheduler_ && frames_.hooks.empty() ? &current_task().receipt : nullptr;
+        context.helpers = &tier3_helpers_;
+        context.C = 0;
+        context.K = 0;
+        context.flushed = 0;
+        return context;
+    }
+
     static State& tier3_self(tier3::Context* context) { return *static_cast<State*>(context->owner); }
 
     static void tier3_frame(tier3::Context* context, std::uint64_t** slots, std::uint8_t** initialized) {
@@ -292,19 +321,26 @@
             *result = static_cast<std::uint64_t>(deadline_of(task.context));
             break;
         case nvr::SchedulerOp::Take:
-            if (count != 1 || !task.stashed ||
-                !types_.assignable(task.stash_type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
-            *result = task.stash;
-            task.stashed = false;
+            if (count != 1 || !task.receipt.ready ||
+                !types_.assignable(task.receipt.type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
+            *result = task.receipt.value;
+            task.receipt.ready = false;
             break;
         case nvr::SchedulerOp::ChannelSend:
         case nvr::SchedulerOp::ChannelReceive: {
             if (limits_.observer || fleet_heap_) return Status::Fault;
             const bool send = exit.scheduler == nvr::SchedulerOp::ChannelSend;
             if (count != (send ? 2U : 1U)) return Status::Fault;
-            auto& queue = channel(arguments[0]);
-            if (queue.closed || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
-            if (send && !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+            auto& last = send ? scheduler_->last_send : scheduler_->last_receive;
+            if (last.handle != arguments[0] || !last.queue) {
+                auto& opened = channel(arguments[0]);
+                if (nvr::is_reference(type(opened.type).kind)) return Status::Fault;
+                last = {arguments[0], &opened};
+            }
+            auto& queue = *last.queue;
+            if (queue.closed) return Status::Fault;
+            if (send && exit.arguments[1].type != queue.type &&
+                !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
             const auto& peers = send ? queue.receivers : queue.senders;
             if (!peers.empty()) {
                 // Only a turn already bounded by its quantum can wake a
@@ -1004,14 +1040,18 @@
             return finish(h, cells);
         }
         case tier3::FastOpKind::ConcatText: {
-            if (count < 2 || count > 16) return 0;
-            std::string_view parts[16];
+            if (count < 2 || count > tier3::max_fast_concat) return 0;
+            // Not initialized: most joins that come here have few pieces.
+            const char* data[tier3::max_fast_concat];
+            std::size_t sizes[tier3::max_fast_concat];
             std::uint64_t total = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
                 const auto ref = self.heap_.find(arguments[i]);
                 if (!ref || self.heap_.kind(ref) != EntryKind::Text) return 0;
-                parts[i] = self.heap_.text(ref);
-                total += parts[i].size();
+                const auto part = self.heap_.text(ref);
+                data[i] = part.data();
+                sizes[i] = part.size();
+                total += part.size();
                 if (total > max_text_bytes) return 0;
             }
             const auto len = static_cast<std::size_t>(total);
@@ -1022,9 +1062,9 @@
             if (h == 0) return 0;
             std::size_t at = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
-                if (!parts[i].empty()) {
-                    std::memcpy(out + at, parts[i].data(), parts[i].size());
-                    at += parts[i].size();
+                if (sizes[i] != 0) {
+                    std::memcpy(out + at, data[i], sizes[i]);
+                    at += sizes[i];
                 }
             }
             return finish(h, cells);
@@ -1566,8 +1606,16 @@
                                             std::uint32_t count) {
         std::uint64_t result = 0;
         try {
-            const auto status = tier3_state(context, context->program->ir.exits[exit], arguments, count, &result);
-            tier3_native_status(context, tier3_native_of(status));
+            const auto* op = context->program->ir.exits[exit];
+            const auto status = tier3_state(context, op, arguments, count, &result);
+            // A scheduler operation can make a peer ready, but never runs
+            // it or changes the current stack, whose innermost frame the
+            // context describes already (tier3_native_sync).
+            if (op->kind == nvr::ExitKind::Scheduler) {
+                context->status = static_cast<std::uint32_t>(tier3_native_of(status));
+            } else {
+                tier3_native_status(context, tier3_native_of(status));
+            }
         } catch (...) {
             tier3_native_exception(context);
         }
@@ -1992,6 +2040,8 @@
             } else {
                 selected = initial.entry(image_, entry_index, work);
             }
+            selected.owner = &initial;
+            selected.entry = entry_index;
             if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
@@ -2044,11 +2094,14 @@
         if (published == nullptr) return nullptr;
         entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
         // An entry whose code is not made yet is counted by the plans as any
-        // block is: only one that runs often is worth its code.
+        // block is: only one that runs often is worth its code, or one of a
+        // nest whose other code is due.
         if (tier3_native_) {
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
-                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr) {
+                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr &&
+                code.lazy_entries[entry_index].outward.load(std::memory_order_relaxed) == nullptr &&
+                !code.nest_due(entry_index)) {
                 return nullptr;
             }
         }
@@ -2142,12 +2195,7 @@
         ++region_counts_.entries;
         ++native_counts_.entered;
         if (selected.osr) ++native_counts_.osr_entries;
-        auto& context = tier3_context_;
-        context.owner = this;
-        context.helpers = &tier3_helpers_;
-        context.C = 0;
-        context.K = 0;
-        context.flushed = 0;
+        auto& context = tier3_begin();
         context.allowance = allowance;
         context.allowance_limit = limit;
         context.native_depth = 0;
@@ -2184,8 +2232,13 @@
                 tier3_native_frame(&context);
                 const auto before = context.C;
                 running.enter(context, selected.address, stack_floor);
-                running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
+                const auto steps = tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before;
+                running.count_lazy(selected.index, steps);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
+                if (selected.owner) {
+                    const bool stays = result.outcome == tier3::Outcome::Deopt && context.reason == tier3::Reason::Budget;
+                    selected.owner->count_nest(selected.entry, steps, stays);
+                }
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
                     frames_.size() > depth) {
@@ -2285,12 +2338,7 @@
         if (!started_) start();
         if (tier3::task_variant(program.ir.variant) != tier3_tasks_)
             throw std::invalid_argument("Tier 3 program and execution count polls differently");
-        auto& context = tier3_context_;
-        context.owner = this;
-        context.helpers = &tier3_helpers_;
-        context.C = 0;
-        context.K = 0;
-        context.flushed = 0;
+        auto& context = tier3_begin();
         context.allowance = std::numeric_limits<std::uint64_t>::max();
         context.native_depth = 0;
         context.region = program.ir.region;

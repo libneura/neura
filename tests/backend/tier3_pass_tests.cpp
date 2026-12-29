@@ -4601,6 +4601,87 @@ NEURA_TEST(tier3, a_guard_makes_the_integer_compare_it_alone_reads) {
     }
 }
 
+// A branch on whether some bits of a value are 0 looks at the value itself,
+// where nothing else reads the masked value and an instruction holds the bits.
+NEURA_TEST(tier3, a_branch_tests_the_bits_that_it_alone_reads) {
+    enum class Reader { TheBranch, AState, AnotherCompare, ALaterBlock };
+    struct Case {
+        const char* what;
+        std::uint64_t bits;
+        Opcode op;
+        std::uint64_t against;
+        Reader reader;
+        bool mask;    // Op::Mask of `bits` bits instead of an and
+        bool first;   // the constant is the first operand of the and
+        std::uint64_t test;
+        unsigned width = 64;
+    };
+    for (const auto& c : {
+             Case{"the lowest bit", 1, Opcode::Equal, 0, Reader::TheBranch, false, false, 1},
+             Case{"the constant first", 6, Opcode::NotEqual, 0, Reader::TheBranch, false, true, 6},
+             Case{"32 bits", 0xFFFFFFFF, Opcode::Equal, 0, Reader::TheBranch, false, false, 0xFFFFFFFF},
+             Case{"8 of 9 bits", 0x106, Opcode::Equal, 0, Reader::TheBranch, false, false, 0, 8},
+             Case{"33 bits", 0x1FFFFFFFF, Opcode::Equal, 0, Reader::TheBranch, false, false, 0},
+             Case{"a mask of 8 bits", 8, Opcode::Equal, 0, Reader::TheBranch, true, false, 0xFF},
+             Case{"a mask of 33 bits", 33, Opcode::Equal, 0, Reader::TheBranch, true, false, 0},
+             Case{"no bits", 0, Opcode::Equal, 0, Reader::TheBranch, false, false, 0},
+             Case{"a compare with 1", 1, Opcode::Equal, 1, Reader::TheBranch, false, false, 0},
+             Case{"an order", 1, Opcode::LessEqual, 0, Reader::TheBranch, false, false, 0},
+             Case{"a state that names it", 1, Opcode::Equal, 0, Reader::AState, false, false, 0},
+             Case{"another reader", 1, Opcode::Equal, 0, Reader::AnotherCompare, false, false, 0},
+             Case{"a compare in a later block", 1, Opcode::Equal, 0, Reader::ALaterBlock, false, false, 0},
+         }) {
+        const std::string label = c.what;
+        Ir ir(2, 64);
+        const auto entry = ir.entry_without_edge(1);
+        const auto head = ir.block(1), next = ir.block(2), one = ir.block(3), other = ir.block(4);
+        ir.jump(entry.block, head);
+        const auto x = entry.slot[0];
+        std::uint32_t masked = 0;
+        if (c.mask) {
+            t3::Inst in;
+            in.op = t3::Op::Mask;
+            in.type = {t3::Type::Int, 64};
+            in.operands[0] = x;
+            in.imm = c.bits;
+            masked = ir.add(head, in);
+        } else {
+            const auto bits = ir.konst(head, c.bits);
+            masked = ir.lift(head, Opcode::BitAnd, false, c.first ? bits : x, c.first ? x : bits, false, t3::none, c.width);
+        }
+        const auto against = ir.konst(head, c.against);
+        if (c.reader != Reader::ALaterBlock) {
+            const auto more = c.reader == Reader::AnotherCompare ? ir.lift(head, Opcode::Less, false, masked, entry.slot[1]) : t3::none;
+            const auto test = ir.lift(head, c.op, false, masked, against);
+            ir.branch(head, test, next, other);
+            if (more != t3::none) ir.branch(next, more, one, other);
+            else ir.jump(next, one);
+        } else {
+            ir.jump(head, next);
+            ir.branch(next, ir.lift(next, c.op, false, masked, against), one, other);
+        }
+        for (const auto end : {one, other}) {
+            const auto state = c.reader == Reader::AState && end == one
+                                   ? ir.state(3, entry.counter, {{0, masked}, {1, entry.slot[1]}})
+                                   : ir.state(3, entry.counter);
+            ir.deopt(end, entry.counter, state);
+        }
+        ir.finish();
+        t3::place_canons(ir.image, ir.f, false);
+        ir.expect_valid(label);
+        const auto lowered = jit::native::lower(ir.f, {0});
+        std::uint64_t found = 0;
+        std::ptrdiff_t ands = 0;
+        for (const auto& step : lowered.steps) {
+            if (step.kind == jit::native::Kind::CompareBranch) found |= step.test;
+            if (step.kind == jit::native::Kind::Mask) ++ands;
+            if (step.kind == jit::native::Kind::Lift && ir.f.insts[step.inst].lifted.op == Opcode::BitAnd) ++ands;
+        }
+        check_equal(found, c.test, label + ": the bits that the branch tests");
+        check_equal(ands, std::ptrdiff_t{c.test == 0}, label + ": masked values made");
+    }
+}
+
 NEURA_TEST(tier3, a_frame_state_names_the_one_value_a_slot_can_hold) {
     enum class Case { Moves, Constant, OfTheTurnBefore, TwoValues, SetBefore, FlagUnknown, UnsetAtEntry, UnknownAtEntry, Held, Freed, HeldSometimes, HeldAndRead };
     for (const auto which : {Case::Moves, Case::Constant, Case::OfTheTurnBefore, Case::TwoValues, Case::SetBefore, Case::FlagUnknown,
@@ -5069,6 +5150,47 @@ NEURA_TEST(tier3, a_path_that_decided_a_branch_gets_a_copy_of_the_block_that_mak
     ir.expect_valid("folded");
     check_equal(ir.all_of(t3::Op::Branch).size(), std::size_t{2}, "each test is made once, and no third");
     check(!d3::thread_branches(ir.f, ir.counts), "nothing is left to send on");
+}
+
+NEURA_TEST(tier3, the_paths_of_a_copied_block_join_no_count_of_a_caller) {
+    // The join counts its block, and both exits stand in a frame called from
+    // there: the caller's count has two definitions afterwards.
+    Both both;
+    auto& ir = both.ir;
+    t3::Inst step;
+    step.op = t3::Op::CounterAdd;
+    step.type = {t3::Type::Int, 64};
+    step.operands[0] = both.entry.counter;
+    step.imm = 1;
+    const auto called = ir.add(both.join, step);
+    std::swap(ir.f.blocks[both.join].insts.back(), *(ir.f.blocks[both.join].insts.end() - 2));
+    auto& exit = ir.f.insts[both.leave];
+    exit.operands[0] = called;
+    ir.f.states[exit.state].blocks = called;
+    const auto caller = ir.state(4, called);
+    ir.f.states[exit.state].caller = caller;
+    // The other exit counts a block of its own: only its caller's count is one of the join's.
+    const auto other = ir.f.blocks[both.yes].insts.back();
+    step.operands[0] = called;
+    const auto later = ir.add(both.yes, step);
+    std::swap(ir.f.blocks[both.yes].insts.back(), *(ir.f.blocks[both.yes].insts.end() - 2));
+    ir.f.insts[other].operands[0] = later;
+    ir.f.states[ir.f.insts[other].state] = ir.f.states[ir.state(5, later)];
+    ir.f.states[ir.f.insts[other].state].caller = caller;
+    check(d3::thread_branches(ir.f, ir.counts), "the path past the first test is sent on");
+    const auto& leaf = ir.f.states[ir.f.insts[both.leave].state];
+    std::size_t counts = 0;
+    for (const auto id : ir.f.blocks[both.no].insts) {
+        const auto& in = ir.f.insts[id];
+        counts += in.op == t3::Op::Phi && in.type.width == 64 && ir.f.insts[ir.f.extras[in.extra]].op == t3::Op::CounterAdd;
+    }
+    check_equal(counts, std::size_t{1}, "one phi joins the counts");
+    check(leaf.blocks != t3::none && ir.f.insts[leaf.blocks].op == t3::Op::Phi, "the innermost frame has it");
+    check(leaf.caller != t3::none && ir.f.states[leaf.caller].blocks == t3::none, "its caller has no count");
+    const auto& behind = ir.f.states[ir.f.insts[other].state];
+    check_equal(behind.blocks, later, "the other innermost frame has its own");
+    check(behind.caller != t3::none && ir.f.states[behind.caller].blocks == t3::none, "its caller has none either");
+    check_equal(ir.f.states[caller].blocks, called, "another reader of the caller's state keeps it as it was");
 }
 
 NEURA_TEST(tier3, dispatch_threading_requires_the_same_word_and_an_unambiguous_incoming_tag) {
@@ -5942,6 +6064,129 @@ NEURA_TEST(tier3, every_comparison_with_zero_is_a_branch_on_a_comparison) {
         }
     }
     check(signs >= 5, "the signed types and the loop had tests of a sign's lane: " + std::to_string(signs));
+}
+
+// A quotient and a remainder of 8 bits, for every pair of operands: the graph
+// fails after the pass where it failed before it, and gives the same values.
+NEURA_TEST(tier3, one_division_gives_the_quotient_and_the_remainder_of_the_same_operands) {
+    enum class Shape { Quotient, Remainder, Known, Before, Beside, Later, Turned, Narrow, Wide, Mixed, Proof };
+    struct Case {
+        const char* what;
+        Shape shape;
+        bool is_signed;
+        std::optional<std::uint64_t> by;
+        bool shares;
+    };
+    for (const auto& c : {
+             Case{"unsigned", Shape::Quotient, false, std::nullopt, true},
+             Case{"signed", Shape::Quotient, true, std::nullopt, true},
+             Case{"unsigned by 10", Shape::Quotient, false, 10, true},
+             Case{"signed by -3", Shape::Quotient, true, 253, true},
+             Case{"signed by -1", Shape::Quotient, true, 255, true},
+             Case{"unsigned by 8", Shape::Quotient, false, 8, false},
+             Case{"signed by -128", Shape::Quotient, true, 128, false},
+             Case{"by 0", Shape::Quotient, false, 0, false},
+             Case{"the remainder first", Shape::Remainder, false, std::nullopt, true},
+             Case{"the signed remainder first", Shape::Remainder, true, std::nullopt, false},
+             Case{"the remainder first, by 10", Shape::Remainder, true, 10, true},
+             Case{"the remainder first, by -1", Shape::Remainder, true, 255, false},
+             Case{"the remainder first, and no check of its own at the quotient", Shape::Known, false, std::nullopt, true},
+             Case{"the quotient in a block before", Shape::Before, true, std::nullopt, true},
+             Case{"the quotient on another way", Shape::Beside, false, std::nullopt, false},
+             Case{"the quotient in a block after", Shape::Later, false, std::nullopt, false},
+             Case{"b / a", Shape::Turned, false, std::nullopt, false},
+             Case{"a remainder of 7 bits", Shape::Narrow, false, std::nullopt, false},
+             Case{"a remainder of 16 bits", Shape::Wide, false, std::nullopt, false},
+             Case{"a signed and an unsigned one", Shape::Mixed, false, std::nullopt, false},
+             Case{"a remainder that is a proof", Shape::Proof, false, std::nullopt, false},
+         }) {
+        const std::string what = c.what;
+        Ir ir(2, 8);
+        const auto head = ir.block(1), side = ir.block(2), end = ir.block(3);
+        const auto entry = ir.entry(1, head);
+        const auto x = entry.slot[0];
+        const auto y = c.by ? ir.konst(head, *c.by) : entry.slot[1];
+        const auto start = ir.state(1, entry.counter, {{0, x}, {1, entry.slot[1]}});
+        const auto other = ir.state(1, entry.counter, {{0, entry.slot[1]}, {1, x}});
+        std::uint32_t quotient = 0, remainder = 0;
+        const auto divide = [&](std::uint32_t b) {
+            const bool turned = c.shape == Shape::Turned;
+            quotient = ir.lift(b, Opcode::Divide, c.is_signed, turned ? y : x, turned ? x : y, c.shape != Shape::Known, start);
+        };
+        const auto rest = [&](std::uint32_t b) {
+            const unsigned width = c.shape == Shape::Narrow ? 7 : c.shape == Shape::Wide ? 16 : 8;
+            remainder = ir.lift(b, Opcode::Remainder, c.is_signed != (c.shape == Shape::Mixed), x, y, true, other, width);
+        };
+        const bool splits = c.shape == Shape::Beside || c.shape == Shape::Before || c.shape == Shape::Later;
+        const bool first = c.shape == Shape::Remainder || c.shape == Shape::Known;
+        if (first) rest(head);
+        if (c.shape == Shape::Later) rest(head);
+        if (c.shape != Shape::Beside && c.shape != Shape::Later) divide(head);
+        if (!splits && !first) rest(head);
+        if (splits) {
+            ir.branch(head, ir.lift(head, Opcode::Less, false, x, entry.slot[1]), side, end);
+            if (c.shape != Shape::Before) divide(side);
+            else rest(side);
+        } else {
+            ir.jump(head, side);
+        }
+        if (c.shape == Shape::Proof) {
+            const auto known = ir.lift(side, Opcode::Divide, false, x, y);
+            ir.f.insts[known].guard = remainder;
+        }
+        ir.jump(side, end);
+        if (c.shape == Shape::Beside) rest(end);
+        const auto last = ir.state(3, entry.counter);
+        ir.deopt(end, entry.counter, last);
+        ir.finish();
+        if (c.shape != Shape::Proof && c.shape != Shape::Narrow) ir.expect_valid(what + " before");
+        const auto division = [&] {
+            std::size_t n = 0;
+            for (const auto id : ir.all_of(t3::Op::Lift)) {
+                const auto op = ir.f.insts[id].lifted.op;
+                if (op == Opcode::Divide || op == Opcode::Remainder) ++n;
+            }
+            return n;
+        };
+        // What the blocks compute one after the other: whether a check fails, and both results.
+        const auto outcome = [&](std::uint64_t a, std::uint64_t b) -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
+            std::map<std::uint32_t, std::uint64_t> value{{x, a}, {entry.slot[1], b}};
+            for (const auto block : {head, side, end}) {
+                for (const auto id : ir.f.blocks[block].insts) {
+                    const auto& in = ir.f.insts[id];
+                    if (in.op == t3::Op::Const) value[id] = in.imm;
+                    if (in.op != t3::Op::Lift) continue;
+                    bool failed = false;
+                    value[id] = lift::evaluate(in.lifted, value.at(in.operands[0]), value.at(in.operands[1]), failed);
+                    if (failed) {
+                        check(ir.checked(id), what + ": only an operation with a check fails");
+                        return std::nullopt;
+                    }
+                }
+            }
+            return std::pair{value.at(quotient), value.at(remainder)};
+        };
+        const auto divisions = division();
+        const auto all = [&] {
+            std::vector<std::optional<std::pair<std::uint64_t, std::uint64_t>>> found;
+            for (std::uint64_t a = 0; a < 256; ++a) {
+                for (std::uint64_t b = 0; b < 256; ++b) found.push_back(outcome(a, b));
+            }
+            return found;
+        };
+        const bool runs = c.shape != Shape::Proof && c.shape != Shape::Narrow;
+        const auto before = runs ? all() : decltype(all()){};
+        check_equal(d3::share_divisions(ir.f, ir.counts), c.shares, what + ": one division for both");
+        check_equal(ir.count_of("share.division"), std::uint64_t{c.shares ? 1U : 0U}, what + ": counted");
+        check_equal(division(), divisions - (c.shares ? 1 : 0), what + ": divisions left");
+        // The check that is left leaves with the frame of the one that came first.
+        const bool moved = c.shares && first;
+        check_equal(ir.f.insts[quotient].state, moved ? other : start, what + ": the frame of the first check");
+        if (!runs) continue;
+        ir.finish();
+        ir.expect_valid(what + " after");
+        check(all() == before, what + ": the same failures and values");
+    }
 }
 
 NEURA_TEST(tier3, programs_whose_paths_decide_later_branches_match_tier_0_at_every_step_limit) {

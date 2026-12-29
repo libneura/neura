@@ -367,6 +367,8 @@ The module `Sorting`. Generic sorting needs G1 for the comparator.
 
 It makes at most about `n log2 n` comparator calls. `ArrayList.sort` calls it on `storage`. `sort_range(items, start, end, c)` sorts part of a list.
 
+An optimized build sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list without calling the comparator when the call names the type's own `compare` (`Float64.total_compare` for `float64`): the [`sort-with-kernels`](IrOptimization#sort-with-kernels) pass uses the kernels of `sort_ascending`, with the same result and no more steps, heap cells, or frames. It applies to `sort` with such a comparator written at the call. `sort_range`, `ArrayList.sort`, a comparator that a parameter or a variable holds, and every sort in a program that uses [tasks](Concurrency) run the sort described here.
+
 **`sort_ascending(items)`** sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list in ascending order, with the result `sort` gives with the type's `compare` (`Float64.total_compare` for `float64`, so `-0.0` comes before `0.0` and every NaN comes last, in its original order). The kernels `neura.sort.i64`, `u64`, and `f64` do the work (P2a) for one step per eight element comparisons; an `int32` or `uint32` list is widened into a new list for the kernel and written back by index. Like `sort`, it writes elements and leaves the list's version unchanged. The comparator `sort` stays in Neura, because a kernel cannot call back into the program.
 
 **`binary_search<T>(items: List<T>, value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.

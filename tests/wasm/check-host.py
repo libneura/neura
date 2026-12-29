@@ -52,6 +52,7 @@ def make_fixtures(neura, wasm, work):
         'clock': HERE / 'clock.nra',
         'roots': HERE / 'roots.nra',
         'textSnapshot': HERE / 'text-snapshot.nra',
+        'taskRoots': HERE / 'task-roots.nra',
         'regions': ROOT / 'tests/backend/programs/array-regions.nra',
         'appendRuns': ROOT / 'tests/fuzz/seeds/append-run-clamps.nra',
         'sha256': ROOT / 'tests/benchmarks/sha256.nra',

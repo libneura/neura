@@ -873,7 +873,7 @@ NEURA_TEST(tier3, loops_taken_in_groups_keep_the_interval_between_clock_reads) {
     for (const std::string mode : {"reduce", "find", "clear", "fill", "mark"}) {
         nvm::TierCache cache(image, options_for(Tier3::Native));
         for (int warm = 0; warm < 3; ++warm) run_captured(image, limits_at(2, &cache), std::nullopt, {mode, "100", "-1", "60"});
-        const Arguments arguments{mode, "30000", "-1", "6"};
+        Arguments arguments{mode, "30000", "-1", "6"};
         struct Run {
             std::vector<std::uint64_t> reads;
             std::uint64_t steps = 0;
@@ -902,19 +902,33 @@ NEURA_TEST(tier3, loops_taken_in_groups_keep_the_interval_between_clock_reads) {
             return made;
         };
         const auto never = std::numeric_limits<std::int64_t>::max();
-        // Only one step that is itself longer, a kernel's, makes the interval
-        // longer at tier 0: then native code reads the clock after it too.
-        const auto longest = [](const Run& made) {
+        // The most steps between two readings of which the first was made at
+        // step `from` or later.
+        const auto longest = [](const Run& made, std::uint64_t from) {
             std::uint64_t most_steps = 0;
-            for (std::size_t i = 1; i < made.reads.size(); ++i) most_steps = std::max(most_steps, made.reads[i] - made.reads[i - 1]);
+            for (std::size_t i = 1; i < made.reads.size(); ++i) {
+                if (made.reads[i - 1] >= from) most_steps = std::max(most_steps, made.reads[i] - made.reads[i - 1]);
+            }
             return most_steps;
         };
+        // The program fills its lists first, in append runs, which have an
+        // interval of their own (docs/runtime/NVM.md, "A request's clock").
+        // Without laps it ends once they are filled.
+        arguments[3] = "0";
+        const auto filled = run(0, never).steps;
+        arguments[3] = "6";
         const auto whole = run(0, never);
         const auto native = run(2, never);
         check_equal(native.steps, whole.steps, mode + ": steps");
         check_equal(native.error, std::string(), mode + ": the run ends by itself");
-        check(longest(native) <= std::max(longest(whole), interval),
-              mode + ": the clock is read within an interval, not after " + std::to_string(longest(native)));
+        check(filled > 0 && filled < whole.steps, mode + ": laps follow the filling of the lists");
+        for (const auto* made : {&whole, &native}) {
+            const auto tier = made == &whole ? mode + ", tier 0" : mode + ", native code";
+            check(longest(*made, filled) <= interval,
+                  tier + ": the loops read the clock within an interval, not after " + std::to_string(longest(*made, filled)));
+            check(longest(*made, 0) <= nvm::tier3::append_run_clock_interval,
+                  tier + ": an append run reads the clock within its interval, not after " + std::to_string(longest(*made, 0)));
+        }
         for (auto deadline = whole.steps / 10; deadline < whole.steps - whole.steps / 20; deadline += whole.steps / 10) {
             const auto label = mode + ", deadline " + std::to_string(deadline);
             const auto reference = run(0, static_cast<std::int64_t>(deadline));
@@ -1524,6 +1538,8 @@ NEURA_TEST(tier3, many_cold_calls_at_the_ends_of_deep_chains_are_not_compiled_at
         const auto counts = in_a_fresh_cache(image, arguments);
         if (!goes_on() || nvm::tier_eager() || nvm::tier3_after() != 0) continue;
         check(counts.native_programs <= 2, named(arguments) + ": " + std::to_string(counts.native_programs) + " functions were compiled");
+        // Only machine code goes on after such an end.
+        if (counts.native_mode != "native") continue;
         check(counts.native.continued > 0, named(arguments) + ": chains end at cold calls");
     }
 }

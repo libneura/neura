@@ -1,0 +1,54 @@
+// A small function calls another one on a branch that is rarely taken, and
+// that callee has a loop. The branch is never taken, or taken in the runs of
+// the loop before the ones that are never there.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let RareLoop = module:program.Entry (
+    let reduced = func(value: int64, limit: int64) -> int64 {
+        let left = value;
+        while (left >= limit) {
+            left -= limit;
+        }
+        return left;
+    };
+
+    let step = func(sum: int64, value: int64, limit: int64) -> int64 {
+        last next = sum + value;
+        if (next >= limit) {
+            return reduced(next, limit);
+        }
+        return next;
+    };
+
+    .NoInline
+    let work = func(values: List<int64>, limit: int64) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < values.length; i++) {
+            sum = step(sum, values[i], limit);
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last before = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last after = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last values: List<int64> = new;
+        let next: int64 = 0;
+        while (next < 100) {
+            values.append(next);
+            next += 1;
+        }
+        let total: int64 = 0;
+        for (let i = 0; i < before; i++) {
+            total += work(values, 100);
+        }
+        for (let i = 0; i < after; i++) {
+            total += work(values, 1000000);
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

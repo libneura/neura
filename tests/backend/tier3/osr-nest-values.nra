@@ -1,0 +1,214 @@
+// Loops inside loops that later runs enter with other values than the first
+// (tests/backend/tier3_native_tests.cpp). `one` has a nest whose limits, start,
+// step and lists come from the arguments; slots written before it are read
+// only behind its inner loop, only behind the nest, or not again. The
+// modes 0 to 17 each run one of eighteen nests, more than get code of their own.
+// The arguments are the mode, the size, the length of the list that is read,
+// the start of the inner loop and the size of the elements.
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let OsrNestValues = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last size = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last length = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last start = result.value_or<int32>(int32s.parse(args[3]), 0);
+        last element = result.value_or<int64>(int64s.parse(args[4]), 0);
+        let total: int64 = 0;
+        if (mode == "one") {
+            last source = lists.filled<int64>(length, element);
+            // The same list where the start is even, so that a write shows.
+            last target = if (start % 2 == 0) source else lists.filled<int64>(length, 1);
+            // Read behind the inner loop only, and changed there.
+            let behind: int64 = element ^ 5;
+            // Read behind the nest only.
+            let after = size * 3 + start;
+            // Not read again once the nest has begun.
+            let before = element + 1;
+            total = before;
+            before = 0;
+            for (let i = 0; i < 40; i += 1) {
+                let row: int64 = i as int64;
+                for (let j = start; j < size; j += 1) {
+                    row = (row + source[j]) % 1000003;
+                    target[j] = (row + j as int64) % 257;
+                }
+                total = (total * 31 + row + behind) % 1000003;
+                behind = (behind + row) % 4099;
+                if (i % 16 == 15) {
+                    after += 1;
+                }
+            }
+            total = total * 100 + after as int64;
+        }
+        if (mode == "0") {
+            last cells0 = lists.filled<int64>(length, element + 0);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 3 + cells0[j] + i as int64) % 1000003;
+                }
+                cells0[i] = total;
+            }
+        }
+        if (mode == "1") {
+            last cells1 = lists.filled<int64>(length, element + 1);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 5 + cells1[j] + i as int64) % 1000003;
+                }
+                cells1[i] = total;
+            }
+        }
+        if (mode == "2") {
+            last cells2 = lists.filled<int64>(length, element + 2);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 7 + cells2[j] + i as int64) % 1000003;
+                }
+                cells2[i] = total;
+            }
+        }
+        if (mode == "3") {
+            last cells3 = lists.filled<int64>(length, element + 3);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 9 + cells3[j] + i as int64) % 1000003;
+                }
+                cells3[i] = total;
+            }
+        }
+        if (mode == "4") {
+            last cells4 = lists.filled<int64>(length, element + 4);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 11 + cells4[j] + i as int64) % 1000003;
+                }
+                cells4[i] = total;
+            }
+        }
+        if (mode == "5") {
+            last cells5 = lists.filled<int64>(length, element + 5);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 13 + cells5[j] + i as int64) % 1000003;
+                }
+                cells5[i] = total;
+            }
+        }
+        if (mode == "6") {
+            last cells6 = lists.filled<int64>(length, element + 6);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 15 + cells6[j] + i as int64) % 1000003;
+                }
+                cells6[i] = total;
+            }
+        }
+        if (mode == "7") {
+            last cells7 = lists.filled<int64>(length, element + 7);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 17 + cells7[j] + i as int64) % 1000003;
+                }
+                cells7[i] = total;
+            }
+        }
+        if (mode == "8") {
+            last cells8 = lists.filled<int64>(length, element + 8);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 19 + cells8[j] + i as int64) % 1000003;
+                }
+                cells8[i] = total;
+            }
+        }
+        if (mode == "9") {
+            last cells9 = lists.filled<int64>(length, element + 9);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 21 + cells9[j] + i as int64) % 1000003;
+                }
+                cells9[i] = total;
+            }
+        }
+        if (mode == "10") {
+            last cells10 = lists.filled<int64>(length, element + 10);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 23 + cells10[j] + i as int64) % 1000003;
+                }
+                cells10[i] = total;
+            }
+        }
+        if (mode == "11") {
+            last cells11 = lists.filled<int64>(length, element + 11);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 25 + cells11[j] + i as int64) % 1000003;
+                }
+                cells11[i] = total;
+            }
+        }
+        if (mode == "12") {
+            last cells12 = lists.filled<int64>(length, element + 12);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 27 + cells12[j] + i as int64) % 1000003;
+                }
+                cells12[i] = total;
+            }
+        }
+        if (mode == "13") {
+            last cells13 = lists.filled<int64>(length, element + 13);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 29 + cells13[j] + i as int64) % 1000003;
+                }
+                cells13[i] = total;
+            }
+        }
+        if (mode == "14") {
+            last cells14 = lists.filled<int64>(length, element + 14);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 31 + cells14[j] + i as int64) % 1000003;
+                }
+                cells14[i] = total;
+            }
+        }
+        if (mode == "15") {
+            last cells15 = lists.filled<int64>(length, element + 15);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 33 + cells15[j] + i as int64) % 1000003;
+                }
+                cells15[i] = total;
+            }
+        }
+        if (mode == "16") {
+            last cells16 = lists.filled<int64>(length, element + 16);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 35 + cells16[j] + i as int64) % 1000003;
+                }
+                cells16[i] = total;
+            }
+        }
+        if (mode == "17") {
+            last cells17 = lists.filled<int64>(length, element + 17);
+            for (let i = 0; i < 12; i += 1) {
+                for (let j = start; j < size; j += 1) {
+                    total = (total * 37 + cells17[j] + i as int64) % 1000003;
+                }
+                cells17[i] = total;
+            }
+        }
+        console.println("{} {}", mode, total);
+        return program.ExitCode.Ok;
+    };
+);

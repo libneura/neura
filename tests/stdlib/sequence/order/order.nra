@@ -1,3 +1,4 @@
+import * from Std.Collections.Iterator;
 import Std.Collections.Sequence as sequence;
 import Std.Core.Int32 as int32;
 import Std.Core.Result as result;
@@ -7,8 +8,24 @@ import Std.Program as program;
 /// One case of order.py: a pipeline over a list of five elements in which a
 /// callback changes the list. It prints every call of a callback and the
 /// result, so that order.py can compare the order with its model.
-/// Arguments: STAGE END AT HOW, the names as in order.py and two numbers.
+/// Arguments: STAGE END AT HOW SOURCE, the names as in order.py and two numbers.
 export let Order = module:program.Entry (
+    /// An iterator of the numbers from 0 to 4 that prints every question.
+    let Asked = class implements Iterator<int> (
+        let position: int = 0;
+
+        export let has_next = func -> bool {
+            console.print_line($"has {position}");
+            return position < 5;
+        };
+
+        export let next = func -> int {
+            console.print_line($"next {position}");
+            position += 1;
+            return position - 1;
+        };
+    );
+
     let first_of = func(items: List<int>) -> int => items[0];
 
     export let main = func(args: string[]) -> program.ExitCode {
@@ -25,13 +42,20 @@ export let Order = module:program.Entry (
                 items.append(5);
                 shared.append(6);
             } else {
-                items.remove_at(0);
+                if (items.length > 0) {
+                    items.remove_at(0);
+                }
                 if (shared.length > 0) {
                     shared.remove_at(0);
                 }
             }
         };
-        let s = sequence.from_list<int>(items);
+        last asked = new Asked();
+        let s = match (args[4]) {
+            "asked" => sequence.from_iterator<int>(asked),
+            "functions" => new sequence.Sequence<int>(new func -> bool => asked.has_next(), new func -> int => asked.next()),
+            _ => sequence.from_list<int>(items),
+        };
         if (stage == "take-0") {
             s = s.take(0);
         }
@@ -47,6 +71,9 @@ export let Order = module:program.Entry (
         match (stage) {
             "filter" => {
                 s = s.filter(func(v) => v % 2 == 0);
+            },
+            "filter-skip" => {
+                s = s.filter(func(v: int) -> bool => v % 2 == 0).skip(4);
             },
             "take" => {
                 s = s.take(at + 1);
@@ -87,6 +114,12 @@ export let Order = module:program.Entry (
             "chain" => {
                 s = s.chain(sequence.range(10, 13));
             },
+            "enumerate" => {
+                s = s.enumerate().map<int>(func(v) => v[0] * 10 + v[1]);
+            },
+            "zip" => {
+                s = s.zip<int>(sequence.range(10, 13)).map<int>(func(v) => v[0] * 100 + v[1]);
+            },
             _ => {},
         }
         match (end) {
@@ -117,6 +150,19 @@ export let Order = module:program.Entry (
             },
             "count" => {
                 console.print_line($"count {s.count()}");
+            },
+            "mapped-count" => {
+                last seen = s.map<int>(new func(v: int) -> int {
+                    console.print_line($"out {v}");
+                    if (v == at - 10) {
+                        change();
+                    }
+                    return v;
+                }).count();
+                console.print_line($"count {seen}");
+            },
+            "to-set" => {
+                console.print_line($"set {s.to_set().size()}");
             },
             "take-2" => {
                 console.print_line($"list {s.take(2).to_list()}");

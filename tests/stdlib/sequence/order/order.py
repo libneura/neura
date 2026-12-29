@@ -2,8 +2,8 @@
 """The order of Std.Collections.Sequence's effects when a callback changes the source.
 
 order.nra runs one pipeline over a list and prints every call of a callback.
-This driver runs it for every stage, every way to end a pipeline and every
-place of the change, and compares the output and the trap with a model of the
+This driver runs it for every stage, every way to end a pipeline, every
+source and every place of the change, and compares the output and the trap with a model of the
 order that docs/lang/Stdlib.md section 9.12 gives: nothing runs before it is
 asked for, each element passes through the whole pipeline before the next one,
 and a list source checks for a change whenever it is asked, before an element
@@ -20,10 +20,15 @@ import sys
 import tempfile
 
 STAGES = ("none", "changed-before", "take-0", "filter", "take", "take-chunked", "chunked", "windowed", "flat-map",
-          "skip", "take-while", "take-while-chunked", "skip-while", "sorted", "reversed", "distinct", "chain")
-ENDS = ("for-each", "any", "find", "first", "count", "take-2", "iterator")
+          "skip", "take-while", "take-while-chunked", "skip-while", "sorted", "reversed", "distinct", "chain", "enumerate",
+          "zip", "filter-skip")
+ENDS = ("for-each", "any", "find", "first", "count", "take-2", "iterator", "mapped-count", "to-set")
+# A list, or an iterator that prints every question the pipeline asks it, itself
+# or through two functions.
+SOURCES = ("list", "asked", "functions")
 # 0 to 4: the callback in front of the stage changes the lists at that element.
-# From 10 on: for-each's callback does at the element 10 less.
+# From 10 on: the callback behind the stage does, for-each's or mapped-count's,
+# at the element 10 less.
 PLACES = (0, 1, 2, 3, 4, 9, 10, 12, 13, 14, 17, 18, 19, 22)
 
 
@@ -57,6 +62,22 @@ def listed(items):
         nonlocal position
         position += 1
         return items.values[position - 1]
+
+    return more, pull
+
+
+def asked(lines):
+    position = 0
+
+    def more():
+        lines.append(f"has {position}")
+        return position < 5
+
+    def pull():
+        nonlocal position
+        lines.append(f"next {position}")
+        position += 1
+        return position - 1
 
     return more, pull
 
@@ -104,7 +125,12 @@ def skip(source, count):
                 pull()
         return more()
 
-    return ready, pull
+    def next_one():
+        # The stage asks again before it takes an element.
+        ready()
+        return pull()
+
+    return ready, next_one
 
 
 def filtered(source, keep):
@@ -226,11 +252,28 @@ def chain(first, second):
     return (lambda: first[0]() or second[0]()), (lambda: first[1]() if first[0]() else second[1]())
 
 
+def enumerated(source):
+    more, pull = source
+    position = 0
+
+    def next_one():
+        nonlocal position
+        value = pull()
+        position += 1
+        return position - 1, value
+
+    return more, next_one
+
+
+def zipped(first, second):
+    return (lambda: first[0]() and second[0]()), (lambda: (first[1](), second[1]()))
+
+
 def shown(value):
     return "nil" if value is None else str(value)
 
 
-def expected(stage, end, at, how):
+def expected(stage, end, at, how, source):
     """The lines the program prints and whether it traps for the change."""
     lines = []
     items = Items([0, 1, 2, 3, 4])
@@ -246,7 +289,7 @@ def expected(stage, end, at, how):
             change()
         return value
 
-    s = listed(items)
+    s = listed(items) if source == "list" else asked(lines)
     if stage == "take-0":
         s = take(s, 0)
     if stage in ("changed-before", "take-0"):
@@ -254,6 +297,8 @@ def expected(stage, end, at, how):
     s = mapped(s, see)
     if stage == "filter":
         s = filtered(s, lambda v: v % 2 == 0)
+    elif stage == "filter-skip":
+        s = skip(filtered(s, lambda v: v % 2 == 0), 4)
     elif stage == "take":
         s = take(s, at + 1)
     elif stage == "take-chunked":
@@ -280,8 +325,21 @@ def expected(stage, end, at, how):
         s = distinct(mapped(s, lambda v: v // 2))
     elif stage == "chain":
         s = chain(s, listed(Items([10, 11, 12])))
+    elif stage == "enumerate":
+        s = mapped(enumerated(s), lambda v: v[0] * 10 + v[1])
+    elif stage == "zip":
+        s = mapped(zipped(s, listed(Items([10, 11, 12]))), lambda v: v[0] * 100 + v[1])
+
+    def out(value):
+        lines.append(f"out {value}")
+        if value == at - 10:
+            change()
+        return value
+
     if end == "take-2":
         s = take(s, 2)
+    elif end == "mapped-count":
+        s = mapped(s, out)
     more, pull = s
 
     def search(test):
@@ -312,11 +370,12 @@ def expected(stage, end, at, how):
             lines.append("find " + shown(search(test_find)))
         elif end == "first":
             lines.append("first " + shown(pull() if more() else None))
-        elif end in ("count", "take-2"):
+        elif end in ("count", "take-2", "mapped-count", "to-set"):
             values = []
             while more():
                 values.append(pull())
-            lines.append(f"count {len(values)}" if end == "count" else f"list {values}")
+            lines.append(f"list {values}" if end == "take-2" else f"set {len(set(values))}" if end == "to-set"
+                         else f"count {len(values)}")
         else:
             while more() and more():
                 # The iterator's next asks again.
@@ -333,8 +392,8 @@ def main():
     parser.add_argument("--neura", required=True)
     neura = str(pathlib.Path(parser.parse_args().neura).resolve())
     program = pathlib.Path(__file__).resolve().parent / "order.nra"
-    cases = [(stage, end, at, how) for stage in STAGES for end in ENDS for at in PLACES for how in (0, 1)
-             if at < 10 or end == "for-each"]
+    cases = [(stage, end, at, how, source) for stage in STAGES for end in ENDS for at in PLACES for how in (0, 1)
+             for source in SOURCES if at < 10 or end in ("for-each", "mapped-count")]
     with tempfile.TemporaryDirectory(prefix="neura-sequence-order-") as directory:
         image = pathlib.Path(directory) / "order.nvr"
         subprocess.run([neura, "build", str(program), "-o", str(image)], check=True, timeout=300)

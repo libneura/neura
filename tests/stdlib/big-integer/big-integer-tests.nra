@@ -108,6 +108,42 @@ let BigIntegerTests = module (
         check("2", b);
     };
 
+    // 2^(32 * limbs) - 1: every limb is full, so each step of a product or a
+    // division carries or borrows.
+    let full = func(limbs: int) -> big.BigInteger => big.One.shift_left(32 * limbs).subtract(big.One);
+
+    // Products of every length around the one from which a product starts as
+    // one filled run, against sums of powers of two, and divided back.
+    export let test_product_lengths = func() -> void {
+        for (let m = 1; m <= 20; m++) {
+            for (let n = 1; n <= 20; n++) {
+                let a = full(m);
+                let b = full(n);
+                let expected = big.One.shift_left(32 * (m + n)).subtract(big.One.shift_left(32 * m))
+                    .subtract(big.One.shift_left(32 * n)).add(big.One);
+                let product = a.multiply(b.negate());
+                test.assert(product.equals(expected.negate()));
+                let (quotient, rest) = product.subtract(b.subtract(big.One)).divide_and_remainder(b);
+                test.assert(quotient.equals(a.negate()));
+                test.assert(rest.equals(big.One.subtract(b)));
+            }
+        }
+    };
+
+    // A product and a division by zero limbs, and a dividend below or equal
+    // to the divisor: the lists they return hold nothing and stay apart.
+    export let test_empty_results = func() -> void {
+        let a = full(20);
+        check("0", a.multiply(big.Zero));
+        check("0", big.Zero.multiply(a));
+        let (below, whole) = a.divide_and_remainder(a.add(big.One));
+        check("0", below);
+        test.assert(whole.equals(a));
+        let (unit, none) = a.divide_and_remainder(a.negate());
+        check("-1", unit);
+        check("0", none);
+    };
+
     let check_inverse = func(expected: string, value: big.BigInteger, modulus: big.BigInteger) -> void {
         let inverse = value.mod_inverse(modulus);
         if (inverse == nil) {

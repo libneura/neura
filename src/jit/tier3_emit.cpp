@@ -4736,30 +4736,31 @@ private:
                 a_.alu(Alu::add, S32, t1, scratch);
                 a_.alu(Alu::add, S64, t2, Imm32{2});
             };
+            // The first byte of an odd length is in t1, an even one starts at zero.
+            const auto start = [this, t1, t2] {
+                const auto odd = a_.label();
+                a_.test(S32, t2, Imm32{1});
+                a_.mov(S32, t2, Imm32{1});
+                a_.jcc(Cond::ne, odd);
+                a_.alu(Alu::xor_, S32, t1, t1);
+                a_.alu(Alu::xor_, S32, t2, t2);
+                a_.bind(odd);
+            };
             if (features().ssse3) {
-                // Three bytes are the first and a pair.
-                const auto three = a_.label();
-                a_.alu(Alu::cmp, S64, t2, Imm32{3});
-                a_.jcc(Cond::e, three);
-                cold_.push_back([this, three, pair, t2, done] {
-                    a_.bind(three);
-                    a_.mov(S32, t2, Imm32{1});
-                    pair();
+                // Up to four bytes go in pairs, without a jump: there the
+                // vector unit does not pay.
+                const auto more = a_.label();
+                a_.alu(Alu::cmp, S64, t2, Imm32{4});
+                a_.jcc(Cond::a, more);
+                cold_.push_back([this, more, start, pair, e, length, base_off, t1, t2, done] {
+                    a_.bind(more);
+                    start();
+                    hash_blocks(e, length, base_off, t1, t2, pair, done);
                     a_.jmp(done);
                 });
             }
-            a_.test(S32, t2, Imm32{1});
-            a_.mov(S32, t2, Imm32{1});
-            a_.jcc(Cond::ne, loop);
-            a_.alu(Alu::xor_, S32, t1, t1);
-            a_.alu(Alu::xor_, S32, t2, t2);
+            start();
             a_.bind(loop);
-            if (features().ssse3) {
-                hash_blocks(e, length, base_off, t1, t2, pair, done);
-                a_.bind(done);
-                a_.mov(S32, d, t1);
-                return;
-            }
             pair();
             a_.alu(Alu::cmp, S64, t2, length);
             a_.jcc(Cond::b, loop);

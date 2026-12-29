@@ -352,6 +352,10 @@ public:
             // A forward edge is skipped when no step has to be added on it.
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
+        // Before the labels: a loop that keeps a bound needs the block in
+        // front of it.
+        find_append_runs(entry);
+        find_append_loops();
         next_block_.assign(blocks.size(), 0);
         place_.assign(blocks.size(), 0);
         auto next = static_cast<std::uint32_t>(blocks.size());
@@ -362,9 +366,6 @@ public:
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
         }
-
-        find_append_runs(entry);
-        find_append_loops();
 
         for (const auto b : l_.code_order) {
             const auto& block = blocks[b];
@@ -951,8 +952,8 @@ private:
     }
 
     // Allow one append or one whole run, to the same invariant entry,
-    // and otherwise just reads, control, arithmetic and scalar field
-    // writes. None can change list storage, spend the cell allowance
+    // and otherwise just reads, control, arithmetic and scalar field and
+    // element writes. None can change list storage, spend the cell allowance
     // or collect. A single append still logs its reference write.
     std::uint32_t append_site(std::uint32_t head, std::uint32_t back) const {
         const auto& blocks = l_.function.blocks;
@@ -972,8 +973,12 @@ private:
                 case Kind::CompareBranch: case Kind::Branch: case Kind::Dispatch: case Kind::Lookup:
                 case Kind::CheckKind: case Kind::CheckInit: case Kind::CheckIndex: case Kind::CheckNotNil:
                 case Kind::LoadLength: case Kind::LoadElement: case Kind::LoadData: case Kind::LoadField:
-                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather: break;
-                case Kind::StoreField:
+                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather:
+                case Kind::GuardCompare: case Kind::SwitchCheck: case Kind::Switch: case Kind::Select:
+                case Kind::LoadStorage: case Kind::LoadGlobal: case Kind::CheckGlobalInit: case Kind::TestKind:
+                case Kind::Convert: case Kind::Sqrt: case Kind::Abs: case Kind::RotateRight: case Kind::AndNot:
+                case Kind::TextEqual: break;
+                case Kind::StoreField: case Kind::StoreElement:
                     if (step.ref_write) return t3::none;
                     break;
                 case Kind::Append: {
@@ -1014,7 +1019,7 @@ private:
             const auto pre = std::ranges::min(preds);
             const auto back = std::ranges::max(preds);
             if (back <= h || back - h > 64 || std::ranges::count_if(preds, [h](auto p) { return p < h; }) != 1 ||
-                empty_[pre] || blocks[pre].succs.size() != 1) continue;
+                blocks[pre].succs.size() != 1) continue;
             const auto first = append_site(h, back);
             if (first == t3::none) continue;
             if (append_loops_.empty()) {
@@ -1023,6 +1028,8 @@ private:
                 if (frame_bytes_ < saved_program_ + 16) frame_bytes_ += 16;
             }
             append_loops_[first] = append_preheaders_[pre] = true;
+            // The bound starts there, also when nothing else does.
+            empty_[pre] = false;
             if (std::getenv("NEURA_TIER_DUMP"))
                 std::fprintf(stderr, "append room f%u head %u back %u\n", f_.function, h, back);
         }

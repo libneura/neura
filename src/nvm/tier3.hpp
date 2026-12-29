@@ -327,7 +327,14 @@ enum class FastOpKind : std::uint8_t {
     // helper, which may move elements.
     RemoveLast = 7,
     AllocCollection = 8,
+    // A kernel that text_kernel_spec accepts. The extra is the index of its
+    // KERN entry and, from bit 8, the type of its byte lists. It charges the
+    // kernel's steps, so C and K are in the context before it is tried.
+    KernelText = 9,
 };
+constexpr bool charges_steps(std::uint64_t spec) {
+    return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::KernelText);
+}
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
 }
@@ -753,6 +760,7 @@ struct Function {
 // Whether an operation charges the run steps besides those of its block, which
 // no Budget before it covers: a helper that runs a kernel or an append run.
 inline bool charges_own_steps(const Function& function, const Inst& in) {
+    if (in.op == Op::FastOp) return charges_steps(in.imm);
     if (in.op != Op::Helper || in.aux >= function.exits.size()) return false;
     const auto& exit = *function.exits[in.aux];
     return exit.kind == nvr::ExitKind::State &&

@@ -4410,6 +4410,15 @@ private:
             });
         }
         const auto call = [this, inst, ia, step, slow, refused, waiting, held, d, more = more] {
+            if (t3::charges_steps(step.imm)) {
+                if (pending_ == 0) {
+                    a_.mov(S64, Mem::at(context, off::C), counter);
+                } else {
+                    a_.lea(S64, scratch, Mem::at(counter, displacement(pending_)));
+                    a_.mov(S64, Mem::at(context, off::C), scratch);
+                }
+                if (step.b_constant) store_kernel_steps(ia, inst.uses.size() - 1);
+            }
             store_arguments(inst, ia, 0, step.arguments);
             if (held != 0) {
                 a_.alu(Alu::sub, S64, x64::rsp, imm32(held));

@@ -403,15 +403,14 @@ struct KernelIr {
     std::vector<std::shared_ptr<const nvm::tier2::Region>> regions;  // the programs' own
 };
 
-// The IR of every function of kernels.nra that has a direct call.
-KernelIr kernel_ir(const Environment& environment, t3::Variant variant) {
+// The IR of every function of `image` that `admits`, once it ran with each of
+// `runs`.
+KernelIr ir_of(nvr::Image image, t3::Variant variant, const std::vector<Arguments>& runs,
+               const std::function<bool(const t3::Function&)>& admits) {
     KernelIr all;
-    all.image = kernels_image(environment);
+    all.image = std::move(image);
     nvm::TierCache cache(all.image, kernel_options(Tier3::Native));
-    for (const auto& arguments : std::vector<Arguments>{{"texts", "3", "abc", "b"}, {"offsets", "1", "hello", "l"}, {"parsed", "3", "-12", "10"},
-                                                        {"crowded", "3", "abc", "b"}, {"floats", "3"}, {"made", "3"}}) {
-        run_captured(all.image, kernel_limits(&cache), std::nullopt, arguments);
-    }
+    for (const auto& arguments : runs) run_captured(all.image, kernel_limits(&cache), std::nullopt, arguments);
     for (std::uint32_t function = 0; function < all.image.functions.size(); ++function) {
         const auto formation = nvm::tier2::form_program(
             all.image, function,
@@ -435,12 +434,20 @@ KernelIr kernel_ir(const Environment& environment, t3::Variant variant) {
             false);
         if (!formation.region) continue;
         auto result = t3::build(all.image, *formation.region, true, variant);
-        if (result.program && result.program->ir.pass_counts.contains("build.pure_kernel")) {
+        if (result.program && admits(result.program->ir)) {
             all.programs.push_back(std::move(result.program));
             all.regions.push_back(formation.region);
         }
     }
     return all;
+}
+
+// The IR of every function of kernels.nra that has a direct call.
+KernelIr kernel_ir(const Environment& environment, t3::Variant variant) {
+    return ir_of(kernels_image(environment), variant,
+                 {{"texts", "3", "abc", "b"}, {"offsets", "1", "hello", "l"}, {"parsed", "3", "-12", "10"},
+                  {"crowded", "3", "abc", "b"}, {"floats", "3"}, {"made", "3"}},
+                 [](const t3::Function& ir) { return ir.pass_counts.contains("build.pure_kernel"); });
 }
 
 // The first direct call of `kernel` in `ir`.
@@ -661,16 +668,18 @@ NEURA_TEST(tier3, direct_kernel_calls_stop_where_tier_0_does_at_every_limit_with
 // With tasks, native code counts steps and polls in one word. A kernel whose
 // steps would carry into the polls runs outside it.
 NEURA_TEST(tier3, a_direct_kernel_calls_steps_do_not_carry_into_the_polls) {
-    Kernels subject{build_program({backend_dir(environment) / "tier3" / "kernel-long-tasks.nra"})};
     const auto room = [](nvm::RunLimits& limits) {
         limits.max_steps = std::uint64_t{1} << 32;
         limits.max_heap_cells = std::uint64_t{1} << 28;
     };
-    for (const Arguments& arguments : std::vector<Arguments>{{"6", "0"}, {"16", "0"}, {"20", "17"}, {"20", "0"}}) {
-        const auto label = "doubled " + arguments[0] + " times less " + arguments[1];
-        const auto whole = subject.compare(label, arguments, room);
-        check(whole.result.completed, label + " completes");
-        subject.compare(label + ", again", arguments, room);
+    for (const auto* program : {"kernel-long-tasks", "text-kernel-long-tasks"}) {
+        Kernels subject{build_program({backend_dir(environment) / "tier3" / (std::string(program) + ".nra")})};
+        for (const Arguments& arguments : std::vector<Arguments>{{"6", "0"}, {"16", "0"}, {"20", "17"}, {"20", "0"}}) {
+            const auto label = std::string(program) + " doubled " + arguments[0] + " times less " + arguments[1];
+            const auto whole = subject.compare(label, arguments, room);
+            check(whole.result.completed, label + " completes");
+            subject.compare(label + ", again", arguments, room);
+        }
     }
 }
 
@@ -760,7 +769,8 @@ NEURA_TEST(tier3, the_steps_of_a_helpers_kernel_count_towards_a_requests_clock) 
         std::uint64_t kernel;
     };
     for (const auto& program : {Program{"kernel-clock", 420}, Program{"kernel-clock-tasks", 420}, Program{"kernel-clock-mixed", 420},
-                                Program{"kernel-clock-mixed-tasks", 420}, Program{"kernel-clock-loop", 350}}) {
+                                Program{"kernel-clock-mixed-tasks", 420}, Program{"kernel-clock-loop", 350}, Program{"text-kernel-clock", 120},
+                                Program{"text-kernel-clock-tasks", 120}}) {
         const auto image = build_program({backend_dir(environment) / "tier3" / (program.name + ".nra")});
         for (const auto mode : {Tier3::Native, Tier3::Interp, Tier3::Off}) {
             nvm::TierCache cache(image, kernel_options(mode));
@@ -896,6 +906,148 @@ NEURA_TEST(tier3, an_append_run_reads_a_requests_clock_on_its_way) {
         for (int warm = 0; warm < 2; ++warm) run_captured(image, kernel_limits(&cache), std::nullopt, {});
         compare(&cache, 1, "tier 1" + mode_name(mode));
         compare(&cache, 2, "append runs" + mode_name(mode));
+    }
+}
+
+nvr::Image text_kernels_image(const Environment& environment, bool tasks = false) {
+    const auto dir = backend_dir(environment) / "tier3";
+    return build_program({dir / (tasks ? "text-kernels-tasks.nra" : "text-kernels.nra"), dir / "text-kernel-work.nra"});
+}
+
+// `model` with each call of to_ascii_lower and to_ascii_upper as two
+// kernels in the caller: a search of the text for itself, which machine code
+// makes and counts, and the one that makes the text. The format allows it; the
+// library keeps each kernel in a function of its own.
+nvr::Image searches_before_texts(nvr::Image model) {
+    const auto calls = [&](const nvr::Exit& exit, const char* kernel) {
+        return exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::Kernel && model.kernels[exit.immediate].name == kernel;
+    };
+    std::optional<nvr::Exit> search;
+    std::map<std::uint32_t, nvr::Exit> wrapped;
+    for (std::uint32_t f = 0; f < model.functions.size(); ++f) {
+        const auto& exit = model.functions[f].blocks.front().exits.front();
+        if (calls(exit, "neura.text.last_index_of")) search = exit;
+        if (calls(exit, "neura.text.ascii_lower") || calls(exit, "neura.text.ascii_upper")) wrapped.emplace(f, exit);
+    }
+    check(search && search->arguments.size() == 2 && wrapped.size() == 2, "the program has the three kernels");
+    std::size_t replaced = 0;
+    for (auto& function : model.functions) {
+        const auto blocks = function.blocks.size();
+        for (std::size_t b = 0; b < blocks; ++b) {
+            auto& exits = function.blocks[b].exits;
+            if (exits.front().kind != nvr::ExitKind::Call || !wrapped.contains(exits.front().target)) continue;
+            const auto call = exits.front();
+            // The text's block has no graph of its own, as a wrapper's return.
+            auto text = model.functions[call.target].blocks.back();
+            text.exits = {wrapped.at(call.target)};
+            text.exits.front().arguments = call.arguments;
+            text.exits.front().result_slot = call.result_slot;
+            text.exits.front().resume = call.resume;
+            auto& exit = exits.front();
+            const auto assignments = exit.assignments;
+            exit = *search;
+            exit.arguments = {call.arguments.front(), call.arguments.front()};
+            exit.assignments = assignments;
+            exit.result_slot = static_cast<std::uint32_t>(function.frame_types.size());
+            exit.resume = static_cast<std::uint32_t>(function.blocks.size());
+            function.frame_types.push_back(model.kernels[search->immediate].result_type);
+            function.blocks.push_back(std::move(text));
+            ++replaced;
+        }
+    }
+    check(replaced >= 3, "calls of the two functions were replaced");
+    return nvr::load(nvr::encode(model));
+}
+
+// Kernels that make a text (text-kernels.nra): each mode with texts that are
+// empty, short, up to a block's largest size, and past it.
+NEURA_TEST(tier3, kernels_that_make_a_text_match_tier_0) {
+    const auto image = text_kernels_image(environment);
+    Kernels subject{image};
+    for (const auto* mode : {"cases", "slice", "replaced", "encoded", "searched"}) {
+        for (const auto* length : {"0", "1", "33", "300", "1019", "1020", "1024", "1025", "2020", "2048", "2100", "9000"}) {
+            const Arguments arguments{mode, "12", length};
+            const auto run = subject.compare(named(arguments), arguments);
+            check(run.result.completed, named(arguments) + " completes");
+        }
+    }
+    const auto tasks = text_kernels_image(environment, true);
+    Kernels beside{tasks};
+    for (const auto* length : {"1", "33", "300", "1024", "2100", "9000"}) {
+        const Arguments arguments{"12", length};
+        check(beside.compare("tasks " + named(arguments), arguments).result.completed, "tasks complete");
+    }
+    for (int again = 0; again < 3; ++again) subject.compare("growing", {"growing", "11", "33"});
+    // From the first radix that the kernel refuses on, the run traps.
+    for (int radix = 0; radix <= 8; ++radix) {
+        const Arguments arguments{"formatted", "30", std::to_string(radix)};
+        check_equal(subject.compare(named(arguments), arguments).result.completed, radix <= 5, named(arguments) + " completes");
+    }
+    if (!machine_code_runs()) return;
+    // The first call of each kernel makes its plan in the helper; after that
+    // only a text that does not fit before the next collection, or is the
+    // first of its size, goes there.
+    for (const auto* mode : {"cases", "replaced", "encoded", "searched", "formatted"}) {
+        nvm::TierCache cache(image, kernel_options(Tier3::Native));
+        const auto run = [&](const char* rounds) {
+            const auto before = cache.statistics().native.kernel_helpers;
+            const auto done = run_captured(image, kernel_limits(&cache), std::nullopt,
+                                           {mode, rounds, std::string(mode) == "formatted" ? "0" : "40"});
+            check(done.result.completed, std::string(mode) + " completes");
+            return cache.statistics().native.kernel_helpers - before;
+        };
+        for (int warm = 0; warm < 3; ++warm) run("20");
+        const auto few = run("10");
+        const auto many = run("28");
+        check(cache.statistics().native.steps > 0, std::string(mode) + ": machine code ran");
+        check(few <= 6 && many <= few + 1, std::string(mode) + ": the kernels are called directly, not " + std::to_string(few) + " and " +
+                                               std::to_string(many) + " times in the helper");
+    }
+}
+
+NEURA_TEST(tier3, kernels_that_make_a_text_stop_where_tier_0_does_at_every_limit) {
+    const auto library = text_kernels_image(environment);
+    const auto tasks = text_kernels_image(environment, true);
+    const auto library_searched = searches_before_texts(library);
+    const auto tasks_searched = searches_before_texts(tasks);
+    struct Case {
+        const nvr::Image& image;
+        Arguments arguments;
+    };
+    for (const auto& [image, arguments] :
+         std::vector<Case>{{library, {"cases", "4", "130"}}, {library, {"replaced", "3", "42"}}, {library, {"encoded", "4", "90"}},
+                           {library, {"formatted", "6", "0"}}, {library, {"formatted", "4", "34"}}, {library, {"searched", "4", "700"}},
+                           {library, {"cases", "3", "2100"}}, {tasks, {"3", "130"}},
+                           {library_searched, {"cases", "4", "400"}}, {library_searched, {"searched", "4", "700"}},
+                           {tasks_searched, {"3", "400"}}}) {
+        Kernels subject{image};
+        const auto label = named(arguments) + (&image == &library_searched || &image == &tasks_searched ? ", after a search" : "");
+        subject.compare(label, arguments);
+        const auto whole = subject.compare(label + " again", arguments).result;
+        const auto from = [](std::uint64_t all, std::uint64_t last) { return all > last ? all - last : 1; };
+        for (auto steps = from(whole.steps, 400); steps <= whole.steps + 1; ++steps) {
+            subject.compare(label + " with " + std::to_string(steps) + " steps", arguments,
+                            [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+        // Every way in which the heap can be full, or a collection be due, at
+        // a call: the cells of the last texts.
+        for (auto cells = from(whole.peak_heap_cells, 200); cells <= whole.peak_heap_cells + 1; ++cells) {
+            subject.compare(label + " with " + std::to_string(cells) + " cells", arguments,
+                            [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+        for (std::uint64_t handles = 1; handles <= 160; ++handles) {
+            subject.compare(label + " with " + std::to_string(handles) + " handles", arguments,
+                            [&](nvm::RunLimits& limits) { limits.max_handles = handles; });
+        }
+        for (const std::uint64_t quantum : {1ULL, 2ULL, 3ULL, 7ULL, 64ULL, 1'024ULL}) {
+            subject.compare(label + " with quantum " + std::to_string(quantum), arguments,
+                            [&](nvm::RunLimits& limits) { limits.task_quantum = quantum; });
+        }
+        subject.compare(label + " profiled", arguments, [](nvm::RunLimits& limits) { limits.profile = true; });
+        for (int i = 0; i < 2; ++i) {
+            subject.compare(label + " with concurrent collections", arguments,
+                            [](nvm::RunLimits& limits) { limits.gc = nvm::GCMode::Concurrent; });
+        }
     }
 }
 
@@ -1124,6 +1276,61 @@ NEURA_TEST(tier3, the_verifier_rejects_a_direct_kernel_call_that_is_not_the_tabl
                 });
             }
         });
+    }
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_text_kernel_that_is_not_its_exits) {
+    const auto calls = [](const t3::Function& ir) {
+        std::vector<std::uint32_t> found;
+        for (const auto& block : ir.blocks) {
+            for (const auto id : block.insts) {
+                if (ir.insts[id].op == t3::Op::FastOp && t3::charges_steps(ir.insts[id].imm)) found.push_back(id);
+            }
+        }
+        return found;
+    };
+    for (const auto variant : {t3::Variant::Standard, t3::Variant::Tasks}) {
+        const auto all = ir_of(text_kernels_image(environment), variant,
+                               {{"cases", "3", "9"}, {"replaced", "3", "9"}, {"encoded", "3", "9"}, {"formatted", "3", "0"}, {"searched", "3", "9"}},
+                               [&](const t3::Function& ir) { return !calls(ir).empty(); });
+        // Lower, upper, replace, hex, base64 and the two formats.
+        std::set<std::uint64_t> kernels;
+        for (const auto& program : all.programs) {
+            const auto clean = t3::verify(all.image, program->ir);
+            check(clean.empty(), "the unmodified IR verifies" + (clean.empty() ? "" : ": " + clean.front()));
+            for (const auto id : calls(program->ir)) kernels.insert((program->ir.insts[id].imm >> 40) & 0xFFU);
+            const auto rejects = [&](const std::string& rule, const std::string& says, const std::string& what,
+                                     const std::function<void(t3::Function&, std::uint32_t)>& corrupt) {
+                auto copy = program->ir;
+                corrupt(copy, calls(copy).front());
+                const auto violations = t3::verify(all.image, copy);
+                check(std::any_of(violations.begin(), violations.end(),
+                                  [&](const std::string& v) { return v.rfind(rule + ":", 0) == 0 && v.find(says) != std::string::npos; }),
+                      what + ": " + rule + " rejects the corrupted IR" +
+                          (violations.empty() ? ": nothing was reported" : ": it reported " + violations.front()));
+            };
+            rejects("V17", "does not allow", "another kernel", [](t3::Function& ir, std::uint32_t id) { ir.insts[id].imm ^= std::uint64_t{1} << 40; });
+            rejects("V17", "does not allow", "another type of its result", [](t3::Function& ir, std::uint32_t id) { ir.insts[id].imm ^= 1U << 8; });
+            rejects("V17", "does not allow", "another type of its bytes", [](t3::Function& ir, std::uint32_t id) { ir.insts[id].imm ^= std::uint64_t{1} << 48; });
+            rejects("V17", "does not allow", "an operand short", [](t3::Function& ir, std::uint32_t id) { --ir.insts[id].count; });
+            rejects("V17", "in an inlined callee", "a frame inside another", [](t3::Function& ir, std::uint32_t id) {
+                ir.states.push_back(ir.states[ir.insts[id].state]);
+                ir.states[ir.insts[id].state].caller = static_cast<std::uint32_t>(ir.states.size() - 1);
+            });
+            rejects("V17", "counts other blocks", "another block count", [](t3::Function& ir, std::uint32_t id) {
+                auto& in = ir.insts[id];
+                in.operands[0] = ir.insts[in.operands[0]].operands[0];
+            });
+            rejects("V8", "charges steps", "no checkpoint after it", [](t3::Function& ir, std::uint32_t id) {
+                for (auto& block : ir.blocks) {
+                    if (std::ranges::find(block.insts, id) == block.insts.end()) continue;
+                    for (const auto next : block.succs) {
+                        std::erase_if(ir.blocks[next].insts, [&](std::uint32_t other) { return ir.insts[other].op == t3::Op::Budget; });
+                    }
+                }
+            });
+        }
+        check(kernels.size() == 7, "seven kernels are tried before their helper, not " + std::to_string(kernels.size()));
     }
 }
 

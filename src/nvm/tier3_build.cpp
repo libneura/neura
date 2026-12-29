@@ -3769,6 +3769,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     // the code before it stays, and each such call goes on leaving native
     // code, which costs time alone.
     bool retires = false;
+    // Whether it is a second build that does not wait for all callees.
+    bool early = false;
     // On the first build, the other runs go on interpreting. On a rebuild,
     // they keep using the published code until its replacement is ready.
     if (!replacement && !slot.compare_exchange_strong(expected, native_forming, std::memory_order_acq_rel)) {
@@ -3786,9 +3788,11 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         } else {
             if (previous->rebuild_attempted) return previous;
             if (!nothing_to_wait_for(waits_for, program.function)) {
+                if (previous->early_rebuild_failed) return previous;
                 const auto operations = previous->ir.insts.size();
                 if (!settled_in_part(waits_for, program.function) || !pays_for_early_rebuild(operations)) return previous;
                 early_rebuilt_operations_.fetch_add(operations, std::memory_order_relaxed);
+                early = true;
             }
             previous->rebuild_attempted = true;
             // This build costs what the first did: inlining calls that a run
@@ -3872,10 +3876,21 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             // The published code stays. It is right in any case, so a graph
             // that differs only inside its shape loses speed at most.
             if (previous && !retires && built.program->inlined_shape == previous->inlined_shape) {
-                const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-                for (const auto& [reason, count] : inline_refusals) statistics_.native_inline_refusals[reason] += count;
+                bool settled = false;
+                {
+                    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                    for (const auto& [reason, count] : inline_refusals) statistics_.native_inline_refusals[reason] += count;
+                    if (early) {
+                        // A callee may be settled and still never inlined.
+                        // The build for all of them stays open; the last may
+                        // have settled during this one, which kept it back.
+                        previous->early_rebuild_failed = true;
+                        previous->rebuild_attempted = false;
+                        settled = nothing_to_wait_for(previous->pending_callees, program.function);
+                    }
+                }
                 work.finish("unchanged");
-                return previous;
+                return settled ? compile_native(program, variant, {}, nullptr, waiting) : previous;
             }
         }
         if (built.program) {

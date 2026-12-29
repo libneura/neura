@@ -1019,6 +1019,9 @@ struct Program {
         bool operator==(const InlinedShape&) const = default;
     } inlined_shape;
     mutable std::atomic<bool> rebuild_attempted = false;
+    // Whether a second build that did not wait for all of them inlined
+    // nothing more. The next one then waits for all.
+    mutable std::atomic<bool> early_rebuild_failed = false;
     // Whether a call left out of this code runs often after all
     // (TierCache::retire_call_exits), and a rebuild without such exits was
     // tried. Under the cache's mutex.

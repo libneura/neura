@@ -235,6 +235,51 @@ nvr::Image build_text(const std::string& name, const std::string& functions, con
 }
 } // namespace
 
+// A callee too large to inline settles like any other, and an early second
+// build for it gains nothing. The one for all callees must still come when
+// the program turns to another callee.
+NEURA_TEST(tier3, an_early_second_build_without_gain_leaves_the_one_for_all_callees) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled()) return;
+    const auto image = build_text("neura-early-gain",
+                                  branching("big", 150, "") + branching("step", 14, "") +
+                                      ".NoInline\nconst accumulate = func(count: int, kind: int) -> int {\n"
+                                      "    let total = 0;\n    for (let index = 0; index < count; index += 1) {\n"
+                                      "        if (kind == 1) {\n            total = big(total);\n        } else if (kind == 2) {\n"
+                                      "            total = step(total);\n        } else {\n            total += 1;\n        }\n    }\n    return total;\n};\n\n",
+                                  "        console.print_line(accumulate(300, 0).to_string());\n"
+                                  "        console.print_line(accumulate(300, if (args.length == 0) 1 else 2).to_string());\n");
+    const auto caller = function_named(image, "accumulate");
+    const auto big = function_named(image, "big"), step = function_named(image, "step");
+    struct Builds final : nvm::CompileObserver {
+        std::uint32_t function = 0;
+        std::map<std::string, int> ends;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function) ++ends[std::string(event.kind) + " " + std::string(event.outcome)];
+        }
+    } builds;
+    builds.function = caller;
+    auto options = inline_options(64);
+    options.region_after = 64;
+    nvm::TierCache cache(image, options);
+    cache.observe_compilation(&builds);
+    const auto run = [&](const std::string& label, int times, const std::vector<std::string>& arguments) {
+        for (int i = 0; i < times; ++i) compare_with_tier_0(image, cache, label, arguments);
+    };
+    run("the large callee", 3, {});
+    const auto* first = native_ir(cache, caller);
+    check(first && !inlines(*first, big) && !inlines(*first, step), "neither callee is inlined at first");
+    cache.note_run_steps(std::uint64_t{1} << 32);
+    run("the large callee again", 5, {});
+    check(native_ir(cache, caller) == first, "the code stays");
+    check_equal(builds.ends["settlement_rebuild unchanged"], 1, "one early build without gain");
+    run("the other callee", 5, {"step"});
+    const auto* last = native_ir(cache, caller);
+    check(last && last != first && inlines(*last, step) && !inlines(*last, big), "the build for all callees inlines the other");
+    run("both", 3, {});
+    check_equal(builds.ends["settlement_rebuild unchanged"], 1, "no further build without gain");
+    check_equal(builds.ends["settlement_rebuild published"], 1, "one build for all callees");
+}
+
 // A call on a path that never ran, two callees down, is opened where it is.
 // The large callee above it stays inlinable.
 NEURA_TEST(tier3, a_call_that_never_ran_deep_in_a_callee_does_not_keep_it_out) {

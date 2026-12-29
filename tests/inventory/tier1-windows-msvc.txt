@@ -21,6 +21,7 @@ app-ui-trace
 app-web-backend
 app-web-browser
 app-web-stream-node
+app-web-wire-node
 backend-boundary
 backend-capabilities
 backend-circuits

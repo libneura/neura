@@ -2368,6 +2368,7 @@ private:
         if (count <= 4) return true;
         if (count > t3::max_fast_concat || count > long_join_texts_) return false;
         long_join_texts_ -= count;
+        out_.long_join_texts += count;
         return true;
     }
 

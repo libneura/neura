@@ -869,25 +869,36 @@ NEURA_TEST(tier3, inline_joins_of_many_texts_leave_the_heap_the_reference_leaves
     small_texts_leave_the_heap_of_tier_0(environment, "many-joins.nra", 300000, 1500);
 }
 
-// A function whose joins would take too much machine code inline keeps native
-// code (tests/backend/tier3/very-many-joins.nra).
-NEURA_TEST(tier3, a_function_with_very_many_long_joins_keeps_its_native_code) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "very-many-joins.nra"});
-    in_each_mode([&] {
-        nvm::TierCache cache(image, heap_options());
-        same_as_tier_0(image, cache, "very many joins", {});
-        if (heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs() || nvm::tier_check_enabled() ||
-            nvm::tier_shadow_enabled())
-            return;
-        std::size_t joins = 0;
-        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
-            const auto* program = function_program(cache, function);
-            const auto* code = program ? cache.native_code(*program, t3::Variant::SparseFrames) : nullptr;
-            if (!code) code = program ? cache.native_code(*program, t3::Variant::Standard) : nullptr;
-            if (code) joins = std::max(joins, count_ops(code->for_entry(0).ir, t3::Op::FastOp));
-        }
-        check(joins >= 140, "the function with the joins has native code: " + std::to_string(joins));
-    });
+// The joins of more than four texts are made in machine code, 256 texts of
+// them in one function (very-many-joins.nra), and none in a function that they
+// alone would take over the most code it may have (nearly-full-joins.nra):
+// both keep native code. The programs are in tests/backend/tier3.
+NEURA_TEST(tier3, long_joins_are_made_in_machine_code_up_to_a_bound) {
+    const auto check_program = [&](const std::string& name, std::uint64_t joins, std::optional<std::uint32_t> inline_texts) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+        in_each_mode([&] {
+            nvm::TierCache cache(image, heap_options());
+            same_as_tier_0(image, cache, name, {});
+            if (!inline_texts || heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs() || nvm::tier_check_enabled() ||
+                nvm::tier_shadow_enabled())
+                return;
+            std::uint64_t most = 0;
+            std::uint32_t texts = 0;
+            for (const auto* ir : native_functions(image, cache)) {
+                most = std::max<std::uint64_t>(most, count_ops(*ir, t3::Op::FastOp));
+                texts = std::max(texts, jit::native::generate(*ir, false).code.long_join_texts);
+            }
+            check(most >= joins, name + ": the function with the joins has native code");
+            check_equal(texts, *inline_texts, name + ": the texts of the long joins of one function in machine code");
+        });
+    };
+    // One join each of five to 16 texts, and one of 17 that is always a call.
+    check_program("many-joins", 12, 126);
+    check_program("very-many-joins", 140, 256);
+    // Where another number of texts comes from a change of the code's size,
+    // the number of joins of four in the program has to follow it. Code that
+    // writes full frames for NEURA_TIER3_VERIFY is too long with calls too.
+    check_program("nearly-full-joins", 156, t3::verify_enabled() ? std::nullopt : std::optional<std::uint32_t>(0));
 }
 
 // So does an empty list or array whose elements are aggregates

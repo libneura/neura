@@ -134,6 +134,14 @@ struct Outcome {
 std::string difference(const Outcome& left, const Outcome& right);
 std::string describe(const Outcome& outcome);
 
+// The instance field initializers of a class that lowering has not completed,
+// in the order they run. Those of a class header's body read the components,
+// so they follow the constructor's stores of them.
+struct ClassInitializers {
+    std::vector<IrNode> before;
+    std::vector<IrNode> after;
+};
+
 struct Limits {
     std::size_t budget = 100'000;
     std::size_t depth = 64;
@@ -153,6 +161,8 @@ struct Limits {
     std::function<IrNode(SymbolId, const std::string&, const Span&)> embed{};
     // Optional outputs from a closed expression, used by match lowering.
     std::map<SymbolId, Value>* bindings = nullptr;
+    // Supplied by lowering only: the classes that have no body yet.
+    const std::map<SymbolId, ClassInitializers>* classes = nullptr;
     // Compile-time evaluation refuses a call of a function under .MaxSteps
     // (Comptime.md, What runs at compile time): its per-call limit counts
     // machine steps of the optimized image, which this evaluator does not.

@@ -1038,6 +1038,71 @@ let UiStateTests = module (
         }
     };
 
+    // The key names the row, not the component in it. A component that comes
+    // back under another key gets a new row, also when all the rows move.
+    export let test_moved_child_with_a_new_key = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last parts: List<ui.Component> = new;
+        last keys: List<string> = new;
+        for (let i = 0; i < 3; i++) {
+            last key = "r" + i.to_string();
+            keys.append(key);
+            parts.append(ui.component<int32>(new ui.State<int32>(i as int32),
+                new func(value: int32) -> ui.View => moved_row_view(key, value)));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            for (let part in parts) {
+                views.append(ui.slot(part));
+            }
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            keys[1] = "other";
+            order.set(frozen.of<int32>(2, 0, 1));
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 6 operations; "
+                                 + "  {\"op\":\"remove\",\"id\":5}; "
+                                 + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":2}; "
+                                 + "  {\"op\":\"element\",\"id\":11,\"parent\":1,\"before\":null,\"name\":\"li\",\"svg\":false}; "
+                                 + "  {\"op\":\"element\",\"id\":12,\"parent\":11,\"before\":null,\"name\":\"span\",\"svg\":false}; "
+                                 + "  {\"op\":\"text\",\"id\":13,\"parent\":12,\"before\":null,\"value\":\"1\"}; "
+                                 + "  {\"op\":\"attribute\",\"id\":12,\"name\":\"data-key\",\"value\":\"r1\"}", join(host.log));
+        root.close();
+    };
+
+    // A slot view belongs to one place in one tree. One that the program kept
+    // and shows again is refused, also when only the order changes.
+    export let test_a_kept_slot_view_is_refused = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last keys: List<string> = new;
+        last kept: List<ui.View> = new;
+        for (let i = 0; i < 3; i++) {
+            last key = "r" + i.to_string();
+            keys.append(key);
+            kept.append(ui.slot(ui.component<int32>(new ui.State<int32>(0),
+                new func(value: int32) -> ui.View => moved_row_view(key, value))));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View =>
+            moved_rows_view(ids, keys, kept));
+        last root = mounted(host, "#app", top);
+        root.on_render_failure(new func(failure: ui.RenderFailure) {});
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(2, 0, 1));
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, invalid: a view appears once in one tree, in one root", join(host.log));
+        root.close();
+    };
+
     // A keyed component can move without expanding its enclosing fragment.
     // Mixing a plain child into the next render needs the whole view again.
     export let test_keyed_component_then_plain_child = func() -> void {

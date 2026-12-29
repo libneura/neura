@@ -125,6 +125,11 @@ const check_listeners = func {
     if (r.handler_count() != 1 || !r.deliver<ui.ClickEvent>(4, clicked[0])) {
         trap_with_message("wrong listener on remount");
     }
+    // The listeners of a first mount are held apart from later ones.
+    r.reset();
+    if (r.handler_count() != 0 || r.deliver<ui.ClickEvent>(4, clicked[0])) {
+        trap_with_message("reset left a listener of the mount");
+    }
 };
 
 let page = html(names: string[], title: string?, busy: bool, child: ui.View, wide: bool,

@@ -6,6 +6,7 @@
 // wherever a step, heap or handle limit lands. The `tier3` suite
 // (backend-tier3); the `tier3_check` suite runs under NEURA_TIER_CHECK=1
 // (backend-tier3-check).
+#include "allocation_fault.hpp"
 #include "graph_test_support.hpp"
 
 #include "jit/regalloc.hpp"
@@ -28,7 +29,9 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <new>
 #include <set>
+#include <thread>
 #include <tuple>
 
 namespace neura::testing {
@@ -735,10 +738,64 @@ NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_le
             check(stats.native.slow_allocations > 0 && stats.native.slow_appends > 0, label + ": the slow paths ran");
             if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs()) {
                 check_equal(stats.native_mode, std::string("native"), label + ": machine code ran");
+                check((stats.native.fast_growths > 0) == nvm::Heap::native_allocation(),
+                      label + ": lists grew without leaving machine code");
             }
         });
     }
     }
+}
+
+// Every allocation of a run on machine code is refused once, among them the
+// chunks that lists of tuples with floats (whose registers the code keeps over
+// the growth) grow into. The run ends by the exception, and the next one, with
+// the same machine code, leaves the heap tier 0 leaves.
+NEURA_TEST(tier3, a_refused_allocation_leaves_machine_code_by_the_exception) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-elements.nra"});
+    const auto expected = heap_after(image, heap_limits(0));
+    // NEURA_TIER3_VERIFY=1 calls the heap's consistency check from machine
+    // code. The check allocates and has no way out of there, so only the
+    // allocations of the IR interpreter can be refused then.
+    const auto* verify = std::getenv("NEURA_TIER3_VERIFY");
+    const bool heap_checks = verify != nullptr && std::string_view(verify) == "1";
+    in_each_mode([&] {
+        if (heap_checks && heap_mode == nvm::TierOptions::Tier3::Native) return;
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto limits = heap_limits(2, &cache);
+        check(heap_after(image, limits) == expected, mode + ": the first run");
+        // On a thread of its own, which has no chunks left from another heap.
+        const auto run = [&](std::size_t nth) {
+            bool fired = false, refused = false, same = false;
+            std::size_t count = 0;
+            std::thread([&] {
+                nvm::Execution execution(image, std::vector<std::string>{}, limits);
+                AllocationFault fault(nth);
+                try {
+                    execution.advance();
+                } catch (const std::bad_alloc&) {
+                    refused = true;
+                }
+                count = fault.allocations();
+                fired = fault.fired();
+                fault.disarm();
+                same = heap_after(image, limits) == expected;
+            }).join();
+            const auto label = mode + ", allocation " + std::to_string(nth);
+            check(fired == (nth != 0) && refused == fired, label + ": the exception comes out");
+            check(same, label + ": the next run is tier 0's");
+            return count;
+        };
+        run(0);
+        const auto total = run(0);
+        check(total > 10, mode + ": the run allocates");
+        for (std::size_t nth = 1; nth <= total; ++nth) run(nth);
+        if (heap_mode == nvm::TierOptions::Tier3::Native && machine_code_runs()) {
+            const auto native = cache.statistics().native;
+            check(native.entered >= total, mode + ": the refused runs were in machine code");
+            check((native.fast_growths > 0) == nvm::Heap::native_allocation(), mode + ": lists grew in them");
+        }
+    });
 }
 
 // A loop with one append keeps a bound on the list's count, and four bytes of

@@ -70,6 +70,25 @@ let Tier3AppendGroups = module:program.Entry (
         out.append((value & 255) as uint8);
     };
 
+    // Each byte stands where one word would put it, but two words supply them.
+    let two_words = func(out: List<uint8>, left: uint32, right: uint32) {
+        out.append((left >> 24) as uint8);
+        out.append(((left >> 16) & 255) as uint8);
+        out.append(((right >> 8) & 255) as uint8);
+        out.append((right & 255) as uint8);
+    };
+
+    let two_words_le = func(out: List<uint8>, left: uint64, right: uint64) {
+        out.append((left & 255) as uint8);
+        out.append(((left >> 8) & 255) as uint8);
+        out.append(((left >> 16) & 255) as uint8);
+        out.append(((left >> 24) & 255) as uint8);
+        out.append(((left >> 32) & 255) as uint8);
+        out.append(((left >> 40) & 255) as uint8);
+        out.append(((left >> 48) & 255) as uint8);
+        out.append((right >> 56) as uint8);
+    };
+
     // The last extraction must still yield a byte after the append.
     let shared_byte = func(out: List<uint8>, value: uint32) -> uint8 {
         out.append((value >> 24) as uint8);
@@ -288,6 +307,8 @@ let Tier3AppendGroups = module:program.Entry (
                 eight(out, wide);
                 eight_le(out, wide);
                 scrambled(out, word);
+                two_words(out, word, ~word);
+                two_words_le(out, wide, ~wide);
                 total += shared_byte(out, word) as int64;
             }
             total += sum8(out);

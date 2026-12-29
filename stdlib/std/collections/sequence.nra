@@ -38,7 +38,24 @@ export let Sequence = module (
         let drive = func(visitor: Visitor<T>);
         /// @brief Whether asking `more` again before the next `pull` has no effect that a program can see.
         let may_ask_twice = func -> bool;
+        /// @brief Whether at most `calls` stages hand on to each other when this one drives.
+        let drives_within = func(calls: int) -> bool;
     );
+
+    /// @brief The longest run of stages that drives. Driving nests a call of `drive` and one of `visit` for each of
+    /// them, and asking one of `pull`, so a longer one is asked and reaches the frame limit no sooner.
+    last DrivenStages: int = 100;
+
+    /// @brief Hands the elements of the pipeline that ends in `stage` to `visitor`.
+    let hand_over = func<T>(asker: Asker, stage: Stage<T>, visitor: Visitor<T>) {
+        if (stage.drives_within(DrivenStages)) {
+            stage.drive(visitor);
+            return;
+        }
+        while (asker.more()) {
+            return unless (visitor.visit(stage.pull()));
+        }
+    };
 
     /// @brief A lazy traversal that can be handed to a downstream operation only once.
     .[NoDiscard, NotThreadSafe]
@@ -200,7 +217,7 @@ export let Sequence = module (
         export const to_list = func -> List<T> {
             last stage = begin();
             last result: List<T> = new;
-            stage.drive(new Listing<T>(result));
+            hand_over<T>(asker, stage, new Listing<T>(result));
             return result;
         };
 
@@ -238,7 +255,7 @@ export let Sequence = module (
         export const count = func -> int {
             last stage = begin();
             last counting = new Counting<T>();
-            stage.drive(counting);
+            hand_over<T>(asker, stage, counting);
             return counting.total;
         };
 
@@ -341,7 +358,7 @@ export let Sequence = module (
         export const to_set = func -> hash_set.Set<T> {
             last stage = begin();
             last result = hash_set.create<T>();
-            stage.drive(new Adding<T>(result));
+            hand_over<T>(asker, stage, new Adding<T>(result));
             return result;
         };
 
@@ -453,6 +470,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => false;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief The remaining elements of an iterator.
@@ -474,6 +493,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => false;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief The results of a function called again and again.
@@ -493,6 +514,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief A seed, then what a function makes of the element before.
@@ -522,6 +545,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief The integers from a start to an end.
@@ -555,6 +580,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief No elements.
@@ -568,6 +595,8 @@ export let Sequence = module (
         export let drive = func(visitor: Visitor<T>) {};
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief The elements of a list, which must not change structurally meanwhile.
@@ -614,6 +643,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief Each element with a function applied.
@@ -631,6 +662,8 @@ export let Sequence = module (
         export let drive = func(visitor: Visitor<U>) => source.drive(new MapVisitor<T, U>(f, visitor));
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Applies the function on the way.
@@ -667,6 +700,8 @@ export let Sequence = module (
         export let drive = func(visitor: Visitor<T>) => source.drive(new PeekVisitor<T>(action, visitor));
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Shows the element to the function on the way.
@@ -704,6 +739,8 @@ export let Sequence = module (
         export let drive = func(visitor: Visitor<(int, T)>) => source.drive(new EnumerateVisitor<T>(position, visitor));
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Adds the position on the way.
@@ -765,6 +802,8 @@ export let Sequence = module (
         export let drive = func(visitor: Visitor<T>) => source.drive(new FilterVisitor<T>(keep, visitor));
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Drops the refused elements on the way.
@@ -840,6 +879,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Hands on the elements of each list.
@@ -904,6 +945,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Counts on the way and stops after the last.
@@ -968,6 +1011,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Leaves out the first elements.
@@ -1041,6 +1086,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Stops at the first refused element.
@@ -1107,6 +1154,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Leaves out the leading elements that pass.
@@ -1173,6 +1222,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Drops the elements seen before.
@@ -1219,6 +1270,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => first.may_ask_twice() && second.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief The elements of one stage, then those of another.
@@ -1246,6 +1299,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => first.may_ask_twice() && second.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief Lists of a number of successive elements.
@@ -1314,6 +1369,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Hands on each full list.
@@ -1404,6 +1461,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => source.may_ask_twice();
+
+        export let drives_within = func(calls: int) -> bool => calls > 0 && source.drives_within(calls - 1);
     );
 
     /// @brief Hands on each full window.
@@ -1498,11 +1557,13 @@ export let Sequence = module (
 
         let load = func {
             loaded = true;
-            source.drive(new Listing<T>(buffer));
+            hand_over<T>(asker, source, new Listing<T>(buffer));
             sorting.sort<T>(buffer, c);
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief The elements in reverse order, all loaded on first demand.
@@ -1562,7 +1623,7 @@ export let Sequence = module (
 
         let load = func {
             loaded = true;
-            source.drive(new Listing<T>(buffer));
+            hand_over<T>(asker, source, new Listing<T>(buffer));
             let i = 0;
             let j = buffer.length - 1;
             while (i < j) {
@@ -1575,6 +1636,8 @@ export let Sequence = module (
         };
 
         export let may_ask_twice = func -> bool => true;
+
+        export let drives_within = func(calls: int) -> bool => true;
     );
 
     /// @brief Appends the elements to a list.

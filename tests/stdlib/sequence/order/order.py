@@ -9,6 +9,9 @@ asked for, each element passes through the whole pipeline before the next one,
 and a list source checks for a change whenever it is asked, before an element
 and at the end. The model is a pair of functions for each operation, has_next
 and next, written without regard to speed.
+
+long.nra ends pipelines of 300 stages within 340 frames: one that long takes a
+frame for each stage, however it ends.
 """
 
 import argparse
@@ -30,6 +33,13 @@ SOURCES = ("list", "asked", "functions")
 # From 10 on: the callback behind the stage does, for-each's or mapped-count's,
 # at the element 10 less.
 PLACES = (0, 1, 2, 3, 4, 9, 10, 12, 13, 14, 17, 18, 19, 22)
+
+# How many map stages long.nra starts with, and how often the stage follows. A question to one of the last four
+# takes two frames, so there is one of them.
+LONG_STAGES = {"map": (0, 300), "peek": (0, 300), "filter": (0, 300), "take": (0, 300), "skip": (0, 300),
+               "enumerate": (0, 150), "chunked": (0, 150), "windowed": (0, 150),
+               "take-while": (299, 1), "skip-while": (299, 1), "distinct": (299, 1), "flat-map": (299, 1)}
+LONG_ENDS = {"to-list": "[3, 1, 2]", "count": "3", "to-set": "3", "sorted": "[1, 2]", "reversed": "[2, 1]"}
 
 
 class Modified(Exception):
@@ -387,6 +397,22 @@ def expected(stage, end, at, how, source):
     return lines, False
 
 
+def long_pipelines(neura, directory):
+    """The long pipelines that do not end with their result, and how many ran."""
+    image = pathlib.Path(directory) / "long.nvr"
+    subprocess.run([neura, "build", str(pathlib.Path(__file__).resolve().parent / "long.nra"), "-o", str(image)],
+                   check=True, timeout=300)
+    cases = [(stage, end) for stage in LONG_STAGES for end in (LONG_ENDS if stage == "map" else ("to-list",))]
+    failures = []
+    for stage, end in cases:
+        done = subprocess.run([neura, "run", "--max-frames", "340", str(image), "--", stage, end,
+                               *map(str, LONG_STAGES[stage])], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, encoding="utf-8", timeout=120)
+        if (done.returncode, done.stdout, done.stderr) != (0, LONG_ENDS[end] + "\n", ""):
+            failures.append(f"long pipeline {stage} {end}: got {done.stdout!r}, status {done.returncode} {done.stderr}")
+    return failures, len(cases)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--neura", required=True)
@@ -415,6 +441,10 @@ def main():
                     failures.append(f"{' '.join(map(str, case))}:\n  expected {lines}, "
                                     f"{'a trap for the change' if modified else 'no trap'}\n"
                                     f"  got      {done.stdout.splitlines()}, status {done.returncode} {done.stderr}")
+        long_failures, long_cases = long_pipelines(neura, directory)
+    if long_failures:
+        print("\n".join(long_failures), file=sys.stderr)
+        return 1
     if failures:
         print("\n".join(failures[:10]), file=sys.stderr)
         print(f"{len(failures)} of {len(cases)} cases differ from the model", file=sys.stderr)
@@ -423,7 +453,8 @@ def main():
     if not 0 < traps < len(cases):
         print(f"{traps} of {len(cases)} cases trap", file=sys.stderr)
         return 1
-    print(f"{len(cases)} cases, {traps} of them with a trap for the change")
+    print(f"{len(cases)} cases, {traps} of them with a trap for the change; "
+          f"{long_cases} long pipelines")
     return 0
 
 

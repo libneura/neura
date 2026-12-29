@@ -39,45 +39,45 @@ The following public declarations are taken from the module source; each links t
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
 - **IntMap.IntMap** · [`export let put = func(key: int, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L90)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **IntMap.IntMap** · [`export let delete = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L104)
+- **IntMap.IntMap** · [`export let delete = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L103)
   Removes the entry for `key`. Returns true if an entry was present.
-- **IntMap.IntMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L114)
+- **IntMap.IntMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L113)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **IntMap.IntMap** · [`export let keys = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L125)
+- **IntMap.IntMap** · [`export let keys = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L124)
   Copies the keys to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L140)
+- **IntMap.IntMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L139)
   Copies the values to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let entries = func -> List<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
+- **IntMap.IntMap** · [`export let entries = func -> List<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L154)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let iterator = func -> Iterator<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L171)
+- **IntMap.IntMap** · [`export let iterator = func -> Iterator<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L170)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-- **IntMap.IntMap** · [`export let put_all = func(other: IntMap<V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L175)
+- **IntMap.IntMap** · [`export let put_all = func(other: IntMap<V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L174)
   Sets each entry of `other` in its iteration order.
-- **IntMap.IntMap** · [`export let for_each = func(action: func(int, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L188)
+- **IntMap.IntMap** · [`export let for_each = func(action: func(int, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L187)
   Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let remove_if = func(drop: func(int, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L205)
+- **IntMap.IntMap** · [`export let remove_if = func(drop: func(int, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L204)
   Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
-- **IntMap.IntMap** · [`export let get_or_put = func(key: int, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L237)
+- **IntMap.IntMap** · [`export let get_or_put = func(key: int, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L236)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L254)
+- **IntMap.IntMap** · [`export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L253)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let compute = func(key: int, f: func(int, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L274)
+- **IntMap.IntMap** · [`export let compute = func(key: int, f: func(int, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L272)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **IntMap.IntMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L304)
+- **IntMap.IntMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L302)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **IntMap.IntMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L318)
+- **IntMap.IntMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L316)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **IntMap.IntMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L324)
+- **IntMap.IntMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L322)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **IntMap.IntMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L341)
+- **IntMap.IntMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L339)
   Another IntMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **IntMap.IntMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L364)
+- **IntMap.IntMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L362)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **IntMap.IntMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L381)
+- **IntMap.IntMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L379)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **IntMap** · [`export let create = func<V> -> IntMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L521)
+- **IntMap** · [`export let create = func<V> -> IntMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L538)
   Creates an empty map with the default table size.
-- **IntMap** · [`export let with_capacity = func<V>(capacity: int) -> IntMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L525)
+- **IntMap** · [`export let with_capacity = func<V>(capacity: int) -> IntMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L542)
   Creates an empty map sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
 <!-- END SOURCE API -->
 
@@ -169,18 +169,19 @@ The index and entry tables are built-in lists grown by `append`. The shared prob
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `index` | `int` list of length `T` | Open-addressed table. Each slot holds an entry number, -1 (`Empty`), or -2 (`Tombstone`). `T` is a power of two, at least 8. |
-| `hashes` | `uint32` list | Each entry's spread hash, in insertion order. Its length is `used`. |
+| `hashes` | `uint32` list | Each entry's hash, in insertion order. Its length is `used`. |
 | `live` | `bool` list | False for a removed entry. Same length. |
 | `count` | `int` | Live entries. |
 | `modifications` | `uint64` | The modification count ([section 5.4](Stdlib-Design#54-iteration)). |
 
-`E`, the entry capacity, is `T / 2`. At most half of the index is ever non-empty, because each entry occupies one slot. One half is chosen because lookups use linear probing: at half load an unsuccessful search inspects about 2.5 slots on average and a successful one about 1.5, and every inspected entry costs a comparison circuit. The index holds only integers, so a sparse table is cheap.
+`E`, the entry capacity, is `T / 2`. At most half of the index is ever non-empty, because each entry occupies one slot. One half is chosen to keep searches short: with well-distributed hashes at half load an unsuccessful search inspects at most a little over 2 slots on average and a successful one about 1.5, and every inspected entry costs a comparison circuit. The index holds only integers, so a sparse table is cheap.
 
 The core's operations, as the owner uses them:
 
-- **Lookup.** The owner computes the spread hash, asks for the home slot (the hash masked with `T - 1`), and walks slots in increasing order, wrapping. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The loop terminates because at least half the slots are `Empty`.
-- **Claim.** For a new key the owner remembers the first `Tombstone` it passed. The core appends the hash and `true` to its lists, writes the new entry number into the remembered tombstone or the final `Empty` slot, and advances `count` and the modification count. The owner appends the key and value to its lists in the same step, so entry numbers agree.
-- **Release.** The slot becomes `Tombstone`, the entry's `live` flag becomes false, `count` decreases, and the modification count advances. If the released entry is the last one, it and any dead entries before it are removed from the ends of all the dense lists at once, so stack-like use retains nothing.
+- **Slots of a key.** With `h` the key's 32-bit hash, the first slot is `h` masked with `T - 1`, the home slot. Consecutive integers therefore never share it. The second slot is the home slot with its lowest bit flipped, a neighbour that memory delivers with it. The other slots come from a mixed hash: `a` = (`h` xor (`h` >> 16)) × 16,843,041, cut to its low 32 bits, `b` = `a` xor (`a` >> 13) and `m` = `b` xor (`b` >> 7). The third slot is `m` masked with `T - 1`, and each further one lies ((`m` >> 17) bitwise or 3) slots after the one before, wrapping. This step is odd and `T` a power of two, so the walk visits every slot. Keys whose home slots coincide part at the third slot. The mixing is fixed, so it does not protect against keys chosen to collide ([adversarial keys](Collections#map-and-set)), and different keys with the same hash share all their slots.
+- **Lookup.** The owner computes the key's hash and visits the key's slots in this order; it computes the mixed hash only when neither the home slot nor its neighbour ends the search. `Empty` ends the search: absent. `Tombstone` continues. An entry number whose cached hash equals the probe's hash is a candidate: the owner compares its stored key with the probe key, and stops on a match. The probe key is the first argument to the equality. The function may have changed the collection, so the owner reads the slot of a match again: a matched entry that the function removed is a bounds failure where the entry is used. When the function made the collection replace its index, by growth, compaction, `trim()` or `clear()`, using the result or going on is a bounds failure, because the core fills an index that it replaces with 2^31 - 1 (`Discarded`), the number of no entry. The comparisons of `IntMap` and `StringMap` run no code of the program, so their core skips this, and a compaction at the same size empties and refills the index in place. The loop terminates because at least half the slots are `Empty`.
+- **Claim.** For a new key the owner remembers the first `Tombstone` it passed, or else the `Empty` slot that ended the search. The core appends the hash and `true` to its lists, writes the new entry number into that slot, and advances `count` and the modification count. A slot that an equality call of the same search gave to another entry is a bounds failure. The owner appends the key and value to its lists in the same step, so entry numbers agree. When a compaction is due first (rule 1 below), the new entry joins the dense lists before it, and the rebuilt index takes it in.
+- **Release.** The core visits the slots of the entry's cached hash up to the one that holds the entry number. That slot becomes `Tombstone`, the entry's `live` flag becomes false, `count` decreases, and the modification count advances. If the released entry is the last one, it and any dead entries before it are removed from the ends of all the dense lists at once, so stack-like use retains nothing.
 - **Compaction.** The core returns the old entry numbers of the live entries in order. The owner builds new key and value lists in that order; the core rebuilds `hashes`, `live`, and `index` by probing from each cached hash for the first `Empty` slot. No hash or equality function is called. It runs in a helper function that returns the new lists ([section 5.5](Stdlib-Design#55-resources)).
 
 When compaction happens:

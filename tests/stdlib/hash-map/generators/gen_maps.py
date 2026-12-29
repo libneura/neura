@@ -18,7 +18,7 @@ def documented_start(signature):
 
 
 start = documented_start('export let create = func')
-end = documented_start('let spread = func')
+end = documented_start('let reordered = func')
 body = src[:start] + '@@FACTORIES@@' + src[end:]
 # The universal helpers are not needed.
 def variant(name, key_type, header, factories, reflowed=()):
@@ -31,7 +31,7 @@ def variant(name, key_type, header, factories, reflowed=()):
     s = re.sub(r'\bMap<K, V>', name + '<V>', s)
     s = s.replace('class<K, V>', 'class<V>')
     s = re.sub(r'\bK\b', key_type, s)
-    s = s.replace('spread(hash_of(key))', 'spread(key.hash_code())')
+    s = s.replace('hash_of(key)', 'key.hash_code()')
     s = s.replace('hash_of(stored_keys[entry])', 'stored_keys[entry].hash_code()')
     s = s.replace('same(key, stored_keys[entry])', 'key == stored_keys[entry]')
     # These comparisons run no code of the program, so nothing can change the

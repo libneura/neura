@@ -4121,6 +4121,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-colliding-keys COMMAND "${Python3_EXECUTABLE}" -I
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib-scale/colliding_keys.py" "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-colliding-keys PROPERTIES TIMEOUT 600)
+    # The steps that a removal from a hash collection spends on finding its slot.
+    add_test(NAME stdlib-hash-release-steps COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/hash-core/release-steps.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(stdlib-hash-release-steps PROPERTIES TIMEOUT 300)
     # The order of a sequence's callbacks and of the trap for a changed list
     # source, against a model (docs/lang/Stdlib.md, section 9.12).
     add_test(NAME stdlib-sequence-order COMMAND "${Python3_EXECUTABLE}" -I
@@ -4793,6 +4797,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-guarded-preheader COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/guarded-preheader.py" "$<TARGET_FILE:neura>")
         set_tests_properties(backend-tier3-guarded-preheader PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-hash-walk COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/hash-walk.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(backend-tier3-hash-walk PROPERTIES TIMEOUT 300)
         set(neura_path_check)
         if(NOT NEURA_TEST_FRAME_HOOKS)
             set(neura_path_check "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:--check-paths>")

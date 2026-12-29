@@ -115,6 +115,8 @@ struct Step {
     // TextRun: the bytes of the text constant it appends (the function's
     // literals), when the text is one; its uses are the index, the list and K.
     const std::string* literal = nullptr;
+    // TextRun: its end is the length of its text.
+    bool to_length = false;
     // The frame state a stub materializes or a write-back writes.
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).

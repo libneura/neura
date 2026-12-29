@@ -3019,8 +3019,21 @@ const std::uint8_t* const lazy_failed = reinterpret_cast<const std::uint8_t*>(st
 // so leave that test and loop membership to the specialized graph.
 static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
     std::vector<std::uint32_t> entries;
+    // A run that goes on outside all loops, as after a call that the entry
+    // function makes once, has every later loop ahead and stays in the code
+    // it enters there. In a large function that is too much for a graph that
+    // is entered once a run.
+    constexpr std::size_t max_operations_ahead = 4096;
+    std::vector<std::uint8_t> in_a_loop(f.blocks.size(), f.insts.size() > max_operations_ahead ? 1 : 0);
+    if (f.insts.size() <= max_operations_ahead) {
+        for (const auto& loop : detail::find_loops(f, detail::Cfg(f))) {
+            for (const auto block : loop.body) in_a_loop[block] = 1;
+        }
+    }
     for (std::uint32_t i = 1; i < f.entries.size(); ++i) {
-        if (f.region->entries[i].loop_header || f.max_inline_depth > 0) entries.push_back(i);
+        if (f.region->entries[i].loop_header || f.max_inline_depth > 0 || !in_a_loop[f.entries[i].ir_block]) {
+            entries.push_back(i);
+        }
     }
     if (entries.empty()) return entries;
 

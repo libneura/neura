@@ -1,0 +1,157 @@
+// Loops that append the bytes of a text up to the text's own length, whose
+// machine code asks less than that of other copy loops (docs/runtime/NVM.md,
+// "Copy loops"), and loops that end at the length of another text. The first
+// argument is the mode, the second a length.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let Tier3CopyToEnd = module:program.Entry (
+    // No byte value repeats within a word's distance.
+    const Letters: string = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-*/=<>()[]{}";
+
+    let kept: List<List<uint8>> = new;
+
+    // The index and the last byte are read after the loop.
+    let read_after = func(out: List<uint8>, text: string, start: int32) -> int64 {
+        last end = text.byte_length;
+        let i = start;
+        let byte: uint8 = 7;
+        while (i < end) {
+            byte = text.byte_at(i);
+            out.append(byte);
+            i += 1;
+        }
+        return (i as int64) * 256 + (byte as int64);
+    };
+
+    // Nothing reads the byte after the loop.
+    let unread = func(out: List<uint8>, text: string, start: int32) -> int32 {
+        last end = text.byte_length;
+        let i = start;
+        while (i < end) {
+            last byte = text.byte_at(i);
+            out.append(byte);
+            i += 1;
+        }
+        return i;
+    };
+
+    let pairs = func(out: List<uint8>, text: string, start: int32) -> int32 {
+        last end = text.byte_length;
+        let i = start;
+        while (i <= end - 2) {
+            out.append(text.byte_at(i));
+            out.append(text.byte_at(i + 1));
+            i += 2;
+        }
+        return i;
+    };
+
+    // The end is the length of another text, which can be longer.
+    let to_other = func(out: List<uint8>, text: string, other: string, start: int32) -> int64 {
+        last end = other.byte_length;
+        let i = start;
+        let byte: uint8 = 7;
+        while (i < end) {
+            byte = text.byte_at(i);
+            out.append(byte);
+            i += 1;
+        }
+        return (i as int64) * 256 + (byte as int64);
+    };
+
+    let sum_of = func(values: List<uint8>) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < values.length; i++) {
+            total = (total * 31 + (values[i] as int64)) % 1000003;
+        }
+        return total;
+    };
+
+    // Every length from the empty text on, from every start up to one past the
+    // end.
+    let ends = func(longest: int32) -> int64 {
+        let total: int64 = 0;
+        last out: List<uint8> = new;
+        kept.append(out);
+        for (let length = 0; length <= longest; length++) {
+            last text = Letters.slice(0, length);
+            for (let start = 0; start <= length + 1; start += 1 + length / 4) {
+                total = (total * 31 + read_after(out, text, start)) % 1000003;
+                total = (total * 31 + (unread(out, text, start) as int64)) % 1000003;
+                total = (total * 31 + (pairs(out, text, start) as int64)) % 1000003;
+                total = (total * 31 + to_other(out, Letters, text, start)) % 1000003;
+            }
+        }
+        return total + sum_of(out);
+    };
+
+    // A builder that appends its own text.
+    let own = func(rounds: int32) -> int64 {
+        let total: int64 = 0;
+        for (let k = 0; k < rounds; k++) {
+            last b = builders.create();
+            b.append(Letters.slice(0, k % 7));
+            for (let turn = 0; turn < 4; turn++) {
+                b.append(b.to_string());
+                b.append(Letters.slice(turn, turn + 1));
+            }
+            last text = b.to_string();
+            total = (total * 31 + (text.byte_length as int64) * 1000 + ((strings.hash(text) as int64) % 997)) % 1000003;
+        }
+        return total;
+    };
+
+    let warm = func(out: List<uint8>) {
+        for (let round = 0; round < 4; round++) {
+            read_after(out, Letters, 60);
+            unread(out, Letters, 60);
+            to_other(out, Letters, Letters, 60);
+        }
+    };
+
+    // The loops trap in the turn that reads outside the text.
+    let before = func(distance: int32) -> int64 {
+        last out: List<uint8> = new;
+        kept.append(out);
+        warm(out);
+        return read_after(out, Letters, 0 - distance);
+    };
+
+    let before_unread = func(distance: int32) -> int64 {
+        last out: List<uint8> = new;
+        kept.append(out);
+        warm(out);
+        return unread(out, Letters, 0 - distance) as int64;
+    };
+
+    let beyond = func(distance: int32) -> int64 {
+        last out: List<uint8> = new;
+        kept.append(out);
+        warm(out);
+        return to_other(out, Letters.slice(0, 40), Letters.slice(0, 40 + distance), 0);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last length = result.value_or<int32>(int32s.parse(args[1]), 0);
+        let total: int64 = 0;
+        if (mode == "ends") {
+            total = ends(length);
+        } else if (mode == "own") {
+            total = own(length);
+        } else if (mode == "before") {
+            total = before(length);
+        } else if (mode == "before_unread") {
+            total = before_unread(length);
+        } else {
+            total = beyond(length);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -603,6 +603,46 @@ NEURA_TEST(tier3, a_caller_is_compiled_again_for_calls_in_loops_and_waits_for_th
     check_builds("with_setup", 0, "a callee called once that has not settled is waited for");
 }
 
+// A call that two paths reach in an inlined caller has two block counts of
+// that caller. Only the innermost frame's count is read, so the code needs no
+// value that joins them. With one, the machine code was refused.
+NEURA_TEST(tier3, a_call_that_two_threaded_paths_reach_keeps_its_machine_code) {
+    if (!programs_run() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "two-counts.nra"}, {}, false);
+    struct Refused final : nvm::CompileObserver {
+        std::map<std::uint32_t, int> functions;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.outcome == "rejected" || event.kind == "entry_zero_fallback") ++functions[event.function];
+        }
+    };
+    for (const auto* mode : {"near", "far"}) {
+        nvm::TierCache cache(image, inline_options(20));
+        Refused refused;
+        cache.observe_compilation(&refused);
+        compare_with_tier_0(image, cache, mode, {mode});
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode}).result.steps;
+        for (std::uint64_t limit = 1; limit <= steps + 1; limit += limit + 100 > steps ? 1 : 211) {
+            compare_with_tier_0(image, cache, std::string(mode) + " with " + std::to_string(limit) + " steps", {mode},
+                                [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+        if (!thresholds_kept() || !cache.machine_code()) continue;
+        const auto caller = function_named(image, "called");
+        check_equal(refused.functions[caller], 0, std::string(mode) + ": no code is refused");
+        const auto* ir = native_ir(cache, caller);
+        check(ir != nullptr && inlines(*ir, function_named(image, "place")) && inlines(*ir, function_named(image, "weight")),
+              std::string(mode) + ": both callees are inlined");
+        const auto region = cache.program(caller, std::uint64_t{1} << 40).region;
+        bool threaded = false;
+        for (unsigned v = 0; region != nullptr && v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (code == nullptr || !code->machine) continue;
+            const auto& start = code->function_entry ? code->function_entry->ir : code->ir;
+            threaded = threaded || start.pass_counts.contains("thread.branch");
+        }
+        check(threaded, std::string(mode) + ": a path is sent on");
+    }
+}
+
 // The code without a loop's preflights belongs to a cache as well as the code
 // that keeps a call once left out. A function that needs both gets the former
 // again only after its own code was replaced, in whichever order they come.
@@ -1491,6 +1531,84 @@ NEURA_TEST(tier3, inlined_code_keeps_only_the_checkpoints_of_entries_and_loops) 
                        }),
           "no inlined callee keeps its entry checkpoint");
     check(t3::verify(image, *ir).empty(), "the IR verifies");
+}
+
+// The block that a kernel's call and an inlined call both go on at keeps its
+// checkpoint: the kernel's steps are charged by the helper. A run ends at the
+// step and the place of tier 0 under every limit, and the verifier wants a
+// checkpoint after each operation with steps of its own.
+NEURA_TEST(tier3, a_resume_block_shared_with_a_kernel_keeps_its_checkpoint) {
+    auto model = build_program({backend_dir(environment) / "tier3" / "shared-resume.nra"});
+    const auto step = function_named(model, "step");
+    const auto small = function_named(model, "small");
+    nvr::Exit kernel;
+    for (const auto& function : model.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::Kernel) kernel = exit;
+            }
+        }
+    }
+    check(kernel.operation == nvr::StateOp::Kernel && kernel.arguments.size() == 1, "the program calls a kernel of one text");
+    // Each arm calls and then assigns the result to the text both arms make:
+    // the call gives that text itself, and the kernel stands for its wrapper.
+    auto& blocks = model.functions[step].blocks;
+    std::uint32_t arms = 0;
+    std::set<std::uint32_t> resumes;
+    for (auto& block : blocks) {
+        auto& call = block.exits.front();
+        if (block.exits.size() != 1 || call.kind != nvr::ExitKind::Call) continue;
+        const auto after = blocks[call.resume].exits;
+        if (after.size() != 1 || after[0].kind != nvr::ExitKind::Continue || after[0].assignments.size() != 1) continue;
+        if (call.target != small) {
+            kernel.arguments[0] = call.arguments[0];
+            call = kernel;
+        }
+        call.result_slot = after[0].assignments[0].slot;
+        call.resume = after[0].resume;
+        resumes.insert(call.resume);
+        ++arms;
+    }
+    check(arms == 2 && resumes.size() == 1, "a kernel and a call go on at one block");
+    const auto image = nvr::load(nvr::encode(model));
+
+    nvm::TierCache cache(image, inline_options());
+    const auto ended = [&](nvm::TierCache* tiers, std::uint64_t limit) {
+        auto limits = limits_at(tiers ? 2 : 0, tiers);
+        limits.max_steps = limit;
+        const auto run = run_captured(image, limits, std::nullopt, {}).result;
+        return "steps " + std::to_string(run.steps) + ", " + describe_trap(run, image);
+    };
+    const auto whole = run_captured(image, limits_at(0), std::nullopt, {}).result.steps;
+    for (int warm = 0; warm < 3; ++warm) ended(&cache, whole);
+    for (std::uint64_t limit = whole - 120; limit <= whole + 1; ++limit) {
+        check_equal(ended(&cache, limit), ended(nullptr, limit), "with " + std::to_string(limit) + " steps");
+    }
+    if (!programs_run() || !thresholds_kept()) return;
+    // The inliner verifies what it makes, and falls back when that fails.
+    for (const auto& [reason, count] : cache.statistics().native_rejections) {
+        check(reason.find("V8") == std::string::npos, "no program was refused: " + reason);
+    }
+    bool found = false;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* ir = native_ir(cache, f);
+        if (ir == nullptr || ir->inlined_calls == 0) continue;
+        const auto charges = [&](std::uint32_t id) { return t3::charges_own_steps(*ir, ir->insts[id]); };
+        check(t3::verify(image, *ir).empty(), "F" + std::to_string(f) + " passes the verifier");
+        for (std::uint32_t b = 0; b < ir->blocks.size(); ++b) {
+            if (std::ranges::none_of(ir->blocks[b].insts, charges)) continue;
+            auto unchecked = *ir;
+            for (const auto next : ir->blocks[b].succs) {
+                std::erase_if(unchecked.blocks[next].insts,
+                              [&](std::uint32_t id) { return ir->insts[id].op == t3::Op::Budget; });
+            }
+            const auto violations = t3::verify(image, unchecked);
+            check(std::ranges::any_of(violations, [](const std::string& v) { return v.rfind("V8:", 0) == 0 && v.find("charges steps") != std::string::npos; }),
+                  "V8 rejects the kernel without the checkpoint after it");
+            found = true;
+        }
+    }
+    check(found, "a call was inlined beside a kernel");
 }
 
 NEURA_TEST(tier3, dispatch_records_keep_the_first_eight_distinct_tags_then_turn_megamorphic) {

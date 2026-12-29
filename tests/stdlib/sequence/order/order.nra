@@ -164,6 +164,12 @@ export let Order = module:program.Entry (
             "to-set" => {
                 console.print_line($"set {s.to_set().size()}");
             },
+            "last" => {
+                console.print_line($"last {s.last()}");
+            },
+            "sum" => {
+                console.print_line($"sum {sequence.sum_int32(s)}");
+            },
             "take-2" => {
                 console.print_line($"list {s.take(2).to_list()}");
             },

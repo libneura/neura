@@ -32,14 +32,17 @@ def run(image, args, tier, options=(), **env):
     return result.returncode, result.stdout, result.stderr
 
 
-def compare(image, args, options=(), trap=None):
+VERIFIED = ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"},
+            {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"})
+
+
+def compare(image, args, options=(), trap=None, modes=VERIFIED):
     expected = run(image, args, 0, options)
     if trap is not None and (not expected[0] or trap not in expected[2]):
         raise AssertionError((image, args, trap, expected))
     if not options and trap is None and expected[0]:
         raise AssertionError((image, args, expected))
-    for settings in ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"},
-                     {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}):
+    for settings in modes:
         observed = run(image, args, 2, options, **settings)
         if observed != expected:
             raise AssertionError((image, args, options, settings, expected, observed))
@@ -91,6 +94,35 @@ with tempfile.TemporaryDirectory() as directory:
         # Large sums that the mask keeps small.
         for position in (6, 7, 15):
             compare(image, ["masked", "21", str(420 + position), str(2 ** 60 - 2 ** 21)])
+        # The mask makes a large sum of a negative one, which a later turn of
+        # the same group or of the next one pushes over the top: a trap that
+        # the sum without the mask would not see. Or it cuts off what would
+        # overflow without it: no trap.
+        image = build("masked-sums")
+        # The program is short, so it has native code only when that is made
+        # at once. The verifier has every turn write its frame, and then no
+        # turns are grouped.
+        early = ({"NEURA_TIER3_AFTER": "1"},)
+        for kind, bits in (("row", 31), ("high", 31), ("product", 31), ("wide", 63), ("wide_product", 63), ("gap", 63),
+                           ("unsigned_row", 32), ("wide_unsigned", 63)):
+            most = 2 ** bits - 1
+            args = [kind, "1", "1", "1", "1"]
+            if "--check-paths" in sys.argv:
+                dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
+                if b"strided reduction" not in dump:
+                    raise AssertionError((kind, "strided reduction"))
+            if kind == "high":
+                pairs = ((-1000, 1005, b"arithmetic"), (-1000, 900, None))
+            elif "unsigned" in kind:
+                pairs = ((most - 100, most - 70000, None), (most - 100, most - 10, b"arithmetic" if bits == 32 else None))
+            else:
+                pairs = ((-70000, most - 10, b"arithmetic"), (most - 100, most - 2 ** 21, None))
+            for position in range(16, 24):
+                for distance in (1, 8):
+                    for first, second, trap in pairs:
+                        compare(image, [kind, str(position), str(distance), str(first), str(second)], trap=trap, modes=early)
+            for limit in range(2000, 2030, 3):
+                compare(image, args, ["--max-steps", str(limit)], trap=b"step limit", modes=early)
         sys.exit()
 
     for name in ("budget-dispatch", "budget-reentry") if not BYTE_LOOPS else ():

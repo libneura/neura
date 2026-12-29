@@ -1219,9 +1219,12 @@ private:
                 a_.lea(S64, at, Mem::at(stream.base, at, stream.scale, 0));
             }
             // The low bits of a sum are the same whether the others are cut
-            // off in every turn or at the end. Where the sum overflows without
-            // that, the scalar loop does the group.
-            const bool low_bits = mask && std::has_single_bit(*mask + 1U);
+            // off in every turn or at the end. An unsigned sum that keeps them
+            // is never the smaller one, so it overflows wherever the other
+            // does. A signed one says nothing about that: the mask makes a
+            // large number of a negative one, which the next turn can push
+            // over the top.
+            const bool low_bits = mask && std::has_single_bit(*mask + 1U) && !(addition_checked && addition_signed);
             // Leave at least one turn to the scalar exit and its frame state.
             a_.bind(again);
             enough();

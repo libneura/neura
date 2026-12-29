@@ -344,7 +344,9 @@ struct TierStatistics {
     // code ran the IR interpreter, the native programs made, their bytes of
     // code, the calls inlined into them and the dispatch sites given class
     // tests, the function programs that got none, and what the runs did in
-    // them.
+    // them. A program made in the first run whose start is refused when a run
+    // enters there counts as made and as failed: the two do not add up to the
+    // programs tried.
     std::string native_mode;
     std::string native_off;
     std::uint64_t native_programs = 0;

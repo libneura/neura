@@ -36,6 +36,9 @@
 #if defined(__linux__)
 #include <sys/resource.h>
 #endif
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #ifdef NEURA_HEAP_FLAT_TABLE
 #include <sys/mman.h>
 #endif
@@ -165,9 +168,9 @@ NEURA_TEST(heap, the_handle_table_stays_small_while_the_live_entries_do) {
         }
     }
     // Entries that live on far apart hold a page of the system's each, and not
-    // the stretch between them.
+    // the stretch between them: 300 of them, over several stretches of 2 MiB.
     for (const auto way : {Way::Pages, Way::Single}) {
-        constexpr std::uint64_t apart = 4096, lasting = 100;
+        constexpr std::uint64_t apart = 4096, lasting = 300;
         Heap heap;
         heap.prepare_native_handles();
         for (std::uint64_t kept_entries = 0; kept_entries < lasting; ++kept_entries) {
@@ -355,6 +358,38 @@ NEURA_TEST(heap, destroying_live_pages_leaves_the_next_heap_empty_slots) {
         check_equal(heap.check(), std::string(), "consistent before destruction");
     }
 }
+
+// A heap below 256 handles has no flat table: its one handle page holds the
+// slots itself, and the next heap takes the page over.
+NEURA_TEST(heap, destroying_a_small_heap_leaves_the_next_one_empty_slots) {
+    for (int pass = 0; pass < 6; ++pass) {
+        Heap heap;
+        check_equal(heap.create_object(7, 2), std::uint64_t{1}, "fresh numbering");
+        check_equal(heap.check(), std::string(), "no entries left in the reused page");
+        check(heap.next_live(1) == 0, "no other entry");
+        for (int i = 0; i < 199; ++i) heap.create_object(7, 2);
+        check_equal(heap.mapped_handles(), std::uint64_t{0}, "no flat table");
+    }
+}
+
+#if defined(__GLIBC__) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
+// Texts and bytes past the pool's largest block are given back one by one, also
+// on pages of a heap with no alias and no widened array.
+NEURA_TEST(heap, destroying_a_heap_returns_its_large_texts) {
+    if (!Heap::native_allocation()) return;
+    // Blocks this large are mappings of their own, which mallinfo2() counts.
+    constexpr std::size_t bytes = std::size_t{40} << 20;
+    const auto before = ::mallinfo2().hblkhd;
+    for (int pass = 0; pass < 3; ++pass) {
+        Heap heap;
+        for (int i = 0; i < 300; ++i) heap.create_object(7, 2);
+        heap.create_text(EntryKind::Text, 2, std::string(bytes, 'a'));
+        heap.create_text(EntryKind::Bytes, 3, std::string(bytes, 'b'));
+        if (::mallinfo2().hblkhd < before + 2 * bytes) return; // another allocator
+    }
+    check(::mallinfo2().hblkhd < before + bytes, "all are given back");
+}
+#endif
 
 NEURA_TEST(heap, background_release_preserves_handle_and_alias_semantics) {
     Heap heap;

@@ -869,6 +869,27 @@ NEURA_TEST(tier3, inline_joins_of_many_texts_leave_the_heap_the_reference_leaves
     small_texts_leave_the_heap_of_tier_0(environment, "many-joins.nra", 300000, 1500);
 }
 
+// A function whose joins would take too much machine code inline keeps native
+// code (tests/backend/tier3/very-many-joins.nra).
+NEURA_TEST(tier3, a_function_with_very_many_long_joins_keeps_its_native_code) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "very-many-joins.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, "very many joins", {});
+        if (heap_mode != nvm::TierOptions::Tier3::Native || !machine_code_runs() || nvm::tier_check_enabled() ||
+            nvm::tier_shadow_enabled())
+            return;
+        std::size_t joins = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            const auto* code = program ? cache.native_code(*program, t3::Variant::SparseFrames) : nullptr;
+            if (!code) code = program ? cache.native_code(*program, t3::Variant::Standard) : nullptr;
+            if (code) joins = std::max(joins, count_ops(code->for_entry(0).ir, t3::Op::FastOp));
+        }
+        check(joins >= 140, "the function with the joins has native code: " + std::to_string(joins));
+    });
+}
+
 // So does an empty list or array whose elements are aggregates
 // (tests/backend/tier3/empty-aggregates.nra), also where collections free
 // some and where the heap ends the run.

@@ -2990,6 +2990,22 @@ NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) 
                         handle = handle == test.operands[0] ? test.operands[1] : test.operands[0];
                     }
                     check(rejects_length(broken), "the append helper must use the same destination as the lookup");
+                    broken = *ir;
+                    broken.insts[guard.operands[0]].lifted.width = 32;
+                    check(rejects_length(broken), "half of two handles does not tell the lists apart");
+                    // Only lists: two handles of objects can name one storage.
+                    broken = *ir;
+                    bool named = false;
+                    for (auto& in : broken.insts) {
+                        if (in.op != t3::Op::CheckKind || ir->insts[in.operands[0]].op != t3::Op::Lookup ||
+                            ir->insts[in.operands[0]].operands[0] != test.operands[0]) continue;
+                        auto object = broken.type_tests[in.imm];
+                        object.kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+                        in.imm = broken.type_tests.size();
+                        broken.type_tests.push_back(object);
+                        named = true;
+                    }
+                    check(named && rejects_length(broken), "the source whose length is kept must be a list");
                 }
             }
         }
@@ -3006,6 +3022,34 @@ NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) 
               "the iterator detects the append to its own list");
         check(cache.statistics().native.guards > after_extend.guards, "the iterator fails its guard before trapping");
         same_as_tier_0(image, cache, "distinct lists after backoff", {});
+    });
+}
+
+// Two lists may be told apart before the loop only when nothing else there
+// changes a length (tests/backend/tier3/append-two-lists.nra).
+NEURA_TEST(tier3, a_loop_that_changes_a_second_list_reads_its_source_length_again) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "append-two-lists.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        for (int turn = 0; turn < 3; ++turn) {
+            same_as_tier_0(image, cache, "three lists", {});
+            same_as_tier_0(image, cache, "the second list is the source", {"one"});
+        }
+        const auto after = [&](nvm::RunLimits limits) {
+            nvm::Execution execution(image, std::vector<std::string>{"one"}, limits);
+            const auto event = execution.advance();
+            return std::pair{execution.heap_snapshot(), event.kind};
+        };
+        for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{400}, std::uint64_t{700}, std::uint64_t{1500}}) {
+            auto limits = heap_limits(2, &cache);
+            auto reference = heap_limits(0);
+            limits.max_heap_cells = reference.max_heap_cells = cells;
+            check(after(limits) == after(reference), "the heap is tier 0's with " + std::to_string(cells) + " cells");
+        }
+        for (const auto* ir : native_functions(image, cache)) {
+            const auto errors = t3::verify(image, *ir);
+            check(errors.empty(), errors.empty() ? "" : errors.front());
+        }
     });
 }
 

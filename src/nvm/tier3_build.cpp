@@ -3780,6 +3780,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                   leaves_out_calls(*previous);
         if (retires) {
             previous->call_exits_retired = true;
+            // Never refused, as leaving native code each time costs more. The
+            // builds that can wait then wait longer.
+            early_rebuilt_operations_.fetch_add(previous->ir.insts.size(), std::memory_order_relaxed);
         } else {
             if (previous->rebuild_attempted) return previous;
             if (!nothing_to_wait_for(waits_for, program.function)) {

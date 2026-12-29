@@ -1,0 +1,101 @@
+// Lists and arrays made with elements (docs/runtime/NVM.md, "Tier 3's heap
+// access"): every element width, no value the same as its neighbours, one to
+// thirty-three elements, one more than native code makes.
+// Some elements come from calls that note their order. It writes nothing:
+// tests/backend/tier3_heap_tests.cpp compares the heaps the runs leave, word
+// for word.
+import Std.Program as program;
+
+let Tier3Literals = module:program.Entry (
+    let bytes: List<List<uint8>> = new;
+    let signs: List<List<int8>> = new;
+    let halves: List<List<int16>> = new;
+    let words: List<List<int32>> = new;
+    let longs: List<List<int64>> = new;
+    let flags: List<List<bool>> = new;
+    let singles: List<List<float32>> = new;
+    let doubles: List<List<float64>> = new;
+    let order: List<int32> = new;
+
+    let widths = func(i: int32) {
+        last wide = i as int64;
+        last real = wide as float64;
+        bytes.append(new([(i & 255) as uint8, ((i + 1) & 255) as uint8, 255]));
+        signs.append(new([(i & 127) as int8, -1, -128, 127, (0 - (i & 127)) as int8]));
+        halves.append(new([(i & 32767) as int16, -32768, 32767, (0 - (i & 32767)) as int16]));
+        words.append(new([i, 0 - i, 2147483647, -2147483647, i * 3, 7]));
+        longs.append(new([wide * 5000000000, 0 - wide]));
+        flags.append(new([i % 2 == 0, i % 3 == 0, true, false]));
+        singles.append(new([real as float32, (real * 0.5) as float32, -1.5]));
+        doubles.append(new([real * 0.1, 0.0 - real, 2.25]));
+    };
+
+    let lengths = func(i: int32) {
+        words.append(new([i]));
+        words.append(new([i, i + 1, i + 2, i + 3, i + 4, i + 5, i + 6, i + 7]));
+        words.append(new([i, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, i + 15]));
+        words.append(new([
+            i, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, i + 31
+        ]));
+        words.append(new([
+            i, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, i + 32
+        ]));
+        longs.append(new([i as int64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, i as int64]));
+        // The storage is as large as the block: the next elements either fit
+        // in it or make the list grow.
+        last grown: List<uint8> = new([1, 2, 3]);
+        for (let k = 0; k < i % 9; k++) {
+            grown.append(k as uint8);
+        }
+        bytes.append(grown);
+    };
+
+    let noted = func(value: int32) -> int32 {
+        order.append(value);
+        return value * 10 + order.length % 7;
+    };
+
+    let in_order = func(i: int32) {
+        words.append(new([noted(i), noted(i + 1), i, noted(i + 2)]));
+    };
+
+    let arrays = func(i: int32) -> int64 {
+        last few: int32[] = [i, i * 2, i * 3];
+        last small: uint8[] = [(i & 255) as uint8, 9, 8, 7, 6];
+        let sum: int64 = small[0] as int64;
+        for (let k = 0; k < few.length; k++) {
+            sum += (few[k] as int64) * (k as int64 + 1);
+        }
+        return sum + small[4] as int64;
+    };
+
+    let all = func(count: int32) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < count; i++) {
+            widths(i);
+            lengths(i);
+            in_order(i);
+            sum += arrays(i);
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum: int64 = 0;
+        for (let round = 0; round < 4; round++) {
+            bytes = new;
+            signs = new;
+            halves = new;
+            words = new;
+            longs = new;
+            flags = new;
+            singles = new;
+            doubles = new;
+            order = new;
+            sum += all(200);
+        }
+        return if (sum == 4 * 200 * 6 + 15 * 4 * 19900) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

@@ -254,7 +254,7 @@ struct Region {
         // arrive here to have in Region::tracked, one vector for each
         // combination, in that order (no_value where it knows nothing, or where
         // nothing reads the slot before it is written).
-        std::vector<std::vector<std::uint64_t>> arrivals;
+        std::vector<std::vector<std::uint64_t>> arrivals{};
         // By slot, what every frame that arrives at this block has of the
         // slot's initialized flag (Builder::analyse_flags): 0 or 1 when the
         // flag is that on every path from block 0, a number above 1 shared by
@@ -263,7 +263,7 @@ struct Region {
         // when no such fact is proven (including every slot when the
         // analysis gives up). A sparse frame can have 0 for a dead slot
         // whatever the fact says. Empty for a region that is not a program.
-        std::vector<std::uint32_t> flags;
+        std::vector<std::uint32_t> flags{};
         // A back edge in the function program reaches this entry.
         bool loop_header = false;
     };

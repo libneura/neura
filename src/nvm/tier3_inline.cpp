@@ -21,9 +21,9 @@
 // What is inlined (the limits of design 5.8, measured in program ops and
 // image blocks): the callee has a published function program whose entry 0
 // is at block 0 and reads only parameters, is not on the inline chain, sits at
-// most 4 levels deep, has at most 64 blocks and 400 ops after its own
-// inlining, and keeps the native program within 8 times the root's ops and
-// 20000. After its own inlining it has no Helper, no Call, no Leave and no
+// most 4 levels deep, has at most 128 blocks and 800 ops after its own
+// inlining, and keeps the native program within 16 times the root's ops and
+// 60000. After its own inlining it has no Helper, no Call, no Leave and no
 // write-back: inlined code writes a frame only on the slow path of an
 // allocation or append (AllocObject, Append), which materializes every frame
 // of its state, runs the helper, and leaves at the helper's resume block. Its arguments and return
@@ -39,7 +39,7 @@
 // other.
 //
 // Dispatch and closure sites: the exits the recorded tags select (at most 6,
-// not megamorphic) whose callees each pass those rules with at most 8 blocks
+// not megamorphic) whose callees each pass those rules with at most 16 blocks
 // have their calls inlined, and a chain of class tests, one per recorded tag
 // in recording order, jumps to the exit's code before the generic Dispatch,
 // which every other tag reaches as before: a miss never deoptimizes. A table
@@ -482,14 +482,16 @@ private:
                           [&](bool wanted) { plan_dispatch(f, *d, chain, level, room, grow, plan, wanted); });
             }
         }
-        if (!f.inline_kernels && (std::ranges::any_of(plan.calls, [](const auto& call) {
-                return call.second->inline_kernels;
-            }) || std::ranges::any_of(plan.leaf_paths, [](const auto& call) { return call.second.ir->inline_kernels; }))) {
+        const bool brings_kernel =
+            std::ranges::any_of(plan.calls, [](const auto& call) { return call.second->inline_kernels; }) ||
+            std::ranges::any_of(plan.leaf_paths, [](const auto& call) { return call.second.ir->inline_kernels; });
+        if (brings_kernel ? !f.inline_kernels : f.kernel_steps_ahead) {
             // Use the same SSA builder as a caller with a local square root.
             // It threads K from every entry through phis, budgets, frame
             // states, calls and their reloads. The underlying CFG is identical.
-            auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, true)
-                                      : build_inline_callee(image_, *f.region, variant_, true, cold_blocks);
+            // Or take K out again, which was expected here in vain.
+            auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, brings_kernel)
+                                      : build_inline_callee(image_, *f.region, variant_, brings_kernel, cold_blocks);
             if (!rebuilt.program) {
                 refuse("caller kernel counter could not be lowered");
                 total_ = initial_total;
@@ -498,8 +500,9 @@ private:
             }
             if (level != 0) restrict_to_function_entry(rebuilt.program->ir);
             f = std::move(rebuilt.program->ir);
-            ++f.pass_counts["inline.kernel_counter"];
         }
+        if (brings_kernel && f.kernel_steps_ahead) ++f.pass_counts["inline.kernel_counter"];
+        f.kernel_steps_ahead = false;
         for (const auto& [block, callee] : plan.calls) splice(f, call_site(f, block).value(), *callee);
         for (const auto& [block, leaf] : plan.leaf_paths) splice_leaf_path(f, block, leaf);
         for (const auto& [dispatch, tests] : plan.dispatches) {
@@ -976,6 +979,13 @@ private:
         return nullptr;
     }
 
+public:
+    // Whether a function is a callee no rule inlines, whatever it calls.
+    static bool keeps_its_frame(const nvr::Function& function) {
+        return uses_storage_regions(function) || makes_requests(function);
+    }
+
+private:
     // Whether a function has a storage region operation (NVR 1.7) in any
     // block, lifted or not.
     static bool uses_storage_regions(const nvr::Function& function) {
@@ -1625,6 +1635,36 @@ private:
 };
 
 } // namespace
+
+bool expects_inline_kernel(const nvr::Image& image, const tier2::Region& program, const InlineSource& source) {
+    if (has_inline_kernel(image, program)) return false;
+    // For a kernel further down, the limits on growth decide too often.
+    constexpr std::uint32_t max_expected_depth = 2;
+    enum class Finds : std::uint8_t { Frame, Nothing, Kernel };
+    std::map<std::uint32_t, Finds> found{{program.function, Finds::Frame}};
+    // What inlining `callee` would bring; a callee that keeps a call keeps
+    // its frame, unless the call hardly ever runs. Each callee is asked once.
+    const auto finds = [&](const auto& self, std::uint32_t callee, std::uint32_t within, std::uint32_t level) -> Finds {
+        const auto [known, first] = found.try_emplace(callee, Finds::Frame);
+        if (!first) return known->second;
+        const auto target = source.program(callee, within);
+        if (!target.settled) return target.cold && level > 1 ? Finds::Nothing : Finds::Frame;
+        if (target.region == nullptr || level > max_depth || Inliner::keeps_its_frame(image.functions.at(callee))) return Finds::Frame;
+        const auto size = size_of(*target.region);
+        if (size.blocks > max_callee_blocks || size.ops > max_callee_ops) return Finds::Frame;
+        auto result = level <= max_expected_depth && has_inline_kernel(image, *target.region) ? Finds::Kernel : Finds::Nothing;
+        for (const auto& op : target.region->code) {
+            if (op.code != tier2::Code::Call) continue;
+            const auto inner = self(self, op.a, callee, level + 1);
+            if (inner == Finds::Frame) return Finds::Frame;
+            result = std::max(result, inner);
+        }
+        return found[callee] = result;
+    };
+    return std::ranges::any_of(program.code, [&](const auto& op) {
+        return op.code == tier2::Code::Call && finds(finds, op.a, program.function, 1) == Finds::Kernel;
+    });
+}
 
 std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify) {
     if (function.region == nullptr) return {};

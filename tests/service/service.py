@@ -947,7 +947,11 @@ def run_suite(work: Work) -> None:
     concurrent_line = b"tier: concurrent GC:"
     for runtime, path in (("off", "direct"), ("required", "service")):
         invocation = [f"--runtime={runtime}", f"--runtime-report={report}"]
-        for flags in ([], ["--gc=concurrent", "--gc=auto"]):
+        default = neura_run([*invocation, *gc_args])
+        check(default[:2] == serial_gc[:2] and stats_of(default[2]) == stats_of(serial_gc[2])
+              and path_taken().startswith(path) and b"tier: GC auto:" not in default[2]
+              and concurrent_line not in default[2], f"{path} has the serial collector without a flag")
+        for flags in (["--gc=auto"], ["--gc=concurrent", "--gc=auto"]):
             automatic = neura_run([*invocation, *flags, *gc_args])
             check(automatic[:2] == serial_gc[:2] and stats_of(automatic[2]) == stats_of(serial_gc[2])
                   and path_taken().startswith(path) and b"tier: GC auto: serial 1, concurrent 0" in automatic[2]
@@ -965,11 +969,16 @@ def run_suite(work: Work) -> None:
         graph = str(work.image("gc-sweep", path=REPOSITORY / "tests/backend/concurrent-gc/sweep.nra"))
         args = ["--stats", "--tier-stats", "--max-heap-cells", "11556", graph]
         reference = neura_run(["--runtime=off", "--gc=serial", *args])
-        selected = neura_run(["--runtime=required", f"--runtime-report={report}", *args])
+        for runtime, path in (("off", "direct"), ("required", "service")):
+            default = neura_run([f"--runtime={runtime}", f"--runtime-report={report}", *args])
+            check(reference[:2] == default[:2] and stats_of(reference[2]) == stats_of(default[2])
+                  and path_taken().startswith(path) and b"tier: GC auto:" not in default[2]
+                  and concurrent_line not in default[2], f"{path} keeps a retained graph serial without a flag")
+        selected = neura_run(["--runtime=required", f"--runtime-report={report}", "--gc=auto", *args])
         check(reference[:2] == selected[:2] == (0, b"") and stats_of(reference[2]) == stats_of(selected[2])
               and path_taken().startswith("service") and b"tier: GC auto: serial 0, concurrent 1" in selected[2]
               and re.search(rb"tier: concurrent GC: started [1-9]", selected[2]),
-              "the default worker policy promotes a retained graph without changing guest counters")
+              "the worker's auto policy promotes a retained graph without changing guest counters")
 
     # Case 58: what the service does not support.
     lists = work.root / "lists.txt"

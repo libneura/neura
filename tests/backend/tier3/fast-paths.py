@@ -1,4 +1,10 @@
-"""Compare the native shortcuts with the original image at Tier 0."""
+"""Compare the native shortcuts with the original image at Tier 0.
+
+Usage: fast-paths.py <neura> [--byte-loops] [--check-paths]
+
+--byte-loops compares the loops that native code takes several elements of at a
+time; without it, the script compares every other shortcut.
+"""
 
 import os
 from pathlib import Path
@@ -11,6 +17,8 @@ HERE = Path(__file__).resolve().parent
 NEURA = Path(sys.argv[1]).resolve()
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("NEURA_")}
 ENV.update(NEURA_GPU="off", LC_ALL="C.UTF-8")
+BYTE_LOOPS = "--byte-loops" in sys.argv
+ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 TIMEOUT = 90 * int(os.getenv("NEURA_TEST_TIMEOUT_SCALE", "1"))
 
 
@@ -28,11 +36,13 @@ def compare(image, args, options=(), trap=None):
         raise AssertionError((image, args, trap, expected))
     if not options and trap is None and expected[0]:
         raise AssertionError((image, args, expected))
-    for settings in ({}, {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"},
-                     {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}):
-        observed = run(image, args, 2, options, **settings)
+    # Native code that tracks its stores for the automatic collector is code of its own.
+    for collector, settings in (((), {}), ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"}),
+                                ((), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "code"}),
+                                (("--gc=auto",), {"NEURA_TIER3_AFTER": "1", "NEURA_TIER3_VERIFY": "1"})):
+        observed = run(image, args, 2, (*options, *collector), **settings)
         if observed != expected:
-            raise AssertionError((image, args, options, settings, expected, observed))
+            raise AssertionError((image, args, options, collector, settings, expected, observed))
     return int(re.search(rb"stats: steps (\d+)", expected[2])[1])
 
 
@@ -48,14 +58,25 @@ with tempfile.TemporaryDirectory() as directory:
                        check=True, env=ENV, timeout=TIMEOUT)
         return image
 
-    for name in ("budget-dispatch", "budget-reentry"):
+    for name in ("budget-dispatch", "budget-reentry") if not BYTE_LOOPS else ():
         image = build(name)
         compare(image, [])
         compare(image, ["trap"], trap=b"steps per call")
         if not re.search(rb"steps in native code [1-9]", run(image, [], 2, ["--tier-stats"])[2]):
             raise AssertionError(f"{name} did not execute outside the call budget in native code")
 
-    for name, args, feature in (
+    text = "abcà♢éФζ" * 1000
+    stride = ["24577", "0", "3", "24576"]
+    byte_loops = (
+        ("byte-reduction", [text], b"byte reduction"),
+        ("byte-reduction-dependent", [text], None),
+        ("byte-reduction-history", [text], None),
+        ("byte-search", [text + ":end"], b"byte search"),
+        ("byte-search-dependent", [text + "xy:end"], None),
+        ("strided-fill", stride, b"strided fill"),
+        ("strided-dependent", stride, None),
+    )
+    others = (
         ("recurrence", ["0"], b"scalar suffix table"),
         ("recurrence-dependent", ["0"], None),
         ("recursive-read", ["300"], b"read-only recursion"),
@@ -64,21 +85,61 @@ with tempfile.TemporaryDirectory() as directory:
         ("recursive-fields", [], b"read-only recursion"),
         ("recursive-build", [], b"allocating recursion"),
         ("recursive-write", [], None),
-    ):
+        ("zero-fields", [], b"zero constructor"),
+    )
+    for name, args, feature in byte_loops if BYTE_LOOPS else others:
         image = build(name)
         steps = compare(image, args)
         for limit in (steps // 2, steps - 1, steps):
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
             dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
-            for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion"):
-                if (marker in dump) != (feature == marker):
+            for marker in (b"scalar suffix table", b"read-only recursion", b"allocating recursion", b"zero constructor",
+                           b"byte reduction", b"byte search", b"strided fill"):
+                # Its objects are also made with their zeros.
+                both = name == "recursive-build" and marker == b"zero constructor"
+                if (marker in dump) != (feature == marker or both):
                     raise AssertionError((name, marker, feature))
             if (b"read-only reuse" in dump) != (name == "recursive-fields"):
                 raise AssertionError((name, "read-only reuse"))
             if name in ("recursive-register", "recursive-inputs"):
                 if (b"recursive register argument" in dump) != (name == "recursive-register"):
                     raise AssertionError((name, "recursive register argument"))
+        if name == "byte-reduction":
+            compare(image, [text, "overflow"], trap=b"arithmetic")
+            for length in (0, 1, 8, 9, 256, 257):
+                compare(image, ["x" * length])
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)])
+        # One turn, or a few, are left after the last group.
+        if name in ("byte-reduction-dependent", "byte-reduction-history"):
+            for length in (9, 10, 17, 25):
+                compare(image, [(ALPHABET * 2)[:length]])
+        if name == "byte-search-dependent":
+            for length in (32, 46, 47, 61):
+                compare(image, [(ALPHABET * 3)[:length]])
+                compare(image, [(ALPHABET * 3)[:length] + ":"])
+        if name == "byte-search":
+            for length in (0, 1, 15, 16, 30, 31, 32, 33, 45, 63, 1024):
+                compare(image, ["x" * length + ":y:" + "z" * 40])
+            # Without the byte, whatever is left after the last group.
+            for length in (0, 1, 15, *range(16, 50), 63, 1024):
+                compare(image, ["x" * length])
+            for offset in (-1, 1):
+                compare(image, args, ["--max-steps", str(steps // 2 + offset)])
+        if name == "strided-fill":
+            # Consecutive budgets stop at the test, write and increment.
+            for limit in (84001, 84002, 84003):
+                compare(image, args, ["--max-steps", str(limit)], trap=b"step limit")
+            for count in (0, 1, 8, 9, 17):
+                compare(image, ["128", "2", "5", str(5 * count)])
+            compare(image, ["8192", "0", "0", "8191"], ["--max-steps", "41000"], trap=b"step limit")
+            compare(image, ["8192", "8191", "-1", "8191"], trap=b"bounds")
+            compare(image, ["8192", "0", "1", "8192"], trap=b"bounds")
+            # The end is far outside: the first element outside traps.
+            for step, bound in ((1, 9000), (3, 20000), (5, 2147483647)):
+                compare(image, ["8192", "0", str(step), str(bound)], trap=b"bounds")
+            compare(image, ["8192", "1", "2147483647", "8191"])
         if name == "recurrence":
             compare(image, ["1"], trap=b"arithmetic")
         if name == "recursive-read":
@@ -104,6 +165,64 @@ with tempfile.TemporaryDirectory() as directory:
         if name in ("recursive-inputs", "recursive-fields", "recursive-build"):
             compare(image, ["overflow"], trap=b"arithmetic")
             compare(image, args, ["--max-frames", "30"])
+
+    if BYTE_LOOPS:
+        # The same loops as functions called often, whose code is inlined.
+        image = build("grouped-loops")
+        for mode, feature in (("reduce", b"byte reduction"), ("history", None), ("find", b"byte search"), ("trail", None),
+                              ("clear", b"strided fill"), ("fill", b"strided fill"), ("mark", b"strided fill"),
+                              ("narrow", b"strided fill")):
+            compare(image, [mode, "200", "150", "4000"])
+            if "--check-paths" in sys.argv:
+                dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+                for marker in (b"byte reduction", b"byte search", b"strided fill"):
+                    if (marker in dump) != (feature == marker):
+                        raise AssertionError((mode, marker, feature))
+        sys.exit()
+
+    # Allocations that collect while a chain is alive go to the runtime. The
+    # zeros they leave out are marked as written there too.
+    image = build("zero-fields")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        steps = compare(image, ["3000"], [gc])
+        for cells in (9000, 18500, 21000):
+            compare(image, ["3000"], [gc, "--max-heap-cells", str(cells)], trap=b"heap limit" if cells == 9000 else None)
+        compare(image, ["3000"], [gc, "--max-steps", str(steps - 20011)], trap=b"step limit")
+        stats = run(image, ["3000"], 2, [gc, "--tier-stats"])[2]
+        slow = re.search(rb"allocations fast (\d+), slow (\d+)", stats)
+        if "--check-paths" in sys.argv and (not slow or not int(slow[1]) or not int(slow[2])):
+            raise AssertionError((gc, "zero-fields allocates on both ways", stats))
+
+    # A full list, a four-byte run that straddles a grow, and an
+    # alternating destination that cannot keep a bound across turns.
+    image = build("append-room")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        args = ["256"]
+        steps = compare(image, args, [gc])
+        compare(image, args, [gc, "--max-steps", str(steps * 3 // 4)], trap=b"step limit")
+        for cells in (1198, 1199, 1200, 1201):
+            compare(image, args, [gc, "--max-heap-cells", str(cells)], trap=b"heap limit")
+        if compare(image, args, [gc, "--max-heap-cells", "1750"]) != steps:
+            raise AssertionError((args, gc, "collection changed steps"))
+        if "--check-paths" in sys.argv:
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+            if b"append room " not in dump:
+                raise AssertionError((args, gc, "append room"))
+
+    # Filtering with a scalar field update, then appending from a
+    # snapshot of the same list's length. Growth can relocate its data.
+    image = build("append-references")
+    for gc in ("--gc=serial", "--gc=concurrent"):
+        args = ["256"]
+        steps = compare(image, args, [gc])
+        compare(image, args, [gc, "--max-steps", str(steps // 2)], trap=b"step limit")
+        compare(image, args, [gc, "--max-heap-cells", "1800"], trap=b"heap limit")
+        if compare(image, args, [gc, "--max-heap-cells", "2100"]) != steps:
+            raise AssertionError((args, gc, "reference append changed steps"))
+        if "--check-paths" in sys.argv:
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
+            if b"append room " not in dump:
+                raise AssertionError((args, gc, "reference append room"))
 
     # Three calls make more objects than the room is estimated for, so many
     # constructions begin that do not fit and have to stop at the last object

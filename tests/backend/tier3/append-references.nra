@@ -1,0 +1,45 @@
+// Copy only eligible nodes, mutate a scalar and retain the selected
+// references through the destination. Later calls may alias the lists.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let AppendReferences = module:program.Entry (
+    let Item = class (
+        export let value: int = 0;
+        export let visits: int = 0;
+    );
+
+    .NoInline
+    let gather = func(xs: List<Item>, ys: List<Item>, n: int) {
+        for (let i = 0; i < n; i += 1) {
+            last item = xs[i];
+            item.visits += 1;
+            if ((item.value & 3) != 0) {
+                ys.append(item);
+            }
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let sum: int64 = 0;
+        last values: List<Item> = new;
+        for (let i = 0; i < n; i += 1) {
+            last item = new Item();
+            item.value = i;
+            values.append(item);
+        }
+        for (let i = 0; i < 48; i += 1) {
+            last copied: List<Item> = new;
+            gather(values, copied, n);
+            gather(copied, copied, copied.length);
+            for (let item in copied) {
+                sum += (item.visits as int64) + (item.value as int64);
+            }
+        }
+        console.print_line(sum.to_string());
+        return program.ExitCode.Ok;
+    };
+);

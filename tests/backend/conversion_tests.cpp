@@ -21,6 +21,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <tuple>
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -543,6 +544,49 @@ NEURA_TEST(conversion, optimized_and_unoptimized_images_agree) {
         check(a.result.completed == b.result.completed && a.result.status == b.result.status,
               label + ": " + describe_trap(a.result, optimized) + " vs " + describe_trap(b.result, unoptimized));
         check_equal(a.output, b.output, label + ": stdout");
+    }
+}
+
+NEURA_TEST(conversion, scalar_temporaries_share_words_across_loops_and_calls) {
+    for (const std::string name : {"loops", "collections", "objects"}) {
+        auto program = lower_files({program_path(environment, name)});
+        optimize(program);
+        const auto build = [&](bool reuse, bool debug = false) {
+            backend::ConversionOptions options;
+            options.reuse_temporary_slots = reuse;
+            options.debug_statements = debug;
+            return nvr::encode(backend::convert(program, options).image);
+        };
+        const auto before = nvr::load(build(false));
+        const auto after = nvr::load(build(true));
+        const auto a = run_captured(before);
+        const auto b = run_captured(after);
+        check(a.result.completed && b.result.completed, name + " completes");
+        check_equal(b.output, a.output, name + " output");
+        check_equal(b.result.steps, a.result.steps, name + " steps");
+        check_equal(b.result.host_requests, a.result.host_requests, name + " requests");
+        const auto named = [](const nvr::Image& image) {
+            const auto names = nvr::decode_names(image).value();
+            std::vector<std::tuple<std::size_t, std::string, std::uint32_t>> result;
+            for (std::size_t f = 0; f < names.slots.size(); ++f) {
+                for (std::size_t s = 0; s < names.slots[f].size(); ++s) {
+                    if (!names.slots[f][s].empty())
+                        result.emplace_back(f, names.slots[f][s], image.functions.at(f).frame_types.at(s));
+                }
+            }
+            return result;
+        };
+        check(named(before) == named(after), name + " retains every named variable and its type");
+        bool smaller = false;
+        check_equal(after.functions.size(), before.functions.size(), name + " function count");
+        for (std::size_t f = 0; f < after.functions.size(); ++f) {
+            const auto old_words = before.functions[f].frame_types.size();
+            const auto new_words = after.functions[f].frame_types.size();
+            check(new_words <= old_words, name + " no frame grows");
+            smaller |= new_words < old_words;
+        }
+        check(smaller, name + " shares temporary words");
+        check(build(true, true) == build(false, true), name + " preserves the debug layout");
     }
 }
 

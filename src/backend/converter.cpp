@@ -1,6 +1,7 @@
 #include "converter.hpp"
 #include "util/build_progress.hpp"
 #include "cleanup_stack.hpp"
+#include "temporary_slots.hpp"
 
 #include "circuit/block_synth.hpp"
 #include "circuit/circuit.hpp"
@@ -1788,6 +1789,13 @@ Conversion Converter::run() {
     }
     thread_jumps();
     remove_unreachable_blocks();
+    if (options_.reuse_temporary_slots && !options_.debug_statements) {
+        std::set<std::uint32_t> records;
+        for (const auto& placement : record_placements_)
+            if (placement.place == nvr::RecordPlace::Slot) records.insert(placement.owner);
+        for (auto& [index, names] : slot_names_)
+            if (!records.contains(index)) detail::share_temporary_slots(image_, image_.functions.at(index), names);
+    }
     if (options_.lift_hints) lift_hint_section();
     if (concurrent_) {
         mark_transferable_layouts();
@@ -5868,6 +5876,7 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     conversion.lift_hints = options.lift_hints;
     conversion.debug_statements = options.debug_statements;
     conversion.elide_nil_checks = options.optimize && options.elide_nil_checks;
+    conversion.reuse_temporary_slots = options.optimize;
     return convert(program, conversion);
 }
 

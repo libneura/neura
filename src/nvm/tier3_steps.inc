@@ -90,17 +90,19 @@
                 if (checked.compiled_sites != checked.sites.size()) {
                     // The failure that adds an exclusion clears the callee
                     // cell and unwinds the entire native chain before the
-                    // next lookup. Its superseded builds can now be freed.
+                    // next lookup.
                     checked.versions.clear();
                     checked.compiled_sites = checked.sites.size();
                 }
                 auto version = checked.versions.find(&program);
                 if (version == checked.versions.end()) {
                     const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-                    auto replacement = tier_->rebuild_native(program, variant, checked.sites);
-                    version = checked.versions.emplace(&program, std::move(replacement)).first;
+                    const auto checked_code = tier_->checked_native(program, variant, checked.sites);
+                    // Another run is building it: tier 1 goes on until then.
+                    if (!checked_code.ready) return nullptr;
+                    version = checked.versions.emplace(&program, checked_code.code).first;
                 }
-                return version->second.get();
+                return version->second;
             }
         }
         if (!tier3_retiring_.empty() && tier3_retiring_.erase(program.function) != 0) {
@@ -651,6 +653,7 @@
 #endif
         if (leaf.outlined_call && reason == tier3::Reason::Exits) self.tier3_note_call_exit(fn->function);
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
+        if (leaf.start_guard) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, false, true});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {
@@ -971,6 +974,13 @@
             const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
             const auto h = self.heap_.try_fast_create_empty_collection(entry_kind, result_type, width);
             return finish(h, 1);
+        }
+        case tier3::FastOpKind::AllocCollection: {
+            const std::uint64_t cells = std::uint64_t{count} + 1;
+            if (count == 0 || count > tier3::max_fast_elements || cells > room) return 0;
+            const auto entry_kind = (extra & 1U) != 0 ? EntryKind::List : EntryKind::Array;
+            const auto width = static_cast<ElementWidth>((extra >> 1) & 0xFU);
+            return finish(self.heap_.try_fast_create_collection(entry_kind, result_type, width, {arguments, count}), cells);
         }
         case tier3::FastOpKind::TextFromUtf8: {
             if (count != 1 || context->max_handles - self.heap_.last_handle() < 2) return 0;
@@ -1569,24 +1579,36 @@
     // A run with tasks reads ahead of the dispatcher (tier3_read_ahead).
     // Only the counters of the context are read: native frames may not be in
     // the frame stack yet.
+    // The turns of a TextRun (Context::run_steps) get room of their own beside
+    // the interval, unless another limit is nearer: then the clock is not read.
+    // Their steps count towards the next reading, which is due as if they had
+    // no such room, so the first Budget after them can ask for it.
     static std::uint64_t tier3_native_renew_room(tier3::Context* context) noexcept {
         auto& self = tier3_self(context);
+        const auto run = std::exchange(context->run_steps, 0);
         if (context->allowance_limit == 0 || !self.limits_.request_cancelled || !self.frames_.budgets.empty()) return 0;
         context->region = context->program->ir.region;
         self.tier3_count(*context);
         const bool tasks = self.tier3_tasks_;
+        const auto from = self.tier3_blocks(*context);
+        const auto most = from + std::min(self.limits_.max_steps - std::min(self.steps_, self.limits_.max_steps),
+                                          context->allowance_limit - std::min(from, context->allowance_limit));
+        if (run > most - from) {
+            self.tier3_room(*context);
+            return 0;
+        }
         if (!(tasks ? self.tier3_read_ahead() : self.clock_read_early())) {
             // An append run goes on in the loop's own code.
             self.tier3_room(*context);
             return 0;
         }
         const auto left = tasks ? std::uint64_t{tier3::clock_interval} : self.request_check_at_ - self.steps_;
-        const auto blocks = self.tier3_blocks(*context);
-        const auto next = left > std::numeric_limits<std::uint64_t>::max() - blocks
+        const auto next = left > std::numeric_limits<std::uint64_t>::max() - from
                               ? std::numeric_limits<std::uint64_t>::max()
-                              : blocks + left;
+                              : from + left;
         context->allowance = std::min(context->allowance_limit, next);
         self.tier3_room(*context);
+        if (run != 0) context->room = std::min(most, from + run + tier3::clock_interval);
         ++self.native_counts_.clock_reads;
         return 1;
     }

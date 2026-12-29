@@ -10,6 +10,9 @@
 #include "nvm/released_handles.hpp"
 
 #include <algorithm>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -32,6 +35,9 @@
 #endif
 #if defined(__linux__)
 #include <sys/resource.h>
+#endif
+#if defined(__GLIBC__)
+#include <malloc.h>
 #endif
 #ifdef NEURA_HEAP_FLAT_TABLE
 #include <sys/mman.h>
@@ -67,6 +73,13 @@ std::size_t resident_table_bytes(const Heap& heap) {
     std::vector<unsigned char> present((bytes + page - 1) / page);
     void* table = nullptr;
     std::memcpy(&table, &heap.handle_table()->flat, sizeof table);
+#ifdef MADV_COLLAPSE
+    // What the system may do at any time where a mapping asks for huge pages:
+    // join the pages of a stretch, with those that are not in memory. Refused
+    // where it does not ask, and by a system without them.
+    constexpr std::size_t huge = std::size_t{2} << 20;
+    for (std::size_t at = 0; at < bytes; at += huge) (void)::madvise(static_cast<char*>(table) + at, huge, MADV_COLLAPSE);
+#endif
     check_equal(::mincore(table, bytes, present.data()), 0, "the table is mapped");
     return static_cast<std::size_t>(std::count_if(present.begin(), present.end(), [](auto p) { return (p & 1) != 0; })) * page;
 }
@@ -155,9 +168,9 @@ NEURA_TEST(heap, the_handle_table_stays_small_while_the_live_entries_do) {
         }
     }
     // Entries that live on far apart hold a page of the system's each, and not
-    // the stretch between them.
+    // the stretch between them: 300 of them, over several stretches of 2 MiB.
     for (const auto way : {Way::Pages, Way::Single}) {
-        constexpr std::uint64_t apart = 4096, lasting = 100;
+        constexpr std::uint64_t apart = 4096, lasting = 300;
         Heap heap;
         heap.prepare_native_handles();
         for (std::uint64_t kept_entries = 0; kept_entries < lasting; ++kept_entries) {
@@ -322,6 +335,61 @@ NEURA_TEST(heap, background_release_owns_and_drains_detached_batches) {
     check(submits_soon() && batch.empty(), "the worker accepts another batch after draining the first");
     // Destruction must drain the accepted work, including a pending batch.
 }
+
+NEURA_TEST(heap, destroying_live_pages_leaves_the_next_heap_empty_slots) {
+    // Leave the handles live until destruction. A large list buffer is
+    // independent of its pooled header, even on an otherwise regular page.
+    for (int pass = 0; pass < 6; ++pass) {
+        Heap heap;
+        const auto first = heap.create_object(7, 2);
+        check_equal(first, std::uint64_t{1}, "fresh numbering");
+        check_equal(heap.check(), std::string(), "no entries left in the reused page");
+        for (int i = 0; i < 530; ++i) heap.create_object(7, 2);
+        if (pass % 3 != 0) {
+            heap.create_filled(EntryKind::List, 8, ElementWidth::W1, 64, 9);
+            heap.create_filled(EntryKind::List, 8, ElementWidth::W8, 257, 42);
+        }
+        if (pass % 3 == 2) {
+            heap.retain_storage(first, live(heap, first));
+            const auto array = heap.create_filled(EntryKind::Array, 8, ElementWidth::W1, 100, 1);
+            heap.set_element(live(heap, array), 99, 1024);
+            heap.create_text(EntryKind::Text, 2, std::string(4096, 'a'));
+        }
+        check_equal(heap.check(), std::string(), "consistent before destruction");
+    }
+}
+
+// A heap below 256 handles has no flat table: its one handle page holds the
+// slots itself, and the next heap takes the page over.
+NEURA_TEST(heap, destroying_a_small_heap_leaves_the_next_one_empty_slots) {
+    for (int pass = 0; pass < 6; ++pass) {
+        Heap heap;
+        check_equal(heap.create_object(7, 2), std::uint64_t{1}, "fresh numbering");
+        check_equal(heap.check(), std::string(), "no entries left in the reused page");
+        check(heap.next_live(1) == 0, "no other entry");
+        for (int i = 0; i < 199; ++i) heap.create_object(7, 2);
+        check_equal(heap.mapped_handles(), std::uint64_t{0}, "no flat table");
+    }
+}
+
+#if defined(__GLIBC__) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
+// Texts and bytes past the pool's largest block are given back one by one, also
+// on pages of a heap with no alias and no widened array.
+NEURA_TEST(heap, destroying_a_heap_returns_its_large_texts) {
+    if (!Heap::native_allocation()) return;
+    // Blocks this large are mappings of their own, which mallinfo2() counts.
+    constexpr std::size_t bytes = std::size_t{40} << 20;
+    const auto before = ::mallinfo2().hblkhd;
+    for (int pass = 0; pass < 3; ++pass) {
+        Heap heap;
+        for (int i = 0; i < 300; ++i) heap.create_object(7, 2);
+        heap.create_text(EntryKind::Text, 2, std::string(bytes, 'a'));
+        heap.create_text(EntryKind::Bytes, 3, std::string(bytes, 'b'));
+        if (::mallinfo2().hblkhd < before + 2 * bytes) return; // another allocator
+    }
+    check(::mallinfo2().hblkhd < before + bytes, "all are given back");
+}
+#endif
 
 NEURA_TEST(heap, background_release_preserves_handle_and_alias_semantics) {
     Heap heap;
@@ -504,7 +572,8 @@ NEURA_TEST(heap, a_large_heap_takes_large_pages_and_gives_them_back) {
         for (const std::uint64_t megabytes : {1, 8, 9, 11, 25}) {
             Heap heap;
             const auto baseline = heap.text_counters();
-            const auto kept = heap.create_object(0, fields);
+            heap.create_object(0, fields);
+            const auto kept = heap.watermark();
             grow(heap, megabytes << 20);
             check_equal(heap.check(), std::string{}, std::to_string(megabytes) + " MB");
             for (std::uint64_t handle = 2; handle <= heap.last_handle(); handle += 2) heap.free(handle);
@@ -591,12 +660,13 @@ NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     Heap heap;
     const auto baseline = heap.text_counters();
     const auto kept = heap.create_object(0, 1);
+    const auto watermark = heap.watermark();
     const auto fill = [&] {
         while (heap.last_handle() < 1279) heap.create_object(0, 1);
     };
     fill();
     for (std::uint64_t handle = 256; handle < 512; ++handle) heap.free(handle);
-    heap.reset_above(kept, baseline);
+    heap.reset_above(watermark, baseline);
     check_equal(heap.last_handle(), kept, "the last handle after the reset");
     check_equal(heap.next_live(kept), std::uint64_t{0}, "nothing above the baseline");
     fill();
@@ -606,6 +676,43 @@ NEURA_TEST(heap, a_reset_forgets_the_pages_freed_before_it) {
     check_equal(visited.size(), expected.size(), "entries visited");
     check(visited == expected, "each entry once, in handle order");
     check_equal(heap.check(), std::string(), "the heap is consistent");
+}
+
+NEURA_TEST(heap, a_reset_restores_partial_pages_with_mixed_entries) {
+    const std::array<std::uint64_t, 3> values{1, 2, 3};
+    for (const bool tracked : {false, true}) {
+        for (const std::uint64_t keep : {0, 1, 254, 255, 256, 257, 511}) {
+            Heap heap;
+            if (tracked) heap.track_gc_writes();
+            while (heap.last_handle() < keep) heap.create_text(EntryKind::Text, 3, "kept");
+            const auto counters = heap.text_counters();
+            const auto watermark = heap.watermark();
+            for (int run = 0; run < 4; ++run) {
+                for (int i = 0; i < 180; ++i) {
+                    const auto list = heap.create_collection(EntryKind::List, 7, ElementWidth::W1, values);
+                    heap.append(live(heap, list), 1024);
+                    heap.create_text(EntryKind::Text, 3, "temporary");
+                    heap.create_object(0, i % 5);
+                    const auto array = heap.create_collection(EntryKind::Array, 9, ElementWidth::W1, values);
+                    if (run == 3) heap.set_element(live(heap, array), 1, 256);
+                    if (i % 7 == 0) heap.free(list);
+                }
+                heap.reset_above(watermark, counters);
+                check_equal(heap.last_handle(), keep, "the original watermark");
+                check_equal(heap.next_live(keep), std::uint64_t{0}, "no live temporaries");
+                check_equal(heap.text_counters().allocations, keep, "the original text count");
+                check_equal(heap.text_counters().bytes_copied, 4 * keep, "the original byte count");
+                if (keep) check(heap.text(live(heap, keep)) == "kept", "the last permanent entry");
+                check_equal(heap.check(), std::string(), "page counts after resetting across a boundary");
+            }
+            for (std::uint64_t h = 1; h <= keep; ++h) heap.mark_in_page(h, live(heap, h));
+            for (int i = 0; i < 500; ++i) heap.create_object(1, 2);
+            std::uint64_t dead = 0;
+            heap.sweep_marked_pages(0, 0, [&](std::uint64_t cells) { dead += cells; });
+            check_equal(dead, std::uint64_t{1500}, "only the new objects are dead");
+            check_equal(heap.check(), std::string(), "page counts after collecting the next run");
+        }
+    }
 }
 
 NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
@@ -621,7 +728,8 @@ NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
                 Heap heap;
                 if (ahead) heap.prefetch_handle_pages(std::uint64_t{1} << 20);
                 const auto baseline = heap.text_counters();
-                const auto kept = heap.create_object(0, 1);
+                heap.create_object(0, 1);
+                const auto watermark = heap.watermark();
                 const auto last = pages * page - 1;
                 for (int run = 0; run < 3; ++run) {
                     while (heap.last_handle() < last) heap.create_object(0, 1);
@@ -633,7 +741,7 @@ NEURA_TEST(heap, a_reset_keeps_no_page_above_one_that_is_gone) {
                     });
                     check_equal(visited, last, what + ": entries visited");
                     for (std::uint64_t handle = page; handle < (freed + 1) * page; ++handle) heap.free(handle);
-                    heap.reset_above(kept, baseline);
+                    heap.reset_above(watermark, baseline);
                     check_equal(heap.check(), std::string(), what + ": consistent after the reset");
                     // The first page and up to 16 empty ones stay, or the
                     // first alone when the run released a page itself.
@@ -965,6 +1073,31 @@ NEURA_TEST(heap, builders_create_what_they_hold) {
     cleared.clear_bytes();
     check(cleared.bytes().empty() && cleared.cells() == 1, "clear_bytes");
     check(heap.text(live(heap, heap.create(std::move(cleared)))).empty(), "an emptied text");
+}
+
+// Every element of a filled collection is the value, also in a block that
+// held other data: zero, and one whose bytes differ, at every width.
+NEURA_TEST(heap, a_filled_collection_holds_its_value_in_a_used_block) {
+    for (const auto kind : {EntryKind::Array, EntryKind::List}) {
+        for (const auto width : {ElementWidth::W1, ElementWidth::W2, ElementWidth::W4, ElementWidth::W8}) {
+            const auto ones = ~std::uint64_t{0} >> (64 - 8 * static_cast<unsigned>(width));
+            for (const std::size_t length : {0, 1, 3, 8, 31, 600}) {
+                const auto what = "width " + std::to_string(static_cast<int>(width)) + ", length " + std::to_string(length);
+                for (const std::uint64_t value : {std::uint64_t{0}, 0x0102030405060708 & ones, ones + 1}) {
+                    Heap heap;
+                    const auto before = heap.create_filled(kind, 2, width, length, ones);
+                    const auto dirty = elements_of(heap, live(heap, before));
+                    check(dirty == std::vector<std::uint64_t>(length, ones), what + ": all bits");
+                    heap.free(before);
+                    const auto filled = live(heap, heap.create_filled(kind, 2, width, length, value));
+                    check(elements_of(heap, filled) == std::vector<std::uint64_t>(length, value), what + ": value "
+                        + std::to_string(value));
+                    check_equal(heap.cells(filled), length + 1, what + ": cells");
+                    check_equal(heap.check(), std::string(), what + ": consistent");
+                }
+            }
+        }
+    }
 }
 
 // A builder writes a large text into the block of its entry and a short one
@@ -2145,12 +2278,13 @@ NEURA_TEST(heap, marks_end_with_the_run) {
     Heap heap;
     for (int i = 0; i < 300; ++i) heap.create_object(1, 2);
     const auto counters = heap.text_counters();
+    const auto watermark = heap.watermark();
     for (int run = 0; run < 3; ++run) {
         for (int i = 0; i < 700; ++i) heap.create_object(1, 2);
         // The baseline has no marks: a run that began a collection is not
         // reused (Machine::can_reuse_after_run()).
         for (std::uint64_t h = 301; h <= 900; ++h) heap.mark_in_page(h, live(heap, h));
-        heap.reset_above(300, counters);
+        heap.reset_above(watermark, counters);
         check(heap.last_handle() == 300 && heap.find(300) && !heap.find(301), "the baseline is left");
         check_equal(heap.check(), std::string(), "consistent after a reset");
     }
@@ -2213,6 +2347,181 @@ NEURA_TEST(heap, a_native_result_needs_both_its_blocks) {
     check(heap.last_handle() == last && pool->next[c] == next, "nothing was made");
     check_equal(heap.check(), std::string(), "consistent");
 }
+
+NEURA_TEST(heap, a_reset_reuses_a_contiguous_tail_in_place) {
+    if (!Heap::native_allocation()) return;
+    Heap heap;
+    heap.create_object(1, 2);
+    const auto watermark = heap.watermark();
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(2));
+    const auto* pool = heap.native_allocator();
+    const auto start = pool->next[c];
+    const auto baseline = heap.text_counters();
+    for (unsigned round = 0; round < 4; ++round) {
+        for (unsigned i = 0; i < 20; ++i) heap.create_object(1, 2);
+        heap.reset_above(watermark, baseline);
+        check(pool->next[c] == start && !pool->free[c], "the range starts at the first freed block");
+        check_equal(heap.check(), std::string(), "consistent after resetting the range");
+    }
+}
+
+#ifndef NEURA_WASM_RUNTIME
+NEURA_TEST(heap, a_saved_pool_restores_each_bump_range_across_requests) {
+    Heap heap;
+    const auto kept = heap.create_object(7, 1);
+    heap.set_field(live(heap, kept), 0, 123);
+    const auto watermark = heap.watermark();
+    const auto counters = heap.text_counters();
+    heap.save_pool_for_reuse();
+    const auto* pool = heap.native_allocator();
+    const auto initial = pool->next[Heap::allocator_class_of(Heap::object_block_bytes(1))];
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(100));
+    for (unsigned run = 0; run < 8; ++run) {
+        const auto first = heap.create_object(7, 1);
+        heap.create_object(1, 100);
+        const auto* next = pool->next[c];
+        const auto list = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, {});
+        for (unsigned i = 0; i < 32; ++i) heap.append(live(heap, list), i + run);
+        heap.create_text(EntryKind::Text, 3, "temporary");
+        heap.free(first);
+        heap.create_object(7, 1);
+        heap.reset_above(watermark, counters);
+        check_equal(heap.last_handle(), kept, "only the initial handle remains");
+        check(!heap.find(first) && !heap.find(list), "temporary handles are gone");
+        check_equal(heap.field(live(heap, kept), 0), std::uint64_t{123}, "the initial object survives");
+        check_equal(heap.text_counters().allocations, counters.allocations, "the text count is restored");
+        if (Heap::native_allocation()) {
+            check(pool->next[Heap::allocator_class_of(Heap::object_block_bytes(1))] == initial, "the initial range");
+            check(pool->next[c] + Heap::allocator_class_size(c) == next, "the first range of a new class");
+            check(std::ranges::none_of(pool->free, [](void* p) { return p; }), "no links into rewound ranges");
+        }
+        check_equal(heap.check(), std::string(), "every block and page is accounted for");
+    }
+}
+
+NEURA_TEST(heap, a_saved_pool_falls_back_to_individual_releases) {
+    enum class Case { FreeList, SecondChunk, LargeList, LargeText, Widened, PageBoundary, Tracked };
+    for (const auto which : {Case::FreeList, Case::SecondChunk, Case::LargeList, Case::LargeText, Case::Widened,
+                             Case::PageBoundary, Case::Tracked}) {
+        Heap heap;
+        if (which == Case::Tracked) heap.track_gc_writes();
+        const auto kept = heap.create_text(EntryKind::Text, 3, "permanent");
+        if (which == Case::FreeList) {
+            const auto first = heap.create_object(1, 200);
+            heap.create_object(1, 200);
+            heap.free(first);
+        }
+        const auto watermark = heap.watermark();
+        const auto counters = heap.text_counters();
+        heap.save_pool_for_reuse();
+        for (unsigned run = 0; run < 3; ++run) {
+            heap.create_object(1, 200);
+            if (run == 0) {
+                switch (which) {
+                case Case::FreeList:
+                case Case::SecondChunk:
+                    for (int i = 0; i < 90; ++i) heap.create_object(1, 200);
+                    break;
+                case Case::LargeList: {
+                    const auto list = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, {});
+                    for (int i = 0; i < 700; ++i) heap.append(live(heap, list), i);
+                    break;
+                }
+                case Case::LargeText: {
+                    // A block made before the heap takes it.
+                    const auto source = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 4000, 'z');
+                    heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 3, heap, live(heap, source)));
+                    break;
+                }
+                case Case::Widened: {
+                    const auto array = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 10, 0);
+                    heap.set_element(live(heap, array), 0, 256);
+                    break;
+                }
+                case Case::PageBoundary:
+                    while (heap.last_handle() <= Heap::handle_page_mask()) heap.create_object(7, 1);
+                    break;
+                case Case::Tracked: break;
+                }
+            }
+            heap.reset_above(watermark, counters);
+            check_equal(heap.last_handle(), watermark.last, "the original watermark");
+            check(heap.text(live(heap, kept)) == "permanent", "the original text");
+            check_equal(heap.check(), std::string(), "all blocks are accounted for after fallback");
+        }
+    }
+}
+#endif
+
+#if defined(__GLIBC__) && !defined(NEURA_WASM_RUNTIME) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// The same run again and again needs no more storage than its first turns,
+// whatever it leaves for the reset: a second chunk of a class, a block
+// outside the pool, or one that a free list already held at the start.
+NEURA_TEST(heap, a_repeated_run_keeps_no_storage_of_the_one_before) {
+    enum class Case { SecondChunk, LargeList, ListAfterFallback, LargeText, Adopted, FreeBlock };
+    for (const auto which : {Case::SecondChunk, Case::LargeList, Case::ListAfterFallback, Case::LargeText, Case::Adopted,
+                             Case::FreeBlock}) {
+        const auto text = "case " + std::to_string(static_cast<int>(which)) + ": ";
+        Heap heap;
+        const auto kept = heap.create_text(EntryKind::Text, 3, "permanent");
+        // Every block but one of a chunk of the largest class is still to be
+        // taken, and that one is on the free list.
+        const std::size_t fields = 200, blocks = Heap::chunk_size() / Heap::allocator_class_size(
+            Heap::allocator_class_of(Heap::object_block_bytes(fields)));
+        std::size_t taken = 0;
+        if (which == Case::FreeBlock) {
+            const auto first = heap.create_object(1, fields);
+            heap.create_object(1, fields);
+            heap.free(first);
+            taken = 1;
+        }
+        const auto watermark = heap.watermark();
+        const auto counters = heap.text_counters();
+        heap.save_pool_for_reuse();
+        std::size_t before = 0;
+        for (unsigned run = 0; run < 400; ++run) {
+            switch (which) {
+            case Case::SecondChunk:
+                for (std::size_t i = 0; i < blocks + 5; ++i) heap.create_object(1, fields);
+                break;
+            case Case::ListAfterFallback:
+                if (run == 0) for (std::size_t i = 0; i < blocks + 5; ++i) heap.create_object(1, fields);
+                [[fallthrough]];
+            case Case::LargeList: {
+                const auto list = heap.create_collection(EntryKind::List, 2, ElementWidth::W8, {});
+                const std::uint64_t length = which == Case::LargeList ? 700 : 150;
+                for (std::uint64_t i = 0; i < length; ++i) heap.append(live(heap, list), i);
+                break;
+            }
+            case Case::LargeText: {
+                const auto source = heap.create_filled(EntryKind::Array, 2, ElementWidth::W1, 4000, 'z');
+                heap.create(Heap::Builder::text_of_elements(EntryKind::Text, 3, heap, live(heap, source)));
+                break;
+            }
+            case Case::Adopted: {
+                const std::array<std::uint64_t, 16> words{};
+                auto parcel = Heap::FinalizedWideArray::build(1, words);
+                heap.adopt_wide_array(std::move(*parcel));
+                break;
+            }
+            case Case::FreeBlock:
+                for (std::size_t i = taken; i < blocks; ++i) {
+                    const auto object = heap.create_object(1, fields);
+                    for (std::uint32_t field = 0; field < fields; ++field) heap.set_field(live(heap, object), field, 7);
+                }
+                break;
+            }
+            heap.reset_above(watermark, counters);
+            check(heap.text(live(heap, kept)) == "permanent", text + "the entry before the runs");
+            check_equal(heap.check(), std::string(), text + "consistent after run " + std::to_string(run));
+            const auto info = ::mallinfo2();
+            if (run == 20) before = info.uordblks + info.hblkhd;
+            if (run == 399)
+                check(info.uordblks + info.hblkhd <= before + 32 * 1024, text + "the storage grows from run to run");
+        }
+    }
+}
+#endif
 
 // Blocks freed side by side are one run: it is taken from its first block
 // to its last before the next run, and then the pool takes a new chunk.

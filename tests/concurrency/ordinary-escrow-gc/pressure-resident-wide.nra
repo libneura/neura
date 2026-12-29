@@ -45,7 +45,12 @@ export let Main = module : program.Entry (
             // leased only during the allocation-owning parent's turn.
             // Its short-lived allocation stream fits the same 900-cell
             // ceiling as the separate width-two and stock wide profiles.
-            let allocation_total = pressure(args.length);
+            // The jobs stay parked for a few of the parent's steps only. The
+            // parent keeps this block so that a collection falls among them
+            // with room to spare: one that is 80 characters shorter or 32
+            // longer does it as well.
+            let block = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" + args.length.to_string();
+            let allocation_total = pressure(args.length) + block.byte_length;
             let totals = a.join() + b.join();
             console.print_line(totals.to_string() + " " + allocation_total.to_string());
         }

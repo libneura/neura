@@ -542,10 +542,20 @@ public:
     // every run of this cache: it keeps them as calls. Null when the program
     // has no native code. Runs in the replaced code go on in it.
     const tier3::Program* retire_call_exits(const tier2::Region& program, tier3::Variant variant);
-    // A run-local native replacement with checked loops. Its owner keeps
-    // it alive for as long as any native activation or callee cell uses it.
-    std::unique_ptr<tier3::Program> rebuild_native(const tier2::Region& program, tier3::Variant variant,
-                                                  std::span<const tier3::LoopSite> checked_loops);
+    // The native code of `program` without the preflights of `failed`, which
+    // failed too often in the calling run (at least one). The cache builds and
+    // keeps it for every run, with the checks of all the sites that failed in
+    // the function so far: a build has a site the one before it had not, or
+    // follows a new build of the program itself, and past a limit of the former
+    // one leaves out the preflights of every loop, so their number is bounded.
+    // Null code: it could not be built.
+    // `ready` is false while another thread builds it.
+    struct CheckedCode {
+        const tier3::Program* code = nullptr;
+        bool ready = true;
+    };
+    CheckedCode checked_native(const tier2::Region& program, tier3::Variant variant,
+                               std::span<const tier3::LoopSite> failed);
     // The speculation record of dispatch table `table` of `program`
     // (tier3::DispatchRecord), or null: programs have them only while tier 3
     // is on.
@@ -708,6 +718,11 @@ private:
         // The functions whose own code has this one inlined, while it is open.
         std::vector<std::uint32_t> inlined_in;
     };
+    // Whether a run enters `function` only from calls that it makes a fixed
+    // number of times: outside loops, in the image's entry function or in
+    // another such function. Under the mutex.
+    bool called_outside_loops(std::uint32_t function);
+    std::vector<std::uint8_t> called_outside_loops_;
     RegionResolution program(std::uint32_t function, std::uint64_t arrivals, bool open);
     // The programs that wait for `function`, or for a callee of it, and now
     // have all they wait for.
@@ -729,11 +744,6 @@ private:
             return settled_for(call.first, call.second, root);
         });
     }
-    // Whether a run enters `function` only from calls that it makes a fixed
-    // number of times: outside loops, in the image's entry function or in
-    // another such function. Under the mutex.
-    bool called_outside_loops(std::uint32_t function);
-    std::vector<std::uint8_t> called_outside_loops_;
     std::vector<RegionEntry> regions_;
     std::unique_ptr<std::atomic<const tier2::Region*>[]> fast_regions_;
     // Function programs, by function, and the next program number.
@@ -773,6 +783,23 @@ private:
     // An approximate sum used only for native compilation policy. Under the mutex.
     std::uint64_t entry_activity(std::uint32_t function) const;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
+    // Under mutex_: by function, the loops whose preflights failed too often
+    // in some run, in the order they did, and by program and variant the code
+    // built for the first `sites` of them. Older code stays: runs may be in it.
+    // It is built again when the program's own code, `beside`, was: callees that
+    // had no program yet can be inlined then.
+    // After `checked_build_limit` builds for further sites, the next one leaves
+    // out the preflights of every loop, and no site asks for another.
+    static constexpr unsigned checked_build_limit = 16;
+    struct CheckedBuild {
+        std::size_t sites = 0;
+        unsigned for_sites = 0;
+        const tier3::Program* beside = nullptr;
+        bool building = false;
+        std::vector<std::unique_ptr<tier3::Program>> versions;
+    };
+    std::map<std::uint32_t, std::vector<tier3::LoopSite>> checked_sites_;
+    std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
                                          std::unique_ptr<tier3::Program>* replacement);

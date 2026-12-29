@@ -278,10 +278,7 @@ inline bool resumes_after_exit(const Inst& inst) {
 // still be 0. analyse_flags (tier2.cpp) shares no flag between such a slot
 // and one whose flag is exact.
 inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& function) {
-    if (!sparse_frames(function.variant) || function.entries.size() != 1 ||
-        function.function >= image.functions.size()) {
-        return 0;
-    }
+    if (!sparse_frames(function.variant) || function.function >= image.functions.size()) return 0;
     enum class Use : std::uint8_t { None, Sparse, Full };
     std::vector<Use> uses(function.states.size(), Use::None);
     std::vector<std::vector<std::uint32_t>> children(function.states.size());

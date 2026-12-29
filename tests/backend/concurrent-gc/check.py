@@ -311,6 +311,11 @@ def main(compiler, runner, sdk):
             for cells in (20000, 30000, 60000) if tier else ():
                 appends = pair("backend/concurrent-gc/sparse-append", cells)
                 require(int(SUMMARY.search(appends.stderr)[1]) > 0, appends.stderr)
+            if tier == 2:
+                # Tier 3's interpreter does too, with a record of its own.
+                appends = pair("backend/concurrent-gc/sparse-append", 20000,
+                               env=dict(env, NEURA_TIER3="interp", NEURA_TIER_EAGER="1"))
+                require(int(SUMMARY.search(appends.stderr)[1]) > 0, appends.stderr)
             pair("backend/concurrent-object-mark/array-overwrite", 600)
             pair("backend/concurrent-object-mark/rolling-list", 600)
             for monitor in ("counter", "multiple"):

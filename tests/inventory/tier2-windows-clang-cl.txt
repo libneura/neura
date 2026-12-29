@@ -158,6 +158,7 @@ equality-help
 equality-swap-check-self-test
 equality-swap-command
 expressions-characters
+expressions-collected-slices
 expressions-equivalence
 expressions-interpolation-text
 expressions-multiple-assignment

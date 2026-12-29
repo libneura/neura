@@ -158,6 +158,7 @@ equality-help
 equality-swap-check-self-test
 equality-swap-command
 expressions-characters
+expressions-collected-slices
 expressions-equivalence
 expressions-interpolation-text
 expressions-multiple-assignment
@@ -343,6 +344,7 @@ project-manifest
 project-new
 project-package
 project-resolve
+project-spawn
 project-toml
 prompts-stdlib-api
 records-boundary
@@ -579,6 +581,7 @@ tooling-test-output
 tooling-test_protocol
 tools-components
 tools-install
+tools-output-files
 tools-parity
 typed-numeric-literals
 ui-accessors

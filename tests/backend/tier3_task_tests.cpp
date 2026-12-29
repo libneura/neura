@@ -421,6 +421,47 @@ NEURA_TEST(tier3_tasks, scalar_channels_survive_table_growth_and_observe_closure
     check(collections > 1, "the discarded channels are collected during the exchanges");
 }
 
+// The scheduler's record of a channel goes with an object that the program
+// frees. The next operation there has to trap as the first one after opening
+// would, even when the task made the last send or receive on that channel.
+NEURA_TEST(tier3_tasks, a_freed_channel_refuses_the_operation_that_used_it_last) {
+    for (const auto operation : {nvr::SchedulerOp::ChannelSend, nvr::SchedulerOp::ChannelReceive}) {
+        auto image = native_tasks(environment);
+        bool changed = false;
+        for (auto& function : image.functions) {
+            const auto count = function.blocks.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                if (function.blocks[i].exits.size() != 1) continue;
+                const auto exit = function.blocks[i].exits.front();
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != operation) continue;
+                // The operation, the release of its channel, and the operation again.
+                auto again = function.blocks[i];
+                auto release = again;
+                release.exits.front() = {};
+                release.exits.front().kind = nvr::ExitKind::State;
+                release.exits.front().operation = nvr::StateOp::FreeObject;
+                release.exits.front().arguments = {exit.arguments.front()};
+                function.blocks[i].exits.front().resume = static_cast<std::uint32_t>(function.blocks.size());
+                release.exits.front().resume = static_cast<std::uint32_t>(function.blocks.size() + 1);
+                function.blocks.push_back(std::move(release));
+                function.blocks.push_back(std::move(again));
+                changed = true;
+            }
+        }
+        check(changed, "the program has the operation");
+        const auto edited = nvr::load(nvr::encode(image));
+        Subject subject{edited, {"buffered"}, "an operation on a freed channel"};
+        for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+            const auto run = subject.compare("with quantum " + std::to_string(quantum), [quantum](nvm::RunLimits& limits) {
+                limits.observer = nullptr;
+                limits.task_quantum = quantum;
+            });
+            const auto reason = describe_trap(run.captured.result, edited);
+            check(reason.find("the object is not an open channel") != std::string::npos, "the freed channel is refused: " + reason);
+        }
+    }
+}
+
 NEURA_TEST(tier3_tasks, buffered_channel_operations_charge_each_message_before_committing) {
     const auto image = native_tasks(environment);
     Subject buffered{image, {"buffered"}, "a task filling and draining its own channel"};

@@ -5944,9 +5944,15 @@ private:
         // n: the bytes of the whole turns from an index of at least 0.
         a_.mov(S32, n, end);
         a_.alu(Alu::sub, S32, n, i);
-        a_.jcc(Cond::le, none);
-        a_.test(S32, i, i);
-        a_.jcc(Cond::s, none);
+        if (step.to_length) {
+            // The end is not negative, so an index past it or below 0 is
+            // above it unsigned.
+            a_.jcc(Cond::be, none);
+        } else {
+            a_.jcc(Cond::le, none);
+            a_.test(S32, i, i);
+            a_.jcc(Cond::s, none);
+        }
         if (std::has_single_bit(group)) {
             if (group != 1) {
                 a_.alu(Alu::and_, S32, n, Imm32{-static_cast<std::int32_t>(group)});
@@ -5961,10 +5967,12 @@ private:
         a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
         a_.jcc(Cond::e, none);
         // They are in the text.
-        a_.mov(S32, t, i);
-        a_.alu(Alu::add, S64, t, n);
-        a_.alu(Alu::cmp, S64, t, Mem::at(text, static_cast<std::int32_t>(H::length_offset())));
-        a_.jcc(Cond::a, none);
+        if (!step.to_length) {
+            a_.mov(S32, t, i);
+            a_.alu(Alu::add, S64, t, n);
+            a_.alu(Alu::cmp, S64, t, Mem::at(text, static_cast<std::int32_t>(H::length_offset())));
+            a_.jcc(Cond::a, none);
+        }
         // The list holds bytes, and is no region's (NVR 1.7), which counts
         // stack cells.
         a_.test(S8, Mem::at(list, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});

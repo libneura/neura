@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
   Sorts the whole list stably with at most about n log2 n comparator calls.
 - **Sorting** · [`export let sort_ascending = func(items: List<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L193)
   Sorts a list of numbers in ascending order, with the result of `sort` and the type's `compare` (`Float64.total_compare` for float64: -0.0 before 0.0, and every NaN last, in its original order with its bits unchanged). The built-in kernels neura.sort.i64, u64, and f64 sort the list for about one step per eight element comparisons; an int32 or uint32 list is widened into a new list for the kernel and written back by index. Element writes leave the list's version unchanged, as in `sort`. Since 0.2.0.
-- **Sorting** · [`export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L259)
+- **Sorting** · [`export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L277)
   `items` must be sorted by `c`. Returns the lowest index whose element is not Less than `value` when that element compares Equal, and otherwise -(insertion point) - 1.
 <!-- END SOURCE API -->
 

@@ -4228,6 +4228,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME app-web-stream-node COMMAND "${NEURA_TEST_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/stream-test.mjs")
         set_tests_properties(app-web-stream-node PROPERTIES TIMEOUT 30)
+        # The bytes of event batches and of answers to host requests (docs/runtime/Providers.md).
+        add_test(NAME app-web-wire-node COMMAND "${NEURA_TEST_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/wire-node-test.mjs")
+        set_tests_properties(app-web-wire-node PROPERTIES TIMEOUT 60)
     endif()
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")

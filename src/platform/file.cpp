@@ -20,6 +20,7 @@
 #else
 #include <cerrno>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -855,6 +856,25 @@ std::optional<int> descriptor_number(std::string_view text) {
     return number;
 }
 
+// As write_all(), and waits where the descriptor is non-blocking and full.
+bool write_all_waiting(int file, std::string_view bytes, std::error_code& error) {
+    while (!bytes.empty()) {
+        const auto wrote = ::write(file, bytes.data(), bytes.size());
+        if (wrote >= 0) {
+            bytes.remove_prefix(static_cast<std::size_t>(wrote));
+            continue;
+        }
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            struct pollfd room{file, POLLOUT, 0};
+            if (::poll(&room, 1, -1) >= 0 || errno == EINTR) continue;
+        }
+        if (errno == EINTR) continue;
+        error = errno_error();
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 std::optional<int> named_descriptor(const fs::path& path) {
@@ -878,7 +898,7 @@ bool is_written_in_place(const fs::path& path) {
 
 bool write_in_place(const fs::path& path, std::string_view bytes, std::error_code& error) {
     error.clear();
-    if (const auto held = named_descriptor(path)) return write_all(*held, bytes.data(), bytes.size(), error);
+    if (const auto held = named_descriptor(path)) return write_all_waiting(*held, bytes, error);
     int descriptor = -1;
     do {
         descriptor = ::open(path.c_str(), O_WRONLY | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC);
@@ -897,7 +917,7 @@ bool write_in_place(const fs::path& path, std::string_view bytes, std::error_cod
         error = std::make_error_code(std::errc::invalid_argument);
         return false;
     }
-    if (!write_all(file.get(), bytes.data(), bytes.size(), error)) return false;
+    if (!write_all_waiting(file.get(), bytes, error)) return false;
     if (::close(file.release()) != 0) {
         error = errno_error();
         return false;

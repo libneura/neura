@@ -175,7 +175,7 @@ bool is_written_in_place(const std::filesystem::path& path);
 
 // Writes `bytes` into such an output: through the named descriptor, at its
 // position, or into the device or FIFO, waiting for a FIFO's reader. Fails
-// when `path` is neither.
+// when `path` is neither, as for a socket, which cannot be opened.
 bool write_in_place(const std::filesystem::path& path, std::string_view bytes, std::error_code& error);
 
 // Removes `path` and, for a directory, everything under it. A symbolic link,

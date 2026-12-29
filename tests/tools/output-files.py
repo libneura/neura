@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """What `-o` does to a file that already exists: a special file is written into, a regular one replaced whole."""
+import fcntl
 import os
 import pathlib
 import resource
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tty
 import unittest
 
@@ -166,7 +168,7 @@ class OutputFiles(unittest.TestCase):
 
     def test_a_link_to_a_regular_file_is_replaced_and_the_file_kept(self):
         file, target = self.directory / "file", self.directory / "link"
-        for text in (str(file), "file", f"/proc/{os.getpid()}/fd/../../self/fd/1"):
+        for text in (str(file), "file", f"/proc/{os.getpid()}/fd/../../self/fd/1", "/proc/self/fd/1x"):
             with self.subTest(text):
                 file.write_bytes(b"old")
                 target.unlink(missing_ok=True)
@@ -175,6 +177,42 @@ class OutputFiles(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout), (0, b""), result.stderr)
                 self.assertTrue(stat.S_ISREG(target.lstat().st_mode))
                 self.assertEqual(file.read_bytes(), b"old")
+
+    def test_a_link_named_like_a_descriptor_is_replaced(self):
+        file, target = self.directory / "file", self.directory / "1"
+        file.write_bytes(b"old")
+        target.symlink_to(file)
+        for path, options in ((target, {}), ("1", {"cwd": self.directory})):
+            with self.subTest(path):
+                result = self.neura(self.commands["build"], path, **options)
+                self.assertEqual((result.returncode, result.stdout), (0, b""), result.stderr)
+                self.assertTrue(stat.S_ISREG(target.lstat().st_mode))
+                self.assertEqual(file.read_bytes(), b"old")
+                target.unlink()
+                target.symlink_to(file)
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "descriptors are named by links only on Linux")
+    def test_a_full_pipe_that_does_not_block_is_waited_for(self):
+        expected = self.expected(self.commands["build"])
+        reader, writer = os.pipe()
+        try:
+            fcntl.fcntl(writer, getattr(fcntl, "F_SETPIPE_SZ", 1031), 4096)  # Less than the image.
+            os.set_blocking(writer, False)
+            with subprocess.Popen([NEURA, *self.commands["build"], "-o", "/dev/fd/1"], stdout=writer,
+                                  stderr=subprocess.PIPE) as process:
+                os.close(writer)
+                writer = None
+                data = bytearray()
+                while piece := os.read(reader, 512):
+                    data.extend(piece)
+                    time.sleep(0.001)
+                error = process.stderr.read()
+                self.assertEqual(process.wait(60), 0, error)
+        finally:
+            os.close(reader)
+            if writer is not None:
+                os.close(writer)
+        self.assertEqual(bytes(data), expected)
 
     def test_a_link_is_replaced_and_its_target_kept(self):
         fifo, target = self.directory / "fifo", self.directory / "link"

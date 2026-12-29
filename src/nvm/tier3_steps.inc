@@ -784,6 +784,11 @@
         }
         const auto* published = self.tier3_code(*program, false);
         if (published == nullptr) return nullptr;
+        // The dispatcher makes the code of an entry (tier3_admit): it does not
+        // run on what a chain of native calls has left of the machine stack.
+        if (published->starts_apart() && published->start.load(std::memory_order_acquire) != tier3::Program::Start::Made) {
+            return nullptr;
+        }
         const auto& code = published->for_entry(0);
         if (self.frames_.size() + code.ir.max_inline_depth > self.limits_.max_frames) return nullptr;
         if (code.ir.uses_float && !context->float_default) return nullptr;
@@ -1923,7 +1928,9 @@
         entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
         // An entry whose code is not made yet is counted by the plans as any
         // block is: only one that runs often is worth its code.
-        if (tier3_native_) {
+        if (tier3_native_ && entry_index == 0 && published->starts_apart()) {
+            if (!published->wants_entry(0, tier3_run_)) return nullptr;
+        } else if (tier3_native_) {
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
                 code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr) {

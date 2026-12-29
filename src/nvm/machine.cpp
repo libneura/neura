@@ -5724,6 +5724,10 @@ private:
 #endif
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
+        if (heap_.extend_flat_table()) {
+            tier3_context_.flat_handles = heap_.handle_table()->flat;
+            tier3_context_.flat_capacity = heap_.mapped_handles();
+        }
         if (resident_scope_ && resident_scope_->stats.resident_field_pair_waves)
             ++resident_scope_->stats.resident_field_collections_after_pair;
 #endif

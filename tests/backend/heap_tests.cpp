@@ -2258,6 +2258,119 @@ NEURA_TEST(heap, handles_go_on_past_the_mapped_table) {
     check_equal(heap.check(), std::string(), "consistent");
 }
 
+#ifdef NEURA_HEAP_FLAT_TABLE
+// Entries on every kind of handle page: the table's start, its middle, on both
+// sides of its end, and past it. Returns their handles; field 0 holds each.
+std::vector<std::uint64_t> entries_past_the_table(Heap& heap) {
+    heap.prepare_native_handles();
+    const auto end = heap.mapped_handles();
+    std::vector<std::uint64_t> handles;
+    for (const auto from : {std::uint64_t{0}, std::uint64_t{300}, std::uint64_t{262'140}, std::uint64_t{5'000'000}, end - 3, end + 700}) {
+        heap.native_allocator()->last = from;
+        for (int i = 0; i < 6; ++i) {
+            handles.push_back(heap.create_object(1, 1));
+            heap.set_field(live(heap, handles.back()), 0, handles.back());
+        }
+    }
+    return handles;
+}
+
+void all_there(const Heap& heap, const std::vector<std::uint64_t>& handles, const std::string& label) {
+    std::uint64_t at = 0;
+    for (const auto h : handles) {
+        check_equal(heap.next_live(at), h, label + ": the next entry");
+        check_equal(heap.field(live(heap, h), 0), h, label + ": its field");
+        at = h;
+    }
+    check(heap.next_live(at) == 0, label + ": no other entry");
+    check_equal(heap.check(), std::string(), label + ": consistent");
+}
+
+// A heap that has passed the end of its table gets a larger one, once, with
+// every entry under its handle. The next heap starts with an ordinary one.
+NEURA_TEST(heap, a_table_is_extended_when_its_handles_are_used_up) {
+    std::uint64_t first = 0;
+    {
+        Heap heap;
+        heap.create_object(1, 1);
+        check(!heap.extend_flat_table(), "a heap without a table");
+        heap.prepare_native_handles();
+        first = heap.mapped_handles();
+        if (first == 0) return;
+        check(!heap.extend_flat_table(), "a table with room");
+    }
+    {
+        Heap heap;
+        auto handles = entries_past_the_table(heap);
+        all_there(heap, handles, "before");
+        check(heap.extend_flat_table(), "extended");
+        check(heap.mapped_handles() > first, "larger");
+        all_there(heap, handles, "after");
+        check(!heap.extend_flat_table(), "only once");
+        // New entries on the page in use and on new pages, then a sweep that
+        // leaves every second one.
+        for (int i = 0; i < 1000; ++i) {
+            handles.push_back(heap.create_object(1, 1));
+            heap.set_field(live(heap, handles.back()), 0, handles.back());
+        }
+        all_there(heap, handles, "more");
+        std::vector<std::uint64_t> kept;
+        for (std::size_t i = 0; i < handles.size(); i += 2) {
+            kept.push_back(handles[i]);
+            heap.mark_in_page(handles[i], live(heap, handles[i]));
+        }
+        heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        all_there(heap, kept, "swept");
+        for (const auto h : kept) heap.free(h);
+        all_there(heap, {}, "freed");
+    }
+    {
+        // On both sides of the larger table's end, before it is there and after.
+        Heap heap;
+        auto handles = entries_past_the_table(heap);
+        heap.native_allocator()->last = (std::uint64_t{1} << 32) - 3;
+        for (int i = 0; i < 6; ++i) {
+            handles.push_back(heap.create_object(1, 1));
+            heap.set_field(live(heap, handles.back()), 0, handles.back());
+        }
+        check(heap.extend_flat_table(), "extended late");
+        all_there(heap, handles, "past both");
+        handles.push_back(heap.create_object(1, 1));
+        heap.set_field(live(heap, handles.back()), 0, handles.back());
+        all_there(heap, handles, "past both, one more");
+    }
+    Heap next;
+    next.prepare_native_handles();
+    check_equal(next.mapped_handles(), first, "the next heap's table");
+    all_there(next, {}, "the next heap");
+}
+
+// Without the addresses for a larger table the heap goes on with the one it has.
+NEURA_TEST(heap, a_table_that_cannot_be_extended_stays) {
+    Heap heap;
+    auto handles = entries_past_the_table(heap);
+    const auto first = heap.mapped_handles();
+    if (first == 0) return;
+    std::uint64_t pages = 0;
+    std::ifstream("/proc/self/statm") >> pages;
+    rlimit before{};
+    if (pages == 0 || ::getrlimit(RLIMIT_AS, &before) != 0) return;
+    auto limited = before;
+    limited.rlim_cur = std::min<rlim_t>(before.rlim_max, pages * static_cast<rlim_t>(::sysconf(_SC_PAGESIZE)) + (rlim_t{1} << 30));
+    check(::setrlimit(RLIMIT_AS, &limited) == 0, "an address limit");
+    const bool extended = heap.extend_flat_table();
+    check(::setrlimit(RLIMIT_AS, &before) == 0, "the former limit");
+    check(!extended && heap.mapped_handles() == first, "the same table");
+    all_there(heap, handles, "refused");
+    for (int i = 0; i < 1000; ++i) {
+        handles.push_back(heap.create_object(1, 1));
+        heap.set_field(live(heap, handles.back()), 0, handles.back());
+    }
+    check(!heap.extend_flat_table(), "asked for once");
+    all_there(heap, handles, "refused, more");
+}
+#endif
+
 // A native result needs two blocks at once. With one left in their class,
 // nothing is made and the caller goes on without native code.
 NEURA_TEST(heap, a_native_result_needs_both_its_blocks) {

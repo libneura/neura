@@ -2186,6 +2186,12 @@ NEURA_TEST(tier3, a_start_ends_in_one_way_however_it_is_asked_for) {
                     }
                     const std::uint32_t entry = how == How::Asked ? 1 : 0;
                     const auto found = code->entry(image, entry, work);
+                    // Without memory for the start's own graph there is none
+                    // for the larger one, which is then not built.
+                    if (how == How::Entered) {
+                        check_equal(code->generic_program != nullptr, end.failure == t3::EntryFailure::Code || end.failure == t3::EntryFailure::Every,
+                                    label + ": the graph with every entry");
+                    }
                     if (how == How::Asked) check_equal(t3::throw_in_entry_builds_for_testing(t3::EntryBuild::None), 1U, label + ": refused");
                     fail(false);
                     const auto& start = how == How::Asked ? *work.start : work;
@@ -2255,6 +2261,25 @@ NEURA_TEST(tier3, a_start_is_made_after_an_entry_lacked_memory) {
         ++made;
     }
     check(made > 0, "a program");
+    // Nor do the entries that find the store full ask it.
+    options.native_code_bytes = 4096;
+    nvm::TierCache full(image, options);
+    run_at(image, 2, &full, {"40"}, [](nvm::RunLimits& limits) { limits.profile = false; });
+    std::size_t refused = 0;
+    for (std::uint32_t f = 0; f < image.functions.size() && refused == 0; ++f) {
+        const auto* region = full.program(f, std::uint64_t{1} << 40).region;
+        if (!region || region->entries.size() < 3) continue;
+        const auto* code = full.compile_native(*region, t3::Variant::SparseFrames);
+        if (!code || !code->starts_apart()) continue;
+        for (const std::uint32_t entry : {1U, 2U}) {
+            t3::EntryWork work;
+            check(!code->entry(image, entry, work).address, "a full store: the entry has no code");
+            check_equal(work.failure, std::string(jit::no_code_room), "a full store: the reason");
+            check(!work.start && !work.refused && code->start.load() == t3::Program::Start::Waits, "a full store: the start is not asked");
+            ++refused;
+        }
+    }
+    check_equal(refused, std::size_t{2}, "entries of a program in a full store");
 }
 
 // Published again after its start was refused, as what a later program

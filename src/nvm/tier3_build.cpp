@@ -3273,21 +3273,24 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
     };
     bool made = false;
     try {
+        if (refusal == EntryFailure::Throws) throw std::runtime_error("thrown for a test");
         made = make(specialize_entry(image, ir, 0, verify, checked_loops),
-                    refusal == EntryFailure::Code || refusal == EntryFailure::Every);
+                    refusal == EntryFailure::Code || refusal == EntryFailure::Every || refusal == EntryFailure::EveryThrows);
         if (made) {
             work.pass_counts = &function_entry->ir.pass_counts;
         } else if (!no_room()) {
             // No loop is reached from the start, or its code was refused: the
             // graph with every entry serves it. Its passes count once, with
             // the first entry that needs it.
+            if (refusal == EntryFailure::EveryThrows) throw std::runtime_error("thrown for a test");
             const bool first = !generic_program;
             auto whole = std::make_unique<Program>();
             whole->ir = make_generic(image).ir;
             if (first) work.pass_counts = &generic_program->ir.pass_counts;
             made = make(std::move(whole), refusal == EntryFailure::Every);
         }
-    } catch (const std::logic_error& error) {
+    } catch (const std::exception& error) {
+        // The run goes on without this code, as when the program's fails.
         work.failure = std::string("internal error: ") + error.what();
     }
     start.store(made ? Start::Made : Start::Failed, std::memory_order_release);

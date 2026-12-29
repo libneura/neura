@@ -1722,7 +1722,8 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
         t3::EntryFailure failure;
     };
     for (const auto& c : {Case{"made", t3::EntryFailure::None}, Case{"no code", t3::EntryFailure::Code},
-                          Case{"refused", t3::EntryFailure::Every}}) {
+                          Case{"refused", t3::EntryFailure::Every}, Case{"thrown", t3::EntryFailure::Throws},
+                          Case{"thrown later", t3::EntryFailure::EveryThrows}}) {
         const std::string label = c.label;
         struct Refusal {
             explicit Refusal(t3::EntryFailure failure) { t3::set_function_entry_failure_for_testing(failure); }
@@ -1767,7 +1768,7 @@ NEURA_TEST(tier3, the_code_of_a_start_is_made_when_a_run_first_enters_there) {
                 }
             }
         }
-        const bool every = c.failure == t3::EntryFailure::Every;
+        const bool every = c.failure != t3::EntryFailure::None && c.failure != t3::EntryFailure::Code;
         if (!nvm::tier_eager() && nvm::tier3_after() == 0) check(waits > 0, label + ": a function entered in its loop alone");
         check(every ? made == 0 && failed > 0 : made > 0 && failed == 0, label + ": the starts of the functions that are called");
         check(loops > 0, label + ": loops have their code");

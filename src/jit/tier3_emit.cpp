@@ -7715,9 +7715,10 @@ std::uint64_t estimated_cost(const mir::Function& function, const mir::Allocatio
 }
 
 // The code of `units` of `function` in one piece, with the trampoline when
-// `with_trampoline`; the entries of other units are `lazy`.
+// `with_trampoline`; the entries of other units are `lazy`. Joins that
+// `long_join_texts` lets grow the code past its limit are calls in a second try.
 Generated generate_units(const nvm::tier3::Function& function, const std::vector<std::vector<std::uint32_t>>& units,
-                         bool with_trampoline, bool verify) {
+                         bool with_trampoline, bool verify, std::uint32_t long_join_texts = max_long_join_texts) {
     Generated result;
     if (!supported()) {
         result.failure = "no tier 3 code generator for this platform";
@@ -7730,7 +7731,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         std::uint32_t frame_bytes = 0;
         std::uint64_t cost = 0;
         for (const auto& unit : units) {
-            auto lowered = lower(function, unit, max_long_join_texts / static_cast<std::uint32_t>(units.size()));
+            auto lowered = lower(function, unit, long_join_texts / static_cast<std::uint32_t>(units.size()));
             fold_zero_fields(function, lowered);
             undo_on_overflow(function, lowered);
             mir::Allocation allocation;
@@ -7775,11 +7776,15 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             result.code.append_runs += emitter.append_runs();
             result.code.packed_append_runs += emitter.packed_append_runs();
             result.code.back_branches += emitter.back_branches();
+            result.code.long_join_texts += lowered.long_join_texts;
         }
         x64::Label stub;
         if (with_trampoline) stub = trampoline(assembler);
         auto& code = result.code;
         code.bytes = assembler.finish();
+        if (code.bytes.size() > max_code_bytes && code.long_join_texts != 0) {
+            return generate_units(function, units, with_trampoline, verify, 0);
+        }
         if (code.bytes.size() > max_code_bytes) throw EmitError("code size over 1 MiB");
         for (std::size_t e = 0; e < entries.size(); ++e) {
             code.entries.push_back(here[e] ? static_cast<std::uint32_t>(assembler.offset(entries[e])) : lazy);

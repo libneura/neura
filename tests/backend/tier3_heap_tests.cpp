@@ -781,6 +781,29 @@ NEURA_TEST(tier3, appends_in_a_loop_follow_every_other_change_of_their_list_and_
     });
 }
 
+// A recursion that builds its result privately publishes the handles, the
+// pages' counts, the cells and the bump range of all its objects at once when
+// it returns. The heap is then the one tier 0 leaves, with collections between
+// such results and without.
+NEURA_TEST(tier3, a_result_built_privately_leaves_the_heap_the_reference_leaves_word_for_word) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "build-privately.nra"});
+    for (const std::uint64_t window : {std::uint64_t{1} << 20, std::uint64_t{256}}) {
+        const auto label = "a window of " + std::to_string(window) + " cells";
+        auto reference_limits = heap_limits(0);
+        reference_limits.soft_heap_window = window;
+        const auto reference = heap_after(image, reference_limits);
+        in_each_mode([&] {
+            nvm::TierCache cache(image, heap_options());
+            auto limits = heap_limits(2, &cache);
+            limits.soft_heap_window = window;
+            const auto actual = heap_after(image, limits);
+            check(actual.second == reference.second, label + ": the run ends as tier 0's");
+            check(actual.first == reference.first, label + ": the heap is tier 0's");
+            check(cache.statistics().native.entered > 0, label + ": native code ran");
+        });
+    }
+}
+
 // A program of tests/backend/tier3 whose arrays come from the heap: the
 // compiler gives an array to a storage region, but an image may allocate one
 // as it allocates a list.

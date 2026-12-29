@@ -6,7 +6,7 @@
 // requests and every scheduler event with its tick, under many quanta, at
 // every step limit, every heap limit and every frame limit; under heap limits
 // also in the collections, the live cells and the ticks at the end.
-// The `tier3_tasks` suite (backend-tier3-tasks).
+// The `tier3_tasks` suite (backend-tier3-tasks-1 and backend-tier3-tasks-2).
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"

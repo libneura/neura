@@ -770,8 +770,7 @@ public:
     std::uint64_t create_object(std::uint32_t layout, std::span<const std::uint64_t> fields) {
         reserve_handle();
         auto* item = new_object(layout, fields.size());
-        auto* flags = flag_words(*item);
-        for (std::size_t i = 0; i < fields.size(); ++i) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
+        set_all_field_flags(*item);
         if (!fields.empty()) std::memcpy(field_words(*item), fields.data(), fields.size() * 8);
         return store_new(&item->head);
     }
@@ -2526,6 +2525,14 @@ private:
     static std::uint64_t* flag_words(ObjectEntry& item) { return reinterpret_cast<std::uint64_t*>(&item + 1); }
     static const std::uint64_t* flag_words(const ObjectEntry& item) {
         return reinterpret_cast<const std::uint64_t*>(&item + 1);
+    }
+    // Marks every field of a new object initialized, by whole words. The bits
+    // past the last field stay 0, which same() relies on.
+    static void set_all_field_flags(ObjectEntry& item) {
+        const auto fields = static_cast<std::size_t>(item.head.count);
+        auto* flags = flag_words(item);
+        std::fill_n(flags, fields / 64, ~std::uint64_t{0});
+        if (const auto rest = fields % 64; rest != 0) flags[fields / 64] = (std::uint64_t{1} << rest) - 1;
     }
     static std::uint64_t* field_words(ObjectEntry& item) {
         return flag_words(item) + word_count(static_cast<std::size_t>(item.head.count));

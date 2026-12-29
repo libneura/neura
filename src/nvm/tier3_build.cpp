@@ -3735,6 +3735,17 @@ const tier3::Program* TierCache::retire_call_exits(const tier2::Region& program,
     return native_code(program, variant) ? compile_native(program, variant) : nullptr;
 }
 
+// Under mutex_.
+bool TierCache::may_leave_targets_out() {
+    if (!machine_code_) return true;
+    if (!replacement_room_) {
+        const auto share = options_.native_code_bytes / 8;
+        if (share < least_replacement_room || !code_room_->set_aside(share)) return false;
+        replacement_room_ = std::make_shared<jit::CodeRoom>(share);
+    }
+    return replaceable_bytes_ <= options_.native_code_bytes / 32;
+}
+
 bool TierCache::note_call_exit(std::uint32_t function) {
     auto& exits = call_exits_[function];
     const auto count = exits.count.fetch_add(1, std::memory_order_relaxed) % call_exits_for_rebuild;
@@ -3836,9 +3847,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     const tier3::Program* previous = nullptr;
     // Whether this build replaces code whose left-out calls run often. It
     // waits for callees as a first build does.
-    // It is tried once. Where it is refused, as by a limit on machine code,
-    // the code before it stays, and each such call goes on leaving native
-    // code, which costs time alone.
+    // It is tried once. Where it is refused, the code before it stays, and
+    // each such call goes on leaving native code, which costs time alone. The
+    // limit on machine code does not refuse it where a dispatch leaves targets
+    // out (may_leave_targets_out).
     bool retires = false;
     // Whether it is a second build that does not wait for all callees.
     bool early = false;
@@ -3880,7 +3892,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
         settles = std::exchange(programs_[program.function].open, false);
     }
-    if (machine_code_ && code_room_->closed()) {
+    const auto& set_aside = retires ? previous->replacement_room : nullptr;
+    const auto& code_room = set_aside && !set_aside->closed() ? set_aside : code_room_;
+    if (machine_code_ && code_room->closed()) {
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
         ++statistics_.native_failed;
         ++statistics_.native_rejections[(previous || replacement ? "rebuild: " : "") + std::string(jit::no_code_room)];
@@ -3904,6 +3918,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
             leaves_targets_out = !programs_[program.function].keeps_rare_calls;
         }
+        // Asked once a dispatch could leave targets out.
+        std::optional<bool> replaceable;
         const tier3::InlineSource source{
             [this, &program, variant, replacement](std::uint32_t function, std::uint32_t within)
                 -> tier3::InlineSource::CalleeProgram {
@@ -3926,7 +3942,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             [this](std::uint32_t function) { return form_open(function); },
             [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
             inline_refusals,
-            [this, leaves_targets_out, &kept_tags](const tier2::Region& region) -> const tier3::KeptTags* {
+            [this, &program, variant, leaves_targets_out, &replaceable, &kept_tags](const tier2::Region& region) -> const tier3::KeptTags* {
                 if (!leaves_targets_out || region.dispatch_tables.empty()) return nullptr;
                 const auto [found, inserted] = kept_tags.try_emplace(&region);
                 if (inserted) {
@@ -3937,6 +3953,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                         // With more targets, a further one is likely.
                         if (!record || !record->read(tags) || tags.size() > most_kept_targets ||
                             tags.size() >= region.dispatch_tables[table].exits.size()) tags.clear();
+                        if (tags.empty()) continue;
+                        if (!replaceable) {
+                            const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                            replaceable = may_leave_targets_out();
+                        }
+                        if (!*replaceable) tags.clear();
                     }
                 }
                 return &found->second;
@@ -4048,12 +4070,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             auto& native = *built.program;
             native.compile_observer = compile_observer_;
             native.waiting_graphs = waiting_graphs_;
-            native.code_room = code_room_;
+            native.code_room = code_room;
             // None where a program turns native at once.
             native.entry_arrivals = (std::max<std::uint64_t>(options_.native_after, 1) - 1) * native.ir.insts.size() / 1024;
             auto* entry = native.function_entry.get();
             if (generated->failure.empty()) {
-                built.program->machine = jit::Program::load(generated->code.bytes, generated->failure, code_room_);
+                built.program->machine = jit::Program::load(generated->code.bytes, generated->failure, code_room);
                 if (!built.program->machine) generated->failure = tier3::no_memory(generated->failure);
             }
             if (!generated->failure.empty()) {
@@ -4074,6 +4096,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 }
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
                 bytes = generated->code.bytes.size();
+                if (replaceable.value_or(false)) {
+                    // Each entry can get code of its own later.
+                    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                    native.replacement_room = replacement_room_;
+                    replaceable_bytes_ += bytes * native.ir.entries.size();
+                }
             }
         }
     } catch (const std::exception& error) {

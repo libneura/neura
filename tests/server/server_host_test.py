@@ -1994,6 +1994,16 @@ def test_in_process_storage(args, image):
         fields = [field for field in response.getheaders() if field[0].lower() not in ("date", "x-request-id")]
         return response.status, fields, response.read()
 
+    def pipelined_answer(replies):
+        # As answer() gives it, of a stream with other answers behind it.
+        status = int(replies.readline().split()[1])
+        fields = []
+        while (line := replies.readline().rstrip(b"\r\n")) != b"":
+            name, value = line.decode("latin-1").split(":", 1)
+            fields.append((name, value.lstrip()))
+        length = next(int(value) for name, value in fields if name.lower() == "content-length")
+        return status, [field for field in fields if field[0].lower() not in ("date", "x-request-id")], replies.read(length)
+
     alone = Host(args, image, "--no-startup-check")
     try:
         expected = {}
@@ -2023,6 +2033,24 @@ def test_in_process_storage(args, image):
                         if actual != expected[sent]:
                             check(False, f"round {n}: {sent[:60]!r} got {actual[0]} {actual[1]} {actual[2][:60]!r}")
                             return
+            # Sent at once, the next requests are in the connection's buffer
+            # while one runs, and take the place of its body there. A client
+            # that leaves within a body ends its request between two of them.
+            for n in range(40):
+                order = [small[(n + i * (1 + n % 4)) % len(small)] for i in range(12)]
+                if n % 4 == 3:
+                    order[5:5] = [large[n % len(large)], large[(n + 1) % len(large)]]
+                sender = threading.Thread(target=first.sendall, args=(b"".join(order),), daemon=True)
+                sender.start()
+                with first.makefile("rb") as replies:
+                    for i, sent in enumerate(order):
+                        actual = pipelined_answer(replies)
+                        if actual != expected[sent]:
+                            check(False, f"pipelined {n}.{i}: {sent[:60]!r} got {actual[0]} {actual[1]} {actual[2][:60]!r}")
+                            return
+                sender.join()
+                with socket.create_connection(("127.0.0.1", host.port), timeout=30) as leaving:
+                    leaving.sendall(large[n % 2][:-(1 + n * 200)])
     finally:
         host.stop()
     counts = [int(line.rsplit("HostCalls=", 1)[1]) for line in host.stderr().splitlines() if "HostCalls=" in line]

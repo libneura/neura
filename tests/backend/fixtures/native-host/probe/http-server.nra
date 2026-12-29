@@ -1,0 +1,19 @@
+// The request services of Std.App (neura.http.server.*, neura.app.config) for
+// tests/backend/tier3_host_tests.cpp, in a trusted library tree.
+export let HttpServer = module (
+    export const RequestOutcome = enum (
+        Ok((uint32, string, string, string, List<string>, int64, string, string, int64)),
+        Error(uint32)
+    );
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
+    export const ConfigOutcome = enum (Ok((bool, string)), Error(uint32));
+
+    export let next_request = func() -> RequestOutcome host("neura.http.server.next", 1);
+    export let read_body = func(max: int) -> BytesOutcome host("neura.http.server.body.read", 1);
+    export let respond = func(status: uint32, headers: List<string>, body: List<uint8>, complete: bool)
+        -> DoneOutcome host("neura.http.server.respond", 1);
+    export let write_body = func(bytes: List<uint8>) -> DoneOutcome host("neura.http.server.body.write", 1);
+    export let close_body = func() -> DoneOutcome host("neura.http.server.body.close", 1);
+    export let config = func(key: string) -> ConfigOutcome host("neura.app.config", 1);
+);

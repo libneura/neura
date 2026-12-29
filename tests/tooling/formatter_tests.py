@@ -735,6 +735,37 @@ const Q = record (
 const total = record(first);
 ''')
 
+    def test_record_header_is_judged_apart_from_its_body(self):
+        # docs/style/CodingStyle.md: the header keeps its own form, whatever
+        # the length of the body and whatever stands before the header.
+        body = """(
+    export const twice = func() -> int {
+        return 2;
+    };
+);
+"""
+        for header in ("record (let x: int, let y: int)", "record (x: int, y: int)", "record (let x: int)",
+                       "record<T> (let x: T, let y: List<T>)", "class (let x: int, let y: int)",
+                       "record (let x: int) implements Shown"):
+            source = f"const P = {header} {body}"
+            self.assertEqual(self.formatted(source), source)
+            comma = source.replace(header, header.replace(")", ",)", 1))
+            self.assertEqual(self.formatted(comma), source)
+        for header in ("record", "record<T>", "class"):
+            source = f"const P = {header} (\n    let x: int,\n    let y: int,\n) {body}"
+            self.assertEqual(self.formatted(source), source)
+            self.assertEqual(self.formatted(f"const P={header}(let x:int,\nlet y:int) {body}"), source)
+            empty = f"const P = {header} (\n    let x: int,\n) ();\n"
+            self.assertEqual(self.formatted(empty), empty)
+        # The body on the header's line, the declaration over two lines.
+        self.assertEqual(self.formatted("const P = record (let x: int) (export const one = func => 1;\n);\n"),
+                         "const P = record (let x: int) (\n    export const one = func => 1;\n);\n")
+        self.assertEqual(self.formatted("const P =\n  record (let x: int, let y: int);\n"),
+                         "const P =\n    record (let x: int, let y: int);\n")
+        # An empty header is an error of the program (E0570). The formatter
+        # still takes the file, and adds no comma.
+        self.assertNotIn(",", self.formatted(f"const P = record () {body}"))
+
     def test_class_headers(self):
         # docs/lang/Types.md, Class headers: a header is laid out as a
         # record's components are, one component per line with a trailing

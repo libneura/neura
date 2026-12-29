@@ -1573,6 +1573,32 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         check(resident(work.top - 8 * kib, 8 * kib) > 0, "the top is kept");
     }
 }
+
+// Whichever word of the page below the kept part a call left something in: what
+// lies below is given back. With nothing there, it stays.
+NEURA_TEST(tier3, a_request_stack_sees_every_word_of_the_page_it_looks_at) {
+    using server::http::RequestStack;
+    if (!RequestStack::supported()) return;
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    RequestStack stack;
+    const char* inside = nullptr; // In the stack's highest page.
+    stack.prepare([](void* argument) noexcept {
+        *static_cast<const char**>(argument) = static_cast<const char*>(__builtin_frame_address(0));
+    }, &inside);
+    check(stack.resume(), "the call ends");
+    const auto top = (reinterpret_cast<std::uintptr_t>(inside) + page - 1) / page * page;
+    auto* const looked = reinterpret_cast<volatile std::uint64_t*>(top - RequestStack::kept_bytes - page);
+    auto* const below = reinterpret_cast<volatile char*>(top - RequestStack::kept_bytes - 2 * page);
+    const auto words = page / sizeof(std::uint64_t);
+    for (std::size_t word = 0; word <= words; ++word) {
+        *below = 1;
+        // One bit of it, another each time; and no word at the end.
+        if (word < words) looked[word] = std::uint64_t{1} << (word % 64);
+        stack.trim();
+        check((*below == 0) == (word < words), "after a value in word " + std::to_string(word));
+        if (word < words) check(looked[word] == 0, "the page itself is given back, word " + std::to_string(word));
+    }
+}
 #endif
 
 NEURA_TEST(tier3, a_deadline_inside_a_deep_chain_is_seen_in_time) {

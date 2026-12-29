@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 
 // Loops, preheaders, and loop-invariant code motion with guarded loop
@@ -44,7 +45,7 @@ std::vector<Loop> find_loops(const Function& f, const Cfg& cfg) {
             const auto x = work.back();
             work.pop_back();
             for (const auto p : f.blocks[x].preds) {
-                if (!loop.in_body[p]) {
+                if (!loop.in_body[p] && cfg.reachable(p)) {
                     loop.in_body[p] = 1;
                     work.push_back(p);
                 }
@@ -766,6 +767,96 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
     return true;
 }
 
+// How the turns of a loop change an integer (LoopIndex::of).
+enum class Course : std::uint8_t { Unknown, Steady, Up };
+
+// Whether the next turns of a loop load the elements above one that this turn
+// loads: its index rises by one, each turn or on some of a turn's ways, and
+// never changes otherwise. Then the element some way up is most likely loaded
+// too, a few turns later.
+class LoopIndex {
+public:
+    // `block_of` is the block of each value of the function.
+    LoopIndex(const Function& f, const Cfg& cfg, const Loop& loop, const std::vector<std::uint32_t>& block_of)
+        : f_(f), cfg_(cfg), loop_(loop), block_of_(block_of) {}
+
+    bool rises(std::uint32_t index) const {
+        const auto v = word(index);
+        if (of(v) == Course::Up) return true;
+        // A place in a part of the list: its start and the index in it.
+        const auto& in = f_.insts[v];
+        if (!sum(in)) return false;
+        const auto a = of(in.operands[0]), b = of(in.operands[1]);
+        return (a == Course::Up && b == Course::Steady) || (a == Course::Steady && b == Course::Up);
+    }
+
+private:
+    static bool sum(const Inst& in) {
+        return in.op == Op::Lift && (in.lifted.op == lift::Opcode::Add || in.lifted.op == lift::Opcode::AddWrapping);
+    }
+    std::uint32_t word(std::uint32_t v) const {
+        while (f_.insts[v].op == Op::Lift && f_.insts[v].lifted.op == lift::Opcode::Index) v = f_.insts[v].operands[0];
+        return v;
+    }
+
+    bool inside(std::uint32_t v) const { return block_of_[v] != none && loop_.in_body[block_of_[v]]; }
+
+    Course of(std::uint32_t v) const {
+        if (!inside(v) || f_.insts[v].op == Op::Const) return Course::Steady;
+        // From the value to the phi of the loop's head, and from what the
+        // turns give that phi back to it: only phis and steps of one.
+        std::uint32_t top = none;
+        bool raised = false;
+        if (!follow({v}, top, raised) || top == none) return Course::Unknown;
+        raised = false;
+        if (!follow(inputs(top), top, raised)) return Course::Unknown;
+        return raised ? Course::Up : Course::Steady;
+    }
+
+    // What the turns of the loop give a phi. A way in from the interpreter
+    // or from before the loop starts a walk anew and says nothing of it.
+    std::vector<std::uint32_t> inputs(std::uint32_t phi) const {
+        const auto& in = f_.insts[phi];
+        const auto& preds = f_.blocks[block_of_[phi]].preds;
+        std::vector<std::uint32_t> out;
+        for (std::uint32_t i = 0; i < in.count && i < preds.size(); ++i) {
+            if (cfg_.reachable(preds[i]) && loop_.in_body[preds[i]]) out.push_back(f_.extras[in.extra + i]);
+        }
+        return out;
+    }
+
+    bool follow(std::vector<std::uint32_t> work, std::uint32_t& top, bool& raised) const {
+        std::set<std::uint32_t> seen;
+        while (!work.empty()) {
+            const auto v = work.back();
+            work.pop_back();
+            if (!inside(v)) return false;
+            if (!seen.insert(v).second) continue;
+            const auto& in = f_.insts[v];
+            if (in.op == Op::Phi && block_of_[v] == loop_.header) {
+                if (top != none && top != v) return false;
+                top = v;
+            } else if (in.op == Op::Phi) {
+                for (const auto from : inputs(v)) work.push_back(from);
+            } else if (sum(in)) {
+                std::uint64_t by = 0;
+                if (constant_of(f_, in.operands[1], by) && by == 1) work.push_back(in.operands[0]);
+                else if (constant_of(f_, in.operands[0], by) && by == 1) work.push_back(in.operands[1]);
+                else return false;
+                raised = true;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    const Function& f_;
+    const Cfg& cfg_;
+    const Loop& loop_;
+    const std::vector<std::uint32_t>& block_of_;
+};
+
 } // namespace
 
 bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
@@ -803,6 +894,57 @@ bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite>
         any |= guard_storage_one(f, *found, counts, checked_loops);
     }
     return any;
+}
+
+bool mark_walked_elements(Function& f, Counts& counts) {
+    const auto walked = [&](std::uint32_t id) {
+        const auto& in = f.insts[id];
+        return in.op == Op::LoadElement && in.type.type == Type::Ref && in.imm == 8 && in.aux == none;
+    };
+    std::vector<std::uint32_t> block_of(f.insts.size(), none);
+    bool any = false;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        for (const auto id : f.blocks[b].insts) {
+            block_of[id] = b;
+            any = any || walked(id);
+        }
+    }
+    if (!any) return false;
+    // As if the interpreter came in only at the first entry: where it comes
+    // back into the middle of a loop, the loop still walks.
+    const Cfg cfg(f, true);
+    std::vector<std::uint8_t> done(f.insts.size());
+    // The last loop that looks into each value, counted from one.
+    std::vector<std::uint32_t> used(f.insts.size());
+    std::uint32_t number = 0;
+    std::uint64_t marked = 0;
+    // The innermost loop of a load comes first and decides.
+    for (const auto& loop : find_loops(f, cfg)) {
+        const LoopIndex index(f, cfg, loop, block_of);
+        ++number;
+        // The elements the turns look into: here, or in a function that they
+        // call. One that is only moved, as by a copy, needs no entry.
+        for (const auto b : loop.body) {
+            for (const auto id : f.blocks[b].insts) {
+                const auto& in = f.insts[id];
+                if (in.op == Op::Lookup) used[in.operands[0]] = number;
+                if (in.op != Op::Call) continue;
+                for (std::uint32_t i = 0; i < in.count; ++i) used[f.extras[in.extra + i]] = number;
+            }
+        }
+        for (const auto b : loop.body) {
+            for (const auto id : f.blocks[b].insts) {
+                if (!walked(id) || done[id]) continue;
+                done[id] = 1;
+                auto& in = f.insts[id];
+                if (used[id] != number || element_entry(f, in) == none || !index.rises(in.operands[1])) continue;
+                in.flags |= Ahead;
+                ++marked;
+            }
+        }
+    }
+    if (marked != 0) counts["elements.ahead"] += marked;
+    return marked != 0;
 }
 
 } // namespace neura::nvm::tier3::detail

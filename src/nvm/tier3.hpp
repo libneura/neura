@@ -370,6 +370,9 @@ enum Flag : std::uint16_t {
     // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
     // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
     Kept = 512,
+    // A LoadElement in a loop that walks references up by one and looks into each: native code asks early for
+    // the entry of a later element (mark_walked_elements). A hint only: it changes no value and may be dropped.
+    Ahead = 1024,
 };
 
 struct Inst {

@@ -1,0 +1,33 @@
+// A chain of 50,000 nodes stays alive, and only its first node has a name.
+// The short-lived nodes after it give the collector the time to mark down the
+// whole chain, and then walks prove that no node was lost at any depth.
+import Std.Program as program;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < 50000; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        for (let round = 0; round < 3; round += 1) {
+            for (let i = 0; i < 60000; i += 1) {
+                last node = new Node(i);
+                node.next = node;
+            }
+            let cursor = head;
+            for (let i = 1; i < 50000; i += 1) {
+                cursor = cursor.next as Node;
+                if (cursor.id != i) { return program.ExitCode.Failure; }
+            }
+            if (cursor !== tail) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

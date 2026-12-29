@@ -246,6 +246,9 @@ def main(compiler, runner, sdk):
             # it marks.
             pair("backend/programs/collector-mark-order", 100000)
             automatic("backend/programs/collector-mark-order", 100000, True)
+            # Tier 0 leaves the helper time to mark this chain to its end.
+            deep = pair("backend/concurrent-gc/deep", 1000000)
+            print(f"tier {tier} deep", SUMMARY.search(deep.stderr).group().decode())
             automatic(sweep, 11556, True)
             automatic(sweep, 11555, True, trap=b"heap limit exceeded")
             unflagged()

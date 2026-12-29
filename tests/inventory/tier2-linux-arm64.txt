@@ -200,6 +200,7 @@ imports-legacy-classes
 ir-optimization-behavior
 ir-optimization-cli
 ir-optimization-concurrency
+ir-optimization-number-sorts
 ir-optimization-structure
 ir-optimization-verifier
 kernel-fuzz

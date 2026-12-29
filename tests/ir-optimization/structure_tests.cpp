@@ -232,6 +232,7 @@ NEURA_TEST(structure, enabled_passes_run_in_pipeline_order) {
         names.emplace_back(pass.name);
     }
     const std::vector<std::string> order{"format-fields",
+                                         "sort-with-kernels",
                                          "fold-constants",
                                          "simplify-short-circuit",
                                          "propagate-copies",

@@ -70,16 +70,17 @@ with tempfile.TemporaryDirectory() as directory:
         # Sums that have native code before a number overflows. Each position
         # is another turn of a group, for the product and for the addition.
         image = build("grouped-sums")
-        scalar = ("pairs", "backwards", "indexed", "chained", "divided", "both")
+        scalar = ("pairs", "indexed", "chained", "divided", "both", "escaping")
         for kind in ("products", "swapped", "rows", "column", "scaled", "factor", "masked", "gapped", "narrow",
-                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", "tail", *scalar):
+                     "narrow_masked", "narrow_row", "widened", "fixed", "skips", "triangle", "tail", "backwards", "inclusive", "doubled",
+                     "shifted", "descending", "detour", "running", "stepping", "carried", "rising", "mirrored", *scalar):
             args = [kind, "41" if kind == "skips" else "21", "-1", "0"]
             steps = compare(image, args)
             if "--check-paths" in sys.argv:
                 dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER3_AFTER="1")[2]
                 if (b"strided reduction" in dump) == (kind in scalar):
                     raise AssertionError((kind, "strided reduction"))
-                if (b"from a constant" in dump) != (kind not in (*scalar, "fixed", "tail")):
+                if (b"from a constant" in dump) != (kind not in (*scalar, "fixed", "tail", "rising", "mirrored")):
                     raise AssertionError((kind, "the start of the index"))
         for kind in ("products", "narrow_row"):
             # No turn, one or some are left after the last group.
@@ -98,6 +99,25 @@ with tempfile.TemporaryDirectory() as directory:
                     row = 0 if kind in ("fixed", "divided") else 20
                     at = position * 21 + 20 if kind == "column" else row * 21 + position
                     compare(image, [kind, "21", str(at), str(number)], trap=b"arithmetic")
+        # Subscripts that leave the list, or 32 bits, in the middle of a group,
+        # in the first turn or in the last one, and some that just fit.
+        for kind, starts, trap in (("shifted", (420,), None), ("shifted", (421, 430, -1), b"bounds"),
+                                   ("descending", (20, 440), None), ("descending", (10, 19, 441), b"bounds"),
+                                   ("doubled", (400,), None), ("doubled", (401, 419, -1), b"bounds"),
+                                   ("inclusive", (20,), None), ("inclusive", (21, 220), b"bounds"),
+                                   ("running", (0,), None), ("running", (1, 220), b"bounds"),
+                                   ("stepping", (60, 420), None), ("stepping", (33, 59, 421), b"bounds"),
+                                   ("mirrored", (0, 420), None), ("mirrored", (421, -1), b"bounds"),
+                                   ("detour", (2 ** 31 - 21,), None), ("detour", (2 ** 31 - 5, 2 ** 31 - 12, 2 ** 31 - 20), b"arithmetic"),
+                                   ("escaping", (2 ** 31 // 5, 2 ** 31 // 12), b"arithmetic")):
+            for start in starts:
+                compare(image, [kind, "21", "-2", str(start)], trap=trap)
+        # Native code from the start holds other values in registers.
+        early = (((), {"NEURA_TIER3_AFTER": "1"}), (("--gc=auto",), {"NEURA_TIER3_AFTER": "1"}))
+        for kind, start, trap in (("crowded", 0, None), ("crowded", 22, b"bounds"), ("crowded", 220, b"bounds"),
+                                  ("packed", 0, None), ("packed", 1, b"bounds"), ("packed", 220, b"bounds"),
+                                  ("rising", 0, None), ("rising", 1, b"bounds"), ("rising", 220, b"bounds")):
+            compare(image, [kind, "21", "-2", str(start)], trap=trap, modes=(((), {}), *early))
         # Large sums that the mask keeps small.
         for position in (6, 7, 15):
             compare(image, ["masked", "21", str(420 + position), str(2 ** 60 - 2 ** 21)])
@@ -109,7 +129,6 @@ with tempfile.TemporaryDirectory() as directory:
         # The program is short, so it has native code only when that is made
         # at once. The verifier has every turn write its frame, and then no
         # turns are grouped.
-        early = (((), {"NEURA_TIER3_AFTER": "1"}), (("--gc=auto",), {"NEURA_TIER3_AFTER": "1"}))
         for kind, bits in (("row", 31), ("high", 31), ("product", 31), ("wide", 63), ("wide_product", 63), ("gap", 63),
                            ("unsigned_row", 32), ("wide_unsigned", 63)):
             most = 2 ** bits - 1

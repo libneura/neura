@@ -193,9 +193,16 @@ struct Lowered {
     std::vector<std::uint8_t> canon_vreg;
 };
 
+// How many texts the joins of more than four of one piece of code may take
+// together to be made inline (tier3_emit's concat_text). A text costs such a
+// join about 250 bytes, so they are at most a sixteenth of max_code_bytes: a
+// function with more of them keeps calls, and with them its native code.
+inline constexpr std::uint32_t max_long_join_texts = 256;
+
 // The code of one unit: the blocks the IR entries `entries` reach, entered
-// at those entries.
-Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries);
+// at those entries. `long_join_texts` is the unit's share of the texts above.
+Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries,
+              std::uint32_t long_join_texts = max_long_join_texts);
 
 // `x = x + y` in place. The state of a checked add or subtract names the old
 // x, so that the result would need a register of its own and a move, in a loop

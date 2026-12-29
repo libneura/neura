@@ -4836,6 +4836,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --sums ${neura_path_check})
         set_tests_properties(backend-tier3-sums PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-overflowing-sums COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --overflowing-sums ${neura_path_check})
+        set_tests_properties(backend-tier3-overflowing-sums PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-removed-elements COMMAND neura_backend_tests tier3_removals
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(backend-tier3-removed-elements PROPERTIES TIMEOUT 300)

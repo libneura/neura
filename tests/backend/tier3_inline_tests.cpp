@@ -493,6 +493,35 @@ NEURA_TEST(tier3, a_dispatch_that_has_seen_three_classes_does_not_leave_at_a_new
     }
 }
 
+// The exit records the class, so the code built next inlines its method: where
+// the dispatch is in the function itself, and in one that was inlined there. That
+// one is called afterwards, as it keeps calls of classes that never came.
+NEURA_TEST(tier3, code_built_again_inlines_the_method_of_a_late_class) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto first = function_named(image, "First.add"), second = function_named(image, "Second.add");
+    struct Case {
+        std::string kind, caller, dispatches;
+    };
+    for (const auto& [kind, caller, dispatches] : {Case{"second", "work", "work"}, Case{"nested", "nested", "through"}}) {
+        nvm::TierCache cache(image, inline_options(40));
+        if (!cache.machine_code()) return;
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, caller + ", one class", {kind, "400", "400"});
+        const auto* before = native_ir(cache, function_named(image, caller));
+        check(before && inlines(*before, first), caller + " inlines the class it has seen");
+        check(before && !inlines(*before, second), caller + " does not know the other");
+        // A few exits, too few to replace the code.
+        compare_with_tier_0(image, cache, caller + ", a first late call", {kind, "400", "390"});
+        const auto* seen = cache.dispatch_record(*cache.program(function_named(image, dispatches), std::uint64_t{1} << 40).region, 0);
+        std::vector<std::uint64_t> tags;
+        check(seen && seen->read(tags) && tags.size() == 2, dispatches + " has the late class in its record");
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, caller + ", a late class", {kind, "4000", "40"});
+        const auto* after = native_ir(cache, function_named(image, dispatches));
+        check(after && inlines(*after, first), dispatches + " inlines the first class");
+        check(after && inlines(*after, second), dispatches + " inlines the late class");
+    }
+}
+
 // Runs that each leave the code a few times have it replaced when all of them
 // do so often for their steps, and keep it when they seldom do.
 NEURA_TEST(tier3, code_left_a_little_by_each_of_many_runs_is_replaced_when_that_is_often) {

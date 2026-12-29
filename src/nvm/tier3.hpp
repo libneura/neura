@@ -490,6 +490,11 @@ struct FrameState {
     // A rarely taken call in an inlined callee resumes here before
     // committing. Repeated hits retire the speculation for this run.
     bool outlined_call = false;
+    // The leaf state of an exit at a target that a dispatch has not seen: the
+    // SSA value of its tag, and the dispatch table of `program`. The runtime
+    // records the tag, so the code built next knows the target.
+    std::uint32_t tag = none;
+    std::uint32_t table = none;
     // The slots whose word or flag recovery writes (state_writes), in
     // ascending order: the only ones a write-back or a deoptimization visits,
     // so that it does not walk a large frame's unchanged slots. Filled by

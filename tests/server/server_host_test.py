@@ -2573,6 +2573,9 @@ def test_host_settings_hidden(args, image):
     # set and in use here, and no program reads one: as configuration, behind
     # a zero byte, or as the variable that holds it. What a program may read
     # is found beside each, so an absent answer means a refused one.
+    image = Path(args.work) / "host-settings.nvr"
+    subprocess.run([args.neura, "build", Path(args.source) / "tests/server/fixtures/host-settings.nra", "-o", image],
+                   check=True, capture_output=True)
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"

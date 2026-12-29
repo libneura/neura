@@ -131,13 +131,6 @@ let TestServer = module:program.Entry (
                 optional.Optional.None => Result<app.Response>.Ok(app.text(404, "unset")),
             };
         }
-        if (request.path == "/config-nul") {
-            // The key, a zero byte and "x".
-            return match (context.config(request.query + "\0x")) {
-                optional.Optional.Some(value) => Result<app.Response>.Ok(app.text(200, value)),
-                optional.Optional.None => Result<app.Response>.Ok(app.text(404, "unset")),
-            };
-        }
         if (request.path == "/env") {
             return match (program.Environment.get(request.query)) {
                 program.Environment.Lookup.Found(value) => Result<app.Response>.Ok(app.text(200, "found " + value)),

@@ -111,6 +111,7 @@ backend-tier3-7
 backend-tier3-8
 backend-tier3-9
 backend-tier3-allocation-paths
+backend-tier3-append-paths
 backend-tier3-byte-loops
 backend-tier3-check
 backend-tier3-construction-paths

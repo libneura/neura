@@ -924,6 +924,12 @@
         return 0;
     }
 
+    static std::uint64_t tier3_native_try_grow_list(tier3::Context* context, void* entry) noexcept {
+        if (!tier3_self(context).heap_.try_grow_list_entry(entry)) return 0;
+        ++context->fast_growths;
+        return 1;
+    }
+
     static std::uint64_t tier3_native_grow_run(tier3::Context* context, void* entry, std::uint64_t bytes,
                                                std::uint64_t spec) {
         try {
@@ -1382,6 +1388,7 @@
         context.fast_allocations = 0;
         context.text_counters = heap_.native_text_counters();
         context.fast_appends = 0;
+        context.fast_growths = 0;
         if (host_ready_.size() != image_.imports.size()) host_ready_.assign(image_.imports.size(), 0);
         context.host_ready = host_ready_.data();
         context.cell_entries = 0;
@@ -1390,13 +1397,14 @@
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
                                   &State::tier3_native_grow_run, &State::tier3_native_fast_op,
                                   &State::tier3_native_renew_room, &State::tier3_native_check_peak,
-                                  &State::tier3_native_region_op};
+                                  &State::tier3_native_region_op, &State::tier3_native_try_grow_list};
     }
 
     // The statistics of the inline allocations and appends of an activation.
     void tier3_count_fast(const tier3::Context& context) {
         native_counts_.fast_allocations += context.fast_allocations;
         native_counts_.fast_appends += context.fast_appends;
+        native_counts_.fast_growths += context.fast_growths;
         native_counts_.cell_entries += context.cell_entries;
         native_counts_.native_calls += context.native_calls;
     }

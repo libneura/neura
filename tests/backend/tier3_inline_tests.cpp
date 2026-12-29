@@ -144,11 +144,25 @@ NEURA_TEST(tier3, shared_caller_inlines_a_late_callee_with_a_cold_sibling) {
     compare_with_tier_0(image, cache, "first run", {});
     const auto* first = native_ir(cache, caller);
     check(first && !inlines(*first, step), "the first build precedes the late call");
-    // Such a build waits until it is small against the steps already taken.
-    cache.note_run_steps(std::uint64_t{1} << 32);
+    // Such a build waits until it is small against the steps already taken,
+    // here until the next run but one has ended. The published code's graph
+    // counts: native_ir() is the one with every entry.
+    const auto& region = *cache.program(caller, std::uint64_t{1} << 40).region;
+    const auto* published = cache.native_code(region, t3::Variant::SparseFrames);
+    if (!published) published = cache.native_code(region, t3::Variant::Standard);
+    const auto operations = published->ir.insts.size();
+    const auto steps = run_captured(image, limits_at(0), std::nullopt, {}).result.steps;
+    const auto needed = operations * nvm::TierCache::steps_per_rebuilt_operation;
+    check(needed > 3 * steps, "the runs are short");
+    cache.note_run_steps(needed - 1 - 2 * steps);
     compare_with_tier_0(image, cache, "shared run", {});
+    check(native_ir(cache, caller) == first && !cache.pays_for_early_rebuild(operations), "one step is missing");
+    compare_with_tier_0(image, cache, "shared run whose steps are enough", {});
+    check(native_ir(cache, caller) == first && cache.pays_for_early_rebuild(operations), "the run itself keeps the code it has");
+    compare_with_tier_0(image, cache, "run after them", {});
     const auto* next = native_ir(cache, caller);
     check(next && next != first && inlines(*next, step), "a shared caller picked up the late callee");
+    check(!cache.pays_for_early_rebuild(1), "the next such build waits for further steps");
     check(!inlines(*next, negative), "the cold sibling stayed a call");
     compare_with_tier_0(image, cache, "overflow in the inlined callee", {"overflow"});
     compare_with_tier_0(image, cache, "first use of the cold sibling", {"negative"});

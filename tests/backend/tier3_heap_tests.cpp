@@ -3091,7 +3091,12 @@ NEURA_TEST(tier3, a_loop_that_changes_a_second_list_reads_its_source_length_agai
             const auto event = execution.advance();
             return std::pair{execution.heap_snapshot(), event.kind};
         };
-        check(after(heap_limits(2, &cache)) == after(heap_limits(0)), "the heap is tier 0's");
+        for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{400}, std::uint64_t{700}, std::uint64_t{1500}}) {
+            auto limits = heap_limits(2, &cache);
+            auto reference = heap_limits(0);
+            limits.max_heap_cells = reference.max_heap_cells = cells;
+            check(after(limits) == after(reference), "the heap is tier 0's with " + std::to_string(cells) + " cells");
+        }
         for (const auto* ir : native_functions(image, cache)) {
             const auto errors = t3::verify(image, *ir);
             check(errors.empty(), errors.empty() ? "" : errors.front());
@@ -3143,6 +3148,9 @@ NEURA_TEST(tier3, an_append_to_an_alias_rechecks_the_source_length_and_version) 
                         handle = handle == test.operands[0] ? test.operands[1] : test.operands[0];
                     }
                     check(rejects_length(broken), "the append helper must use the same destination as the lookup");
+                    broken = *ir;
+                    broken.insts[guard.operands[0]].lifted.width = 32;
+                    check(rejects_length(broken), "half of two handles does not tell the lists apart");
                     // Only lists: two handles of objects can name one storage.
                     broken = *ir;
                     bool named = false;

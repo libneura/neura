@@ -1,6 +1,8 @@
 // Loops that append to one list and read the length of another, where a
 // second change may meet the list they read: an append to a third name, or
 // the removal of its last element. In the last turns the names are one list.
+// Others read two lists, or read their list from a field while the loop
+// makes objects or when only another field names the field's object.
 // tests/backend/tier3_heap_tests.cpp compares the output, the steps and the
 // heaps with the reference's.
 import Std.Io.Console as console;
@@ -32,6 +34,46 @@ const taking_away = func(source: List<int>, target: List<int>, shorter: List<int
     return sum;
 };
 
+.NoInline
+const two_sources = func(left: List<int>, right: List<int>, target: List<int>, limit: int) -> int {
+    let sum = 0;
+    for (let i = 0; i < left.length && i < right.length && i < limit; i += 1) {
+        target.append(left[i] + right[i]);
+        sum += left.length * 3 + right.length;
+    }
+    return sum;
+};
+
+let Bucket = class (
+    export let items: List<int> = new;
+
+    export let add = func(value: int) {
+        items.append(value);
+    };
+);
+
+let Holder = class (
+    export let bucket: Bucket = new;
+);
+
+.NoInline
+const beside_objects = func(source: Bucket, target: Bucket) -> int {
+    let made: Bucket = target;
+    for (let i = 0; i < source.items.length && i < 60; i += 1) {
+        target.add(source.items[i]);
+        made = new;
+    }
+    return made.items.length;
+};
+
+.NoInline
+const through_a_holder = func(source: Holder, target: Bucket) -> int {
+    for (let i = 0; i < source.bucket.items.length && i < 60; i += 1) {
+        target.add(source.bucket.items[i]);
+    }
+    return target.items.length;
+};
+
 let AppendTwoLists = module:program.Entry (
     let numbers = func(count: int) -> List<int> {
         let list: List<int> = new;
@@ -51,6 +93,15 @@ let AppendTwoLists = module:program.Entry (
             last shared = if (one_list && turn >= 36) source else other;
             sum = (sum * 3 + two_targets(source, target, shared, 60)) % 1000003;
             sum = (sum * 3 + taking_away(source, target, shared)) % 1000003;
+            last apart = numbers(24);
+            last left = if (one_list && turn == 38) apart else numbers(30);
+            last right = if (one_list && turn == 39) apart else numbers(28);
+            sum = (sum * 3 + two_sources(left, right, apart, 60)) % 1000003;
+            last holder: Holder = new;
+            holder.bucket.items = numbers(20);
+            last bucket: Bucket = if (one_list && turn >= 38) holder.bucket else new;
+            sum = (sum * 3 + beside_objects(holder.bucket, bucket)) % 1000003;
+            sum = (sum * 3 + through_a_holder(holder, bucket)) % 1000003;
             for (let value in target) {
                 sum = (sum * 3 + value) % 1000003;
             }

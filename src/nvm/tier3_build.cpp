@@ -3771,7 +3771,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
         ++statistics_.native_failed;
         ++statistics_.native_rejections[(previous || replacement ? "rebuild: " : "") + std::string(jit::no_code_room)];
-        if (!replacement) slot.store(previous ? previous : native_failed, std::memory_order_release);
+        if (!previous && !replacement) slot.store(native_failed, std::memory_order_release);
         return previous;
     }
     CompileScope work(compile_observer_, program, variant,
@@ -3989,7 +3989,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             waiting.insert(waiting.end(), callers.begin(), callers.end());
         }
         // Settlement observes the wait record and this slot under one lock.
-        if (!replacement) slot.store(published ? published : previous ? previous : native_failed, std::memory_order_release);
+        // Published code stays: another thread may have better code there by now.
+        if (!replacement && (published || !previous)) slot.store(published ? published : native_failed, std::memory_order_release);
     }
     work.finish(published ? (replacement ? "built" : "published") : "rejected");
     if (settled_during_build) return compile_native(program, variant, {}, nullptr, waiting);

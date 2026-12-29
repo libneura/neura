@@ -313,6 +313,9 @@ constexpr std::uint64_t byte_place(std::uint64_t spec) { return spec & 0xFFU; }
 constexpr std::uint64_t byte_group(std::uint64_t spec) { return (spec >> 8) & 0xFFU; }
 constexpr std::uint64_t byte_batch(std::uint64_t spec) { return spec >> 16; }
 
+// The most texts a ConcatText joins as a fast op, and so in machine code.
+inline constexpr std::uint32_t max_fast_concat = 16;
+
 enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,

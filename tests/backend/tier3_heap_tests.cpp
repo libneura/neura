@@ -838,6 +838,12 @@ NEURA_TEST(tier3, inline_integer_texts_and_joins_leave_the_heap_the_reference_le
     small_texts_leave_the_heap_of_tier_0(environment, "small-texts.nra", 120000, 10000);
 }
 
+// So does a join of more texts, up to as many as a fast op takes, and of one
+// more than that (tests/backend/tier3/many-joins.nra).
+NEURA_TEST(tier3, inline_joins_of_many_texts_leave_the_heap_the_reference_leaves_word_for_word) {
+    small_texts_leave_the_heap_of_tier_0(environment, "many-joins.nra", 300000, 1500);
+}
+
 // So does an empty list or array whose elements are aggregates
 // (tests/backend/tier3/empty-aggregates.nra), also where collections free
 // some and where the heap ends the run.
@@ -917,6 +923,33 @@ void stops_at_every_limit_of_handles(const Environment& environment, const std::
 
 NEURA_TEST(tier3, inline_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
     stops_at_every_limit_of_handles(environment, "text-handles.nra");
+}
+
+NEURA_TEST(tier3, inline_joins_of_many_texts_stop_at_every_limit_of_handles_where_the_reference_does) {
+    stops_at_every_limit_of_handles(environment, "join-limits.nra");
+}
+
+// The same for the limit of cells: with a few less than the program needs,
+// a join in machine code neither takes a cell too many nor stops too soon.
+NEURA_TEST(tier3, inline_joins_of_many_texts_stop_at_every_limit_of_cells_where_the_reference_does) {
+    const auto image = with_heap_arrays(environment, "join-limits.nra");
+    in_each_mode([&] {
+        const auto mode = std::string(heap_mode == nvm::TierOptions::Tier3::Native ? "machine code" : "IR interpreter");
+        nvm::TierCache cache(image, heap_options());
+        const auto peak = same_as_tier_0(image, cache, mode + ": no limit", {}).result.peak_heap_cells;
+        bool completed = false;
+        for (std::uint64_t cells = 1; !completed; ++cells) {
+            const auto label = mode + ", " + std::to_string(cells) + " cells";
+            const auto adjust = [cells](nvm::RunLimits& limits) { limits.max_heap_cells = cells; };
+            completed = same_as_tier_0(image, cache, label, {}, adjust).result.completed;
+            const auto after = [&](nvm::RunLimits limits) {
+                adjust(limits);
+                return heap_after(image, limits);
+            };
+            check(after(heap_limits(2, &cache)) == after(heap_limits(0)), label + ": the heap is tier 0's");
+            check(cells <= peak, label + ": the program needs no more cells than its peak");
+        }
+    });
 }
 
 NEURA_TEST(tier3, inline_empty_collections_of_aggregates_stop_at_every_limit_of_handles_where_the_reference_does) {

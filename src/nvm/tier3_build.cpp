@@ -2014,7 +2014,7 @@ private:
                     fast_spec = pack(FastOpKind::IntText, fn_types[exit.result_slot], extra);
                 }
             } else if (exit.operation == nvr::StateOp::ConcatText && arguments.size() >= 2 &&
-                       arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
+                       arguments.size() <= max_fast_concat && exit.result_slot != none && exit.result_slot < fn_types.size()) {
                 fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
             } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
                        exit.immediate < image_.types.size()) {

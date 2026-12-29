@@ -2454,6 +2454,42 @@ NEURA_TEST(heap, a_saved_pool_falls_back_to_individual_releases) {
 #endif
 
 #if defined(__GLIBC__) && !defined(NEURA_WASM_RUNTIME) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// An object made with all its fields is the one that is made empty and filled
+// field by field: the same flags, and none past the last field. Its block is
+// one that a freed object left full.
+NEURA_TEST(heap, an_object_made_with_its_fields_has_just_their_flags) {
+    for (std::size_t count = 0; count <= 130; ++count) {
+        const auto text = std::to_string(count) + " fields: ";
+        Heap heap, reference;
+        const std::vector<std::uint64_t> dirt(count, ~std::uint64_t{0});
+        heap.free(heap.create_object(9, dirt));
+        reference.free(reference.create_object(9, count));
+
+        std::vector<std::uint64_t> fields(count);
+        for (std::size_t i = 0; i < count; ++i) fields[i] = i * 3;
+        const auto made = live(heap, heap.create_object(7, fields));
+        const auto filled = live(reference, reference.create_object(7, count));
+        for (std::size_t i = 0; i < count; ++i) {
+            check(!Heap::same(heap, made, reference, filled), text + "a field is still missing in the other object");
+            reference.set_field(filled, static_cast<std::uint32_t>(i), fields[i]);
+        }
+        check(Heap::same(heap, made, reference, filled), text + "the same fields and flags");
+        for (std::size_t i = 0; i < count; ++i) {
+            check(heap.initialized(made, static_cast<std::uint32_t>(i)), text + "field " + std::to_string(i) + " is set");
+            check_equal(heap.field(made, static_cast<std::uint32_t>(i)), fields[i], text + "field " + std::to_string(i));
+        }
+
+        // One left half made, as by a trap, in the block of the full one.
+        heap.free(heap.last_handle());
+        const auto half = live(heap, heap.create_object(7, count));
+        for (std::size_t i = 0; i < count / 2; ++i) heap.set_field(half, static_cast<std::uint32_t>(i), fields[i]);
+        for (std::size_t i = 0; i < count; ++i) {
+            check(heap.initialized(half, static_cast<std::uint32_t>(i)) == (i < count / 2),
+                  text + "field " + std::to_string(i) + " of the half made object");
+        }
+    }
+}
+
 // The same run again and again needs no more storage than its first turns,
 // whatever it leaves for the reset: a second chunk of a class, a block
 // outside the pool, or one that a free list already held at the start.

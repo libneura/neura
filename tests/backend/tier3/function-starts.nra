@@ -31,9 +31,15 @@ export let FunctionStarts = module:program.Entry (
         return total;
     };
 
+    // Inlined into `right`, whose calls from native code enter its start: the
+    // deepest frame of a round is one that no call makes.
+    let doubled = func(seed: int) -> int {
+        return (seed * 2) & 65535;
+    };
+
     let right = func(depth: int, seed: int) -> int {
         if (depth == 0) {
-            return seed * 2;
+            return doubled(seed);
         }
         return (left(depth - 1, seed + 2) * 5 + depth) & 65535;
     };

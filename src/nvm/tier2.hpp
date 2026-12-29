@@ -410,9 +410,11 @@ Formation form_region(const nvr::Image& image, std::uint32_t function, std::uint
 // as Call and Return ops (as deoptimizations when `checkable`, the region
 // check of NEURA_TIER_CHECK=1, is on). No program, with the reason, when a
 // block is not lifted, wired or empty (pending: one is not settled yet), or
-// an exit is one a program cannot run yet.
+// an exit is one a program cannot run yet. With `channels_wait` a send or a
+// receive is expected to wait each time, and none is tried in place.
 Formation form_program(const nvr::Image& image, std::uint32_t function,
-                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable);
+                       const std::function<BlockForm(std::uint32_t block)>& form, bool checkable,
+                       bool channels_wait = false);
 
 // A readable listing of a region program, for tests and debugging.
 std::string describe(const Region& region);

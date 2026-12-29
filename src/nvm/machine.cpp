@@ -9620,6 +9620,7 @@ private:
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
             opened.capacity = arguments[1];
+            if (tier_) tier_->note_channel(opened.capacity);
             add_live_cells(channel_record_cells);
             break;
         }

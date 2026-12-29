@@ -11,13 +11,13 @@ work. Only a trace that the collector adopts can do harm, and whether one is
 ready in time depends on the machine: over all cases together at least one must
 have been.
 
-A green run is no leave to remove a root. The collector also visits a parked
-sender's value, the value of a select's send arm and the channel a task waits
-on. In these programs the frames of that task or of the root task hold the same
-handles, so losing one of those roots alone goes unnoticed here. Reference
-elements stored by Tier 3 code set a record of their own that these programs do
-not reach either: jit.tier_3_inline_gc_barriers and backend-concurrent-gc cover
-its native form.
+A green run is no leave to remove a root. The collector also visits the value of
+a select's send arm and the channel a task waits on. In these programs the
+frames of that task or of the root task hold the same handles, so losing one of
+those roots alone goes unnoticed here. Reference elements stored by Tier 3 code
+set a record of their own that these programs do not reach either:
+jit.tier_3_inline_gc_barriers covers its native form and backend-concurrent-gc
+that and the interpreted one.
 """
 import os
 from pathlib import Path
@@ -37,6 +37,7 @@ PROGRAMS = {
     "parked": (0, b"chains 1883080, closed true\n", b""),
     "channels": (0, b"sent 3000, kept 4692000\n", b""),
     "cancelled": (0, b"chains 16434528, closed true\n", b""),
+    "sender": (0, b"total 3820\n", b""),
     "results": (0, b"kept 942240\n", b""),
     "trapped": (136, b"before\n", b"trap: source arithmetic failure"),
 }
@@ -55,6 +56,32 @@ def require(ok, detail):
         raise RuntimeError(detail)
 
 
+def sole_holder(neura, image, env):
+    """Make the parked send of sender.nra the only holder of its message."""
+    text = image.with_suffix(".nvra")
+    subprocess.run([neura, "disassemble", image, "-o", text], env=env, check=True, timeout=60)
+    source = text.read_text()
+    # The library's send: overwrite the parameter that it sends.
+    send = re.compile(r"(exit scheduler channel-send target 0 arguments \[ slot:\d+:\d+ slot:(\d+):(\d+) \]"
+                      r" result \d+ resume \d+ assign \[) \]")
+    found = send.findall(source)
+    require(len(found) == 1, found)
+    kind, slot = found[0][1:]
+    # The only constant of a class type is nil.
+    nil = re.search(rf"constant:{kind}:\d+", source)
+    require(nil, "no nil constant")
+    before = source[:send.search(source).start()]
+    function = re.findall(r"^function (\d+) ", before, re.MULTILINE)[-1]
+    source = send.sub(rf"\g<1> {slot} = {nil.group()} ]", source)
+    # Its caller: overwrite the slot that it passed.
+    call = re.compile(rf"(exit call poll target {function} arguments \[ \S+ slot:{kind}:(\d+) \]"
+                      r" result \d+ resume \d+ assign \[) \]")
+    source, count = call.subn(rf"\g<1> \g<2> = {nil.group()} ]", source)
+    require(count == 1, count)
+    text.write_text(source)
+    subprocess.run([neura, "assemble", text, "-o", image], env=env, check=True, timeout=60)
+
+
 def outcome(result):
     # Everything but the collector's and the tiers' own statistics.
     return result.returncode, result.stdout, [
@@ -71,6 +98,8 @@ def main(neura):
         for name, (status, output, diagnostic) in PROGRAMS.items():
             image = Path(tmp) / (name + ".nvr")
             subprocess.run([neura, "build", HERE / (name + ".nra"), "-o", image], env=env, check=True, timeout=60)
+            if name == "sender":
+                sole_holder(neura, image, env)
             for mode, (options, extra) in MODES.items():
                 serial, concurrent = (
                     subprocess.run([neura, "run", "--gc=" + collector, "--scheduler=reference", "--stats",

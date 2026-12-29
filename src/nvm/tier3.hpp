@@ -824,9 +824,12 @@ struct WaitingGraphs {
     };
 };
 
-// Tests: every function entry built from now on is refused, as if its graph
-// were too large to count its polls, or as if the generator had refused it.
-enum class EntryFailure : std::uint8_t { None, Size, Code };
+// Tests: every function entry from now on is refused. Size: as if the graph
+// were too large to count its polls, so that one graph, optimized with the
+// program, serves every entry. Code: as if the generator had refused the
+// entry's own graph when a run enters there; the graph with every entry
+// serves it. Every: as if it had refused that as well; it gets no code.
+enum class EntryFailure : std::uint8_t { None, Size, Code, Every };
 void set_function_entry_failure_for_testing(EntryFailure failure);
 
 // What making the code of an entry took (Program::entry): the size of the
@@ -843,20 +846,33 @@ struct EntryWork {
 // Without code the IR interpreter runs the IR.
 struct Program {
     Function ir;
-    // The code of entry 0, read-only and executable; null without code.
+    // The code of entry 0 and the stub that enters code, read-only and
+    // executable; null without code. The stub alone where entry 0 has a graph
+    // of its own.
     std::shared_ptr<jit::Program> machine;
     // Entry zero may have its own graph, with all interpreter resume roots
-    // removed. It owns the same code mapping and uses its own IR metadata.
-    std::unique_ptr<Program> function_entry;
+    // removed, and its own code. Both are made when a run first enters there
+    // (entry): a function whose loops turned it native is often never called
+    // again. No arrivals are counted first, so that a function that is called
+    // has its code with that call. Set once, under lazy_mutex, before
+    // `start` says Made; read by others only after it does.
+    mutable std::unique_ptr<Program> function_entry;
+    // Shared: entry zero is served by this program, as every other entry is.
+    // Waits: no run has entered there. Failed: its code could not be made,
+    // and the program interpreter runs from there.
+    enum class Start : std::uint8_t { Shared, Waits, Made, Failed };
+    mutable std::atomic<Start> start = Start::Shared;
+    bool starts_apart() const { return start.load(std::memory_order_relaxed) != Start::Shared; }
     const Program& for_entry(std::uint32_t index) const {
-        return index == 0 && function_entry ? *function_entry : *this;
+        return index == 0 && start.load(std::memory_order_acquire) == Start::Made ? *function_entry : *this;
     }
-    // With a function entry, `ir` is the graph as it was built and inlined,
-    // from which the other entries' graphs are specialized. What serves the
-    // entries without one, the optimized graph with every entry (index for
-    // index those of `ir`), is made here, once, when one needs its code: many
-    // programs run in their specialized code alone. Without a function entry
-    // `ir` itself is optimized, and this is the program.
+    // With a graph of its own for entry zero, `ir` is the graph as it was
+    // built and inlined, from which every entry's own graph is specialized.
+    // What serves the entries without one, the optimized graph with every
+    // entry (index for index those of `ir`), is made here, once, when one
+    // needs its code: many programs run in their specialized code alone.
+    // Without a graph of entry zero's own `ir` itself is optimized, and this
+    // is the program.
     const Program& generic(const nvr::Image& image) const;
     // The offset in `machine` of each IR entry's code (Function::entries),
     // or jit::native::lazy for an entry whose code is made when a run first
@@ -968,6 +984,7 @@ struct Program {
     // that every run of a shared cache reaches is worth its code even when
     // each does so once, on the way into a long loop.
     bool wants_entry(std::uint32_t index, std::uint64_t run) const {
+        if (index == 0 && starts_apart()) return start.load(std::memory_order_relaxed) != Start::Failed;
         const auto& code = for_entry(index);
         return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
                code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr ||
@@ -994,6 +1011,8 @@ struct Program {
     std::vector<LoopSite> checked_loops;
     // generic(), under lazy_mutex, and in that program the one it belongs to.
     const Program& make_generic(const nvr::Image& image) const;
+    // Makes function_entry; null when it cannot be. Under lazy_mutex.
+    const Program* make_start(const nvr::Image& image, EntryWork& work) const;
     mutable std::unique_ptr<Program> generic_program;
     const Program* generic_of = nullptr;
     // The code of a specialization without a heap preflight is made once the

@@ -51,6 +51,13 @@ nvm::TierOptions kernel_options(Tier3 mode) {
     return options;
 }
 
+// For a cache that keeps the programs of every case of every_kernel().
+nvm::TierOptions every_kernel_options(Tier3 mode) {
+    auto options = kernel_options(mode);
+    options.native_code_bytes = std::uint64_t{256} << 20;
+    return options;
+}
+
 nvm::RunLimits kernel_limits(nvm::TierCache* cache) {
     nvm::RunLimits limits;
     limits.max_steps = 20'000'000;
@@ -481,8 +488,8 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
     check(found == admitted, "the kernels native code calls directly are the listed ones");
 
     const auto built = every_kernel();
-    nvm::TierCache machine(built.image, kernel_options(Tier3::Native));
-    nvm::TierCache interpreter(built.image, kernel_options(Tier3::Interp));
+    nvm::TierCache machine(built.image, every_kernel_options(Tier3::Native));
+    nvm::TierCache interpreter(built.image, every_kernel_options(Tier3::Interp));
     std::size_t traps = 0;
     for (const auto& c : built.cases) {
         const auto whole = ending(built.image, c.caller, nullptr, 20'000'000);
@@ -495,7 +502,10 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
         const auto cells = execution.peak_heap_cells();
         for (auto* cache : {&machine, &interpreter}) {
             const auto name = c.label + (cache == &machine ? ", machine code" : ", IR interpreter");
+            const bool native = cache == &machine && machine_code_runs();
+            const auto entered = native ? cache->statistics().native.entered : 0;
             check_equal(ending(built.image, c.caller, cache, 20'000'000), whole, name);
+            if (native) check(cache->statistics().native.entered > entered, name + ": the case runs its own program");
             for (std::uint64_t limit = steps > 12 ? steps - 12 : 1; limit <= steps + 1; ++limit) {
                 check_equal(ending(built.image, c.caller, cache, limit), ending(built.image, c.caller, nullptr, limit),
                             name + " with " + std::to_string(limit) + " steps");
@@ -510,8 +520,10 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
     check(traps > 0, "some arguments make a kernel trap");
     if (nvm::tier_ceiling() >= 2) check(interpreter.statistics().native.steps > 0, "the interpreter ran the calls");
     if (machine_code_runs()) {
-        const auto native = machine.statistics().native;
+        const auto statistics = machine.statistics();
+        const auto& native = statistics.native;
         check(native.steps > 0, "machine code ran the calls");
+        check_equal(statistics.native_failed, std::uint64_t{0}, "every function program got machine code");
         check_equal(native.kernel_helpers, std::uint64_t{0}, "no kernel ran through the helper");
     }
 }
@@ -521,15 +533,18 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
 // calls it in the mode that the helper would.
 NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
     const auto built = every_kernel();
-    nvm::TierCache machine(built.image, kernel_options(Tier3::Native));
-    nvm::TierCache interpreter(built.image, kernel_options(Tier3::Interp));
-    std::vector<bool> refused;  // by machine code, for each case
+    nvm::TierCache machine(built.image, every_kernel_options(Tier3::Native));
+    nvm::TierCache interpreter(built.image, every_kernel_options(Tier3::Interp));
+    std::vector<bool> refused, entered;  // by and in machine code, for each case
     const auto endings = [&](nvm::TierCache* cache) {
         std::vector<std::string> texts;
         for (const auto& c : built.cases) {
-            const auto before = machine.statistics().native.refused;
+            const auto before = machine.statistics().native;
             texts.push_back(ending(built.image, c.caller, cache, 20'000'000));
-            if (cache == &machine) refused.push_back(machine.statistics().native.refused != before);
+            if (cache != &machine) continue;
+            const auto after = machine.statistics().native;
+            refused.push_back(after.refused != before.refused);
+            entered.push_back(after.entered != before.entered);
         }
         return texts;
     };
@@ -560,7 +575,9 @@ NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
         for (std::size_t i = 0; i < built.cases.size(); ++i) {
             const auto& label = built.cases[i].label;
             check_equal(refused[i], label.starts_with("neura.math.sqrt "), label + ": only the inline square root is refused");
+            check(entered[i] || refused[i], label + ": the case runs its own program");
         }
+        check_equal(machine.statistics().native_failed, std::uint64_t{0}, "every function program got machine code");
         check(machine.statistics().native.steps > 0, "machine code ran the calls when rounding upward");
         check_equal(machine.statistics().native.kernel_helpers, std::uint64_t{0}, "no kernel ran through the helper");
     }

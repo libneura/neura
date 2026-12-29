@@ -2125,7 +2125,14 @@ private:
                 const auto& data = f_.insts[in.operands[0]];
                 if ((in.flags & t3::RefWrite) && data.op == Op::LoadData)
                     inst.uses.push_back(reg(value(data.operands[0])));
-            } else def(inst);
+            } else {
+                const auto& data = f_.insts[in.operands[0]];
+                if ((in.flags & t3::Ahead) != 0 && in.imm == 8 && data.op == Op::LoadData) {
+                    out_.steps[inst.opcode].ahead = true;
+                    inst.uses.push_back(reg(value(data.operands[0])));
+                }
+                def(inst);
+            }
             return;
         }
         case Op::LoadGlobal: {

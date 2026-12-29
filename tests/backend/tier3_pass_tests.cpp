@@ -2672,6 +2672,47 @@ NEURA_TEST(tier3, an_op_that_may_change_a_length_separates_a_bounds_check_from_i
 // rejected, in the block and across blocks, and so is a width that no read of
 // the entry shows. A length from before the append that is no bound is a value
 // like any other.
+NEURA_TEST(tier3, only_a_load_of_a_reference_asks_for_a_later_elements_entry) {
+    for (const bool reference : {true, false}) {
+        for (const bool ahead : {false, true}) {
+            const auto label = std::string(reference ? "a reference" : "a word") + (ahead ? " that asks" : "");
+            Ir ir(2, 64);
+            const auto head = ir.block(1);
+            const auto entry = ir.entry(1, head);
+            const auto state = ir.state(1, entry.counter);
+            make_reference(ir, 0, {entry.slot[0]});
+            const auto found = lookup_of(ir, head, entry.slot[0], state);
+            kind_check_of(ir, head, found, list_test(ir), state);
+            t3::Inst bounds;
+            bounds.op = t3::Op::CheckIndex;
+            bounds.operands[0] = entry.slot[1];
+            bounds.operands[1] = entry_read(ir, head, t3::Op::LoadLength, {t3::Type::Int, 64}, found);
+            bounds.flags = t3::Checked;
+            bounds.state = state;
+            t3::Inst access;
+            access.op = t3::Op::LoadElement;
+            access.type = {reference ? t3::Type::Ref : t3::Type::Int, 64};
+            access.imm = 8;
+            access.guard = ir.add(head, bounds);
+            access.flags = ahead ? t3::Ahead : 0;
+            access.operands[0] = entry_read(ir, head, t3::Op::LoadData, {t3::Type::Ptr, 0}, found);
+            access.operands[1] = entry.slot[1];
+            access.operands[2] = ir.konst(head, 8, 8);
+            ir.add(head, access);
+            ir.deopt(head, entry.counter, state);
+            ir.finish();
+            if (reference || !ahead) {
+                ir.expect_valid(label);
+                continue;
+            }
+            const auto violations = ir.violations();
+            check(violations.size() == 1 && violations.front().starts_with("V16:") &&
+                      violations.front().find("loads no reference") != std::string::npos,
+                  label + ": V16 reports it" + (violations.empty() ? "" : ", not " + violations.front()));
+        }
+    }
+}
+
 NEURA_TEST(tier3, an_element_access_uses_one_state_of_its_entry) {
     enum class Plant {
         None, OldLength, OldPointer, OldWidth, OldLengthAsValue, OldProvenLength, OtherWidth, PhiWidth,

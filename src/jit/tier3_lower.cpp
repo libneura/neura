@@ -681,6 +681,7 @@ private:
                 a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
                 a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
                 a.input_preflight != b.input_preflight || a.start_guard != b.start_guard ||
+                a.outlined_call != b.outlined_call || a.tag != b.tag || a.table != b.table ||
                 !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
                     return s.kind == t.kind && s.value == t.value;
                 }) ||

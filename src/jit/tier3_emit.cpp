@@ -187,7 +187,7 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
             std::vector<std::uint32_t> folded_stores;
             mir::Operand pointer;
-            std::uint32_t written = 0;
+            std::uint32_t written = 0, zeros = 0;
             std::size_t at = b, j = n + 1;
             for (unsigned k = 0; k < 96; ++k) {
                 const auto& here = fn.blocks[at];
@@ -214,6 +214,7 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
                     // A zero after a nonzero write still has to clear it.
                     if ((written & bit) == 0 && zero[i.uses[1].vreg.id]) {
                         folded_stores.push_back(i.opcode);
+                        zeros |= bit;
                     } else {
                         written |= bit;
                         l.steps[i.opcode].initialized = true;
@@ -221,7 +222,10 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
                 } else break;
             }
             if (mask) {
-                if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "constructor f%u mask %u\n", f.function, mask);
+                if (std::getenv("NEURA_TIER_DUMP")) {
+                    if (zeros) std::fprintf(stderr, "zero constructor f%u mask %u\n", f.function, zeros);
+                    if (mask != zeros) std::fprintf(stderr, "constructor bits f%u mask %u\n", f.function, mask);
+                }
                 made.b_value = mask;
                 for (const auto op : folded_stores) omit[op] = true;
                 omit[lookup_op] = true;

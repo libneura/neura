@@ -1,0 +1,55 @@
+// sizes: 600 1200
+// scaling: 2.4
+// Deletes keys and adds them again at once, as a cache does to renew its
+// entries. What a removal leaves in the index decides how long the searches
+// of the next insertions are.
+import Std.Io.Console as console;
+import Std.Collections.IntMap as int_map;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Collections.StringMap as string_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+export let HashRenewBenchmark = module:program.Entry (
+    const Rounds: int = 8;
+
+    /// @brief A number that depends on every bit of `i` below 2^16, different for each.
+    let scattered = func(i: int) -> int => (i * 10007) & 65535;
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last map = hash_map.create<int, int>();
+        last numbers = int_map.create<int>();
+        last texts = string_map.create<int>();
+        last set = hash_set.create<int>();
+        for (let i = 0; i < n; i++) {
+            last key = scattered(i);
+            map.set(key, i);
+            numbers.set(key, i);
+            texts.set(key.to_string(), i);
+            set.add(key);
+        }
+        let renewed = 0;
+        for (let round = 0; round < Rounds; round++) {
+            for (let i = 0; i < n; i++) {
+                last key = scattered(i);
+                last text = key.to_string();
+                if (map.delete(key) && numbers.delete(key) && texts.delete(text) && set.remove(key)) {
+                    renewed += 1;
+                }
+                map.set(key, i);
+                numbers.set(key, i);
+                texts.set(text, i);
+                set.add(key);
+            }
+        }
+        if (renewed != Rounds * n || map.size() != n || numbers.size() != n || texts.size() != n || set.size() != n) {
+            console.print_line("wrong result");
+            return program.ExitCode.Failure;
+        }
+        console.print_line("ok");
+        return program.ExitCode.Ok;
+    };
+);

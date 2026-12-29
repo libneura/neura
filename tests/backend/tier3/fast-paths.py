@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as directory:
         for limit in (steps // 2, steps - 1, steps):
             compare(image, args, ["--max-steps", str(limit)])
         if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, NEURA_TIER_DUMP="1")[2]
+            dump = run(image, args, 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
             for marker in (b"scalar suffix table", b"read-only recursion", b"zero constructor", b"byte reduction", b"byte search",
                            b"strided fill"):
                 if (marker in dump) != (feature == marker):
@@ -144,7 +144,7 @@ with tempfile.TemporaryDirectory() as directory:
                               ("narrow", b"strided fill")):
             compare(image, [mode, "200", "150", "4000"])
             if "--check-paths" in sys.argv:
-                dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1")[2]
+                dump = run(image, [mode, "200", "150", "4000"], 2, NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
                 for marker in (b"byte reduction", b"byte search", b"strided fill"):
                     if (marker in dump) != (feature == marker):
                         raise AssertionError((mode, marker, feature))
@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory() as directory:
         if compare(image, args, [gc, "--max-heap-cells", "1750"]) != steps:
             raise AssertionError((args, gc, "collection changed steps"))
         if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
             if b"append room " not in dump:
                 raise AssertionError((args, gc, "append room"))
 
@@ -190,7 +190,7 @@ with tempfile.TemporaryDirectory() as directory:
         if compare(image, args, [gc, "--max-heap-cells", "2100"]) != steps:
             raise AssertionError((args, gc, "reference append changed steps"))
         if "--check-paths" in sys.argv:
-            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1")[2]
+            dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
             if b"append room " not in dump:
                 raise AssertionError((args, gc, "reference append room"))
 

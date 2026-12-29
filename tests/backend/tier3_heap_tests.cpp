@@ -994,8 +994,7 @@ NEURA_TEST(tier3, text_equality_compares_every_byte_including_partial_words) {
 // builder's loops, the four-byte loop of a join, loops that trap in a turn,
 // and loops that are no copy loops. The heaps are tier 0's word for word,
 // under collections too, and exactly the loops that only copy have a TextRun.
-NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+static void check_copy_loops_leave_the_heap_the_reference_leaves_word_for_word(const nvr::Image& image) {
     const std::vector<std::vector<std::string>> cases{{"lengths", "40"}, {"builder", "60"}, {"joined", "60"}, {"others", "30"},
                                                       {"beyond", "0"},   {"beyond", "3"},   {"before", "2"},   {"groups", "40"}, {"constants", "40"},
                                                       {"grown", "60"},   {"grown", "100"},  {"grown", "200"}};
@@ -1018,6 +1017,7 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
                 check(actual.first == expected.first, label + ": the heap is tier 0's");
             }
         }
+        check_native_form(image, cache, mode);
         // What the builder accepts as a copy loop, the machine code takes.
         for (const auto& [reason, count] : cache.statistics().jit_failures) {
             check(false, mode + ": " + std::to_string(count) + " programs without machine code: " + reason);
@@ -1035,6 +1035,15 @@ NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) 
             check(!found.contains(name), mode + ": the loop of " + name + " is no copy loop");
         }
     });
+}
+
+NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word) {
+    check_copy_loops_leave_the_heap_the_reference_leaves_word_for_word(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"}));
+}
+
+NEURA_TEST(tier3, copy_loops_leave_the_heap_the_reference_leaves_word_for_word_without_tasks) {
+    check_copy_loops_leave_the_heap_the_reference_leaves_word_for_word(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
 }
 
 // tests/backend/tier3/append-runs.nra: how a list grows depends on whether
@@ -1295,8 +1304,7 @@ NEURA_TEST(tier3, the_turns_of_a_long_copy_loop_have_room_of_their_own_in_a_requ
     });
 }
 
-NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+static void check_copy_loops_stop_where_the_reference_does_at_every_limit(const nvr::Image& image) {
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto& arguments : std::vector<std::vector<std::string>>{
@@ -1311,7 +1319,17 @@ NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
                                [&](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
             }
         }
+        check_native_form(image, cache, "copy loops at limits");
     });
+}
+
+NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit) {
+    check_copy_loops_stop_where_the_reference_does_at_every_limit(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"}));
+}
+
+NEURA_TEST(tier3, copy_loops_stop_where_the_reference_does_at_every_limit_without_tasks) {
+    check_copy_loops_stop_where_the_reference_does_at_every_limit(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
 }
 
 // --- Copy loops over a text constant --------------------------------------------------------
@@ -1330,8 +1348,7 @@ std::set<std::string> literal_texts(const nvr::Image& image, nvm::TierCache& cac
 // longest whose bytes are in the code, with characters of two to four bytes
 // across every word, into lists that grow at each of them. The heaps are
 // tier 0's word for word, at every collection too.
-NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_word) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+static void check_text_constants_leave_the_heap_the_reference_leaves_word_for_word(const nvr::Image& image) {
     const std::vector<std::string> modes{"short", "long", "longest", "built", "parts"};
     std::uint64_t interpreted = 0;
     in_each_mode([&] {
@@ -1378,11 +1395,20 @@ NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_wo
         for (const auto* text : {"abcdefgh\u20ac", "ABCDEFGH\u20ac", "01234567\u20ac", "+-*/<>()\u20ac"}) {
             check(!found.contains(text), mode + ": a loop that does not append " + text + " whole reads its entry");
         }
+        check_native_form(image, cache, mode);
     });
 }
 
-NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_word) {
+    check_text_constants_leave_the_heap_the_reference_leaves_word_for_word(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, text_constants_leave_the_heap_the_reference_leaves_word_for_word_without_tasks) {
+    check_text_constants_leave_the_heap_the_reference_leaves_word_for_word(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
+}
+
+static void check_text_constants_stop_where_the_reference_does_at_every_limit(const nvr::Image& image) {
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (const auto* name : {"short", "long", "longest", "built"}) {
@@ -1398,7 +1424,17 @@ NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
             stops(reference.result.steps + 1, "step", &nvm::RunLimits::max_steps);
             stops(reference.result.peak_heap_cells + 2, "heap-cell", &nvm::RunLimits::max_heap_cells);
         }
+        check_native_form(image, cache, "text constants at limits");
     });
+}
+
+NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit) {
+    check_text_constants_stop_where_the_reference_does_at_every_limit(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, text_constants_stop_where_the_reference_does_at_every_limit_without_tasks) {
+    check_text_constants_stop_where_the_reference_does_at_every_limit(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
 }
 
 // A text that does not fit before the next collection is built outside the
@@ -1447,8 +1483,7 @@ NEURA_TEST(tier3, large_texts_built_outside_the_heap_are_those_copied_into_it) {
 
 // A request's clock read that falls into the turns over a constant is made
 // there, as in any copy loop, and the recorded run is one tier 0 replays.
-NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+static void check_a_clock_read_in_the_turns_over_a_text_constant_is_made_there(const nvr::Image& image) {
     const auto now = [] {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     };
@@ -1494,7 +1529,17 @@ NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) 
         const auto replayed = nvm::replay(image, nvm::read_trace(nvm::write_trace(recorded)), arguments, heap_limits(0));
         check(replayed.matches, mode + ": tier 0 replays it: " + replayed.difference);
         check_equal(replayed.trace.steps, recorded.steps, mode + ": replayed steps");
+        check_native_form(image, cache, mode);
     });
+}
+
+NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there) {
+    check_a_clock_read_in_the_turns_over_a_text_constant_is_made_there(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, a_clock_read_in_the_turns_over_a_text_constant_is_made_there_without_tasks) {
+    check_a_clock_read_in_the_turns_over_a_text_constant_is_made_there(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
 }
 
 // The turns over a constant go into the list of a storage region one at a
@@ -1552,8 +1597,7 @@ NEURA_TEST(tier3, text_constants_in_a_regions_list_count_stack_cells) {
     });
 }
 
-NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"});
+static void check_the_verifier_rejects_a_run_that_is_not_of_its_text_constant(const nvr::Image& image) {
     nvm::TierCache cache(image, heap_options());
     same_as_tier_0(image, cache, "built", {"built", "60"});
     if (nvm::tier_ceiling() < 2) return;
@@ -1609,6 +1653,16 @@ NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant) {
         break;
     }
     check(tested, "an IR with a run over a constant was examined");
+    check_native_form(image, cache, "text constant");
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant) {
+    check_the_verifier_rejects_a_run_that_is_not_of_its_text_constant(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"}));
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_run_that_is_not_of_its_text_constant_without_tasks) {
+    check_the_verifier_rejects_a_run_that_is_not_of_its_text_constant(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "literal-runs.nra"})));
 }
 
 // --- Runs of appends ----------------------------------------------------------------------
@@ -2194,8 +2248,7 @@ NEURA_TEST(tier3_removals, the_verifier_rejects_a_removal_that_is_not_its_exits)
     check(references > 0, "so are removals of references");
 }
 
-NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
-    const auto image = build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"});
+static void check_the_verifier_rejects_a_copy_loop_that_is_not_one(const nvr::Image& image) {
     nvm::TierCache cache(image, heap_options());
     same_as_tier_0(image, cache, "lengths", {"lengths", "9"});
     if (nvm::tier_ceiling() < 2) return;
@@ -2239,6 +2292,16 @@ NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
         break;
     }
     check(tested, "an IR with a copy loop was examined");
+    check_native_form(image, cache, "copy loop");
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one) {
+    check_the_verifier_rejects_a_copy_loop_that_is_not_one(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"}));
+}
+
+NEURA_TEST(tier3, the_verifier_rejects_a_copy_loop_that_is_not_one_without_tasks) {
+    check_the_verifier_rejects_a_copy_loop_that_is_not_one(
+        without_tasks(build_program({backend_dir(environment) / "tier3" / "copy-loops.nra"})));
 }
 
 // tests/backend/tier3/copy-calls.nra: the loop of one inlined call leads

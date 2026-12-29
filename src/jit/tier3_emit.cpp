@@ -4409,7 +4409,7 @@ private:
                 a_.jmp(slow);
             });
         }
-        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d, more] {
+        const auto call = [this, inst, ia, step, slow, refused, waiting, held, d, more = more] {
             store_arguments(inst, ia, 0, step.arguments);
             if (held != 0) {
                 a_.alu(Alu::sub, S64, x64::rsp, imm32(held));

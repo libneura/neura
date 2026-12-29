@@ -1324,6 +1324,63 @@ NEURA_TEST(tier3, a_bounds_check_on_an_invariant_length_is_repeated_after_a_poss
     }
 }
 
+NEURA_TEST(tier3, a_store_that_leaves_the_initialized_bit_alone_needs_a_check_or_a_store_before_it) {
+    enum Before { Nothing, Check, Store, OtherField, OtherEntry, After, OneWay };
+    for (const auto before : {Nothing, Check, Store, OtherField, OtherEntry, After, OneWay}) {
+        const auto label = "evidence " + std::to_string(before);
+        Straight s(3, 64);
+        auto& ir = s.ir;
+        make_reference(ir, 0, {s.entry.slot[0]});
+        make_reference(ir, 1, {s.entry.slot[1]});
+        const auto entry = lookup_of(ir, s.body, s.entry.slot[0], s.state);
+        const auto other = lookup_of(ir, s.body, s.entry.slot[1], s.state);
+        ir.image.layouts.push_back({nvr::absent, {1, 1, 1}});
+        t3::TypeTest object;
+        object.kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+        object.types = {static_cast<std::uint32_t>(ir.image.layouts.size() - 1)};
+        ir.f.type_tests.push_back(object);
+        for (const auto found : {entry, other}) kind_check_of(ir, s.body, found, ir.f.type_tests.size() - 1, s.state);
+        const auto store = [&](std::uint32_t block, std::uint32_t object, std::uint64_t field, std::uint16_t flags = 0) {
+            t3::Inst write;
+            write.op = t3::Op::StoreField;
+            write.flags = static_cast<std::uint16_t>(t3::Effect | flags);
+            write.operands[0] = object;
+            write.operands[1] = s.entry.slot[2];
+            write.imm = field;
+            return ir.add(block, write);
+        };
+        auto last = s.body;
+        if (before == Check) {
+            t3::Inst check;
+            check.op = t3::Op::CheckInit;
+            check.flags = t3::Checked;
+            check.state = s.state;
+            check.operands[0] = entry;
+            check.imm = 1;
+            ir.add(s.body, check);
+        } else if (before == OneWay) {
+            const auto way = ir.block(2);
+            last = ir.block(2);
+            ir.branch(s.body, ir.lift(s.body, Opcode::Less, s.entry.slot[2], ir.konst(s.body, 1, 64)), way, last);
+            store(way, entry, 1);
+            ir.jump(way, last);
+        } else if (before != Nothing && before != After) {
+            store(s.body, before == OtherEntry ? other : entry, before == OtherField ? 2 : 1);
+        }
+        store(last, entry, 1, t3::FieldInitialized);
+        if (before == After) store(last, entry, 1);
+        ir.deopt(last, s.entry.counter, s.state);
+        ir.finish();
+        if (before == Check || before == Store) {
+            ir.expect_valid(label);
+            continue;
+        }
+        const auto violations = ir.violations();
+        check(violations.size() == 1 && violations.front().starts_with("V18:"),
+              label + ": V18 alone reports it" + (violations.empty() ? "" : ", not " + violations.front()));
+    }
+}
+
 NEURA_TEST(tier3, a_field_store_reuses_only_the_initialized_bits_of_the_same_live_entry) {
     for (const auto op : {t3::Op::AllocObject, t3::Op::Append, t3::Op::FastOp, t3::Op::Helper, t3::Op::Call, t3::Op::StateCall}) {
         Straight s(3, 64);

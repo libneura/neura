@@ -676,6 +676,15 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 if (in.op == Op::AllocObject) {
                     fast = allocate_inline(context, static_cast<std::uint32_t>(fn.exits[in.aux]->immediate), in.imm, result);
                     context.fast_allocations += fast ? 1 : 0;
+                    if (fast && in.count != 0) {
+                        const auto entry = lookup(context, result);
+                        for (std::uint32_t i = 0; i < in.count; ++i) {
+                            store(field_address(entry, i, static_cast<std::uint32_t>(Heap::initialized_words(in.count))), 8,
+                                  values[fn.extras[in.extra + i]]);
+                            const auto byte = entry + Heap::field_flag_offset(i);
+                            store(byte, 1, load(byte, 1) | Heap::field_flag_mask(i));
+                        }
+                    }
                 } else if (in.op == Op::FastOp) {
                     gather_arguments();
                     if (removes_last(in.imm)) {
@@ -801,7 +810,7 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 }
                 if (!detail::call_pure_kernel(kernels::kKernels[in.imm], [&](std::uint32_t i) {
                         return values[fn.extras[in.extra + i]];
-                    }, values[id])) {
+                    }, values[id], context.result_words)) {
                     return deoptimize(in, Reason::StateTraps);
                 }
                 break;

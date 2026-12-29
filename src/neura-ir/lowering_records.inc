@@ -777,8 +777,9 @@ IrType Lowering::written_record_type(const Expr& expr, Context& context, IrType 
 
 // Resolves the components of every record reached inline from `type`. A
 // declaration is resolved once, whatever its type arguments: its
-// components as declared, and the records its arguments reach.
-void Lowering::resolve_records(const IrType& type, std::set<std::string>& seen) {
+// components as declared, and the records its arguments reach. Resolving a
+// component adds symbols, so each type is a copy and symbols are named by id.
+void Lowering::resolve_records(IrType type, std::set<std::string>& seen) {
     for (const auto& argument : type.arguments) resolve_records(argument, seen);
     if (type.symbol >= program_.symbols.size() || !seen.insert(std::to_string(type.symbol)).second) return;
     if (type.kind == TypeKind::Record) {
@@ -788,9 +789,10 @@ void Lowering::resolve_records(const IrType& type, std::set<std::string>& seen) 
         }
     }
     if (type.kind == TypeKind::Enum)
-        for (const auto& item : program_.symbols)
-            if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
-                for (const auto& payload : item.payload_types) resolve_records(payload, seen);
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (symbol(id).kind == SymbolKind::Variant && symbol(id).owner == type.symbol)
+                for (std::size_t i = 0; i < symbol(id).payload_types.size(); ++i)
+                    resolve_records(symbol(id).payload_types[i], seen);
 }
 
 // supports_value_members, with the components of every record it reaches

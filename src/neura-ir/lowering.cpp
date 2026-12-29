@@ -424,7 +424,7 @@ private:
     bool constant_tree(const IrNode&) const;
     void load_comptime(SymbolId);
     void load_instance(SymbolId);
-    IrNode frozen_literal(const IrType&, IrNode, const Span&);
+    IrNode frozen_literal(IrType, IrNode, const Span&);
     std::map<std::pair<SymbolId, std::string>, SymbolId> specializations_;
     // Keep the arguments of nominal instances available for structural
     // inference, even though their concrete layouts have no parameters.
@@ -1299,7 +1299,7 @@ private:
     void prepare_nil_defaults(SymbolId method);
     void inherit_nil_defaults(SymbolId method, SymbolId base);
     bool inherits_nil_default(SymbolId parameter) const;
-    void inherit_interface_nil_defaults(SymbolId method, const IrType& receiver);
+    void inherit_interface_nil_defaults(SymbolId method, IrType receiver);
     Diagnostic ambiguous_overload(const Expr& expr, std::size_t first, SymbolId group, SymbolId one, SymbolId other,
                                   const std::map<SymbolId, ArgumentMap>& maps) const;
     bool has_default(SymbolId parameter) const;
@@ -1413,7 +1413,7 @@ private:
     void check_closed_declarations(const Declaration& decl, const Declaration* owner);
     void check_record(SymbolId id);
     IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
-    void resolve_records(const IrType& type, std::set<std::string>& seen);
+    void resolve_records(IrType type, std::set<std::string>& seen);
     bool value_members_supported(const IrType& type);
     IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);
     void retired_record_new(const Expr& expr, const IrType* expected = nullptr);

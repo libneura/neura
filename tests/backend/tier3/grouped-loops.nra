@@ -1,0 +1,110 @@
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+// The loops whose turns native code takes in groups, each in a function that
+// is called often and is inlined, over lengths and places given.
+export let GroupedLoops = module:program.Entry (
+    let number = func(text: string) -> int => result.value_or<int32>(int32s.parse(text), 0);
+
+    let reduce = func(text: string, start: int64) -> int64 {
+        let code = start;
+        for (let i = 0; i < text.byte_length; i++) {
+            code = (code * 31 + (text.byte_at(i) as int64)) & 1073741823;
+        }
+        return code;
+    };
+
+    // The two bytes before the last are read only after the loop.
+    let history = func(text: string) -> int64 {
+        let code: int64 = 51;
+        let previous: int64 = 0;
+        let older: int64 = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            older = previous;
+            last byte = text.byte_at(i) as int64;
+            previous = byte;
+            code = (code * 37 + byte) & 65535;
+        }
+        return code * 65536 + previous * 256 + older;
+    };
+
+    let find = func(text: string) -> int64 {
+        for (let i = 0; i < text.byte_length; i++) {
+            if (text.byte_at(i) == b'!') { return i as int64; }
+        }
+        return -1;
+    };
+
+    let trail = func(text: string) -> int64 {
+        let previous: uint8 = 0;
+        let older: uint8 = 0;
+        let i = 0;
+        for (; i < text.byte_length; i++) {
+            last current = text.byte_at(i);
+            if (current == b'!') { break; }
+            older = previous;
+            previous = current;
+        }
+        return (i * 65536) as int64 + (previous as int64) * 256 + (older as int64);
+    };
+
+    let clear = func(cells: List<int32>) -> void {
+        for (let i = 0; i < cells.length; i++) { cells[i] = 3; }
+    };
+
+    let fill = func(cells: List<int32>, from: int, stride: int, value: int32) -> void {
+        for (let i = from; i < cells.length; i += stride) { cells[i] = value; }
+    };
+
+    let mark = func(flags: List<bool>, stride: int, value: bool) -> void {
+        for (let i = 0; i < flags.length; i += stride) { flags[i] = value; }
+    };
+
+    let narrow = func(cells: List<int16>, value: int16) -> void {
+        for (let i = 1; i < cells.length; i += 2) { cells[i] = value; }
+    };
+
+    // mode, length, the place of the byte to find (-1: none), laps
+    export let main = func(args: string[]) -> program.ExitCode {
+        last mode = args[0];
+        last size = number(args[1]);
+        last place = number(args[2]);
+        last laps = number(args[3]);
+        let text = strings.repeat("abcdefghijklmnopqrstuvwxyz", size / 26 + 1).slice(0, size);
+        if (place >= 0 && place < size) { text = text.slice(0, place) + "!" + text.slice(place + 1, size); }
+        last cells = lists.filled<int32>(size, 0);
+        last flags = lists.filled<bool>(size, false);
+        last shorts = lists.filled<int16>(size, 0);
+        let total: int64 = 7;
+        for (let lap = 0; lap < laps; lap++) {
+            let part: int64 = 0;
+            if (mode == "reduce") {
+                part = reduce(text, total);
+            } else if (mode == "history") {
+                part = history(text);
+            } else if (mode == "find") {
+                part = find(text);
+            } else if (mode == "trail") {
+                part = trail(text);
+            } else if (mode == "clear") {
+                clear(cells);
+            } else if (mode == "fill") {
+                fill(cells, lap % 5, lap % 4 + 1, lap - 9);
+            } else if (mode == "mark") {
+                mark(flags, lap % 3 + 1, lap % 2 == 0);
+            } else {
+                narrow(shorts, (lap - 9) as int16);
+            }
+            total = (total * 131 + part) & 1073741823;
+            for (let i = lap % 7; i < size; i += 7) {
+                total = (total * 31 + (cells[i] as int64) + (shorts[i] as int64) + (if (flags[i]) 1 else 0)) & 1073741823;
+            }
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

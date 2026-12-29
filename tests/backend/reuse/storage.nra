@@ -1,0 +1,100 @@
+// Requests that fill the heap's storage in different ways, letter by letter:
+// what a state put back between them must not carry over.
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (
+    export let value: int = 0;
+    export let label: string = "";
+    export let next: Node? = nil;
+);
+
+let Main = module:program.Entry (
+    let kept: List<int> = new;
+    let names: List<string> = new;
+    let counter: int = 0;
+
+    let fill = func(size: int) -> int {
+        last values: List<int> = new;
+        for (let i = 0; i < size; i++) {
+            values.append(i * 65537 + counter);
+        }
+        return values[size - 1] + values[size / 2];
+    };
+
+    let rows = func(count: int, size: int) -> int {
+        let total = 0;
+        for (let i = 0; i < count; i++) {
+            let row = 0 .. size;
+            total += row[size - 1] + row[i];
+            row[i] = 300 + i + counter;
+            total += row[i];
+        }
+        return total;
+    };
+
+    let nodes = func(count: int) -> int {
+        let first: Node? = nil;
+        for (let i = 0; i < count; i++) {
+            last node = new Node();
+            node.value = node.value + i + counter;
+            node.next = first;
+            first = node;
+        }
+        return count;
+    };
+
+    let long_text = func(rounds: int) -> string {
+        let text = "secret-" + counter.to_string();
+        for (let i = 0; i < rounds; i++) {
+            text = text + text;
+        }
+        return text;
+    };
+
+    let act = func(name: string) {
+        counter += 1;
+        if (name == "q") {
+            console.print_line("small " + nodes(3).to_string());
+        } else if (name == "w") {
+            console.print_line("large list " + fill(900).to_string());
+        } else if (name == "e") {
+            console.print_line("list " + fill(60).to_string());
+        } else if (name == "y") {
+            for (let i = 0; i < 300; i++) {
+                kept.append(i * 70000);
+            }
+        } else if (name == "c") {
+            console.print_line("rows " + rows(90, 400).to_string());
+        } else if (name == "C") {
+            console.print_line("large rows " + rows(4, 3000).to_string());
+        } else if (name == "p") {
+            console.print_line("page " + nodes(300).to_string());
+        } else if (name == "t") {
+            names.append(long_text(9));
+        } else if (name == "T") {
+            console.print_line("text " + long_text(12).byte_length.to_string());
+        } else if (name == "v") {
+            last blank = new Node();
+            console.print_line("blank " + blank.value.to_string() + "[" + blank.label + "]" + (blank.next == nil).to_string()
+                + " kept " + kept.length.to_string() + " names " + names.length.to_string());
+            for (let i = 0; i < names.length; i++) {
+                console.print_line(names[i].slice(0, 9));
+            }
+        } else if (name == "x") {
+            console.print_line(kept[kept.length].to_string());
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last line = match (console.read_line()) {
+            result.Result.Ok(read) => read ?? "",
+            result.Result.Err(_) => "",
+        };
+        for (let i = 0; i < line.byte_length; i++) {
+            act(line.slice(i, i + 1));
+        }
+        return program.ExitCode.Status(counter);
+    };
+);

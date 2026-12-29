@@ -365,6 +365,8 @@ std::optional<TextKernelKind> inline_text_kernel(const nvr::Image& image, const 
 // Most (assigned slot, flag) entries all frame states of a function may hold.
 constexpr std::uint64_t max_state_entries = std::uint64_t{1} << 23;
 constexpr std::size_t max_instructions = std::size_t{1} << 21;
+// At most one MiB per builder for indexed block-entry values.
+constexpr std::size_t max_dense_entries = std::size_t{1} << 18;
 
 class Builder {
 public:
@@ -459,7 +461,7 @@ private:
                     f_->inline_kernels = true;
                     f_->uses_float = true;
                 } else if (inline_text_kernel(image_, *region_.exits[op.index]) ||
-                           detail::pure_kernel_exit(image_, *region_.exits[op.index])) {
+                           direct_kernel(*region_.exits[op.index])) {
                     f_->inline_kernels = true;
                 }
             }
@@ -736,6 +738,13 @@ private:
         }
         def_.resize(f_->blocks.size());
         start_.resize(f_->blocks.size());
+        // Frame states read values and flags for every assigned slot,
+        // plus the counters. Keep temporaries and large graphs sparse.
+        const auto width = static_cast<std::uint64_t>(slots_) * 2 + 2;
+        if (f_->blocks.size() <= max_dense_entries / width) {
+            start_stride_ = static_cast<std::uint32_t>(width);
+            dense_start_.assign(start_stride_ * f_->blocks.size(), none);
+        }
         incomplete_.resize(f_->blocks.size());
         phis_.resize(f_->blocks.size());
         entry_insts_.resize(f_->blocks.size());
@@ -793,7 +802,11 @@ private:
     // The value of `var` at the start of `block`.
     std::uint32_t read_start(std::uint32_t var, std::uint32_t block) {
         if (!error_.empty()) return 0;
-        if (const auto it = start_[block].find(var); it != start_[block].end()) return it->second;
+        // Neither fixed storage nor map references move when a recursive
+        // read publishes another phi before visiting its predecessors.
+        auto& cached = var < start_stride_ ? dense_start_[start_stride_ * block + var]
+                                           : start_[block].try_emplace(var, none).first->second;
+        if (cached != none) return cached;
         std::uint32_t value = 0;
         const auto& b = f_->blocks[block];
         if (b.entry != none) {
@@ -805,10 +818,10 @@ private:
             value = read(var, b.preds[0]);
         } else {
             value = new_phi(var, block);
-            start_[block][var] = value;
+            cached = value;
             add_phi_operands(var, value, block);
         }
-        start_[block][var] = value;
+        cached = value;
         return value;
     }
 
@@ -828,7 +841,7 @@ private:
     }
 
     void add_phi_operands(std::uint32_t var, std::uint32_t phi, std::uint32_t block) {
-        const auto preds = f_->blocks[block].preds;
+        const auto& preds = f_->blocks[block].preds;
         for (std::size_t i = 0; i < preds.size(); ++i) {
             const auto value = read(var, preds[i]);
             f_->extras[f_->insts[phi].extra + i] = value;
@@ -1632,6 +1645,60 @@ private:
         return stack.back();
     }
 
+    // The object of a direct kernel call's status, error offset and value, as
+    // nvm::detail::call_kernel makes it: an error has the value 0, a success
+    // the offset 0. The call has happened and its charge is in `k`, so the
+    // allocation's slow path only allocates, by an exit of its own that has
+    // the fields as arguments.
+    void outcome(const tier2::Op& op, const nvr::Exit& exit, std::uint32_t call, std::uint32_t c, std::uint32_t k) {
+        const auto word = [&](std::uint64_t number) {
+            Inst in;
+            in.op = Op::ResultWord;
+            in.operands[0] = call;
+            in.imm = number;
+            in.type = integer(64);
+            return emit(std::move(in));
+        };
+        const auto raw_value = word(detail::outcome_value);
+        const auto raw_offset = word(detail::outcome_offset);
+        const auto zero = constant(0, integer(64));
+        const auto good = lift64(lift::Opcode::Equal, call, zero, 1);
+        const std::vector<std::uint32_t> fields{call, choose(good, zero, raw_offset), choose(good, raw_value, zero)};
+
+        const auto result = image_.kernels[exit.immediate].result_type;
+        auto made = std::make_shared<nvr::Exit>(exit);
+        made->operation = nvr::StateOp::AllocateObject;
+        made->immediate = image_.types[result].reference;
+        made->arguments.clear();
+        const auto charged = counter_add(c, 1);
+        def_[cur_][c_var()] = charged;
+        def_[cur_][k_var()] = k;
+        Inst in;
+        in.op = Op::AllocObject;
+        in.operands[0] = charged;
+        in.aux = static_cast<std::uint32_t>(f_->exits.size());
+        in.imm = fields.size();
+        in.flags = Effect;
+        in.state = commit_state(op.block, charged);
+        in.type = slot_type_or(exit.result_slot, ValueType{Type::Ref, 64});
+        set_extras(in, fields);
+        f_->exits.push_back(made.get());
+        f_->own_exits.push_back(std::move(made));
+        const auto object = emit(std::move(in));
+        write(op.dst, object, true);
+    }
+
+    // The kernel native code calls directly for `exit`. An outcome is an
+    // object that it allocates itself.
+    std::optional<std::uint32_t> direct_kernel(const nvr::Exit& exit) const {
+        const auto kernel = detail::pure_kernel_exit(image_, exit);
+        if (kernel && detail::kernel_outcome(kernels::kKernels[*kernel]) &&
+            !inline_insertions(variant_)) {
+            return std::nullopt;
+        }
+        return kernel;
+    }
+
     // The block of an exit that calls kernel `index` of the kernel table: its
     // step, the kernel's steps, and the call. Every check is one the block's
     // entry covers, so nothing is written back.
@@ -1680,6 +1747,11 @@ private:
         set_extras(in, operands);
         const auto id = emit(std::move(in));
         ++f_->pass_counts["build.pure_kernel"];
+        if (detail::kernel_outcome(info)) {
+            outcome(op, exit, id, c, k);
+            terminate(Op::Jump);
+            return;
+        }
         def_[cur_][c_var()] = counter_add(c, 1);
         def_[cur_][k_var()] = k;
         if (op.dst != none) write(op.dst, id, true);
@@ -1912,7 +1984,8 @@ private:
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
     // there. So does a removal of an element. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
-        if (!inline_insertions(variant_)) return false;
+        // The state operation of any other exit says nothing.
+        if (!inline_insertions(variant_) || exit.kind != nvr::ExitKind::State) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
         const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
@@ -1952,6 +2025,16 @@ private:
                     const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
                     const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
                     fast_spec = pack(FastOpKind::AllocEmptyCollection, exit.immediate, is_list | (w << 1));
+                }
+            } else if (exit.operation == nvr::StateOp::AllocateCollection && !arguments.empty() &&
+                       arguments.size() <= max_fast_elements && exit.immediate < image_.types.size()) {
+                const auto& col_t = image_.types[exit.immediate];
+                if ((col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) &&
+                    nvr::collection_components(image_, exit.immediate) == nullptr &&
+                    !nvr::is_reference(image_.types[col_t.reference].kind)) {
+                    const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
+                    const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
+                    fast_spec = pack(FastOpKind::AllocCollection, exit.immediate, is_list | (w << 1));
                 }
             } else if (exit.operation == nvr::StateOp::TextFromUtf8 && arguments.size() == 1 &&
                        exit.arguments.size() == 1 && exit.arguments[0].type < (1U << 24) &&
@@ -2269,7 +2352,7 @@ private:
                 }
             }
             if (!call) {
-                if (const auto kernel = detail::pure_kernel_exit(image_, exit)) {
+                if (const auto kernel = direct_kernel(exit)) {
                     pure_kernel(op, exit, *kernel, arguments);
                     return true;
                 }
@@ -2878,6 +2961,8 @@ private:
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> tests_;
     std::vector<std::map<std::uint32_t, std::uint32_t>> def_;
     std::vector<std::map<std::uint32_t, std::uint32_t>> start_;
+    std::uint32_t start_stride_ = 0;
+    std::vector<std::uint32_t> dense_start_;
     std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>> incomplete_;
     std::vector<std::vector<std::uint32_t>> phis_;
     std::vector<std::vector<std::uint32_t>> entry_insts_;
@@ -2942,6 +3027,23 @@ static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
 
 constexpr const char* budgets_do_not_fit = "a run of blocks between checkpoints is too long to count its polls";
 
+// Leaves the dead slots out of the frame states before the passes run, so that
+// no loop carries a value for them. Gives whether the passes are to be verified.
+static bool prune_frames(const nvr::Image& image, Function& ir, bool verify) {
+    [[maybe_unused]] const auto omitted = detail::prune_dead_frame_slots(image, ir);
+#ifdef NEURA_TEST_FRAME_HOOKS
+    if (sparse_frames(ir.variant)) {
+        static const bool audit_liveness = [] {
+            const auto* test = std::getenv("NEURA_TIER3_TEST_FRAME_AUDIT");
+            return test != nullptr && std::strcmp(test, "1") == 0;
+        }();
+        if (audit_liveness) testing::audit_frame_liveness(image, ir, omitted);
+    }
+    verify = verify || (omitted != 0 && frame_replay_seed());
+#endif
+    return verify;
+}
+
 static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
                                                  std::uint32_t index, bool verify,
                                                  std::span<const LoopSite> checked_loops) {
@@ -2955,17 +3057,7 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
     detail::compact(ir);
     if (detail::find_loops(ir, detail::Cfg(ir)).empty()) return nullptr;
 
-    [[maybe_unused]] const auto omitted = detail::prune_dead_frame_slots(image, ir);
-#ifdef NEURA_TEST_FRAME_HOOKS
-    if (sparse_frames(ir.variant)) {
-        static const bool audit_liveness = [] {
-            const auto* test = std::getenv("NEURA_TIER3_TEST_FRAME_AUDIT");
-            return test != nullptr && std::strcmp(test, "1") == 0;
-        }();
-        if (audit_liveness) testing::audit_frame_liveness(image, ir, omitted);
-    }
-    verify = verify || (omitted != 0 && frame_replay_seed());
-#endif
+    verify = prune_frames(image, ir, verify);
     optimize(image, ir, verify, checked_loops);
     place_canons(image, ir, verify);
     return entry;
@@ -2976,8 +3068,9 @@ const Program& Program::make_generic(const nvr::Image& image) const {
     if (generic_program) return *generic_program;
     auto generic = std::make_unique<Program>();
     generic->ir = ir;
-    optimize(image, generic->ir, verify, checked_loops);
-    place_canons(image, generic->ir, verify);
+    const bool check = prune_frames(image, generic->ir, verify);
+    optimize(image, generic->ir, check, checked_loops);
+    place_canons(image, generic->ir, check);
     generic->machine = machine;
     generic->trampoline = trampoline;
     generic->verify = verify;
@@ -3279,11 +3372,44 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     return compile_native(program, variant, {}, nullptr);
 }
 
-std::unique_ptr<tier3::Program> TierCache::rebuild_native(const tier2::Region& program, tier3::Variant variant,
-                                                        std::span<const tier3::LoopSite> checked_loops) {
-    std::unique_ptr<tier3::Program> replacement;
-    compile_native(program, variant, checked_loops, &replacement);
-    return replacement;
+TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, tier3::Variant variant,
+                                                 std::span<const tier3::LoopSite> failed) {
+    std::vector<tier3::LoopSite> sites;
+    CheckedBuild* build = nullptr;
+    std::size_t covers = 0;
+    unsigned for_sites = 0;
+    const auto* beside = native_code(program, variant);
+    {
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        auto& known = checked_sites_[program.function];
+        std::size_t needed = 0;
+        for (const auto& site : failed) {
+            auto found = std::ranges::find(known, site);
+            if (found == known.end()) found = known.insert(known.end(), site);
+            needed = std::max(needed, static_cast<std::size_t>(found - known.begin()) + 1);
+        }
+        build = &checked_builds_[{&program, variant}];
+        const bool every = build->for_sites > checked_build_limit;
+        const bool covered = every || build->sites >= needed;
+        if (covered && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
+        if (build->building) return {nullptr, false};
+        build->building = true;
+        // What the build covers is said when it is done: until then the other
+        // runs that need it wait in tier 1.
+        for_sites = build->for_sites + (covered ? 0 : 1);
+        covers = known.size();
+        sites = known;
+        if (for_sites > checked_build_limit) sites = {tier3::every_loop};
+    }
+    std::unique_ptr<tier3::Program> made;
+    compile_native(program, variant, sites, &made);
+    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+    build->versions.push_back(std::move(made));
+    build->sites = covers;
+    build->for_sites = for_sites;
+    build->beside = beside;
+    build->building = false;
+    return {build->versions.back().get(), true};
 }
 
 const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,
@@ -3363,14 +3489,14 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 if (!built.program->osr_entries.empty()) {
                     built.program->osr_template = std::make_unique<tier3::Function>(original);
                 }
+                bool check = verify;
                 if (options_.native_passes && tier3::passes_enabled()) {
-                    if (original.entries.size() == 1 &&
-                        !tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
-                        tier3::detail::prune_dead_frame_slots(image_, original);
+                    if (!tier3::detail::find_loops(original, tier3::detail::Cfg(original)).empty()) {
+                        check = tier3::prune_frames(image_, original, verify);
                     }
-                    tier3::optimize(image_, original, verify, checked_loops);
+                    tier3::optimize(image_, original, check, checked_loops);
                 }
-                tier3::place_canons(image_, original, verify);
+                tier3::place_canons(image_, original, check);
             };
             if (options_.native_passes && tier3::passes_enabled()) {
                 if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {

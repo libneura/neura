@@ -563,7 +563,8 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
     if (class_or_interface(kind)) inherit_interface_nil_defaults(method, symbol(owner).type);
 }
 
-void Lowering::inherit_interface_nil_defaults(SymbolId method, const IrType& receiver) {
+// `receiver` is a copy: resolving an interface's method adds symbols.
+void Lowering::inherit_interface_nil_defaults(SymbolId method, IrType receiver) {
     if (receiver.kind != TypeKind::Object || static_member(method) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
             return inherits_nil_default(parameter);
@@ -1238,8 +1239,10 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
         }
         const auto group = extension_group(function);
         if (std::ranges::any_of(candidates, [&](const Candidate& c) { return c.group == group; })) continue;
+        // A copy: resolving a receiver can add entries.
+        const auto overloads = entries_[group].overloads;
         bool accepts = accepts_receiver(group, receiver.type);
-        for (const auto branch : entries_[group].overloads) accepts = accepts || accepts_receiver(branch, receiver.type);
+        for (const auto branch : overloads) accepts = accepts || accepts_receiver(branch, receiver.type);
         if (accepts) candidates.push_back({group, set->second});
     }
     if (candidates.empty()) {

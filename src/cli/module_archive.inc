@@ -80,6 +80,7 @@ modules::Archive compile_archive(IrProgram program, const Options& options) {
     conversion.source_map = options.source_map;
     conversion.lift_hints = options.lift_hints;
     conversion.elide_nil_checks = options.optimize && options.elide_nil_checks;
+    conversion.reuse_temporary_slots = options.optimize;
     conversion.session_receiver = select().first;
     for (const auto& name : operations) {
         auto id = no_symbol;

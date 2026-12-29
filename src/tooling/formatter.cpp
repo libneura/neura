@@ -556,20 +556,9 @@ private:
             }
             previous_token = &token;
         });
-        // A record written over several lines has one component per line and
-        // a trailing comma.
-        if (value.record && !single_line) {
-            const auto close = value.record->close.offset;
-            const Token* last = nullptr;
-            for (const auto& token : tokens_) {
-                if (token.span.offset >= close) break;
-                last = &token;
-            }
-            if (last && last->text != "," && last->text != "(") hints_.trailing_commas.insert(close);
-        }
-
-        // A class header written over several lines has one component per
-        // line and a trailing comma, as a record has; one written on one line
+        // The header of a class or a record is judged by its own lines, not
+        // by those of the body. Written over several lines, it has one
+        // component per line and a trailing comma; one written on one line
         // has no trailing comma.
         if (value.header_open) {
             const auto close = value.header_close->offset;

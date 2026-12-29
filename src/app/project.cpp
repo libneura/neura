@@ -26,6 +26,7 @@
 #include <variant>
 
 #ifndef _WIN32
+#include <csignal>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1167,8 +1168,16 @@ int spawn_and_wait(const std::vector<std::string>& arguments, const std::optiona
 #else
     (void)directory;
 #endif
+    // Not this process's mask: a child would inherit the signals a caller holds back.
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
+    sigset_t none;
+    sigemptyset(&none);
+    posix_spawnattr_setsigmask(&attributes, &none);
     pid_t pid = -1;
-    const int error = ::posix_spawn(&pid, arguments.front().c_str(), &actions, nullptr, argv.data(), environ);
+    const int error = ::posix_spawn(&pid, arguments.front().c_str(), &actions, &attributes, argv.data(), environ);
+    posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     if (error != 0) {
         std::cerr << "neura: cannot start " << arguments.front() << ": " << std::strerror(error) << '\n';

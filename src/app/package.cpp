@@ -40,7 +40,9 @@ using namespace neura::project;
 // socket, or a descriptor such as /dev/stdout. It is made and digested as a
 // file in a private directory and then written into `target`, which nothing
 // reads back. The copy never outlives the command: a signal that would end it
-// is held back until the copy is gone.
+// is held back until the copy is gone. A desktop packager still gets an
+// interrupt from the terminal, and its status ends the command; a signal to
+// this process alone waits for the packager.
 class InPlaceOutput {
 public:
     explicit InPlaceOutput(fs::path target) : target_(std::move(target)) {

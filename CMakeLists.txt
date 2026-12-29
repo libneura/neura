@@ -2727,6 +2727,12 @@ if(BUILD_TESTING AND NEURA_SDK)
     target_link_libraries(neura_project_bundle_tests PRIVATE neura_project)
     neura_target_defaults(neura_project_bundle_tests)
     add_test(NAME project-bundle COMMAND neura_project_bundle_tests)
+    if(NOT WIN32)
+        add_executable(neura_project_spawn_tests tests/project/spawn_tests.cpp)
+        target_link_libraries(neura_project_spawn_tests PRIVATE neura_app neura_cli_core)
+        neura_target_defaults(neura_project_spawn_tests)
+        add_test(NAME project-spawn COMMAND neura_project_spawn_tests)
+    endif()
 
     # Project builds end to end: every target kind, two paths compared, the refusals of
     # docs/design/Projects030.md and `neura run` of a bundle (tests/project/build.py).

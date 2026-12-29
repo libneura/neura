@@ -1010,6 +1010,13 @@ struct Program {
     // Only the cache's publication path reads or writes this metadata,
     // under its mutex. The IR and machine code of both versions stay live.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
+    // The graph as the inliner left it, before any pass. A second build whose
+    // graph is of the same shape has inlined nothing more and is not finished.
+    struct InlinedShape {
+        std::uint64_t calls = 0, class_tests = 0;
+        std::size_t values = 0, blocks = 0, states = 0;
+        bool operator==(const InlinedShape&) const = default;
+    } inlined_shape;
     mutable bool rebuild_attempted = false;
     // Whether a call left out of this code runs often after all
     // (TierCache::retire_call_exits), and a rebuild without such exits was

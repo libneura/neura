@@ -3834,6 +3834,19 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             }
         }
         if (built.program) {
+            const auto& ir = built.program->ir;
+            built.program->inlined_shape = {ir.inlined_calls, ir.class_tested_dispatches, ir.insts.size(), ir.blocks.size(),
+                                            ir.states.size()};
+            // The published code stays. It is right in any case, so a graph
+            // that differs only inside its shape loses speed at most.
+            if (previous && !retires && built.program->inlined_shape == previous->inlined_shape) {
+                const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                for (const auto& [reason, count] : inline_refusals) statistics_.native_inline_refusals[reason] += count;
+                work.finish("unchanged");
+                return previous;
+            }
+        }
+        if (built.program) {
             auto& original = built.program->ir;
             const bool verify = tier3::verify_enabled();
             original.check_heap = tier3::verify_heap_enabled();

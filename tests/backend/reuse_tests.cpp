@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -267,6 +268,18 @@ std::size_t resident_bytes() {
     return resident * static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
 #else
     return 0;
+#endif
+}
+
+// Whether native code has the whole heap checked again and again, as
+// NEURA_TIER3_VERIFY=1 asks for and a build with assertions does unasked.
+bool checks_whole_heap() {
+    const char* text = std::getenv("NEURA_TIER3_VERIFY");
+    if (text && (std::string(text) == "1" || std::string(text) == "code")) return std::string(text) == "1";
+#ifndef NDEBUG
+    return true;
+#else
+    return false;
 #endif
 }
 
@@ -809,8 +822,11 @@ NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) 
     Service service(environment, "tasks.nra");
     nvm::ReusableRunner runner;
     std::string kept;
+    // With the heap checked, the request of the many lists takes several times
+    // as long as all others of a round, and only `large` serves it.
+    const bool lists_in_rounds = !checks_whole_heap();
     for (const char operation : task_operations)
-        if (operation != 'm' && ending.find(operation) == std::string::npos) kept += operation;
+        if ((operation != 'm' || lists_in_rounds) && ending.find(operation) == std::string::npos) kept += operation;
     const auto round = [&] {
         for (const char operation : kept) {
             const auto answered = service.answer(std::string{operation}, &runner);
@@ -819,8 +835,7 @@ NEURA_TEST(reuse, ten_thousand_requests_with_tasks_hold_what_the_first_ones_do) 
         // The last one is the same in each round, so what it left is too.
         service.answer("j", &runner);
     };
-    // The large ones only now and then: under NEURA_TIER3_VERIFY=1 the many
-    // lists take several times as long as a whole round.
+    // Now and then the many lists and a request that collects.
     const auto large = [&] {
         check(service.answer("m", &runner).result.completed, "request m completes");
         service.answer("G", &runner);

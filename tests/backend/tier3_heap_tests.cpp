@@ -1778,6 +1778,7 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         for (const auto* name : {"four", "four_le", "eight", "eight_le"}) {
             check(runs_apart[name].packed > 0, std::string(name) + " stores a whole word");
         }
+        check(runs["byte_orders"].packed > 0, "a caller stores whole words of what it inlines");
         for (const auto* name : {"widths", "lists"}) {
             check(runs[name].runs > runs_apart[name].runs, std::string(name) + " has the runs of what it inlines");
         }
@@ -1789,7 +1790,8 @@ NEURA_TEST(tier3, runs_of_appends_leave_the_heap_the_reference_leaves_word_for_w
         if (kept == nullptr || std::string_view(kept) == "0") {
             check(runs["many"].runs + runs["long"].runs >= 2, "nineteen appends are two runs");
         }
-        check(runs["names"].runs == 0, "references are appended one by one");
+        check(runs_apart.contains("names"), "names has code of its own");
+        check(runs_apart["names"].runs == 0, "references are appended one by one");
     });
 }
 

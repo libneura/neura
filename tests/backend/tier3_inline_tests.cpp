@@ -618,7 +618,7 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
         }
     };
     using Modes = std::vector<std::string>;
-    for (const auto& modes : {Modes{"below", "hot"}, Modes{"hot", "below"}, Modes{"both"}, Modes{"below", "hot", "both"}}) {
+    for (const auto& modes : {Modes{"below"}, Modes{"below", "hot"}, Modes{"hot", "below"}, Modes{"both"}, Modes{"below", "hot", "both"}}) {
         std::string label;
         for (const auto& mode : modes) label += mode + " ";
         auto options = inline_options(1024);
@@ -636,6 +636,28 @@ NEURA_TEST(tier3, a_function_with_a_failed_preflight_and_a_hot_rare_call_is_buil
         };
         all(3);
         const auto settled = builds.kinds;
+        if (modes == Modes{"below"} && thresholds_kept() && cache.machine_code() && t3::passes_enabled()) {
+            // Only the loop's guards failed. The function's own code still
+            // leaves the call out, the code without the guards never does.
+            const auto* program = cache.program(caller, 0).region;
+            check(program != nullptr, "the function has a program");
+            const auto leaves_out = [](const t3::Program& code) {
+                return std::ranges::any_of(code.ir.states, [](const auto& state) { return state.outlined_call; });
+            };
+            bool compared = false;
+            for (unsigned i = 0; i < t3::variant_count; ++i) {
+                const auto variant = static_cast<t3::Variant>(i);
+                const auto* own = cache.native_code(*program, variant);
+                if (own == nullptr || !leaves_out(*own)) continue;
+                const auto known = cache.checked_native(*program, variant, {});
+                check(known.ready && known.code != nullptr, "the code without the guards is made");
+                check(!leaves_out(*known.code), "the code without the guards keeps the rare call");
+                compared = true;
+            }
+            check(compared, "the function's own code leaves the rare call out");
+            check(builds.kinds == settled, "asking for the code builds nothing");
+            continue;
+        }
         all(6);
         if (!thresholds_kept() || !cache.machine_code() || !t3::passes_enabled()) continue;
         auto& kinds = builds.kinds;

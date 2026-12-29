@@ -1034,6 +1034,12 @@ private:
                         fail("V2", at(id) + " names an exit that no helper runs");
                     }
                 }
+                if (in.op == Op::StateCall && (in.flags & CheckReference) == 0 && in.aux < f_.exits.size()) {
+                    const auto& exit = *f_.exits[in.aux];
+                    if (exit.kind != nvr::ExitKind::State && !tier2::task_operation_in_place(exit)) {
+                        fail("V2", at(id) + " names an exit that no program makes in place");
+                    }
+                }
                 if ((in.flags & CheckReference) != 0) {
                     operand_bits(in.operands[0], "the reference");
                 } else {

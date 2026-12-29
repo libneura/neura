@@ -891,18 +891,16 @@ private:
         static_cast<void>(exit);
         return false;
 #else
-        if (exit.kind != nvr::ExitKind::Scheduler || exit.poll || !exit.assignments.empty() ||
-            exit.result_slot >= function_.frame_types.size()) return false;
-        if (exit.scheduler == nvr::SchedulerOp::ChannelSend) {
-            return exit.arguments.size() == 2 && !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
-        }
-        if (exit.scheduler == nvr::SchedulerOp::ChannelReceive) return exit.arguments.size() == 1 && !takes_reference();
-        if (!exit.arguments.empty()) return false;
-        if (exit.scheduler == nvr::SchedulerOp::Take) {
+        if (!task_operation_in_place(exit) || exit.result_slot >= function_.frame_types.size()) return false;
+        switch (exit.scheduler) {
+        case nvr::SchedulerOp::ChannelSend: return !nvr::is_reference(image_.types[exit.arguments[1].type].kind);
+        case nvr::SchedulerOp::ChannelReceive: return !takes_reference();
+        case nvr::SchedulerOp::Take: {
             const auto kind = image_.types[function_.frame_types[exit.result_slot]].kind;
             return kind == nvr::TypeKind::Bool || kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed;
         }
-        return exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline;
+        default: return true;
+        }
 #endif
     }
 
@@ -2199,6 +2197,18 @@ private:
 bool scheduler_read(const nvr::Exit& exit) {
     return exit.kind == nvr::ExitKind::Scheduler &&
            (exit.scheduler == nvr::SchedulerOp::TaskCancelled || exit.scheduler == nvr::SchedulerOp::TaskDeadline);
+}
+
+bool task_operation_in_place(const nvr::Exit& exit) {
+    if (exit.kind != nvr::ExitKind::Scheduler || exit.poll || !exit.assignments.empty()) return false;
+    switch (exit.scheduler) {
+    case nvr::SchedulerOp::ChannelSend: return exit.arguments.size() == 2;
+    case nvr::SchedulerOp::ChannelReceive: return exit.arguments.size() == 1;
+    case nvr::SchedulerOp::Take:
+    case nvr::SchedulerOp::TaskCancelled:
+    case nvr::SchedulerOp::TaskDeadline: return exit.arguments.empty();
+    default: return false;
+    }
 }
 
 bool channel_transfer(const nvr::Exit& exit) {

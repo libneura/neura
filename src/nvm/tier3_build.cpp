@@ -3951,6 +3951,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;
     std::map<std::string, std::uint64_t> inline_refusals;
     std::uint64_t bytes = 0;
+    const std::map<std::string, std::uint64_t>* start_passes = nullptr;
     std::optional<jit::native::Generated> generated;
     try {
         const tier3::InlineSource source{
@@ -4100,6 +4101,19 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     bytes = generated->code.bytes.size();
                 }
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
+                // A cache that serves a second run will serve more, and one of
+                // them would only wait for this code in the middle of its work.
+                if (native.starts_apart() && runs_.load(std::memory_order_relaxed) > 1) {
+                    tier3::EntryWork work;
+                    native.make_start(image_, work);
+                    if (work.refused) {
+                        built.reason = std::move(work.failure);
+                        built.program.reset();
+                    } else {
+                        bytes = work.bytes;
+                        start_passes = work.pass_counts;
+                    }
+                }
             }
         }
     } catch (const std::exception& error) {
@@ -4138,6 +4152,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             built.program->pending_callees = std::move(pending);
             published = built.program.get();
             note_passes(built.program->ir.pass_counts);
+            if (start_passes != nullptr) note_passes(*start_passes);
             statistics_.native_inlined += built.program->ir.inlined_calls;
             statistics_.native_class_tests += built.program->ir.class_tested_dispatches;
             built.program->replaces = previous;

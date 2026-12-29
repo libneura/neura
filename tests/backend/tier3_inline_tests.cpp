@@ -445,7 +445,94 @@ NEURA_TEST(tier3, a_native_activation_is_entered_with_exactly_room_for_its_inlin
           "an entry without room for its inlined frames was refused");
 }
 
-NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_into_the_generic_dispatch) {
+// A class that a dispatch has not seen leaves native code before its block, and
+// the call runs outside with all it writes, returns and fails at.
+NEURA_TEST(tier3, a_class_new_to_compiled_code_is_called_as_at_tier_0_at_every_step_limit) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    for (const std::string kind : {"second", "failing", "building"}) {
+        const std::vector<std::string> only_first{kind, "40", "40"}, late{kind, "14", "5"};
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, late).result;
+        check_equal(reference.completed, kind != "failing", kind + ": how the run ends");
+        nvm::TierCache cache(image, inline_options(4));
+        compare_with_tier_0(image, cache, kind + " before", only_first);
+        const auto* code = native_ir(cache, work);
+        if (thresholds_kept() && !nvm::tier_check_enabled()) {
+            check(code != nullptr && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; }),
+                  kind + ": work leaves at a class it has not seen");
+            check_equal(code->class_tested_dispatches, std::uint64_t{1}, kind + ": its dispatch has class tests");
+        }
+        const auto before = cache.statistics().native.exits;
+        compare_with_tier_0(image, cache, kind, late);
+        if (thresholds_kept() && !nvm::tier_check_enabled()) {
+            check(cache.statistics().native.exits > before, kind + ": the new class leaves native code");
+        }
+        for (std::uint64_t limit = 1; limit <= reference.steps + 1; ++limit) {
+            compare_with_tier_0(image, cache, kind + " with " + std::to_string(limit) + " steps", late,
+                                [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
+        for (std::uint64_t cells = 1; cells <= 60; ++cells) {
+            compare_with_tier_0(image, cache, kind + " with " + std::to_string(cells) + " cells", late,
+                                [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        }
+    }
+}
+
+// A dispatch that has seen three classes keeps its way to all others: a further
+// one is likely there. With one or two it leaves native code instead.
+NEURA_TEST(tier3, a_dispatch_that_has_seen_three_classes_does_not_leave_at_a_new_one) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    const std::vector<std::string> kinds{"failing", "second", "building"};
+    for (std::size_t seen = 1; seen <= 3; ++seen) {
+        const auto label = std::to_string(seen) + " classes: ";
+        // The interpreter sees the classes in runs too short to compile work.
+        nvm::TierCache cache(image, inline_options(200));
+        for (std::size_t i = 1; i < seen; ++i) compare_with_tier_0(image, cache, label + kinds[i], {kinds[i], "10", "0"});
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label + "the first class", {"second", "300", "300"});
+        const auto* code = native_ir(cache, work);
+        check(code != nullptr, label + "work is compiled");
+        const bool leaves = std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+        check_equal(leaves, seen <= 2, label + "whether work leaves at a new one");
+        compare_with_tier_0(image, cache, label + "a new class", {"failing", "300", "290"});
+    }
+}
+
+// The code that leaves is used for 32 exits of a run, and then replaced.
+NEURA_TEST(tier3, code_that_leaves_at_a_new_class_is_replaced_after_a_bounded_number_of_exits) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    struct Builds final : nvm::CompileObserver {
+        std::uint32_t function = 0;
+        std::map<std::string, int> kinds;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function) ++kinds[std::string(event.kind)];
+        }
+    } builds;
+    builds.function = work;
+    nvm::TierCache cache(image, inline_options(4));
+    if (!cache.machine_code()) return;
+    cache.observe_compilation(&builds);
+    compare_with_tier_0(image, cache, "one class", {"second", "40", "40"});
+    // Many runs with few exits each do not replace it.
+    for (int run = 0; run < 12; ++run) compare_with_tier_0(image, cache, "a few exits", {"second", "50", "40"});
+    check_equal(builds.kinds["call_exit_rebuild"], 0, "a few exits in each run replace nothing");
+    const auto before = cache.statistics().native.exits;
+    compare_with_tier_0(image, cache, "many exits", {"second", "4000", "40"});
+    const auto left = cache.statistics().native.exits - before;
+    check(left >= 32 && left <= 40, "the code is left a bounded number of times: " + std::to_string(left));
+    check_equal(builds.kinds["call_exit_rebuild"], 1, "it is replaced once");
+    const auto settled = builds.kinds;
+    for (int run = 0; run < 6; ++run) {
+        for (const auto* kind : {"second", "building", "failing"}) compare_with_tier_0(image, cache, "later runs", {kind, "400", "40"});
+    }
+    check(builds.kinds == settled, "later runs build nothing");
+}
+
+NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_leaves_native_code_until_it_is_built_again) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);
     const std::vector<std::string> arguments{"dispatch", "10"};
@@ -455,8 +542,7 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_int
     if (thresholds_kept()) {
         const auto statistics = cache.statistics();
         check(statistics.native_class_tests > 0, "a dispatch site got class tests");
-        check_equal(deoptimizations(statistics.native), std::uint64_t{0},
-                    "sticks and rings took the generic dispatch without deoptimizing");
+        check_equal(deoptimizations(statistics.native), std::uint64_t{10}, "each stick and ring leaves native code once");
         const auto weigh = function_named(image, "weigh");
         const auto* ir = native_ir(cache, weigh);
         check(ir != nullptr && ir->class_tested_dispatches == 1, "weigh's dispatch has class tests");
@@ -464,8 +550,23 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_int
         check(ir != nullptr && !inlines(*ir, function_named(image, "Stick.weight")) &&
                   !inlines(*ir, function_named(image, "Ring.weight")),
               "the receivers seen after compilation are not inlined");
+        // The IR interpreter never has it replaced.
+        if (cache.machine_code()) {
+            // One run that leaves 32 times has the code replaced for all runs.
+            const std::vector<std::string> more{"dispatch", "80"};
+            for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, "dispatch of more", more);
+            const auto* next = native_ir(cache, weigh);
+            check(next != nullptr && next != ir, "weigh is built again");
+            check(next != nullptr && std::ranges::none_of(next->states, [](const auto& state) { return state.outlined_call; }),
+                  "and keeps every receiver in native code");
+            const auto before = cache.statistics().native.exits;
+            for (int run = 0; run < 4; ++run) compare_with_tier_0(image, cache, "dispatch after that", more);
+            // The caller that has weigh inlined leaves at the first of them and
+            // goes on in weigh's code; the heap can be full once.
+            const auto left = cache.statistics().native.exits - before;
+            check(left <= 4 * 2, "sticks and rings take the generic dispatch: " + std::to_string(left) + " exits");
+        }
     }
-    // Every later run uses the same native program.
     for (std::uint64_t limit = 1; limit <= 400; limit += 7) {
         compare_with_tier_0(image, cache, "dispatch with " + std::to_string(limit) + " steps", arguments,
                             [&](nvm::RunLimits& limits) { limits.max_steps = limit; });

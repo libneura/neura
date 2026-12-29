@@ -116,6 +116,9 @@ struct TestHost {
     // could not tell its number: these services then keep to copies, whose
     // numbers show that the requests in views before them were counted.
     bool complete = true;
+    // Of the requests in views, some are declined at once. answer() then gets
+    // them as they are, with the number the run gave them.
+    bool declining = false;
     ViewedAnswer viewed; // The last one, whichever service gave it.
     std::map<std::string, std::uint32_t, std::less<>> imports; // of the image that runs
 
@@ -145,6 +148,10 @@ struct TestHost {
             [](std::uint64_t at, const HostRequest&) {
                 return at % 5 == 2 ? HostCompletion::failed(word(at)) : HostCompletion::ok();
             });
+        add({"test.native.join", 1, {texts, {Kind::Text}, byte_list, {Kind::Text}}, {Kind::Signed, 64}, error},
+            [](std::uint64_t at, const HostRequest& request) {
+                return HostCompletion::ok(word(at + request.arguments.at(1).bytes.size()));
+            });
         add({"neura.process.exit", 1, {{Kind::Signed, 32}}, {Kind::Void}, error},
             [](std::uint64_t, const HostRequest& request) {
                 return HostCompletion::terminate(static_cast<std::int32_t>(request.arguments.at(0).bits));
@@ -165,6 +172,7 @@ struct TestHost {
         };
         viewers.push_back([this, handler, name = signature.name, tuple = signature.success.kind == Kind::Object](
                               std::span<const nvm::HostView> arguments, nvm::HostViewAnswer& answer) {
+            if (declining && requests.size() % 3 == 1) return false;
             HostRequest request;
             request.sequence = requests.size(); // Every request of a run comes here.
             request.import = imports.at(name);
@@ -251,16 +259,18 @@ struct Bench {
     }
 
     // Tier 0 against native code and the IR interpreter, each with its
-    // requests leaving, in place, and in place in views. Returns the run at tier 0.
+    // requests leaving, in place, and in place in views, all or some of them.
+    // Returns the run at tier 0.
     Ended compare(const std::string& label, const Adjust& adjust = {}) {
         const auto reference = run(0, nullptr, false, adjust);
         check_same(run(0, nullptr, true, adjust), reference, label + ", tier 0 in place");
-        for (const std::string how : {" leaving", " in place", " in views"}) {
-            views = how == " in views";
+        for (const std::string how : {" leaving", " in place", " in views", " partly in views"}) {
+            host.declining = how == " partly in views";
+            views = host.declining || how == " in views";
             check_same(run(2, &native, how != " leaving", adjust), reference, label + ", native" + how);
             check_same(run(2, &interpreted, how != " leaving", adjust), reference, label + ", interpreted" + how);
         }
-        views = false;
+        views = host.declining = false;
         return reference;
     }
 
@@ -1106,6 +1116,25 @@ NEURA_TEST(tier3, refused_answers_in_views_trap_for_the_reason_of_copied_ones) {
         }
     }
     check(traps.contains(nvm::TrapKind::HeapLimit) && traps.contains(nvm::TrapKind::InvalidCompletion), "both reasons occur");
+}
+
+// A request may copy no more cells than the heap may hold. A text that the
+// arguments name more than once counts each time, so a program whose heap fits
+// can still ask for too much, and does so at the same limits in views.
+NEURA_TEST(tier3, arguments_in_views_count_against_the_limit_as_copied_ones) {
+    Bench bench(native_host(environment, true, "shared.nra"));
+    bench.warm();
+    bench.rounds = 3;
+    const auto whole = bench.compare("no limit").result;
+    check(whole.completed, "without a limit");
+    std::uint64_t refused = 0, cells = 1;
+    for (bool completed = false; !completed; ++cells) {
+        const auto ended = bench.compare(std::to_string(cells) + " cells",
+                                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        completed = ended.result.completed;
+        refused += !completed && cells > whole.peak_heap_cells;
+    }
+    check(refused > 30, "the arguments are refused although the heap fits: " + std::to_string(refused));
 }
 
 // The services of a server image, over an exchange whose buffers are written

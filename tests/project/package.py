@@ -185,6 +185,21 @@ def special_output(project, executable):
             stopped.wait(timeout=60)
         check(stopped.returncode != 0 and not list(temporary.iterdir()),
               'a package whose reader leaves early leaves no private copy behind')
+        os.mkfifo(SCRATCH / 'unread')
+        with subprocess.Popen([NEURA, 'package', '--target', 'fullstack', '--format', 'standalone', '-o',
+                               SCRATCH / 'unread'], cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              env={**os.environ, 'TMPDIR': str(temporary)}) as stopped:
+            deadline = time.monotonic() + 60
+            while not (copies := list(temporary.iterdir())) and time.monotonic() < deadline:
+                time.sleep(0.001)
+            private = bool(copies) and copies[0].stat().st_mode & 0o777 == 0o700
+            stopped.terminate()
+            try:
+                stopped.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                stopped.kill()
+        check(private and stopped.returncode == -signal.SIGTERM and not list(temporary.iterdir()),
+              'a package that is stopped while it is made leaves no private copy behind')
 
 
 def standalone_package(project, env):

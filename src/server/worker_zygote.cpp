@@ -163,9 +163,7 @@ int run_worker_zygote(const WorkerOptions& options) {
         if (options.tier.value_or(2) >= 1 && nvm::tier_ceiling() >= 1) {
             // Workers report no tier statistics: native code leaves its
             // statistics counters out, and runs tally nothing.
-            nvm::TierOptions tier_options;
-            tier_options.record_statistics = false;
-            tiers.emplace(prepared->image, tier_options);
+            tiers.emplace(prepared->image, worker_tier_options());
             tiers->prove_hints(std::chrono::steady_clock::now() + zygote_proof_time);
             // One run of a process can use the plans, so a worker that serves
             // several has none. Without them a worker decodes as it runs.

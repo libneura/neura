@@ -2869,7 +2869,7 @@ const jit::Program* TierCache::native(const tier2::Region& region) {
     // Compiled once, synchronously, by the first run that enters the region
     // with native code enabled; every other run waits for the lock and
     // shares the result.
-    auto compiled = jit::compile(region);
+    auto compiled = jit::compile(region, code_room_);
     if (compiled.program) {
         ++statistics_.jit_compiled;
         statistics_.jit_bytes += compiled.program->size();

@@ -928,7 +928,8 @@ def test_worker_answers(args, image):
 def test_confinement(args, image):
     # The host is not dumpable: its user's other processes cannot read its
     # memory or environment. Workers and the zygote have no_new_privs; with
-    # an SQL pool (or a TLS key) loaded they are not dumpable either.
+    # an SQL pool, a credential, a session setting (or a TLS key) loaded they
+    # are not dumpable either.
     def no_new_privs(pid):
         for line in Path(f"/proc/{pid}/status").read_text().splitlines():
             if line.startswith("NoNewPrivs:"):
@@ -942,7 +943,8 @@ def test_confinement(args, image):
         except PermissionError:
             return False
 
-    for secrets in ([], ["--config", "sql.main.url=sqlite::memory:"]):
+    for secrets in ([], ["--config", "sql.main.url=sqlite::memory:"], ["--config", "auth.staff.token=sixteen-bytes-or-more"],
+                    ["--config", "sessions.origin=http://127.0.0.1"]):
         host = Host(args, image, "--ready-workers", "1", *secrets, expect_ready=not secrets)
         if not host.ready:  # A build without SQL.
             host.stop()
@@ -2566,6 +2568,53 @@ def test_in_process_config(args, image):
         host.stop()
 
 
+def test_host_settings_hidden(args, image):
+    # The host's own settings, from its options and from the environment, are
+    # set and in use here, and no program reads one: as configuration, behind
+    # a zero byte, or as the variable that holds it. What a program may read
+    # is found beside each, so an absent answer means a refused one.
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    options = ["--listen", f"127.0.0.1:{port}", "--allow-env", "--no-startup-check", "--config-env-prefix", "NEURA_TEST_",
+               "--config", "shown=option", "--config", "authority=visible", "--config", "sessions=visible",
+               "--config", "auth.staff.principal=hidden-principal", "--config", "auth.staff.token=hidden-option-token"]
+    env = {**os.environ, "NEURA_TEST_variable": "found", "NEURA_TEST_origin": origin,
+           "NEURA_TEST_auth.other.token": "hidden-variable-token", "NEURA_TEST_sql.other.url": "hidden-variable-url"}
+    hidden = ["auth.staff.principal", "auth.staff.token", "auth.other.token", "sql.other.url"]
+    variables = ["origin", "auth.other.token"]
+    sessions = ["--config", f"sessions.origin={origin}", "--config", "sessions.capacity=77"]
+    with tempfile.TemporaryDirectory(dir=args.work) as traces:
+        for mode in ([], ["--isolation=in-process"], ["--isolation=in-process", "--record-dir", traces]):
+            host = Host(args, image, *mode, *options, *sessions, expect_ready=False,
+                        env={**env, "NEURA_TEST_sessions.ttl": "7777"})
+            keys, names = [*hidden, "sessions.origin", "sessions.capacity", "sessions.ttl"], [*variables, "sessions.ttl"]
+            if not host.ready:  # A build without SQL has no sessions.
+                host.stop()
+                check("requires a build with SQLite" in host.stderr(), f"{mode}: the host did not start: {host.stderr()}")
+                host, keys, names = Host(args, image, *mode, *options, env=env), hidden, variables
+            try:
+                def ask(path):
+                    status, _, body = request(port, "GET", path)
+                    return status, body
+
+                for key, value in (("shown", b"option"), ("variable", b"found"), ("authority", b"visible"),
+                                   ("sessions", b"visible")):
+                    check(ask(f"/config?{key}") == (200, value), f"{mode}: the setting {key}: {ask(f'/config?{key}')}")
+                check(ask("/env?NEURA_TEST_variable") == (200, b"found found"), f"{mode}: an ordinary variable")
+                for key in keys:
+                    answer = ask(f"/config?{key}")
+                    check(answer == (404, b"unset"), f"{mode}: a program read the host's {key}: {answer}")
+                for key in [*keys, "variable"]:
+                    answer = ask(f"/config-nul?{key}")
+                    check(answer == (404, b"unset"), f"{mode}: {key} was read behind a zero byte: {answer}")
+                for name in names:
+                    answer = ask(f"/env?NEURA_TEST_{name}")
+                    check(answer == (404, b"missing"), f"{mode}: a program read the variable of {name}: {answer}")
+            finally:
+                host.stop()
+
+
 def test_without_host(args, image):
     result = subprocess.run([args.neura, "run", str(image)], capture_output=True, text=True, timeout=60)
     check(result.returncode == 1 and "run this image with neura-server-host" in result.stderr,
@@ -2923,7 +2972,7 @@ def main():
              test_in_process_late_answer,
              test_in_process_admission, test_in_process_executors,
              test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay,
-             test_in_process_config, test_without_host, test_tls,
+             test_in_process_config, test_host_settings_hidden, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement, test_worker_arena]

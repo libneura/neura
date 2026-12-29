@@ -99,7 +99,7 @@ export let KernelExpected = module:program.Entry (
     let repeat = func(bits: uint64) -> uint64 {
         let total: uint64 = 0;
         for (let i = 0; i < 63; i += 1) {
-            total += root_and_mix(bits);
+            total ^= root_and_mix(bits);
         }
         return total;
     };

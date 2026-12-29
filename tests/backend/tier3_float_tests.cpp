@@ -114,6 +114,8 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
         const std::string on = std::string(" on ") + name_of(back);
         for (const auto& arguments : std::vector<std::vector<std::string>>{{"wide", "2"},
                                                                          {"narrow", "2"},
+                                                                         {"wide-elements", "2"},
+                                                                         {"narrow-elements", "2"},
                                                                          {"integers", "2"},
                                                                          {"spilled", "32"},
                                                                          {"appends", "8"},
@@ -143,6 +145,25 @@ NEURA_TEST(tier3, nan_payloads_through_every_float_operation_match_tier_0_bit_fo
             nvm::TierCache warm(image, float_options(back, 2, 2));
             compare(image, warm, "outside " + std::to_string(which) + " formed late" + on,
                     {"outside", std::to_string(which)});
+        }
+    }
+}
+
+// Native code that reads an element inside the arithmetic on it leaves for tier
+// 0 at every step with the values that tier 0 has there.
+NEURA_TEST(tier3, arithmetic_on_list_elements_leaves_the_same_values_at_every_step) {
+    const auto image = floats_image(environment);
+    for (const auto back : {Back::Native, Back::Interp}) {
+        for (const std::string mode : {"wide-elements", "narrow-elements"}) {
+            const std::string label = mode + " on " + name_of(back);
+            nvm::TierCache cache(image, float_options(back, 3, 3));
+            compare(image, cache, label, {mode, "1"});
+            const auto steps = run_at(image, 0, nullptr, {mode, "1"}, {}).result.steps;
+            for (std::uint64_t limit = 1; limit <= steps; limit += 1 + limit / 20) {
+                compare(image, cache, label + " with " + std::to_string(limit) + " steps", {mode, "1"},
+                        [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+            }
+            if (runs(back)) check(cache.statistics().native.steps > 0, label + ": native programs ran");
         }
     }
 }

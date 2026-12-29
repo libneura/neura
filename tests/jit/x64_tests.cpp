@@ -503,6 +503,12 @@ void misuse_tests() {
         Assembler a;
         a.imul(S8, rax, rcx);
     });
+    for (const auto size : {S8, S16}) {
+        throws("a narrow bswap", [size] {
+            Assembler a;
+            a.bswap(size, rax);
+        });
+    }
     throws("an 8-bit immediate out of range", [] {
         Assembler a;
         a.mov(S8, rax, Imm32{256});

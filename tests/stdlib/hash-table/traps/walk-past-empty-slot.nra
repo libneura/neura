@@ -1,0 +1,18 @@
+// status: 134
+// stderr: invalid state: hash table probe chain
+import HashCore as hash_core;
+import Std.Program as program;
+
+// validate() refuses a table in which a walk goes past an Empty slot.
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last core = hash_core.create();
+        core.claim(5, 5);
+        core.enter(13);
+        core.reindex(8, true);
+        core.validate();
+        core.index[5] = -1;
+        core.validate();
+        return program.ExitCode.Ok;
+    };
+);

@@ -1543,10 +1543,11 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         std::size_t depth;
         const char* top;
     } work{0, nullptr};
-    // As a chain of native calls: a return address at least every 2 KiB.
+    // As a chain of native calls: a return address at least every 2 KiB. Every
+    // part of a frame is written, so that a compiler keeps all of it.
     static const std::function<int(std::size_t)> down = [](std::size_t depth) -> int {
         volatile char frame[1024];
-        frame[0] = static_cast<char>(depth);
+        for (std::size_t i = 0; i < sizeof frame; i += 64) frame[i] = static_cast<char>(depth);
         return depth == 0 ? 0 : down(depth - 1) + frame[0];
     };
     RequestStack stack;
@@ -1571,6 +1572,32 @@ NEURA_TEST(tier3, a_request_stack_gives_back_the_memory_of_a_deep_call) {
         stack.trim();
         check(below() <= few, "after a deep call: " + std::to_string(below()));
         check(resident(work.top - 8 * kib, 8 * kib) > 0, "the top is kept");
+    }
+}
+
+// Whichever word of the page below the kept part a call left something in: what
+// lies below is given back. With nothing there, it stays.
+NEURA_TEST(tier3, a_request_stack_sees_every_word_of_the_page_it_looks_at) {
+    using server::http::RequestStack;
+    if (!RequestStack::supported()) return;
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    RequestStack stack;
+    const char* inside = nullptr; // In the stack's highest page.
+    stack.prepare([](void* argument) noexcept {
+        *static_cast<const char**>(argument) = static_cast<const char*>(__builtin_frame_address(0));
+    }, &inside);
+    check(stack.resume(), "the call ends");
+    const auto top = (reinterpret_cast<std::uintptr_t>(inside) + page - 1) / page * page;
+    auto* const looked = reinterpret_cast<volatile std::uint64_t*>(top - RequestStack::kept_bytes - page);
+    auto* const below = reinterpret_cast<volatile char*>(top - RequestStack::kept_bytes - 2 * page);
+    const auto words = page / sizeof(std::uint64_t);
+    for (std::size_t word = 0; word <= words; ++word) {
+        *below = 1;
+        // One bit of it, another each time; and no word at the end.
+        if (word < words) looked[word] = std::uint64_t{1} << (word % 64);
+        stack.trim();
+        check((*below == 0) == (word < words), "after a value in word " + std::to_string(word));
+        if (word < words) check(looked[word] == 0, "the page itself is given back, word " + std::to_string(word));
     }
 }
 #endif

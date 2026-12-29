@@ -744,6 +744,19 @@ NEURA_TEST(conversion, source_map_is_optional) {
     check(program_label, "the program's own blocks are labeled computation.nra");
 }
 
+NEURA_TEST(conversion, loop_conditions_release_their_storage_in_every_turn) {
+    const auto image = backend::build(lower_files({program_path(environment, "loop-condition-storage")})).image;
+    nvm::RunLimits limits;
+    limits.tier = 0;
+    const auto run = run_captured(image, limits);
+    check(run.result.completed && run.result.status == 0, "the program runs");
+    check_equal(run.output, std::string{"998 497503\n998 497503\n"}, "the sums");
+    // One turn's list and what makes it, not one list for every turn.
+    check(run.result.peak_stack_cells > 0 && run.result.peak_stack_cells < 16,
+          "peak stack cells " + std::to_string(run.result.peak_stack_cells));
+    check_equal(run.result.live_stack_cells, std::uint64_t{0}, "no storage is left");
+}
+
 // A payload enum is a run of value words: a uint32 tag, then its payload words pooled by type. Optional and Result
 // over a payload that needs no allocation allocate nothing, a function returns an enum's words, a word that the
 // variant does not use is zero, empty text or the nil collection, and the words carry the binding's name.

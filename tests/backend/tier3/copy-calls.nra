@@ -1,0 +1,49 @@
+// Two calls of one copy loop in a row, to two lists, for rule V15 of tier 3's
+// verifier (docs/runtime/NVM.md, "Copy loops"). The argument is the length of
+// the second copy. It prints a sum over both lists of every turn.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tier3CopyCalls = module:program.Entry (
+    const Letters: string = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    let sum_of = func(values: List<uint8>) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < values.length; i++) {
+            total = (total * 31 + (values[i] as int64)) % 1000003;
+        }
+        return total;
+    };
+
+    let copy = func(out: List<uint8>, text: string, start: int32, end: int32) -> int64 {
+        let i = start;
+        let byte: uint8 = 7;
+        while (i < end) {
+            byte = text.byte_at(i);
+            out.append(byte);
+            i += 1;
+        }
+        return (i as int64) * 256 + (byte as int64);
+    };
+
+    let both = func(length: int32) -> int64 {
+        let long = Letters + Letters + Letters;
+        let total: int64 = 0;
+        for (let first = 0; first <= 60; first += 5) {
+            last out: List<uint8> = new;
+            last other: List<uint8> = new;
+            total += copy(out, Letters, 0, first);
+            total += copy(other, long, 0, length);
+            total = (total * 7 + sum_of(out) + sum_of(other)) % 1000003;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last length = result.value_or<int32>(int32s.parse(args[0]), 0);
+        console.print_line(both(length).to_string());
+        return program.ExitCode.Ok;
+    };
+);

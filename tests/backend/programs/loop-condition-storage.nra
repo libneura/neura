@@ -1,0 +1,35 @@
+// A loop's condition that makes lists. Their storage is released before the
+// next turn, also where a short circuit decides the condition.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let LoopConditionStorage = module:program.Entry (
+    let some = func(value: int32) -> bool {
+        return value % 1000003 != 1000002;
+    };
+
+    let made = func(value: int32) -> int32[] {
+        return [value, value + 1, value + 2, value + 3];
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last turns = if (args.length > 0) result.value_or<int32>(int32s.parse(args[0]), 0) else 1000;
+        let i = 0;
+        let sum = 0;
+        while (some(i) && made(i)[2] < turns) {
+            sum = (sum + i) % 1000003;
+            i += 1;
+        }
+        console.println("{} {}", i, sum);
+        i = 0;
+        sum = 0;
+        while (made(i)[2] < turns && some(i)) {
+            sum = (sum + i) % 1000003;
+            i += 1;
+        }
+        console.println("{} {}", i, sum);
+        return program.ExitCode.Ok;
+    };
+);

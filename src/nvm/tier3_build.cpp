@@ -1285,7 +1285,7 @@ private:
             }
             case Code::State: {
                 const auto& exit = *region_.exits[op.index];
-                if (loop.index == none || exit.poll) return {};
+                if (loop.index == none || exit.poll || exit.kind != nvr::ExitKind::State) return {};
                 if (exit.operation == nvr::StateOp::ReadField && op.width == 1 && loop.field == nullptr) {
                     const auto object = get(region_.operands[op.other]);
                     if (object.kind != Kind::Slot || object.add != 0 || object.wide) return {};
@@ -2032,22 +2032,12 @@ private:
             } else if (exit.operation == nvr::StateOp::ConcatText && arguments.size() >= 2 &&
                        arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
                 fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
-            } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.empty() &&
+            } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.size() <= max_fast_elements &&
                        exit.immediate < image_.types.size()) {
-                // Aggregate elements too: an empty collection's entry says
-                // nothing of its elements but their width, eight bytes there.
+                // Aggregate elements too: the arguments are their words, eight
+                // bytes each, as the entry holds them.
                 const auto& col_t = image_.types[exit.immediate];
                 if (col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) {
-                    const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
-                    const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
-                    fast_spec = pack(FastOpKind::AllocEmptyCollection, exit.immediate, is_list | (w << 1));
-                }
-            } else if (exit.operation == nvr::StateOp::AllocateCollection && !arguments.empty() &&
-                       arguments.size() <= max_fast_elements && exit.immediate < image_.types.size()) {
-                const auto& col_t = image_.types[exit.immediate];
-                if ((col_t.kind == nvr::TypeKind::Array || col_t.kind == nvr::TypeKind::List) &&
-                    nvr::collection_components(image_, exit.immediate) == nullptr &&
-                    !nvr::is_reference(image_.types[col_t.reference].kind)) {
                     const std::uint64_t is_list = col_t.kind == nvr::TypeKind::List ? 1U : 0U;
                     const std::uint64_t w = static_cast<std::uint64_t>(declared_bytes(exit.immediate));
                     fast_spec = pack(FastOpKind::AllocCollection, exit.immediate, is_list | (w << 1));
@@ -2195,11 +2185,18 @@ private:
         }
         case Code::State: {
             const auto& exit = *region_.exits[op.index];
-            if (inline_heap_operation(op, exit)) return false;
+            if (exit.kind == nvr::ExitKind::State && inline_heap_operation(op, exit)) return false;
             Inst in;
             in.op = Op::StateCall;
             in.aux = op.index;
-            set_extras(in, values(op.other, op.width));
+            if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Take) {
+                // An inlined function has no physical frame to inspect.
+                // Pass the receiving slot's declared type from its own image.
+                const auto type = image_.functions[region_.function].frame_types[exit.result_slot];
+                set_extras(in, {constant(type, integer(32))});
+            } else {
+                set_extras(in, values(op.other, op.width));
+            }
             in.flags = Checked | Effect;
             in.state = entry_state(op.block);
             in.type = op.dst == none ? ValueType{} : slot_type_or(exit.result_slot, integer(64));

@@ -95,6 +95,14 @@ async function wire() {
     ];
     const encoded = encodeEvents(events.map(e => (e.event === 'overflow' ? { ...e, dropped: 3 } : e)));
     equal(decodeEvents(encoded), events, 'event round trip');
+    // Cross buffer boundaries in both the fixed fields and the text,
+    // then write another event with coordinates and a 64-bit handler.
+    const large = { ...events[1], fields: { ...events[1].fields, value: 'é界🎈'.repeat(2048) } };
+    const click = { ...events[0], handler: (1n << 63n) + 1n };
+    const batch = [large, ...Array(500).fill(click), large, click];
+    const bytesOfBatch = encodeEvents(batch);
+    equal(bytesOfBatch.buffer.byteLength, bytesOfBatch.length, 'only the encoded bytes are exposed');
+    equal(decodeEvents(bytesOfBatch), batch, 'long events and fixed fields across buffers');
     throws(() => decodeEvents(encoded.subarray(0, encoded.length - 2)), WireError, 'truncated events');
     // The vectors of docs/runtime/Providers.md, "Vectors".
     const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');

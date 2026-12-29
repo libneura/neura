@@ -41,22 +41,23 @@ export let Set = module (
 
         /// @brief Replaces every list with a new one of the initial table size.
         export let clear = func {
-            core.reset();
+            core.reset(true);
             elements = new;
         };
 
         /// @brief Reports whether the set holds an element equal to the probe under its key operations.
-        export let contains = func(value: T) -> bool => find(value, spread(hash_of(value))) >= 0;
+        export let contains = func(value: T) -> bool => find(value, hash_of(value)) >= 0;
 
         /// @brief Adds the element and returns false for a duplicate. The set keeps
         /// the element it holds.
         export let add = func(value: T) -> bool {
-            last hash = spread(hash_of(value));
-            last slot = find(value, hash);
-            if (slot >= 0) {
-                return false;
+            last hash = hash_of(value);
+            last found = find(value, hash);
+            if (found >= 0) {
+                // False. A bounds failure when the comparison removed the element.
+                return !core.live[found];
             }
-            insert(value, hash, -slot - 1);
+            insert(value, hash, -found - 1);
             return true;
         };
 
@@ -72,11 +73,11 @@ export let Set = module (
 
         /// @brief Removes the matching element. Returns false when absent.
         export let remove = func(value: T) -> bool {
-            last slot = find(value, spread(hash_of(value)));
-            if (slot < 0) {
+            last found = find(value, hash_of(value));
+            if (found < 0) {
                 return false;
             }
-            release(slot);
+            release(found);
             return true;
         };
 
@@ -185,7 +186,7 @@ export let Set = module (
             }
             let entry = 0;
             while (entry < length) {
-                if (core.live[entry] && spread(hash_of(elements[entry])) != core.hashes[entry]) {
+                if (core.live[entry] && hash_of(elements[entry]) != core.hashes[entry]) {
                     trap_with_message("invalid state: hash table cached hash");
                 }
                 entry += 1;
@@ -278,7 +279,7 @@ export let Set = module (
             // renumber an entry still to be released.
             let i = chosen.length - 1;
             while (i >= 0) {
-                shorten(core.release(core.slot_of(chosen[i])));
+                shorten(core.release(chosen[i]));
                 i -= 1;
             }
             if (core.needs_compaction()) {
@@ -287,48 +288,74 @@ export let Set = module (
             return chosen.length;
         };
 
-        /// @brief Returns the slot holding the element when present. Otherwise returns -1 minus the
-        /// slot a new entry takes.
+        /// @brief Returns the entry number of the value when present. Otherwise returns -1 minus the
+        /// slot a new entry takes (the first Tombstone passed, else the slot
+        /// that ended the search).
         let find = func(value: T, hash: uint32) -> int {
-            last slots = core.index;
-            last cached = core.hashes;
-            last mask = core.mask;
+            last hash_table = core;
+            last slots = hash_table.index;
+            last mask = hash_table.mask;
+            last cached = hash_table.hashes;
             let slot = (hash & (mask as uint32)) as int;
+            let step = 0;
+            let seed: uint32 = 0;
             let free = -1;
             loop {
-                last entry = slots[slot];
-                if (entry == -1) {
+                last held = slots[slot];
+                if (held < 0) {
                     if (free < 0) {
                         free = slot;
                     }
-                    return -free - 1;
-                }
-                if (entry == -2) {
-                    if (free < 0) {
-                        free = slot;
+                    if (held == -1) {
+                        return -free - 1;
                     }
-                } else if (cached[entry] == hash && same(value, elements[entry])) {
-                    return slot;
+                } else if (cached[held] == hash) {
+                    last equal = same(value, elements[held]);
+                    if (equal) {
+                        // The comparison may have changed this collection, so
+                        // read the slot again. A slot that lost its entry gives
+                        // a number no entry has, which is a bounds failure
+                        // where it is used. So does every slot of an index that
+                        // was replaced meanwhile (HashCore.Discarded).
+                        return slots[slot] & 1073741823;
+                    }
                 }
-                slot = (slot + 1) & mask;
+                if (step > 1) {
+                    slot = (slot + step) & mask;
+                } else if (step == 0) {
+                    // The neighbour lies in the same cache line. Only now does
+                    // `seed` get the hash, so the mixing stays in the loop: with
+                    // `hash` itself the compiler runs it before every search.
+                    step = 1;
+                    slot = slot ^ 1;
+                    seed = hash;
+                } else {
+                    last product = ((((seed ^ (seed >> 16)) as uint64) * 16843041) & 4294967295) as uint32;
+                    last folded = product ^ (product >> 13);
+                    last mixed = folded ^ (folded >> 7);
+                    step = ((mixed >> 17) | 3) as int;
+                    slot = (mixed & (mask as uint32)) as int;
+                }
             }
             return -1;
         };
 
         /// @brief Claims a slot and appends the corresponding owner data, compacting first when the table is full.
         let insert = func(value: T, hash: uint32, slot: int) {
-            let target = slot;
-            if (core.is_full()) {
-                compact(core.grown_size());
-                target = core.free_slot(hash);
-            }
-            core.claim(target, hash);
             elements.append(value);
+            if (core.is_full()) {
+                // The rebuilt index takes in the new entry as well.
+                last table_size = core.grown_size();
+                core.enter(hash);
+                compact(table_size);
+                return;
+            }
+            core.claim(slot, hash);
         };
 
-        /// @brief Releases a slot, drops trailing dead entries, and compacts when required by the table.
-        let release = func(slot: int) {
-            shorten(core.release(slot));
+        /// @brief Releases an entry, drops trailing dead entries, and compacts when required by the table.
+        let release = func(entry: int) {
+            shorten(core.release(entry));
             if (core.needs_compaction()) {
                 compact(core.table_size());
             }
@@ -346,12 +373,12 @@ export let Set = module (
             // Growth preserves dense entry numbers. An explicit trim
             // still rebuilds the lists to release unused capacity.
             if (core.count == core.used() && table_size > core.table_size()) {
-                core.reindex(table_size);
+                core.reindex(table_size, true);
                 return;
             }
             last order = core.live_entries();
             elements = reordered<T>(elements, order);
-            core.rebuild(order, table_size);
+            core.rebuild(order, table_size, true);
         };
     );
 
@@ -410,6 +437,8 @@ export let Set = module (
 
     /// @brief Creates an empty collection using the supplied hash and equality functions.
     /// @pre Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
+    /// Neither function changes the collection it is called for. An operation during which one does may
+    /// stop with a bounds failure.
     export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T> =>
         with_keys_and_capacity<T>(hash, same, 0);
 
@@ -418,6 +447,8 @@ export let Set = module (
     /// @param hash Returns a stable hash for a stored key.
     /// @param same Compares keys by a stable equivalence relation.
     /// @pre Equal keys have equal hashes.
+    /// Neither function changes the collection it is called for. An operation during which one does may
+    /// stop with a bounds failure.
     export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T> =>
         new Set<T>(Seal.Token, hash_core.with_capacity(capacity), hash, same);
 
@@ -430,9 +461,6 @@ export let Set = module (
     let universal_same = func<T> -> func(T, T) -> bool {
         return func(a: T, b: T) -> bool => a.equals(b);
     };
-
-    /// @brief Mixes the upper 16 hash bits into the lower 16 before the table masks them.
-    let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
 
     /// @brief Copies entries from `old` at the indices in `order`.
     let reordered = func<T>(old: List<T>, order: List<int>) -> List<T> {

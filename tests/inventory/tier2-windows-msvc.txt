@@ -15,6 +15,7 @@ app-ui-reconcile
 app-ui-retained
 app-ui-trace
 app-web-stream-node
+app-web-wire-node
 backend-boundary
 backend-capabilities
 backend-circuits
@@ -115,6 +116,7 @@ collections-tables
 comptime
 comptime-differential
 comptime-modules
+concurrency-collector
 concurrency-frontend
 concurrency-io
 concurrency-monitors
@@ -157,6 +159,7 @@ equality-help
 equality-swap-check-self-test
 equality-swap-command
 expressions-characters
+expressions-collected-slices
 expressions-equivalence
 expressions-interpolation-text
 expressions-multiple-assignment
@@ -465,7 +468,9 @@ stdlib-frozen
 stdlib-fs
 stdlib-hash-core
 stdlib-hash-map
+stdlib-hash-release-steps
 stdlib-hash-set
+stdlib-hash-table
 stdlib-hex
 stdlib-host
 stdlib-http-fetch

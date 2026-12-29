@@ -124,8 +124,9 @@ enum class Op : std::uint8_t {
     // `guard`, and the guard dominates the operation (V10).
     Guard,
     // Effects.
-    StateCall,     // an inline state operation of exits[imm] on the extras (Fault: StateTraps), or, with
+    StateCall,     // an inline state or task operation of exits[aux] on the extras (Fault: StateTraps), or, with
                    // CheckReference, a reference check of operands[0] against type imm (Fault: References)
+                   // Take's only extra is the receiving slot's type index.
     WriteBack,     // writes the physical frame from the state: its slots, flags and block
     Helper,        // exits[aux] on the extras under R3: operands[0] = C (the block's step is in it), operands[1] = K.
                    // A Host exit (behind its HostReady) is the request served in place: the value is 1 when it
@@ -317,7 +318,7 @@ enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,
     ConcatText = 3,
-    AllocEmptyCollection = 4,
+    AllocCollection = 4,
     ConstructText = 5,
     TextFromUtf8 = 6,
     // The removal of a list's last element: operands[1] is the checked list
@@ -326,7 +327,6 @@ enum class FastOpKind : std::uint8_t {
     // list in a storage region, and what the variant must record go to the
     // helper, which may move elements.
     RemoveLast = 7,
-    AllocCollection = 8,
 };
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
@@ -340,8 +340,8 @@ inline constexpr bool is_fast_region_operation(nvr::StateOp operation) {
            operation == nvr::StateOp::RegionObject || operation == nvr::StateOp::RegionCollection;
 }
 
-// The most elements a list or array is made with by AllocCollection. More go
-// through the reference operation.
+// The most words of elements a list or array is made with by AllocCollection.
+// More go through the reference operation.
 inline constexpr std::size_t max_fast_elements = 32;
 
 enum class TextKernelKind : std::uint8_t {

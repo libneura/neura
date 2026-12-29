@@ -25,11 +25,13 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -139,6 +141,34 @@ struct FileComparison {
     std::exception_ptr failure;
 };
 
+// Copies of the library files that an area's library-files.txt names, in a
+// directory of their own. The area's test files import them as modules of
+// their own (tests/stdlib/area.cmake).
+class LibraryCopies {
+public:
+    LibraryCopies(const fs::path& list, const fs::path& stdlib) {
+        std::ifstream lines(list);
+        if (!lines) return;
+        directory_ = fs::temp_directory_path() / ("neura-reference-" + std::to_string(std::random_device{}()));
+        check(fs::create_directory(directory_), "cannot create " + directory_.string());
+        for (std::string line; std::getline(lines, line);) {
+            if (line.ends_with('\r')) line.pop_back();
+            if (!line.empty()) fs::copy_file(stdlib / line, directory_ / fs::path(line).filename());
+        }
+    }
+    LibraryCopies(const LibraryCopies&) = delete;
+    LibraryCopies& operator=(const LibraryCopies&) = delete;
+    ~LibraryCopies() {
+        std::error_code ignored;
+        if (!directory_.empty()) fs::remove_all(directory_, ignored);
+    }
+    // Empty when the area names no library file.
+    const fs::path& directory() const { return directory_; }
+
+private:
+    fs::path directory_;
+};
+
 FileComparison compare_file(const fs::path& root, const fs::path& file) {
     FileComparison found;
     Limits limits;
@@ -151,6 +181,9 @@ FileComparison compare_file(const fs::path& root, const fs::path& file) {
     const auto label = file.lexically_relative(root).generic_string();
     std::vector<fs::path> roots;
     if (fs::is_directory(file.parent_path() / "support")) roots.push_back(file.parent_path() / "support");
+    const LibraryCopies library(file.parent_path() / "library-files.txt",
+                                root.parent_path().parent_path() / "stdlib");
+    if (!library.directory().empty()) roots.push_back(library.directory());
     auto program = lower_files({file}, roots);
     const auto tests = test_functions(program, fs::canonical(file));
     const auto lowered = now();

@@ -15,6 +15,7 @@ usage: package.py <neura> <source directory> <scratch directory>
 
 import filecmp
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -153,6 +154,54 @@ def standalone_files(executable):
         return files
 
 
+def special_output(project, executable):
+    """A FIFO that -o names gets the package and stays a FIFO; the digest is the package's."""
+    fifo = SCRATCH / 'package fifo'
+    os.mkfifo(fifo)
+    received = SCRATCH / 'from the fifo'
+    with open(received, 'wb') as sink, subprocess.Popen(['cat', fifo], stdout=sink) as reader:
+        result = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', fifo, cwd=project)
+        # A package that replaced the FIFO never opens it, and `cat` waits for ever.
+        try:
+            reader.wait(timeout=0 if result.returncode else 60)
+        except subprocess.TimeoutExpired:
+            reader.kill()
+    digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+    check(result.returncode == 0 and fifo.is_fifo() and filecmp.cmp(executable, received, shallow=False)
+          and digest in result.stdout, 'a package is written into a FIFO that -o names')
+    if sys.platform == 'linux':
+        with open(received, 'wb') as sink:
+            piped = subprocess.run([NEURA, 'package', '--target', 'fullstack', '--format', 'standalone', '-o',
+                                    '/dev/fd/1'], cwd=project, stdout=sink, stderr=subprocess.PIPE, text=True)
+        check(piped.returncode == 0 and filecmp.cmp(executable, received, shallow=False) and digest in piped.stderr,
+              'a package goes to standard output alone, and its report to standard error')
+        temporary = SCRATCH / 'temporary files'
+        temporary.mkdir()
+        with subprocess.Popen([NEURA, 'package', '--target', 'fullstack', '--format', 'standalone', '-o', '/dev/fd/1'],
+                              cwd=project, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              env={**os.environ, 'TMPDIR': str(temporary)}) as stopped:
+            stopped.stdout.read(10)
+            stopped.stdout.close()
+            stopped.wait(timeout=60)
+        check(stopped.returncode != 0 and not list(temporary.iterdir()),
+              'a package whose reader leaves early leaves no private copy behind')
+        os.mkfifo(SCRATCH / 'unread')
+        with subprocess.Popen([NEURA, 'package', '--target', 'fullstack', '--format', 'standalone', '-o',
+                               SCRATCH / 'unread'], cwd=project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              env={**os.environ, 'TMPDIR': str(temporary)}) as stopped:
+            deadline = time.monotonic() + 60
+            while not (copies := list(temporary.iterdir())) and time.monotonic() < deadline:
+                time.sleep(0.001)
+            private = bool(copies) and copies[0].stat().st_mode & 0o777 == 0o700
+            stopped.terminate()
+            try:
+                stopped.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                stopped.kill()
+        check(private and stopped.returncode == -signal.SIGTERM and not list(temporary.iterdir()),
+              'a package that is stopped while it is made leaves no private copy behind')
+
+
 def standalone_package(project, env):
     result = run('build', '--target', 'fullstack', cwd=project, env=env)
     check(result.returncode == 0, 'build the paired bundle')
@@ -179,6 +228,8 @@ def standalone_package(project, env):
     repeated = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', again, cwd=project)
     check(repeated.returncode == 0 and filecmp.cmp(executable, again, shallow=False),
           'two standalone packages are byte-identical')
+    if not WINDOWS:
+        special_output(project, executable)
     # No SDK, interpreter or archive extractor on PATH. The bundled host,
     # runner, libraries and page must suffice. Keep the platform environment.
     clean_env = dict(os.environ, PATH='', TMPDIR=str(clean), TMP=str(clean), TEMP=str(clean))

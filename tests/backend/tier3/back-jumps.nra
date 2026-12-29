@@ -1,0 +1,77 @@
+import Std.Collections.Lists as lists;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Loops that end in the middle and at their last test, each time at a place
+// of its own.
+let BackJumps = module:program.Entry (
+    let insert = func(sorted: List<int32>, at: int32, value: int32) -> int32 {
+        let j = at - 1;
+        let moved = 0;
+        while (true) {
+            if (sorted[j] <= value) {
+                moved += 1000;
+                break;
+            }
+            sorted[j + 1] = sorted[j];
+            j -= 1;
+            moved += 1;
+            if (j < 0) {
+                break;
+            }
+        }
+        sorted[j + 1] = value;
+        return moved;
+    };
+
+    let halve = func(start: float64, floor: float64) -> int32 {
+        let x = start;
+        let turns = 0;
+        while (true) {
+            turns += 1;
+            if (turns > 40) {
+                turns = -turns;
+                break;
+            }
+            x = x * 0.5;
+            if (!(x > floor)) {
+                break;
+            }
+        }
+        return turns;
+    };
+
+    let shrink = func(start: int32, floor: int32) -> int32 {
+        let x = start;
+        let turns = 0;
+        while (true) {
+            turns += 1;
+            if (turns > 40) {
+                turns = -turns;
+                break;
+            }
+            x = (x >> 1) & 4095;
+            if (x <= floor) {
+                break;
+            }
+        }
+        return turns;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last sorted = lists.filled<int32>(24, 0);
+        let sum = 0;
+        for (let round = 0; round < 20; round += 1) {
+            for (let i = 0; i < 24; i += 1) {
+                sorted[i] = (i * 7919 + round * 31) % 101;
+            }
+            for (let i = 1; i < 24; i += 1) {
+                sum = (sum * 3 + insert(sorted, i, sorted[i])) & 65535;
+            }
+            sum = (sum + sorted[round] + halve(round as float64, 0.01) + shrink(sum, round - 9)) & 65535;
+        }
+        sum = (sum + halve(1.0, 0.0 / 0.0) + halve(1.0, 0.0)) & 65535;
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

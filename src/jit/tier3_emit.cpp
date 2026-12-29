@@ -135,6 +135,19 @@ x64::Label trampoline(Assembler& a) {
     return label;
 }
 
+// Include incoming phi edges and reads by deoptimization stubs.
+std::vector<unsigned> use_counts(const mir::Function& fn) {
+    std::vector<unsigned> uses(fn.vreg_count);
+    for (const auto& b : fn.blocks) {
+        for (const auto& phi : b.phis) for (const auto& v : phi.inputs) ++uses[v.id];
+        for (const auto& i : b.insts) {
+            for (const auto& u : i.uses) ++uses[u.vreg.id];
+            for (const auto& u : i.state_uses) ++uses[u.vreg.id];
+        }
+    }
+    return uses;
+}
+
 // New objects already have zero data words. A straight-line run that
 // initializes fields to zero needs only the corresponding initialized bits.
 // Do this before register allocation. Keep every CounterAdd, and reject a
@@ -343,10 +356,12 @@ public:
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
         next_block_.assign(blocks.size(), 0);
+        place_.assign(blocks.size(), 0);
         auto next = static_cast<std::uint32_t>(blocks.size());
         for (auto i = l_.code_order.size(); i-- > 0;) {
             const auto b = l_.code_order[i];
             next_block_[b] = next;
+            place_[b] = static_cast<std::uint32_t>(i);
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
         }
@@ -462,6 +477,10 @@ public:
 
     std::uint32_t frame_bytes() const { return std::max(frame_bytes_, probe_bytes_); }
     std::uint32_t append_runs() const { return static_cast<std::uint32_t>(runs_.size()); }
+    std::uint32_t packed_append_runs() const {
+        return static_cast<std::uint32_t>(std::ranges::count(runs_, true, &AppendRun::packed));
+    }
+    std::uint32_t back_branches() const { return back_branches_; }
 
 private:
     using Label = x64::Label;
@@ -492,11 +511,17 @@ private:
         std::vector<std::pair<std::uint32_t, std::uint32_t>> members;
         Label copy;
         Label join;
+        bool packed = false;
     };
 
     std::vector<AppendRun> runs_;
     // The run and the place in it of an append, by its opcode.
     std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> run_of_;
+    // How to emit each byte extraction after a packed run's room check.
+    enum class PackedByte { Omit, Word, Reverse32, Reverse64 };
+    std::map<std::uint32_t, PackedByte> packed_bytes_;
+    // The uses of each value (use_counts), once something asks.
+    std::vector<unsigned> uses_;
     // The appends are emitted one by one (append_run_copy).
     bool in_copy_ = false;
     bool cold_emitted_ = false;
@@ -856,6 +881,8 @@ private:
     std::vector<bool> empty_, flushes_;
     // The next block in the layout that has code.
     std::vector<std::uint32_t> next_block_;
+    std::vector<std::uint32_t> place_;  // by block: its position in the layout
+    std::uint32_t back_branches_ = 0;
 
     std::uint32_t landing(std::uint32_t b) const { return empty_[b] ? l_.function.blocks[b].succs[0] : b; }
 
@@ -953,7 +980,7 @@ private:
                         const auto [opening, at] = members.front();
                         if (opening < head || members.back().first > back) return t3::none;
                         start = blocks[opening].insts[at].opcode;
-                    } else if (step.words != 0 || step.checked || f_.insts[step.inst].imm != 8) {
+                    } else if (step.words != 0 || step.checked) {
                         return t3::none;
                     }
                     if (first != t3::none && first != start) return t3::none;
@@ -1042,10 +1069,16 @@ private:
             a_.jmp(store);
             a_.bind(grow);
             if (total != 1) return;
+            // The first buffer, when a block is at hand. Either way `count` has
+            // been written over.
+            const auto grown = a_.label();
+            first_list_buffer(e, count, storage, width, grown);
             call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
             a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, refresh);
-            a_.jmp(exception_exit_);
+            a_.jcc(Cond::ne, exception_exit_);
+            a_.bind(grown);
+            a_.mov(S64, count, Mem::at(e, displacement(H::count_offset())));
+            a_.jmp(refresh);
         });
     }
 
@@ -1059,6 +1092,75 @@ private:
         }
     }
 
+
+    // Recognize the low four or eight bytes of one word in either byte order.
+    // The first extraction precedes the room check and the slow copy uses it.
+    // For the others, only replace an extraction whose result belongs solely
+    // to its append, including all recovery and phi uses. The last one's
+    // operand then gives us the whole word in its allocated location.
+    bool pack_appends(const AppendRun& run) {
+        const auto n = run.members.size();
+        if (n != 4 && n != 8) return false;
+        if (uses_.empty()) uses_ = use_counts(l_.function);
+        std::array<std::uint32_t, 8> extracts{};
+        auto source = t3::none;
+        bool little = false;
+        for (std::size_t k = 0; k < n; ++k) {
+            const auto [block, position] = run.members[k];
+            const auto& insts = l_.function.blocks[block].insts;
+            const auto& append = insts[position];
+            const auto byte = append.uses[1].vreg.id;
+            // A list lookup and kind check can separate the first byte
+            // from the append. Never move past a preceding append: later
+            // extractions must be on the guarded path and in its copy.
+            auto at = position;
+            while (at != 0) {
+                const auto& candidate = insts[at - 1];
+                if (l_.steps[candidate.opcode].kind == Kind::Append) return false;
+                if (candidate.defs.size() == 1 && candidate.defs[0].vreg.id == byte) break;
+                --at;
+            }
+            if (at == 0) return false;
+            const auto& extract = insts[at - 1];
+            if (extract.uses.size() != 1) return false;
+            // The append can name its element twice, once for the helper.
+            const auto own = std::ranges::count_if(append.uses, [byte](const auto& use) { return use.vreg.id == byte; });
+            if (k != 0 && uses_[byte] != own) return false;
+            const auto& step = l_.steps[extract.opcode];
+            unsigned offset = 0;
+            if (step.kind == Kind::Gather && step.runs.size() == 1 && step.runs[0].length == 8 &&
+                step.runs[0].repeat == 0) {
+                offset = step.runs[0].first;
+            } else if (step.kind != Kind::Mask || step.width != 8) {
+                return false;
+            }
+            const auto word = extract.uses[0].vreg.id;
+            if (k == 0) {
+                source = word;
+                little = offset == 0;
+            }
+            if (source != word || offset != (little ? k : n - 1 - k) * 8) return false;
+            extracts[k] = extract.opcode;
+        }
+        for (std::size_t k = 1; k + 1 < n; ++k) packed_bytes_.emplace(extracts[k], PackedByte::Omit);
+        packed_bytes_.emplace(extracts[n - 1], little ? PackedByte::Word
+                                                     : n == 4 ? PackedByte::Reverse32 : PackedByte::Reverse64);
+        return true;
+    }
+
+    // The intervening moves and spills copy full words. Keep the original
+    // byte extractions in the slow copy, where any append might fail.
+    bool emit_packed_byte(const mir::Inst& inst, const mir::InstAllocation& ia) {
+        if (in_copy_ || packed_bytes_.empty()) return false;
+        const auto found = packed_bytes_.find(inst.opcode);
+        if (found == packed_bytes_.end()) return false;
+        if (found->second == PackedByte::Omit) return true;
+        const auto d = gpr(ia.defs[0]);
+        load(d, ia.uses[0]);
+        if (found->second == PackedByte::Reverse32) a_.bswap(S32, d);
+        if (found->second == PackedByte::Reverse64) a_.bswap(S64, d);
+        return true;
+    }
 
     // Two or more appends whose values fit the list's declared width, with
     // no reference among them (append_in_run).
@@ -1108,6 +1210,7 @@ private:
                     ++j;
                 }
                 if (run.members.size() < 2) continue;
+                if (width == 1) run.packed = pack_appends(run);
                 run.copy = a_.label();
                 run.join = a_.label();
                 const auto index = static_cast<std::uint32_t>(runs_.size());
@@ -1956,11 +2059,19 @@ private:
         a_.jcc(Cond::l, fail);
     }
 
+    bool goes_back(std::uint32_t to) const { return place_[landing(to)] <= place_[block_]; }
+
     void branch(Cond cc, std::uint32_t taken, std::uint32_t other) {
         if (landing(other) == next_block_[block_]) {
             a_.jcc(cc, block_labels_[taken]);
         } else if (landing(taken) == next_block_[block_]) {
             a_.jcc(x64::invert(cc), block_labels_[other]);
+        } else if (goes_back(other) && !goes_back(taken)) {
+            // The way back into a loop is the one that is taken: as the
+            // conditional jump it takes one instruction, not two.
+            a_.jcc(x64::invert(cc), block_labels_[other]);
+            a_.jmp(block_labels_[taken]);
+            ++back_branches_;
         } else {
             a_.jcc(cc, block_labels_[taken]);
             a_.jmp(block_labels_[other]);
@@ -2777,9 +2888,11 @@ private:
         case Kind::CounterAdd: pending_ += step.imm; return;
         case Kind::Lift: return lift(inst, ia, step);
         case Kind::Mask:
+            if (emit_packed_byte(inst, ia)) return;
             if (step.a_width > step.width) mask(gpr(ia.defs[0]), step.width);
             return;
         case Kind::Gather: {
+            if (emit_packed_byte(inst, ia)) return;
             // One run is computed in the result's register, which the run's
             // source is read into first. Several collect in a temporary.
             const bool one = step.runs.size() == 1;
@@ -4710,14 +4823,14 @@ private:
                step.arguments <= 4 && inline_text(ia);
     }
 
-    // AllocEmptyCollection (FastOpKind) of a list inline: the fast op's
+    // AllocCollection (FastOpKind) of a list inline: the fast op's
     // work, done as an inline AllocObject does it (one cell, within the
     // small-object allowance) and writing what
-    // Heap::try_fast_create_empty_collection writes. Otherwise `miss`
+    // Heap::try_fast_create_collection writes. Otherwise `miss`
     // before anything is written, and the call decides. A concurrent
     // variant's allocations need the dirty flag: those keep the call.
     bool inline_empty_list(const mir::InstAllocation& ia, const Step& step) const {
-        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocEmptyCollection) &&
+        return (step.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
                step.arguments == 0 && ((step.imm >> 40) & 1U) != 0 && ia.temps_gpr.size() >= 4 &&
                !t3::concurrent_variant(f_.variant) && H::list_entry_bytes() <= H::allocator_largest();
     }
@@ -5461,6 +5574,37 @@ private:
         });
     }
 
+    // A full list of length zero has no buffer to copy or release. The
+    // append has checked the pool and cell budget. Even an inline aggregate
+    // (at most eight words) fits the first block, so the append will dirty
+    // the row before any safepoint. Leave old lists and widened storage
+    // to Heap::grow. On a miss fall through with the list untouched.
+    void first_list_buffer(Gpr e, Gpr count, Gpr storage, std::uint64_t declared, Label retry) {
+        const auto helper = a_.label();
+        const auto refill = a_.label();
+        a_.test(S64, count, count);
+        a_.jcc(Cond::ne, helper);
+        a_.test(S8, Mem::at(e, displacement(H::flags_offset())), Imm32{H::old_gen_flag_mask()});
+        a_.jcc(Cond::ne, helper);
+        if (declared != 8) {
+            a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
+            a_.jcc(Cond::ne, helper);
+        }
+        const auto c = H::allocator_class_of(declared * H::initial_list_capacity(declared));
+        // The retry reloads count. Keep the storage width or live-cell
+        // pointer across both the bump allocation and the free-list path.
+        a_.push(storage);
+        a_.mov(S64, count, Mem::at(context, off::allocator));
+        take_block(count, c, storage, refill);
+        a_.pop(storage);
+        a_.mov(S64, Mem::at(e, displacement(H::data_offset())), scratch);
+        a_.mov(S64, Mem::at(e, displacement(H::list_capacity_offset())), imm32(H::allocator_class_size(c) / declared));
+        a_.jmp(retry);
+        a_.bind(refill);
+        a_.pop(storage);
+        a_.bind(helper);
+    }
+
     // Append (design 6.8): inline when the pool is in use, the cell fits
     // below the collection threshold, the value fits the storage and the
     // list has room; then what append() and the count write.
@@ -5474,7 +5618,7 @@ private:
         const auto slow = a_.label();
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
-        const bool keep_live_ptr = !step.checked && declared == 8;
+        const bool keep_live_ptr = !step.checked;
         if (uses_append_end(inst)) {
             loop_append_room(e, live, storage, count, slow, declared, 1);
         } else {
@@ -5484,10 +5628,8 @@ private:
             // A region list (NVR 1.7) counts stack cells: the reference path appends.
             a_.test(S8, Mem::at(e, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::region_entry_flag()});
             a_.jcc(Cond::ne, slow);
-            if (declared != 8) {
-                a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
-            }
             if (step.checked) {
+                a_.movzx(S32, storage, S8, Mem::at(e, displacement(H::storage_width_offset())));
                 // The value fits the storage: no bit above it.
                 const auto fits = a_.label();
                 a_.alu(Alu::cmp, S32, storage, Imm32{8});
@@ -5506,18 +5648,18 @@ private:
                 a_.jcc(Cond::ne, slow);
                 a_.bind(fits);
             }
-            // A full list grows in a cold path (Heap::grow, as the generic append
-            // does) and the capacity check is made again: no frame is
-            // materialized and native code is not left. The cells check above
-            // already ran, so a collection still takes the generic slow path.
+            // A full list grows in a cold path and retries without
+            // materializing a frame. The cells check above already ran,
+            // so a collection still takes the generic slow path.
             const auto retry = a_.label();
             const auto grow = a_.label();
             a_.bind(retry);
             a_.mov(S64, count, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
             a_.alu(Alu::cmp, S64, count, Mem::at(e, static_cast<std::int32_t>(H::list_capacity_offset())));
             a_.jcc(Cond::ae, grow);
-            cold_.push_back([this, grow, retry, e] {
+            cold_.push_back([this, grow, retry, e, count, storage, declared] {
                 a_.bind(grow);
+                first_list_buffer(e, count, storage, declared, retry);
                 call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
                 a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
                 a_.jcc(Cond::e, retry);
@@ -5533,9 +5675,16 @@ private:
         } else {
             const auto wide = a_.label();
             const auto stored = a_.label();
-            a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            // A value proved to fit can use either the declared width or
+            // a buffer widened by an earlier write. In this case storage
+            // is free for cell accounting, even on a loop bound hit.
+            if (step.checked) a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            else a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
+            // The wide store stays here. With it out of line, a processor on
+            // which this was measured let loads of later loops wait for
+            // older stores.
             a_.jmp(stored);
             a_.bind(wide);
             store(8);
@@ -5626,11 +5775,17 @@ private:
                 a_.alu(Alu::cmp, S64, scratch, word(H::list_capacity_offset()));
                 a_.jcc(Cond::a, copy);
             }
-        } else {
-            a_.mov(S64, count, word(H::count_offset()));
         }
+        const bool packed = runs_[index].packed;
+        if (packed && k + 1 != total) return;
+        if (k != 0) a_.mov(S64, count, word(H::count_offset()));
         a_.mov(S64, scratch, word(H::data_offset()));
-        a_.mov(width_size(width), Mem::at(scratch, count, static_cast<unsigned>(width), static_cast<std::int32_t>(k * width)), v);
+        if (packed) {
+            a_.mov(total == 4 ? S32 : S64, Mem::at(scratch, count, 1), v);
+        } else {
+            const auto offset = static_cast<std::int32_t>(k * width);
+            a_.mov(width_size(width), Mem::at(scratch, count, static_cast<unsigned>(width), offset), v);
+        }
         if (k + 1 != total) return;
         a_.alu(Alu::add, S64, word(H::count_offset()), all);
         a_.alu(Alu::add, S64, word(H::list_version_offset()), all);
@@ -7212,6 +7367,8 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
             }
             frame_bytes = std::max(frame_bytes, emitter.frame_bytes());
             result.code.append_runs += emitter.append_runs();
+            result.code.packed_append_runs += emitter.packed_append_runs();
+            result.code.back_branches += emitter.back_branches();
         }
         x64::Label stub;
         if (with_trampoline) stub = trampoline(assembler);

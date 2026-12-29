@@ -1,0 +1,33 @@
+// status: 134
+// stderr: a component is mounted twice
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
+import Std.Ui as ui;
+import Std.Ui.ModelHost as model;
+
+let row = html(value: int32) { <span>{value}</span> };
+
+let rows = html(keys: frozen.FrozenList<int32>, children: List<ui.View>) {
+    <ul>
+        @for (const key in keys; key: key.to_string()) {
+            <li>{children[key]}</li>
+        }
+    </ul>
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last child = ui.component<int32>(new ui.State<int32>(1), new func(value: int32) -> ui.View => row(value));
+        last top = ui.component<int32>(new ui.State<int32>(0), new func(value: int32) -> ui.View {
+            // Distinct keys and slot views still name the same component.
+            last children: List<ui.View> = new;
+            children.append(ui.slot(child));
+            children.append(ui.slot(child));
+            return rows(frozen.of<int32>(0, 1), children);
+        });
+        last host = new model.Host();
+        host.reconcile_commits();
+        ui.mount(host, "#app", top);
+        return program.ExitCode.Ok;
+    };
+);

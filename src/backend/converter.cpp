@@ -172,6 +172,8 @@ private:
     Operand bits(std::uint32_t type, Word word) const;
     Word lanes(const Operand& operand);
     void spill(Operand& operand);
+    // The operand, waiting in a home of its own from here on.
+    void give_home(Operand& operand);
     void assign(std::uint32_t slot, Operand operand);
     void fail_when(const Signal& condition, std::uint32_t reason, const Span& span);
     void operation_at(const Span& span);
@@ -285,6 +287,9 @@ private:
     std::vector<Operand> sequence(const std::vector<IrNode>& nodes, std::size_t first = 0);
     bool graph_only(const IrNode& node) const;
     static bool may_isolate(const IrNode& node);
+    // Whether evaluating `node` may store to the frame slot that `held`
+    // reads: a local's `++` or `--`, or a statement of an inlined body.
+    bool stores_to(const IrNode& node, const Operand& held) const;
     Operand integer_literal(const IrNode& node);
     Operand load(const IrNode& node);
     Operand unary(const IrNode& node);
@@ -2465,8 +2470,10 @@ void FunctionCompiler::spill(Operand& operand) {
         // `source` in the same block, a read of `copy` still yields it. Once
         // the block closes, the store is committed and the operand would read
         // the new value of `source`, so a held operand is copied to a home
-        // first. A slot this block has not assigned keeps its value and needs
-        // no copy.
+        // first. A slot this block has not assigned needs no copy here:
+        // what the caller emits before it uses the operand stores to no
+        // named slot, and groups_of, which evaluates written operands in
+        // between, asks stores_to about them.
         if (operand.home != absent || !block_) return;
         const auto& pending = current().synth.pending();
         const auto written = pending.find(operand.index);
@@ -2474,17 +2481,20 @@ void FunctionCompiler::spill(Operand& operand) {
             (written->second.kind == Operand::Kind::Slot && written->second.index == operand.index)) {
             return;
         }
-        auto copy = operand;
-        operand.generation = generation_;
-        operand.home = new_slot(operand.type);
-        current().synth.pending()[operand.home] = std::move(copy);
+        give_home(operand);
         return;
     }
     if (operand.kind != Operand::Kind::Bits || operand.generation != generation_ || operand.home != absent) {
         return;
     }
+    give_home(operand);
+}
+
+void FunctionCompiler::give_home(Operand& operand) {
+    auto copy = operand;
+    operand.generation = generation_;
     operand.home = new_slot(operand.type);
-    current().synth.pending()[operand.home] = operand;
+    current().synth.pending()[operand.home] = std::move(copy);
 }
 
 void FunctionCompiler::assign(std::uint32_t slot, Operand operand) {
@@ -3579,15 +3589,39 @@ bool FunctionCompiler::may_isolate(const IrNode& node) {
     return false;
 }
 
+bool FunctionCompiler::stores_to(const IrNode& node, const Operand& held) const {
+    const auto names = [&](SymbolId symbol) {
+        const auto it = slots_.find(symbol);
+        return it != slots_.end() && held.index >= it->second &&
+               held.index - it->second < c_.value_layout(c_.symbol(symbol).type, c_.symbol(symbol).span).size();
+    };
+    if (node.op == IrOp::Store && node.operands.front().op == IrOp::Load && names(node.operands.front().symbol))
+        return true;
+    if ((node.op == IrOp::Initialize || node.op == IrOp::TaskScope) && node.symbol != no_symbol && names(node.symbol))
+        return true;
+    for (const auto* region : {&node.operands, &node.body, &node.alternative})
+        for (const auto& child : *region)
+            if (stores_to(child, held)) return true;
+    return false;
+}
+
 std::vector<Values> FunctionCompiler::groups_of(const std::vector<const IrNode*>& nodes) {
     // Operands are evaluated left to right. A graph value that must outlive
-    // a later operand's block is spilled to a temporary slot first.
+    // a later operand's block is spilled to a temporary slot first. So is a
+    // held operand that names a slot a later operand stores to: `f(v, g(v++))`
+    // passes the old value of `v`, but the call closes the block in which `v`
+    // still had it. The copy is made before the operand is evaluated, so that
+    // every branch inside it finds one.
     std::vector<Values> result;
     result.reserve(nodes.size());
     for (const auto* node : nodes) {
         if (!graph_only(*node) || may_isolate(*node)) {
             for (auto& held : result) {
-                for (auto& word : held) spill(word);
+                for (auto& word : held) {
+                    spill(word);
+                    if (word.kind == Operand::Kind::Slot && word.home == absent && stores_to(*node, word))
+                        give_home(word);
+                }
             }
         }
         result.push_back(values(*node));

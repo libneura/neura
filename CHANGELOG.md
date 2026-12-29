@@ -359,6 +359,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- An argument, operand, element, component or index that reads a variable keeps the value it had when a later one of the same expression changes the variable with `++` or `--` and also calls, loops or branches. With `v` at 18, `f(v, g(v++))` passed 19 to `f`, `v + g(v--)` added 17, and `a[v] = g(v++)` stored in element 19, where the statements just before had not assigned `v`. Programs built with an earlier compiler keep the fault until they are built again. [Functions](docs/lang/CoreLanguage.md#functions-and-control-flow)
 - `-o` of `neura build`, `emit-ir`, `disassemble`, `package` and the other commands that make a file writes into a device or FIFO that the path names, and refuses a socket. The commands replaced it with a regular file, so `neura build -o /dev/null` run as root removed the null device. On Linux `/dev/stdout`, `/dev/stderr` and `/dev/fd/N` are written into through the descriptor. Any other symbolic link is still replaced, not followed.
 - The steps of a library operation and those of filling or joining lists and texts count towards the interval at which a request checks its deadline, in compiled code as in the reference.
 - `x.to_bits().to_string()` in a hot loop could give the digits of another number in native code, where the float was still in a vector register.

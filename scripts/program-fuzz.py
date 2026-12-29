@@ -67,6 +67,10 @@ block, so that a deoptimization or a trap in place is exercised at each of them:
     --max-frames        from 1 to the run's deepest call depth + 2
     --task-quantum      1..4, for programs that run tasks
 
+Every mode runs the same image, so what the compiler does wrong is wrong in each of them. Two more comparisons
+look at the compiler: the image built with --no-optimize must print the same and end with the same status, and a
+program `No` (section_operands) compares what its image computes with the same calls computed at compile time.
+
 A difference is written to the report directory with the seed, the mode, the
 limit, both outputs, and a shell command that reproduces it; the run goes on and
 exits with status 1 at the end. A run that exceeds the time limit is a failure.
@@ -106,7 +110,7 @@ FEATURES = [
     "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
-    "sqrt-special", "tuples", "enums", "any", "expressions", "counters",
+    "sqrt-special", "tuples", "enums", "any", "expressions", "counters", "operands",
 ]
 
 
@@ -1332,13 +1336,193 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     return bit
 
 
+class Operands:
+    """Expressions and statements whose operands change the variables that other operands of the same expression read:
+    `++` and `--` on locals, a record's component and an array's element, beside calls that loop, branches and
+    absent values, straight after a branch, in loops and in branches. Every value stays small, so nothing traps."""
+
+    PLACES = ["a", "b", "c", "q.x", "q.y", "items[1]"]
+
+    def __init__(self, p, k, name):
+        self.p, self.k, self.name = p, k, name
+        self.next_id = 1
+        # The place that most operands of the current statement read or change.
+        self.focus = self.PLACES[0]
+
+    def place(self):
+        return self.focus if self.p.chance(70) else self.p.pick(self.PLACES)
+
+    def change(self):
+        place = self.place()
+        return self.p.pick([f"{place}++", f"{place}--", f"++{place}", f"--{place}"])
+
+    def expression(self, depth):
+        p = self.p
+        if depth <= 0 or p.chance(15):
+            # A literal takes its type from what surrounds it, which is not always this one.
+            others = ["n", "start"] + ([str(p.between(0, 9))] if self.name == "int32" else [])
+            return self.place() if p.chance(80) else p.pick(others)
+        k, deeper = self.k, depth - 1
+        if p.chance(20):
+            # A variable read beside a call that is given its change.
+            read, change = self.focus, f"s{k}_turn({self.change()})"
+            return p.pick([f"s{k}_pair({read}, {change})", f"(({read} {p.pick(['+', '-', '*'])} {change}) & 63)"])
+        kind = p.between(0, 9)
+        if kind <= 2:
+            return self.change()
+        if kind <= 4:
+            return f"s{k}_turn({self.expression(deeper)})"
+        if kind == 5:
+            return f"s{k}_pair({self.expression(deeper)}, {self.expression(deeper)})"
+        if kind == 6:
+            return (f"(if ({self.expression(deeper)} {p.pick(['<', '==', '>='])} {self.expression(deeper)}) "
+                    f"{self.expression(deeper)} else {self.expression(deeper)})")
+        if kind == 7:
+            return f"(s{k}_maybe({self.expression(deeper)}) ?? {self.expression(deeper)})"
+        return (f"(({self.expression(deeper)} {p.pick(['+', '-', '*', '^', '|'])} {self.expression(deeper)})"
+                f" & 63)")
+
+    def result(self, value):
+        wide = value if self.name == "int64" else f"({value}) as int64"
+        return f"r = (r * 31 + {wide}) & 1073741823;"
+
+    def statement(self, nesting):
+        p = self.p
+        self.focus = p.pick(self.PLACES)
+        # After a branch the open block has assigned no variable yet.
+        branch = [f"if (n == 99) {{ {self.focus} = n; }}"] if p.chance(50) else []
+        return branch + self.work(nesting)
+
+    def work(self, nesting):
+        p, k = self.p, self.k
+        first, second, third = (self.expression(2) for _ in range(3))
+        # `&` keeps a stored value small, whatever the expression counted.
+        place = p.pick(self.PLACES)
+        kind = p.between(0, 11 if nesting else 9)
+        if kind == 0:
+            return [f"{place} = {first} & 63;"]
+        if kind == 1:
+            return [f"{place} += {first};", f"{place} = {place} & 63;"]
+        if kind == 2:
+            return [f"items[({first}) & 3] {p.pick(['=', '+='])} {second};"]
+        if kind == 3:
+            one, two = self.fresh(), self.fresh()
+            return [f"let ({one}, {two}) = ({first}, {second});", self.result(f"s{k}_pair({one}, {two})")]
+        if kind == 4:
+            return [f"r += ($\"{{{first}}} {{{second}}} {{{third}}}\".byte_length) as int64;"]
+        if kind == 5:
+            made = self.fresh()
+            return [f"let {made}: {self.name}[] = [{first}, {second}, {third}];",
+                    self.result(f"s{k}_pair({made}[0], s{k}_pair({made}[1], {made}[2]))")]
+        if kind == 6:
+            made = self.fresh()
+            return [f"let {made} = S{k}Pair({first}, {second});", self.result(f"s{k}_pair({made}.x, {made}.y)")]
+        if kind <= 9:
+            return [self.result(self.expression(3))]
+        inner = [line for _ in range(p.between(1, 3)) for line in self.statement(nesting - 1)]
+        if kind == 10:
+            head = f"if ({first} {p.pick(['<', '==', '>='])} {second}) {{"
+        else:
+            index = self.fresh()
+            head = f"for (let {index} = 0; {index} < {p.between(2, 4)}; {index}++) {{"
+        return [head] + ["    " + line for line in inner] + ["}"]
+
+    def fresh(self):
+        self.next_id += 1
+        return f"v{self.next_id}"
+
+    def function(self, index):
+        body = []
+        for _ in range(self.p.between(3, 7)):
+            body += self.statement(2)
+        lines = "\n    ".join(body)
+        return f"""
+.Pure const s{self.k}_operands{index} = func(n: {self.name}, start: {self.name}) -> int64 {{
+    let a: {self.name} = start;
+    let b: {self.name} = n;
+    let c: {self.name} = 1;
+    let q = S{self.k}Pair(start, 2);
+    let items: {self.name}[] = [n, start, 3, 4];
+    let r: int64 = 0;
+    if (n == 99) {{
+        a = 1;
+        q = S{self.k}Pair(1, 1);
+    }}
+    {lines}
+    return s{self.k}_sum(r, a, b, c + q.x + q.y + items[0] + items[1] + items[2] + items[3]);
+}};
+"""
+
+
+def section_operands(p, k, size):
+    """Functions of Operands, each computed by the compiler (`comptime`, which runs the reference evaluator over typed
+    NeuraIR) and by the image. The two must agree: every mode runs the one image, so a wrong conversion looks alike in
+    all of them, and only a value that the converter did not make shows it."""
+    p.feature("operands")
+    name = p.pick(["int16", "int32", "int32", "int64"])
+    wide = "" if name == "int64" else " as int64"
+    make = Operands(p, k, name)
+    count = 4
+    p.declarations.append(f"""const S{k}Pair = record (let x: {name}, let y: {name});
+
+// Loops, so that a call of it ends the block it is made in.
+.Pure const s{k}_turn = func(value: {name}) -> {name} {{
+    let sum = value;
+    for (let i = 0; i < 2; i++) {{
+        sum = (sum ^ 5) & 63;
+    }}
+    return sum;
+}};
+
+.Pure const s{k}_pair = func(left: {name}, right: {name}) -> {name} => ((left & 63) * 3 + right) & 63;
+
+.Pure const s{k}_maybe = func(value: {name}) -> {name}? => if ((value & 1) == 0) value else nil;
+
+.Pure const s{k}_sum = func(r: int64, a: {name}, b: {name}, c: {name}) -> int64 =>
+    ((r * 7 + a{wide}) * 7 + b{wide}) * 7 + c{wide};
+""" + "".join(make.function(index) for index in range(count)))
+    cases = [(index, start) for index in range(count) for start in p.random.sample(range(0, 60), 2)]
+    wanted = "\n".join(f"comptime S{k}Want{number} = s{k}_operands{index}({size}, {start});"
+                       for number, (index, start) in enumerate(cases))
+    given = "size" if name == "int32" else f"size as {name}"
+    calls = [f"s{k}_operands{index}({given}, {start})" for index, start in cases]
+    checks = "\n".join(f"    check = mix(check, s{k}_same({number}, {call}, S{k}Want{number}));"
+                       for number, call in enumerate(calls))
+    p.declarations.append(f"""{wanted}
+
+const s{k}_same = func(number: int32, value: int64, wanted: int64) -> int64 {{
+    if (value != wanted) {{
+        console.println("s{k} operands {{}}: {{}}, {{}} {COMPILE_TIME}", number, value, wanted);
+    }}
+    return value;
+}};
+
+const s{k}_run = func(size: int32, faults: int32) -> int64 {{
+    let check: int64 = faults as int64;
+{checks}
+    console.println("s{k} operands {{}}", check);
+    return check;
+}};
+""")
+    p.calls.append(k)
+
+
+# What a program prints after a value that its image computed otherwise than the compiler did.
+COMPILE_TIME = "at compile time"
+
+
 def is_float_seed(seed):
     return isinstance(seed, str) and seed.endswith("f")
 
 
+def is_operand_seed(seed):
+    return isinstance(seed, str) and seed.endswith("o")
+
+
 def build_program(seed, *, any_values=True):
     """The program for a seed: its source text and the argument list to run it with. A seed `Nf` is the small
-    program of floats' texts that goes with seed N (section_float_texts)."""
+    program of floats' texts that goes with seed N (section_float_texts), and `No` the one of operands that change
+    variables (section_operands)."""
     if is_float_seed(seed):
         # A program of its own: with tuples or enums, for example, a program may get the concurrent collector's
         # variant of native code, which calls a helper for every text.
@@ -1346,6 +1530,12 @@ def build_program(seed, *, any_values=True):
         p.use("console", "program", "int32s", "result")
         section_float_texts(p, 1)
         return program_source(p, seed, p.between(3, 14), 0)
+    if is_operand_seed(seed):
+        p = Program(f"operands {seed}")
+        p.use("console", "program", "int32s", "result")
+        size = p.between(3, 14)
+        section_operands(p, 1, size)
+        return program_source(p, seed, size, 0)
     p = Program(seed)
     p.use("console", "program", "int32s", "result")
     chosen = [make for make, percent in SECTIONS if p.chance(percent)]
@@ -1474,13 +1664,11 @@ def generate(args):
 def parse_seeds(text):
     seeds = []
     for part in str(text).split(","):
-        if ".." in part:
-            low, high = part.split("..")
-            seeds.extend(range(int(low), int(high) + 1))
-        elif part.endswith("f"):
-            seeds.append(f"{int(part[:-1])}f")
-        else:
-            seeds.append(int(part))
+        # `7f` and `1..9o` name the small programs that go with the seeds (build_program).
+        kind = part[-1:] if part[-1:] in ("f", "o") else ""
+        low, _, high = part.removesuffix(kind).partition("..")
+        numbers = range(int(low), int(high or low) + 1)
+        seeds.extend(f"{number}{kind}" if kind else number for number in numbers)
     return seeds
 
 
@@ -1775,6 +1963,22 @@ def check_seed(seed, coarse, runner, work, modes, any_values=True):
         return reference
 
     base = compare("base", None, [])
+    if COMPILE_TIME.encode() in base.stdout:
+        result.failures.append(Failure(seed, "reference", "base", None, base, base,
+                                       "a value differs from the one computed at compile time"))
+    # The optimizer changes the steps and the cells, and nothing that the program does.
+    plain = work / f"program-{seed}-unoptimized.nvr"
+    build = subprocess.run([runner.neura, "build", "--no-optimize", str(program_path), "-o", str(plain)],
+                           capture_output=True, stdin=subprocess.DEVNULL)
+    if build.returncode != 0:
+        result.failures.append(Failure(seed, "build", "unoptimized", None, Outcome(0, b"", b""),
+                                       Outcome(build.returncode, build.stdout, build.stderr),
+                                       "the generated program does not build unoptimized"))
+    else:
+        unoptimized = runner.run(plain, arguments, REFERENCE_OPTIONS, {})
+        if (unoptimized.status, unoptimized.stdout) != (base.status, base.stdout):
+            result.failures.append(Failure(seed, "unoptimized", "base", None, base, unoptimized,
+                                           "the unoptimized image differs"))
     stats = STATS.search(base.stderr)
     if not stats:
         result.failures.append(Failure(seed, "reference", "base", None, base, base, "no --stats line"))
@@ -1867,7 +2071,20 @@ def write_failure(report, failure, neura, script, any_values=True):
         + ("" if any_values else " --without-any-values"),
         f"\"$NEURA\" build \"$WORK/program-{failure.seed}.nra\" -o \"$WORK/program.nvr\" || exit 2",
     ]
-    if failure.mode != "build":
+    if failure.mode == "unoptimized":
+        lines += [
+            f"\"$NEURA\" build --no-optimize \"$WORK/program-{failure.seed}.nra\" -o \"$WORK/plain.nvr\" || exit 2",
+            "cd \"$WORK\"",
+            "for image in program plain; do",
+            f"    \"$NEURA\" run {' '.join(REFERENCE_OPTIONS)} $image.nvr -- {given} > $image.out 2> $image.err",
+            "    echo $? > $image.status",
+            "done",
+            "diff program.status plain.status && diff program.out plain.out",
+        ]
+    elif failure.mode == "reference":
+        lines.append(f"! \"$NEURA\" run {' '.join(REFERENCE_OPTIONS)} \"$WORK/program.nvr\" -- {given}"
+                     f" | grep '{COMPILE_TIME}'")
+    elif failure.mode != "build":
         profile = "" if NO_PROFILE in options else "--profile"
         options = [option for option in options if option != NO_PROFILE]
         reference = f"\"$NEURA\" run --stats {profile} {' '.join(REFERENCE_OPTIONS)} {extra} \"$WORK/program.nvr\" -- {given}"
@@ -1925,15 +2142,16 @@ def run_command(args):
         print("this binary cannot run native code here (--jit=on fails): the jit-on modes are skipped")
         modes = [mode for mode in modes if "--jit=on" not in mode[1]]
     report = Path(args.report).resolve() if args.report else None
-    # Each seed's small program of floats' texts, without the sweeps in a quick run.
-    seeds = seeds + [f"{seed}f" for seed in seeds if not is_float_seed(seed)]
+    # Each seed's small programs of floats' texts and of operands, without the sweeps in a quick run.
+    whole = [seed for seed in seeds if not is_float_seed(seed) and not is_operand_seed(seed)]
+    seeds = seeds + [f"{seed}f" for seed in whole] + [f"{seed}o" for seed in whole]
     failures = []
     started = time.monotonic()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
 
         def one(seed):
-            points = 0 if args.quick and is_float_seed(seed) else coarse
+            points = 0 if args.quick and (is_float_seed(seed) or is_operand_seed(seed)) else coarse
             return check_seed(seed, points, Runner(neura, args.timeout), work, modes,
                               any_values=not args.without_any_values)
 

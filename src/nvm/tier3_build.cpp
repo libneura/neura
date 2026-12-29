@@ -460,7 +460,7 @@ private:
                     f_->inline_kernels = true;
                     f_->uses_float = true;
                 } else if (inline_text_kernel(image_, *region_.exits[op.index]) ||
-                           detail::pure_kernel_exit(image_, *region_.exits[op.index])) {
+                           direct_kernel(*region_.exits[op.index])) {
                     f_->inline_kernels = true;
                 }
             }
@@ -1639,6 +1639,60 @@ private:
         return stack.back();
     }
 
+    // The object of a direct kernel call's status, error offset and value, as
+    // nvm::detail::call_kernel makes it: an error has the value 0, a success
+    // the offset 0. The call has happened and its charge is in `k`, so the
+    // allocation's slow path only allocates, by an exit of its own that has
+    // the fields as arguments.
+    void outcome(const tier2::Op& op, const nvr::Exit& exit, std::uint32_t call, std::uint32_t c, std::uint32_t k) {
+        const auto word = [&](std::uint64_t number) {
+            Inst in;
+            in.op = Op::ResultWord;
+            in.operands[0] = call;
+            in.imm = number;
+            in.type = integer(64);
+            return emit(std::move(in));
+        };
+        const auto raw_value = word(detail::outcome_value);
+        const auto raw_offset = word(detail::outcome_offset);
+        const auto zero = constant(0, integer(64));
+        const auto good = lift64(lift::Opcode::Equal, call, zero, 1);
+        const std::vector<std::uint32_t> fields{call, choose(good, zero, raw_offset), choose(good, raw_value, zero)};
+
+        const auto result = image_.kernels[exit.immediate].result_type;
+        auto made = std::make_shared<nvr::Exit>(exit);
+        made->operation = nvr::StateOp::AllocateObject;
+        made->immediate = image_.types[result].reference;
+        made->arguments.clear();
+        const auto charged = counter_add(c, 1);
+        def_[cur_][c_var()] = charged;
+        def_[cur_][k_var()] = k;
+        Inst in;
+        in.op = Op::AllocObject;
+        in.operands[0] = charged;
+        in.aux = static_cast<std::uint32_t>(f_->exits.size());
+        in.imm = fields.size();
+        in.flags = Effect;
+        in.state = commit_state(op.block, charged);
+        in.type = slot_type_or(exit.result_slot, ValueType{Type::Ref, 64});
+        set_extras(in, fields);
+        f_->exits.push_back(made.get());
+        f_->own_exits.push_back(std::move(made));
+        const auto object = emit(std::move(in));
+        write(op.dst, object, true);
+    }
+
+    // The kernel native code calls directly for `exit`. An outcome is an
+    // object that it allocates itself.
+    std::optional<std::uint32_t> direct_kernel(const nvr::Exit& exit) const {
+        const auto kernel = detail::pure_kernel_exit(image_, exit);
+        if (kernel && detail::kernel_outcome(kernels::kKernels[*kernel]) &&
+            !inline_insertions(variant_)) {
+            return std::nullopt;
+        }
+        return kernel;
+    }
+
     // The block of an exit that calls kernel `index` of the kernel table: its
     // step, the kernel's steps, and the call. Every check is one the block's
     // entry covers, so nothing is written back.
@@ -1687,6 +1741,11 @@ private:
         set_extras(in, operands);
         const auto id = emit(std::move(in));
         ++f_->pass_counts["build.pure_kernel"];
+        if (detail::kernel_outcome(info)) {
+            outcome(op, exit, id, c, k);
+            terminate(Op::Jump);
+            return;
+        }
         def_[cur_][c_var()] = counter_add(c, 1);
         def_[cur_][k_var()] = k;
         if (op.dst != none) write(op.dst, id, true);
@@ -1926,7 +1985,8 @@ private:
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
     // there. So does a removal of an element. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
-        if (!inline_insertions(variant_)) return false;
+        // The state operation of any other exit says nothing.
+        if (!inline_insertions(variant_) || exit.kind != nvr::ExitKind::State) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
         const bool aggregate = aggregate_append(image_, exit) && arguments.size() == exit.arguments.size();
@@ -2284,7 +2344,7 @@ private:
                 }
             }
             if (!call) {
-                if (const auto kernel = detail::pure_kernel_exit(image_, exit)) {
+                if (const auto kernel = direct_kernel(exit)) {
                     pure_kernel(op, exit, *kernel, arguments);
                     return true;
                 }
@@ -3295,6 +3355,59 @@ std::uint64_t TierCache::entry_activity(std::uint32_t function) const {
     return count_of(first).load(std::memory_order_relaxed) + region_count_of(first).load(std::memory_order_relaxed);
 }
 
+bool TierCache::called_outside_loops(std::uint32_t function) {
+    auto& found = called_outside_loops_;
+    if (!found.empty()) return found[function] != 0;
+    // Every function that something but such a call enters is taken out, with
+    // what it calls. A function that nothing calls stays, and never runs.
+    const auto& functions = image_.functions;
+    found.assign(functions.size(), 1);
+    std::vector<std::uint32_t> work;
+    const auto take_out = [&](std::uint32_t target) {
+        if (target < found.size() && std::exchange(found[target], 0)) work.push_back(target);
+    };
+    const auto each_resume = [](const nvr::Exit& exit, const auto& visit) {
+        if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
+            exit.kind == nvr::ExitKind::MessageTrap) return;
+        visit(exit.resume);
+        if (exit.kind == nvr::ExitKind::Host) visit(exit.error_resume);
+    };
+    for (std::uint32_t f = 0; f < functions.size(); ++f) {
+        const auto& blocks = functions[f].blocks;
+        const auto on_cycle = [&](std::uint32_t block) {
+            std::vector<std::uint8_t> seen(blocks.size(), 0);
+            std::vector<std::uint32_t> next{block};
+            while (!next.empty()) {
+                const auto b = next.back();
+                next.pop_back();
+                for (const auto& exit : blocks[b].exits) {
+                    each_resume(exit, [&](std::uint32_t to) {
+                        if (to < blocks.size() && !std::exchange(seen[to], 1)) next.push_back(to);
+                    });
+                }
+            }
+            return seen[block] != 0;
+        };
+        for (std::uint32_t b = 0; b < blocks.size(); ++b) {
+            for (const auto& exit : blocks[b].exits) {
+                if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Spawn) take_out(exit.target);
+                if (exit.kind == nvr::ExitKind::Call && exit.target < found.size() && found[exit.target] &&
+                    (exit.target == f || on_cycle(b))) take_out(exit.target);
+            }
+        }
+    }
+    while (!work.empty()) {
+        const auto f = work.back();
+        work.pop_back();
+        for (const auto& block : functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Call) take_out(exit.target);
+            }
+        }
+    }
+    return found[function] != 0;
+}
+
 const tier3::Program* TierCache::native_code(const tier2::Region& program, tier3::Variant variant) const {
     if (program.program_id >= native_capacity_) return nullptr;
     const auto* found =
@@ -3361,8 +3474,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         } else {
             if (previous->rebuild_attempted || !nothing_to_wait_for(waits_for, program.function)) return previous;
             previous->rebuild_attempted = true;
+            // This build costs what the first did: inlining calls that a run
+            // makes a few times does not pay for it.
             if (std::none_of(waits_for.begin(), waits_for.end(), [&](const auto& call) {
-                    return programs_[call.first].region != nullptr;
+                    return programs_[call.first].region != nullptr && !called_outside_loops(call.first);
                 })) return previous;
         }
     }

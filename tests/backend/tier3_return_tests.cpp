@@ -375,14 +375,38 @@ NEURA_TEST(tier3, a_result_returned_through_a_written_frame_is_the_callers_value
             Pair pair(image);
             pair.compare(label + " cold", arguments);
             for (int i = 0; i < 2; ++i) pair.compare(label, arguments);
-            const auto returns = [&] {
-                const auto statistics = pair.native.statistics();
-                return statistics.region_counts.returns - statistics.native.helper_returns;
+            // The frames one run popped in place, and its returns through the
+            // runtime.
+            struct Returned {
+                Captured reference;
+                std::uint64_t popped, helped;
             };
-            const auto before = returns();
-            const auto reference = pair.compare(label + " once more", arguments);
-            const auto popped = returns() - before;
+            const auto once_more = [](Pair& of, const std::string& what, const Arguments& with) {
+                const auto before = of.native.statistics();
+                auto reference = of.compare(what + " once more", with);
+                const auto after = of.native.statistics();
+                const auto helped = after.native.helper_returns - before.native.helper_returns;
+                const auto all = after.region_counts.returns - before.region_counts.returns;
+                // The return that ends the run is the runtime's and not among
+                // `all`: with every other there too, `helped` is the larger.
+                return Returned{std::move(reference), all > helped ? all - helped : 0, helped};
+            };
+            const auto [reference, popped, helped] = once_more(pair, label, arguments);
             if (goes_on()) check(popped > 400, label + ": frames popped in place: " + std::to_string(popped) + " of 800");
+            if (goes_on() && then == "1") {
+                // Each of the 800 calls makes a request, which ends the native
+                // code of all its callers: it returns through the runtime. The
+                // frames popped in place are those of `beside`, which each
+                // call also calls, and of the library that writes the text.
+                // The same run without `beside` tells them apart.
+                check(helped >= 800, label + ": returns through the runtime: " + std::to_string(helped) + " for 800 calls");
+                const Arguments without{words, "20", "4", "40", rare};
+                Pair other(image);
+                for (int i = 0; i < 3; ++i) other.compare(named(without), without);
+                const auto library = once_more(other, named(without), without).popped;
+                check(popped > library + 400, label + ": frames popped in place: " + std::to_string(popped) + ", and " +
+                                                  std::to_string(library) + " without the 800 calls beside the requests");
+            }
             Pair::same(run_captured(image, limits_at(1, &pair.native), std::nullopt, arguments), reference, label + " at tier 1");
             pair.compare(label + " with concurrent collections", arguments, concurrent);
             // Beside a shadow at tier 1, which looks at the slots and flags of
@@ -432,7 +456,7 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
         const std::uint64_t readings = reference.result.steps / interval;
         std::uint64_t replaced = 0;
         std::uint64_t native = 0;
-        std::uint64_t popped = 0;
+        std::int64_t popped = 0;
         for (std::uint64_t at = 1; at <= readings; ++at) {
             const auto label = named(arguments) + " formed again at reading " + std::to_string(at);
             auto options = options_for(Tier3::Native);
@@ -470,15 +494,17 @@ NEURA_TEST(tier3, a_callers_program_formed_again_while_its_callee_runs_still_tak
             Pair::same(run, reference, label);
             const auto later = cache.statistics();
             native += later.native.clock_reads - earlier.native.clock_reads;
-            popped += later.region_counts.returns - later.native.helper_returns - earlier.region_counts.returns +
-                      earlier.native.helper_returns;
+            // Below 0 when every return goes through the runtime: the one that
+            // ends the run is not among region_counts.returns.
+            popped += static_cast<std::int64_t>(later.region_counts.returns - earlier.region_counts.returns) -
+                      static_cast<std::int64_t>(later.native.helper_returns - earlier.native.helper_returns);
         }
         // Native code read the clock for most of these; the dispatcher made the
         // other readings, between two activations.
         check(replaced > 0 && replaced == readings, name + ": formed again " + std::to_string(replaced) + " times in " +
                                                         std::to_string(readings) + " runs");
         check(native > readings * readings / 2, name + ": readings in native code: " + std::to_string(native));
-        check(popped > 100 * readings, name + ": frames popped in place: " + std::to_string(popped));
+        check(popped > static_cast<std::int64_t>(100 * readings), name + ": frames popped in place: " + std::to_string(popped));
     }
 }
 

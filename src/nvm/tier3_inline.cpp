@@ -1303,6 +1303,7 @@ private:
             f.insts.push_back(std::move(in));
         }
         f.exits.insert(f.exits.end(), g.exits.begin(), g.exits.end());
+        f.own_exits.insert(f.own_exits.end(), g.own_exits.begin(), g.own_exits.end());
         f.dispatch_tables.insert(f.dispatch_tables.end(), g.dispatch_tables.begin(), g.dispatch_tables.end());
         for (const auto& [program, table] : g.dispatch_origins) f.dispatch_origins.emplace_back(program + op, table);
         f.programs.insert(f.programs.end(), g.programs.begin(), g.programs.end());

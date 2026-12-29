@@ -1,0 +1,10 @@
+error[E0504]: 'PlainFieldsOfAnInterface' must have an exported field 'word: string' that can be read
+  --> $DIR/adapters-add-symbols.nra:16:1
+   |
+13 |     let word: string;
+   |         ---- 'word' is required here
+...
+16 | let PlainFieldsOfAnInterface = class implements Named (
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... 'PlainFieldsOfAnInterface' does not satisfy the property 'word' of 'Named'
+
+For more information about this error, try `neura explain E0504`.

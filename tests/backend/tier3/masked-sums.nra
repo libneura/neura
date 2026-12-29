@@ -1,0 +1,173 @@
+// Checked sums that a mask keeps small, for
+// tests/backend/tier3/fast-paths.py. The arguments are the kind, a position,
+// a distance and two numbers. In the last call, when the loop has native
+// code, the first number is at the position and the second one that much
+// further on. Whether the sum overflows depends on the mask of the turns
+// between them: it makes a large sum of a negative one, and a small one of a
+// large one.
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let MaskedSums = module:program.Entry (
+    const Size: int32 = 40;
+
+    let row = func(a: List<int32>, b: List<int32>, size: int32) -> int32 {
+        let sum: int32 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k]) & 65535;
+        }
+        return sum;
+    };
+
+    let high = func(a: List<int32>, b: List<int32>, size: int32) -> int32 {
+        let sum: int32 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k]) & 2147483647;
+        }
+        return sum;
+    };
+
+    let product = func(a: List<int32>, b: List<int32>, size: int32) -> int32 {
+        let sum: int32 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k] * b[k]) & 65535;
+        }
+        return sum;
+    };
+
+    let wide = func(a: List<int64>, b: List<int64>, size: int32) -> int64 {
+        let sum: int64 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k]) & 65535;
+        }
+        return sum;
+    };
+
+    let wide_product = func(a: List<int64>, b: List<int64>, size: int32) -> int64 {
+        let sum: int64 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k] * b[k]) & 65535;
+        }
+        return sum;
+    };
+
+    let gap = func(a: List<int64>, b: List<int64>, size: int32) -> int64 {
+        let sum: int64 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k]) & 1048565;
+        }
+        return sum;
+    };
+
+    let unsigned_row = func(a: List<uint32>, b: List<uint32>, size: int32) -> uint32 {
+        let sum: uint32 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k]) & 65535;
+        }
+        return sum;
+    };
+
+    let wide_unsigned = func(a: List<uint64>, b: List<uint64>, size: int32) -> uint64 {
+        let sum: uint64 = 0;
+        for (let k = 0; k < size; k += 1) {
+            sum = (sum + a[k]) & 2147483647;
+        }
+        return sum;
+    };
+
+    let int32_sums = func(kind: string, position: int32, distance: int32, first: int64, second: int64) -> int64 {
+        last a = lists.filled<int32>(Size, 1);
+        last b = lists.filled<int32>(Size, 1);
+        let total: int64 = 0;
+        for (let call = 0; call < 40; call += 1) {
+            if (call == 39) {
+                a[position] = first as int32;
+                a[position + distance] = second as int32;
+            }
+            if (kind == "row") {
+                total += row(a, b, Size) as int64;
+            } else if (kind == "high") {
+                total += high(a, b, Size) as int64;
+            } else if (kind == "product") {
+                total += product(a, b, Size) as int64;
+            }
+        }
+        return total;
+    };
+
+    let int64_sums = func(kind: string, position: int32, distance: int32, first: int64, second: int64) -> int64 {
+        last a = lists.filled<int64>(Size, 1);
+        last b = lists.filled<int64>(Size, 1);
+        let total: int64 = 0;
+        for (let call = 0; call < 40; call += 1) {
+            if (call == 39) {
+                a[position] = first;
+                a[position + distance] = second;
+            }
+            if (kind == "wide") {
+                total += wide(a, b, Size);
+            } else if (kind == "wide_product") {
+                total += wide_product(a, b, Size);
+            } else if (kind == "gap") {
+                total += gap(a, b, Size);
+            }
+        }
+        return total;
+    };
+
+    let uint32_sums = func(kind: string, position: int32, distance: int32, first: int64, second: int64) -> int64 {
+        last a = lists.filled<uint32>(Size, 1);
+        last b = lists.filled<uint32>(Size, 1);
+        let total: int64 = 0;
+        for (let call = 0; call < 40; call += 1) {
+            if (call == 39) {
+                a[position] = first as uint32;
+                a[position + distance] = second as uint32;
+            }
+            if (kind == "unsigned_row") {
+                total += unsigned_row(a, b, Size) as int64;
+            }
+        }
+        return total;
+    };
+
+    let uint64_sums = func(kind: string, position: int32, distance: int32, first: int64, second: int64) -> int64 {
+        last a = lists.filled<uint64>(Size, 1);
+        last b = lists.filled<uint64>(Size, 1);
+        let total: int64 = 0;
+        for (let call = 0; call < 40; call += 1) {
+            if (call == 39) {
+                a[position] = first as uint64;
+                a[position + distance] = second as uint64;
+            }
+            if (kind == "wide_unsigned") {
+                total += wide_unsigned(a, b, Size) as int64;
+            }
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last position = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last distance = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last first = result.value_or<int64>(int64s.parse(args[3]), 0);
+        last second = result.value_or<int64>(int64s.parse(args[4]), 0);
+        let total: int64 = 0;
+        if (kind == "row" || kind == "high" || kind == "product") {
+            total = int32_sums(kind, position, distance, first, second);
+        } else if (kind == "wide" || kind == "wide_product" || kind == "gap") {
+            total = int64_sums(kind, position, distance, first, second);
+        } else if (kind == "unsigned_row") {
+            total = uint32_sums(kind, position, distance, first, second);
+        } else {
+            total = uint64_sums(kind, position, distance, first, second);
+        }
+        console.println("{} {}", kind, total);
+        return program.ExitCode.Ok;
+    };
+);

@@ -2048,6 +2048,8 @@
             selected.owner = &initial;
             selected.entry = entry_index;
             if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
+            if (work.start) tier_->note_native_entry(*work.start, false);
+            if (work.refused || (work.start && work.start->refused)) tier_->withdraw_native(initial);
         }
         const auto& code = *selected.program;
         const auto& entered = *code.ir.region;

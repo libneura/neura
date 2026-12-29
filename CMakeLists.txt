@@ -4769,6 +4769,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME backend-tier3-guarded-preheader COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/guarded-preheader.py" "$<TARGET_FILE:neura>")
         set_tests_properties(backend-tier3-guarded-preheader PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-hash-walk COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/hash-walk.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(backend-tier3-hash-walk PROPERTIES TIMEOUT 300)
         set(neura_path_check)
         if(NOT NEURA_TEST_FRAME_HOOKS)
             set(neura_path_check "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:--check-paths>")

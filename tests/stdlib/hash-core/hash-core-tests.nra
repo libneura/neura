@@ -416,7 +416,7 @@ let HashCoreTests = module (
     // they are all zero, and the first three slots of the key are taken in
     // a table of 16: the walk still goes on.
     export let test_walk_with_the_smallest_step = func() -> void {
-        last key = 1272715252;
+        last key = 4739604;
         last map = hash_map.with_capacity<int, int>(8);
         last set = hash_set.with_capacity<int>(8);
         last numbers = int_map.with_capacity<int>(8);
@@ -443,7 +443,7 @@ let HashCoreTests = module (
             test.assert(numbers.delete(key));
         }
 
-        last text = "37461";
+        last text = "1237990";
         last texts = string_map.with_capacity<int>(8);
         for (let taken in ["k", "j", "f"]) {
             texts.set(taken, 0);
@@ -454,6 +454,51 @@ let HashCoreTests = module (
             texts.validate();
             test.assert_equal_int32(1, texts.get_or(text, 0));
             test.assert(texts.delete(text));
+        }
+    };
+
+    // A removal looks first at the slot of the last match. Here that slot lay
+    // in a larger table, and `remove_if` removes an entry that no lookup has
+    // found since: the slot is outside the table, and with its high bits cut
+    // off it holds another entry or none.
+    export let test_removal_after_a_match_in_a_larger_table = func() -> void {
+        for (let last_match in [1900, 1905, 1911]) {
+            last map = hash_map.create<int, int>();
+            last set = hash_set.create<int>();
+            last numbers = int_map.create<int>();
+            last texts = string_map.create<int>();
+            for (let i in 0 .. 1920) {
+                map.set(i, i);
+                set.add(i);
+                numbers.set(i, i);
+                texts.set(i.to_string(), i);
+            }
+            test.assert(map.contains_key(last_match));
+            test.assert(set.contains(last_match));
+            test.assert(numbers.contains_key(last_match));
+            test.assert(texts.contains_key(last_match.to_string()));
+            map.clear();
+            set.clear();
+            numbers.clear();
+            texts.clear();
+            for (let i in 0 .. 3) {
+                map.set(i, i);
+                set.add(i);
+                numbers.set(i, i);
+                texts.set(i.to_string(), i);
+            }
+            test.assert_equal_int32(1, map.remove_if(func(key: int, value: int) -> bool => key == 2));
+            test.assert_equal_int32(1, set.remove_if(func(value: int) -> bool => value == 2));
+            test.assert_equal_int32(1, numbers.remove_if(func(key: int, value: int) -> bool => key == 2));
+            test.assert_equal_int32(1, texts.remove_if(func(key: string, value: int) -> bool => value == 2));
+            map.validate();
+            set.validate();
+            numbers.validate();
+            texts.validate();
+            test.assert_equal_string("{0: 0, 1: 1}", map.to_string());
+            test.assert(!set.contains(2) && set.contains(0) && set.contains(1));
+            test.assert(!numbers.contains_key(2) && numbers.contains_key(0) && numbers.contains_key(1));
+            test.assert(!texts.contains_key("2") && texts.contains_key("0") && texts.contains_key("1"));
         }
     };
 

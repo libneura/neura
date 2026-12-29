@@ -298,6 +298,7 @@ export let Set = module (
             last cached = hash_table.hashes;
             let slot = (hash & (mask as uint32)) as int;
             let step = 0;
+            let seed: uint32 = 0;
             let free = -1;
             loop {
                 last held = slots[slot];
@@ -316,19 +317,23 @@ export let Set = module (
                         // a number no entry has, which is a bounds failure
                         // where it is used. So does every slot of an index that
                         // was replaced meanwhile (HashCore.Discarded).
+                        hash_table.found = slot;
                         return slots[slot] & 1073741823;
                     }
                 }
                 if (step > 1) {
                     slot = (slot + step) & mask;
                 } else if (step == 0) {
-                    // The neighbour lies in the same cache line.
+                    // The neighbour lies in the same cache line. Only now does
+                    // `seed` get the hash, so the mixing stays in the loop: with
+                    // `hash` itself the compiler runs it before every search.
                     step = 1;
                     slot = slot ^ 1;
+                    seed = hash;
                 } else {
-                    last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                    last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                    last mixed = second ^ (second >> 16);
+                    last product = ((((seed ^ (seed >> 16)) as uint64) * 16843041) & 4294967295) as uint32;
+                    last folded = product ^ (product >> 13);
+                    last mixed = folded ^ (folded >> 7);
                     step = ((mixed >> 17) | 3) as int;
                     slot = (mixed & (mask as uint32)) as int;
                 }

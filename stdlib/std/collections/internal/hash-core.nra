@@ -13,22 +13,25 @@ import Std.Collections.Lists as lists;
 /// - Lookup: start at the home slot, the low bits of the hash, so consecutive
 ///   integers never share a home slot. When that slot does not end the
 ///   search, look at its neighbour, home ^ 1. When that does not end it
-///   either, mix the hash: two products and three shifts spread every bit
-///   over all others, and different hashes stay different. Go on at the low
-///   bits of the mixed hash, and from there in steps of (mixed >> 17) | 3
-///   slots, wrapping at the end. The step is odd and the table's size a
-///   power of two, so the walk reaches every slot. The mixing is fixed and
-///   gives no protection against chosen keys. The owners' lookups write
-///   this walk out: a call for it, even one that rarely runs, makes them
-///   slower. Empty ends the search and Tombstone continues it. An entry
-///   whose cached hash equals the probe hash is a candidate for the owner's
-///   key comparison (probe key first).
+///   either, mix the hash: one product and three shifts bring the high bits
+///   into the low ones, and different hashes stay different. The product
+///   has few set bits because the check of its circuit, once per program,
+///   costs more for every one. Go on at the low bits of the mixed hash, and
+///   from there in steps of (mixed >> 17) | 3 slots, wrapping at the end.
+///   The step is odd and the table's size a power of two, so the walk
+///   reaches every slot. The mixing is fixed and gives no protection against
+///   chosen keys. The owners' lookups write this walk out: a call for it,
+///   even one that rarely runs, makes them slower. Empty ends the search and
+///   Tombstone continues it. An entry whose cached hash equals the probe
+///   hash is a candidate for the owner's key comparison (probe key first).
+///   On a match the owner leaves the slot in `found`.
 /// - Insertion: remember the first Tombstone passed, else the Empty slot
 ///   that ended the search. The owner appends its key and value, and
 ///   claim(slot, hash) adds the entry. If is_full(), it calls enter(hash)
 ///   instead, which adds the entry to the dense lists only, and compacts to
 ///   the grown_size() from before: the rebuilt index takes in the new entry.
-/// - For removal, `release(entry)` returns the new `used` and the owner removes its
+/// - For removal, `release(entry)` looks for the entry at `found` first and
+///   walks if it is not there. It returns the new `used` and the owner removes its
 ///   own entries above it from the end. Then, if needs_compaction(), the
 ///   owner compacts at table_size().
 /// - Growth with no dead entries keeps the dense lists. reindex(size)
@@ -75,6 +78,9 @@ export let HashCore = module (
         export let mask: int = 7;
         /// @brief The number of index slots marked as tombstones.
         let tombstones: int = 0;
+        /// @brief The slot of the last match, where `release` looks first. It may
+        /// be out of date or belong to another entry or a replaced index.
+        export let found: int = 0;
         /// @brief The index size restored by `clear()`.
         let initial_size: int = 8;
 
@@ -151,8 +157,8 @@ export let HashCore = module (
         /// the dead entries before it leave the dense lists. Returns the new
         /// `used` so the owner can shorten its lists.
         export let release = func(entry: int) -> int {
-            // Most entries are in their home slot, which needs no walk.
-            let slot = (hashes[entry] & (mask as uint32)) as int;
+            // Most owners have just looked the entry up, so its slot is known.
+            let slot = found & mask;
             if (index[slot] != entry) {
                 slot = slot_of(entry);
             }
@@ -288,6 +294,7 @@ export let HashCore = module (
                     // Every slot a lookup visits before this one is filled.
                     let probe = (hashes[held] & (mask as uint32)) as int;
                     let step = 0;
+                    let seed: uint32 = 0;
                     while (probe != slot) {
                         if (index[probe] == Empty) {
                             trap_with_message("invalid state: hash table probe chain");
@@ -298,10 +305,11 @@ export let HashCore = module (
                             // The neighbour lies in the same cache line.
                             step = 1;
                             probe = probe ^ 1;
+                            seed = hashes[held];
                         } else {
-                            last first = ((((hashes[held] ^ (hashes[held] >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                            last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                            last mixed = second ^ (second >> 16);
+                            last product = ((((seed ^ (seed >> 16)) as uint64) * 16843041) & 4294967295) as uint32;
+                            last folded = product ^ (product >> 13);
+                            last mixed = folded ^ (folded >> 7);
                             step = ((mixed >> 17) | 3) as int;
                             probe = (mixed & (mask as uint32)) as int;
                         }
@@ -339,6 +347,7 @@ export let HashCore = module (
         last mask = slots.length - 1;
         let slot = (hash & (mask as uint32)) as int;
         let step = 0;
+        let seed: uint32 = 0;
         while (slots[slot] != entry) {
             if (step > 1) {
                 slot = (slot + step) & mask;
@@ -346,10 +355,11 @@ export let HashCore = module (
                 // The neighbour lies in the same cache line.
                 step = 1;
                 slot = slot ^ 1;
+                seed = hash;
             } else {
-                last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                last mixed = second ^ (second >> 16);
+                last product = ((((seed ^ (seed >> 16)) as uint64) * 16843041) & 4294967295) as uint32;
+                last folded = product ^ (product >> 13);
+                last mixed = folded ^ (folded >> 7);
                 step = ((mixed >> 17) | 3) as int;
                 slot = (mixed & (mask as uint32)) as int;
             }
@@ -397,6 +407,7 @@ export let HashCore = module (
             last hash = entry_hashes[entry];
             let slot = (hash & (mask as uint32)) as int;
             let step = 0;
+            let seed: uint32 = 0;
             while (slots[slot] >= 0) {
                 if (step > 1) {
                     slot = (slot + step) & mask;
@@ -404,10 +415,11 @@ export let HashCore = module (
                     // The neighbour lies in the same cache line.
                     step = 1;
                     slot = slot ^ 1;
+                    seed = hash;
                 } else {
-                    last first = ((((hash ^ (hash >> 16)) as uint64) * 2246822507) & 4294967295) as uint32;
-                    last second = ((((first ^ (first >> 13)) as uint64) * 3266489909) & 4294967295) as uint32;
-                    last mixed = second ^ (second >> 16);
+                    last product = ((((seed ^ (seed >> 16)) as uint64) * 16843041) & 4294967295) as uint32;
+                    last folded = product ^ (product >> 13);
+                    last mixed = folded ^ (folded >> 7);
                     step = ((mixed >> 17) | 3) as int;
                     slot = (mixed & (mask as uint32)) as int;
                 }

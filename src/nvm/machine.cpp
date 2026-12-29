@@ -2741,6 +2741,7 @@ public:
     std::uint64_t soft_evictions() const { return soft_evictions_; }
     std::uint64_t live_stack_cells() const { return live_stack_cells_; }
     std::uint64_t peak_stack_cells() const { return peak_stack_cells_; }
+    std::uint64_t small_children() const { return scheduler_ ? scheduler_->small_children : 0; }
     std::uint64_t text_allocations() const { return heap_.text_counters().allocations - text_baseline_.allocations; }
     std::uint64_t text_bytes_copied() const { return heap_.text_counters().bytes_copied - text_baseline_.bytes_copied; }
     std::vector<HeapEntryWidth> heap_entry_widths() const {
@@ -2866,6 +2867,7 @@ private:
             slots_ = std::move(other.slots_);
             initialized_ = std::move(other.initialized_);
             record_ = std::exchange(other.record_, tier3::FrameRecord{});
+            small_entry_ = std::exchange(other.small_entry_, nvr::absent);
             regions = std::exchange(other.regions, {});
             hooks = std::exchange(other.hooks, {});
             budgets = std::exchange(other.budgets, {});
@@ -2878,15 +2880,21 @@ private:
         // Most spawned tasks need only a few frames. Give a fresh
         // continuation one small allocation for all three arrays. A
         // wider entry starts on the ordinary growth path immediately.
-        void prepare_child(std::size_t slots) {
+        void prepare_child(std::uint32_t entry, std::size_t slots) {
             if (slots > Initial::slots_per_task || record_.capacity || record_.slot_capacity) return;
             initial_ = std::make_unique_for_overwrite<Initial>();
+            small_entry_ = entry;
             record_.headers = initial_->headers;
             record_.capacity = std::size(initial_->headers);
             record_.slots = initial_->slots;
             record_.initialized = initial_->initialized;
             record_.slot_capacity = std::size(initial_->slots);
         }
+
+        // The entry function of a stack that started small and has since
+        // outgrown its slots, else nvr::absent. Outgrown headers do not
+        // count: they are a few bytes, and native frames mostly write none.
+        std::uint32_t outgrown_entry() const noexcept { return slots_ ? small_entry_ : nvr::absent; }
 
         std::size_t size() const { return record_.size; }
         bool empty() const { return record_.size == 0; }
@@ -3032,6 +3040,7 @@ private:
         }
 
         std::unique_ptr<Initial> initial_;
+        std::uint32_t small_entry_ = nvr::absent;
         std::unique_ptr<FrameHeader[]> headers_;
         std::unique_ptr<std::uint64_t[]> slots_;
         std::unique_ptr<std::uint8_t[]> initialized_;
@@ -3461,6 +3470,29 @@ private:
         // What released tasks did, by spawn site in order of first spawn.
         std::vector<TaskSiteProfile> sites;
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> site_index;
+        // By entry function, how many of its next children start on the
+        // ordinary growth path, because one that started small outgrew its
+        // stack (FrameStack::prepare_child). Empty until the first one does.
+        // It only decides where frames lie, so no result depends on it.
+        static constexpr std::uint8_t grown_starts = 15;
+        std::vector<std::uint8_t> deep_entries;
+        // Test-only: the children that were given the small stack, or were too
+        // wide for it (FrameStack::prepare_child).
+        std::uint64_t small_children = 0;
+        void note_outgrown(std::uint32_t entry, std::size_t functions) {
+            if (deep_entries.empty()) deep_entries.resize(functions);
+            deep_entries[entry] = grown_starts;
+        }
+        // Whether the next child of this entry starts small. It is asked
+        // once a spawn, and starts small again after enough of the others.
+        bool starts_small(std::uint32_t entry) {
+            if (deep_entries.empty() || deep_entries[entry] == 0) {
+                ++small_children;
+                return true;
+            }
+            --deep_entries[entry];
+            return false;
+        }
 
 #ifndef NEURA_WASM_RUNTIME
         // Back to a new scheduler with the root task, for the next run of a
@@ -3474,7 +3506,8 @@ private:
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
                    scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
                    next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
-                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index] = *this;
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
+                   small_children] = *this;
             const bool root_only = tasks.size() == 1 && tasks.begin()->first == 0 && next_id == 1 && live == 1 && peak_live == 1;
             const bool untouched = next_scope == 1 && next_channel == 1 && next_timer == 1 && next_guard == 1 &&
                                    peak_queued == 0 && peak_requests == 0 && runnable.empty() && scopes.empty() &&
@@ -3490,6 +3523,8 @@ private:
             current = polls = ticks = reference_owners = queued = held = held_answer_cells = over_limit_records = 0;
             deciding = polled = false;
             last_send = last_receive = {};
+            deep_entries.clear();
+            small_children = 0;
         }
 
         // Test-only: the members that differ from those of a new scheduler
@@ -3499,7 +3534,8 @@ private:
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
                    scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
                    next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
-                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index] = *this;
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
+                   small_children] = *this;
             std::string out;
             const auto same = [&](const char* name, bool equal) {
                 if (!equal) out += std::string(" ") + name;
@@ -3540,6 +3576,8 @@ private:
             same("cancellations", cancellations.empty());
             same("sites", sites.empty());
             same("site_index", site_index.empty());
+            same("deep_entries", deep_entries.empty());
+            same("small_children", small_children == made.small_children);
             return out;
         }
 
@@ -3549,7 +3587,8 @@ private:
             auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
                    scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
                    next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
-                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index] = *this;
+                   held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
+                   small_children] = *this;
             std::string changed;
             const auto change = [&](const char* name, auto&& apply) {
                 if (index-- == 0) {
@@ -3591,6 +3630,8 @@ private:
             change("cancellations", [&] { cancellations.push_back(7); });
             change("sites", [&] { sites.emplace_back(); });
             change("site_index", [&] { site_index[{7, 7}] = 7; });
+            change("deep_entries", [&] { deep_entries.push_back(7); });
+            change("small_children", [&] { small_children += 7; });
             change("root.receipt", [&] { tasks.at(0).receipt.value = 7; });
             return changed;
         }
@@ -9404,7 +9445,9 @@ private:
         child.spawn_block = block;
         child.result_type = image_.functions[exit.target].result_type;
 #ifndef NEURA_WASM_RUNTIME
-        child.continuation.suspended().prepare_child(image_.functions[exit.target].frame_types.size());
+        if (scheduler_->starts_small(exit.target)) {
+            child.continuation.suspended().prepare_child(exit.target, image_.functions[exit.target].frame_types.size());
+        }
 #endif
         make_frame(child.continuation.suspended(), exit.target, arguments, nvr::absent, 0);
         child.state = TaskState::Runnable;
@@ -10369,6 +10412,9 @@ private:
         // A finished task keeps only what a join needs.
         release_regions_from(frames_, 0);
         release_regions_from(child.continuation.suspended(), 0);
+        if (const auto entry = frames_.outgrown_entry(); entry != nvr::absent) {
+            scheduler_->note_outgrown(entry, image_.functions.size());
+        }
         child.continuation.suspended() = FrameStack{};
         std::vector<TaskScope>().swap(child.scopes);
         child.receipt.ready = false;
@@ -24497,6 +24543,7 @@ std::uint64_t Execution::peak_heap_cells() const { return state_->peak_heap_cell
 std::uint64_t Execution::collections() const { return state_->collections(); }
 std::uint64_t Execution::next_collection() const { return state_->next_collection(); }
 std::uint64_t Execution::soft_evictions() const { return state_->soft_evictions(); }
+std::uint64_t Execution::small_children() const { return state_->small_children(); }
 std::uint64_t Execution::text_allocations() const { return state_->text_allocations(); }
 std::uint64_t Execution::text_bytes_copied() const { return state_->text_bytes_copied(); }
 std::uint64_t Execution::live_stack_cells() const { return state_->live_stack_cells(); }

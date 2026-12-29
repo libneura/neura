@@ -1550,6 +1550,12 @@ public:
     Held held() const;
     // Test-only: Heap::check() of the kept state; empty without one.
     std::string check_held() const;
+    // Test-only: starts the scheduler of the kept state over, as the next run
+    // does, and names the members that differed from those of a new one
+    // before and after. It then changes each member by itself and starts over
+    // again; the second text also names those that stayed changed. Both are
+    // empty without a kept state with tasks.
+    std::pair<std::string, std::string> check_start_over();
 
 private:
     struct Cached;

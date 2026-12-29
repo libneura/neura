@@ -5344,7 +5344,7 @@ private:
             });
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
-        const auto store = [this, count, v](std::uint64_t bytes) {
+        const auto store = [&](std::uint64_t bytes) {
             a_.mov(width_size(bytes), Mem::at(scratch, count, static_cast<unsigned>(bytes), 0), v);
         };
         if (declared == 8) {
@@ -5359,11 +5359,12 @@ private:
             else a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
-            cold_.push_back([this, wide, stored, store] {
-                a_.bind(wide);
-                store(8);
-                a_.jmp(stored);
-            });
+            // The wide store stays here. With it out of line, a processor on
+            // which this was measured let loads of later loops wait for
+            // older stores.
+            a_.jmp(stored);
+            a_.bind(wide);
+            store(8);
             a_.bind(stored);
         }
         a_.alu(Alu::add, S64, count, Imm32{1});

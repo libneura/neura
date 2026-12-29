@@ -3871,6 +3871,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.kernel_helpers += counts.kernel_helpers;
     total.fast_allocations += counts.fast_allocations;
     total.fast_appends += counts.fast_appends;
+    total.fast_growths += counts.fast_growths;
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
     total.fast_regions += counts.fast_regions;

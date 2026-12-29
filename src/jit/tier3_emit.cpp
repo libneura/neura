@@ -1073,9 +1073,7 @@ private:
             // been written over.
             const auto grown = a_.label();
             first_list_buffer(e, count, storage, width, grown);
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::ne, exception_exit_);
+            grow_entry(e, grown, exception_exit_);
             a_.bind(grown);
             a_.mov(S64, count, Mem::at(e, displacement(H::count_offset())));
             a_.jmp(refresh);
@@ -2663,11 +2661,13 @@ private:
         // native frames written before the push). The fast-op helper reads
         // no frame and leaves the context's frame fields, collects nothing,
         // and fails only by returning 0: native frames stay as they are.
-        // So does the one for storage regions, which only reads the links.
-        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op);
+        // So does the one for storage regions, which only reads the links,
+        // and the one that grows a list into a block at hand.
+        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op ||
+                                                  offset == off::try_grow_list);
         if (offset != off::enter && !frameless) sync_frames();
         if (offset != off::check_reference && offset != off::set_element && offset != off::check_heap &&
-            offset != off::grow_list && offset != off::fast_op) {
+            offset != off::grow_list && offset != off::fast_op && offset != off::try_grow_list) {
             store_program(scratch, pushed);
         }
         a_.call(Mem::at(context, offset));
@@ -3925,6 +3925,20 @@ private:
         call_helper(offset, static_cast<std::uint32_t>(8 * std::size(saved)));
         a_.mov(S64, scratch, x64::rax);
         for (auto i = std::size(saved); i > 0; --i) a_.pop(saved[i - 1]);
+    }
+
+    // Gives the full list whose entry `list` holds room for another element:
+    // into a block at hand without leaving, or by the heap's helper. Then on
+    // to `grown`; to `failed` when that helper fails. Keeps the registers of
+    // call_saving.
+    void grow_entry(Gpr list, Label grown, Label failed) {
+        call_saving(off::try_grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::ne, grown);
+        call_saving(off::grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+        a_.jcc(Cond::e, grown);
+        a_.jmp(failed);
     }
 
     // NEURA_TIER3_VERIFY=1: the heap's consistency after an inline
@@ -5660,10 +5674,7 @@ private:
             cold_.push_back([this, grow, retry, e, count, storage, declared] {
                 a_.bind(grow);
                 first_list_buffer(e, count, storage, declared, retry);
-                call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-                a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-                a_.jcc(Cond::e, retry);
-                a_.jmp(exception_exit_);
+                grow_entry(e, retry, exception_exit_);
             });
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
@@ -5868,18 +5879,23 @@ private:
                 }
             }
             const auto room = static_cast<std::int32_t>((8 * kept.size() + 15) / 16 * 16);
-            if (room != 0) a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
+            if (room == 0) return grow_entry(e, retry, exception_exit_);
+            a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)), kept[k]);
             }
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            const auto grown = a_.label();
+            const auto failed = a_.label();
+            grow_entry(e, grown, failed);
+            a_.bind(failed);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(exception_exit_);
+            a_.bind(grown);
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, kept[k], Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)));
             }
-            if (room != 0) a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(retry);
         });
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), scratch);
         a_.mov(S64, data, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));

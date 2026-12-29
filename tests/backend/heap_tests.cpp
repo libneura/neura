@@ -1567,6 +1567,91 @@ NEURA_TEST(heap, a_reserved_run_in_parts_leaves_the_list_that_one_in_one_piece_l
     check(widened != 0, "some lists are widened");
 }
 
+// Whether the entry of a live handle carries the flag of an old one.
+bool is_old(Heap& heap, std::uint64_t handle) {
+    std::uint64_t entry = 0;
+    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
+    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
+    return (*flags & Heap::old_gen_flag_mask()) != 0;
+}
+
+// Machine code grows a list by try_grow_list_entry where it can. The list, the
+// blocks handed out and the free ones are then those the growth of append()
+// leaves, and a refusal changes nothing. A concurrent mark that has copied the
+// list before (which clears its flag) finds it written to after a growth alone.
+NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
+    const auto entry_of = [](Heap& heap, std::uint64_t handle) {
+        void* entry = nullptr;
+        std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
+        return entry;
+    };
+    const auto capacity_of = [&](Heap& heap, std::uint64_t handle) {
+        std::uint64_t capacity = 0;
+        std::memcpy(&capacity, static_cast<const unsigned char*>(entry_of(heap, handle)) + Heap::list_capacity_offset(), sizeof capacity);
+        return static_cast<std::size_t>(capacity);
+    };
+    // The last: a list of bytes that an element has widened to eight.
+    for (const auto& [width, w] : {std::pair{ElementWidth::W1, std::size_t{1}}, std::pair{ElementWidth::W2, std::size_t{2}},
+                                   std::pair{ElementWidth::W4, std::size_t{4}}, std::pair{ElementWidth::W8, std::size_t{8}},
+                                   std::pair{ElementWidth::W1, std::size_t{8}}}) {
+        const bool widened = static_cast<std::size_t>(width) != w;
+        // One that is full, one with free elements, and none at all.
+        for (const std::size_t held : {0, 1, 3, 4, 8, 16, 31, 64, 100, 128, 256, 500, 1024, 2048, 5000}) {
+            if (widened && held == 0) continue;
+            for (const bool freed : {false, true}) {
+                std::array<Heap, 2> heaps;
+                std::array<std::uint64_t, 2> lists{};
+                auto values = narrow_values(held, width);
+                if (widened) values.back() = one_above(width);
+                for (std::size_t k = 0; k < 2; ++k) {
+                    auto& heap = heaps[k];
+                    heap.prepare_native_handles();
+                    heap.track_gc_writes();
+                    // A block of every class has been handed out, so
+                    // each has a chunk, and with `freed` a free block.
+                    std::vector<std::uint64_t> used;
+                    for (std::size_t bytes = 8; bytes <= 2048; bytes += 8)
+                        used.push_back(heap.create_filled(EntryKind::List, 1, ElementWidth::W1, bytes, 1));
+                    lists[k] = heap.create_collection(EntryKind::List, 2, width, values);
+                    if (freed) for (const auto handle : used) heap.free(handle);
+                    heap.flag_old_through(lists[k]);
+                    heap.clear_gc_dirty(live(heap, lists[k]));
+                }
+                const auto what = label(EntryKind::List, width) + (widened ? " widened, of " : " of ") + std::to_string(held) +
+                                  (freed ? ", freed blocks" : "");
+                const auto before = heaps[0].snapshot();
+                check(before == heaps[1].snapshot(), what + ": equal at first");
+                const auto capacity = capacity_of(heaps[0], lists[0]);
+                const bool grown = heaps[0].try_grow_list_entry(entry_of(heaps[0], lists[0]));
+                const auto next = std::max(2 * capacity, Heap::initial_list_capacity(w));
+                check(grown == (Heap::native_allocation() && next * w <= 2048), what + ": when it grows");
+                if (!grown) {
+                    check(heaps[0].snapshot() == before && is_old(heaps[0], lists[0]) && !heaps[0].old_gen_dirty() &&
+                              !heaps[0].gc_dirty(live(heaps[0], lists[0])),
+                          what + ": a refusal changes nothing");
+                    continue;
+                }
+                check(!is_old(heaps[0], lists[0]) && heaps[0].old_gen_dirty() && heaps[0].gc_dirty(live(heaps[0], lists[0])),
+                      what + ": the write is noted");
+                heaps[1].grow_list_entry(entry_of(heaps[1], lists[1]));
+                check(heaps[0].snapshot() == heaps[1].snapshot(), what + ": the heap that growth leaves");
+                check(elements_of(heaps[0], live(heaps[0], lists[0])) == values, what + ": the elements");
+                check(heaps[0].check().empty(), what + ": " + heaps[0].check());
+            }
+        }
+        // No block at hand: the class of the new buffer has no chunk yet.
+        Heap heap;
+        heap.prepare_native_handles();
+        heap.track_gc_writes();
+        const auto list = heap.create_collection(EntryKind::List, 2, width, {});
+        heap.flag_old_through(list);
+        heap.clear_gc_dirty(live(heap, list));
+        const auto before = heap.snapshot();
+        check(!heap.try_grow_list_entry(entry_of(heap, list)), "no block at hand");
+        check(heap.snapshot() == before && is_old(heap, list) && !heap.gc_dirty(live(heap, list)), "nothing is changed");
+    }
+}
+
 NEURA_TEST(heap, a_value_wider_than_the_storage_widens_the_collection) {
     // Each narrow width, each writer, with one bit above the width and with
     // every bit set. A Boolean collection is a W1 collection to the heap.
@@ -2071,14 +2156,6 @@ public:
 private:
     std::uint64_t random_;
 };
-
-// Whether the entry of a live handle carries the flag of an old one.
-bool is_old(Heap& heap, std::uint64_t handle) {
-    std::uint64_t entry = 0;
-    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
-    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
-    return (*flags & Heap::old_gen_flag_mask()) != 0;
-}
 
 // The ranges of released handles are the ones an ordered set of the same
 // handles has, whatever the order they come in: at the end, close to it, far

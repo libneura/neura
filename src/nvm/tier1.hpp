@@ -242,6 +242,9 @@ struct NativeCounts {
     // the reference state operation (a helper).
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists that machine code grew into a block at hand
+    // (tier3::Context::HeapFunctions::try_grow_list).
+    std::uint64_t fast_growths = 0;
     std::uint64_t slow_allocations = 0;
     std::uint64_t slow_appends = 0;
     // Storage region operations made without the frames

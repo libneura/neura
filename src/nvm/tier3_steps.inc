@@ -152,7 +152,8 @@
         ++native_counts_.loop_preflight_backoffs;
     }
 
-    // An infrequent edge can turn hot. The next entry has the cache replace
+    // An infrequent edge can turn hot, in one run or a little in each of many
+    // (TierCache::note_call_exit). The next entry has the cache replace
     // the code, for every run: one that is made again by each run would cost
     // a process that runs the program many times a compilation each time.
     // The count starts again, for a run that got the old code once more
@@ -160,7 +161,8 @@
     void tier3_note_call_exit(std::uint32_t function) {
         constexpr unsigned exit_limit = 32;
         auto& exits = tier3_call_exits_[function];
-        if (++exits != exit_limit) return;
+        const bool often = tier_ && tier_->note_call_exit(function);
+        if (++exits != exit_limit && !often) return;
         exits = 0;
         tier3_retiring_.insert(function);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};

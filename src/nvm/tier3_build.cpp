@@ -3544,6 +3544,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     const tier3::Program* previous = nullptr;
     // Whether this build replaces code whose left-out calls run often. It
     // waits for callees as a first build does.
+    // It is tried once. Where it is refused, as by a limit on machine code,
+    // the code before it stays, and each such call goes on leaving native
+    // code, which costs time alone.
     bool retires = false;
     // On the first build, the other runs go on interpreting. On a rebuild,
     // they keep using the published code until its replacement is ready.

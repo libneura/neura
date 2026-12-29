@@ -217,7 +217,7 @@ export let Sorting = module (
     };
 
     /// @brief Makes the buffer of `merge_blocks` for the whole list, for a sort that has no use for it. The heap
-    /// limit does not count a kernel's scratch space, and counts this: it stops both sorts at the same length.
+    /// limit does not count a kernel's scratch space, and counts this, as it does for `sort`.
     let take_buffer = func<T>(items: List<T>) {
         let buffer: List<T> = new;
         for (let item in items) {

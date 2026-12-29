@@ -122,6 +122,7 @@ collections-tables
 comptime
 comptime-differential
 comptime-modules
+concurrency-collector
 concurrency-frontend
 concurrency-io
 concurrency-monitors

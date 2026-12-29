@@ -181,7 +181,9 @@ the runtime cannot know before the call:
 **Versions.** A kernel's name and ABI version identify its signature and behaviour; a change to either takes a
 new version or a new name once the kernel has been released. A step charge or buffer formula is part of the
 runtime's table, not of the image, so a runtime that changes a charge charges every image by the new formula.
-No release has shipped a kernel yet, so the kernels changed before release keep ABI version 1.
+Releases ship kernels since 0.2.0. A name added later needs no new image version: a runtime whose table lacks it
+refuses the image as *unsupported* before running it ([NVR](NVR.md#kernels-16)). `neura.digest.hmac_sha256` and
+`neura.digest.sha256_state` are in no release up to 0.3.1-rc.1, so an image that calls one needs a later runtime.
 
 ## Kernels
 

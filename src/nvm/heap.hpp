@@ -1400,8 +1400,9 @@ public:
     void visit_fields(Ref ref, std::span<const std::size_t> positions, Visit&& visit) const {
         const auto& item = object(ref);
         const auto* fields = field_words(item);
+        const FieldFlags flags(item);
         for (const auto field : positions) {
-            if (field_initialized(item, field)) visit(fields[field]);
+            if (flags[field]) visit(fields[field]);
         }
     }
 
@@ -1421,9 +1422,10 @@ public:
     void visit_fields_reverse(Ref ref, std::span<const std::size_t> positions, Visit&& visit) const {
         const auto& item = object(ref);
         const auto* fields = field_words(item);
+        const FieldFlags flags(item);
         for (auto at = positions.size(); at-- > 0;) {
             const auto field = positions[at];
-            if (field_initialized(item, field)) visit(fields[field]);
+            if (flags[field]) visit(fields[field]);
         }
     }
 
@@ -2671,19 +2673,41 @@ private:
         using Byte = std::conditional_t<std::is_const_v<Object>, const unsigned char, unsigned char>;
         return reinterpret_cast<Byte*>(&item + 1)[(field - header_bits) / 8];
     }
+    // initialized_words() of an entry there is, whose count is far from the
+    // largest: the sum cannot wrap.
+    static std::size_t initialized_words_of(const ObjectEntry& item) {
+        return (static_cast<std::size_t>(item.head.count) + 63 - header_bits) / 64;
+    }
     static bool field_initialized(const ObjectEntry& item, std::size_t field) {
         return (flag_byte(item, field) & field_flag_mask(field)) != 0;
     }
+    // The flags of an object for a loop over its fields, which writes none:
+    // those of the header are read once.
+    class FieldFlags {
+    public:
+        explicit FieldFlags(const ObjectEntry& item)
+            : item_(item), header_(item.head.initialized[0] | std::uint32_t{item.head.initialized[1]} << 8) {
+            static_assert(header_bits == 16);
+        }
+        bool operator[](std::size_t field) const {
+            if (field < header_bits) return ((header_ >> field) & 1U) != 0;
+            return field_initialized(item_, field);
+        }
+
+    private:
+        const ObjectEntry& item_;
+        std::uint32_t header_;
+    };
     static void set_field_flag(ObjectEntry& item, std::size_t field, bool initialized = true) {
         auto& byte = flag_byte(item, field);
         const auto bit = field_flag_mask(field);
         byte = static_cast<unsigned char>(initialized ? byte | bit : byte & ~bit);
     }
     static std::uint64_t* field_words(ObjectEntry& item) {
-        return flag_words(item) + initialized_words(static_cast<std::size_t>(item.head.count));
+        return flag_words(item) + initialized_words_of(item);
     }
     static const std::uint64_t* field_words(const ObjectEntry& item) {
-        return flag_words(item) + initialized_words(static_cast<std::size_t>(item.head.count));
+        return flag_words(item) + initialized_words_of(item);
     }
 
     static bool text_like(EntryKind kind) { return kind == EntryKind::Text || kind == EntryKind::Bytes; }

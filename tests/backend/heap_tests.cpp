@@ -846,6 +846,12 @@ NEURA_TEST(heap, object_flags_cross_the_header_and_each_following_word) {
         heap.visit_fields_reverse(built, plan, [&](auto word) { seen.push_back(word); });
         check(std::equal(seen.begin(), seen.end(), expected.rbegin(), expected.rend()), "reverse traversal");
         const auto full = live(heap, heap.create_object(7, values));
+        seen.clear();
+        heap.visit_fields(full, plan, [&](auto word) { seen.push_back(word); });
+        check(seen == values, "traversal reaches the fields on both sides of a boundary");
+        seen.clear();
+        heap.visit_fields_reverse(full, plan, [&](auto word) { seen.push_back(word); });
+        check(std::equal(seen.begin(), seen.end(), values.rbegin(), values.rend()), "and in reverse");
         for (unsigned i = 0; i < count; ++i) {
             check(heap.initialized(full, i) && heap.field(full, i) == values[i], "all fields initialized");
             heap.restore_field(object, i, values[i], true);

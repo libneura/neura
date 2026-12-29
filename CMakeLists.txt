@@ -4052,6 +4052,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME expressions-string-joins COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/string-joins.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-string-joins PROPERTIES TIMEOUT 300)
+    # A large slice or decoded list whose source a collection takes meanwhile.
+    add_test(NAME expressions-collected-slices COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/collected-slices.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-collected-slices PROPERTIES TIMEOUT 300)
     # The character type: literals, conversions, ranges, the companion and
     # collections, in every tier, optimized or not and through `.nir`.
     add_test(NAME expressions-characters COMMAND "${Python3_EXECUTABLE}"

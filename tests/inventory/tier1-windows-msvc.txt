@@ -279,6 +279,7 @@ migration-listings
 module-certified
 module-contracts
 module-parameters
+module-signatures
 native-pe-container
 native-pe-corrupt
 native-pe-dependencies

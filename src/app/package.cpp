@@ -26,6 +26,8 @@
 #ifdef _WIN32
 #include "platform/environment.hpp"
 #include "platform/text.hpp"
+#else
+#include <csignal>
 #endif
 
 namespace {
@@ -37,7 +39,8 @@ using namespace neura::project;
 // The package for an output that is written in place: a device, FIFO or
 // socket, or a descriptor such as /dev/stdout. It is made and digested as a
 // file in a private directory and then written into `target`, which nothing
-// reads back.
+// reads back. The copy never outlives the command: a signal that would end it
+// is held back until the copy is gone.
 class InPlaceOutput {
 public:
     explicit InPlaceOutput(fs::path target) : target_(std::move(target)) {
@@ -45,28 +48,51 @@ public:
         const auto parent = platform::temp_directory(error);
         if (error) throw std::system_error(error, "cannot locate the temporary directory");
         directory_ = fs::absolute(parent / platform::unique_name("neura-package-"));
-        if (!platform::make_private_directory(directory_, error))
+        hold_signals();
+        if (!platform::make_private_directory(directory_, error)) {
+            release_signals();
             throw std::system_error(error, "cannot create a private directory for the package");
+        }
     }
     InPlaceOutput(const InPlaceOutput&) = delete;
     InPlaceOutput& operator=(const InPlaceOutput&) = delete;
     ~InPlaceOutput() {
-        std::error_code ignored;
-        platform::remove_tree(directory_, ignored);
+        remove();
     }
 
     fs::path file() const { return directory_ / target_.filename(); }
     const fs::path& target() const { return target_; }
-    // `bytes` are the package's. The directory goes first: a reader that
-    // leaves early ends this process by SIGPIPE, and no destructor runs.
-    void publish(std::string_view bytes) const {
+    // `bytes` are the package's. The copy goes first: the write may wait for a
+    // reader, and one that leaves early ends this process by SIGPIPE.
+    void publish(std::string_view bytes) {
+        remove();
         std::error_code error;
-        platform::remove_tree(directory_, error);
         if (!platform::write_in_place(target_, bytes, error))
             throw std::runtime_error("cannot write " + app::display_path(target_) + ": " + platform::error_message(error));
     }
 
 private:
+    void remove() {
+        if (directory_.empty()) return;
+        std::error_code ignored;
+        platform::remove_tree(directory_, ignored);
+        directory_.clear();
+        release_signals();
+    }
+#ifdef _WIN32
+    void hold_signals() {}
+    void release_signals() {}
+#else
+    void hold_signals() {
+        sigset_t ending;
+        sigemptyset(&ending);
+        for (const int signal : {SIGHUP, SIGINT, SIGQUIT, SIGTERM}) sigaddset(&ending, signal);
+        ::pthread_sigmask(SIG_BLOCK, &ending, &before_);
+    }
+    void release_signals() { ::pthread_sigmask(SIG_SETMASK, &before_, nullptr); }
+    sigset_t before_{};
+#endif
+
     fs::path target_, directory_;
 };
 

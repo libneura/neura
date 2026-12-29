@@ -3879,6 +3879,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.cell_entries += counts.cell_entries;
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;
+    total.host_views += counts.host_views;
     total.continued += counts.continued;
     total.finished += counts.finished;
     total.clock_reads += counts.clock_reads;

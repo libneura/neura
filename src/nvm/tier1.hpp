@@ -257,6 +257,8 @@ struct NativeCounts {
     std::uint64_t native_calls = 0;
     // Host requests served from inside native code.
     std::uint64_t host_calls = 0;
+    // Those of them whose request and answer were views (HostService::in_views).
+    std::uint64_t host_views = 0;
     // Activations that went on in native code where one before them left,
     // without the dispatcher (State::tier3_go_on). `entered` and `left` do
     // not count them.

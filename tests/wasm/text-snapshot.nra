@@ -1,0 +1,32 @@
+// Copy a slice larger than the soft collection window. Its input need not
+// survive the allocation. Also exercise valid and invalid byte lists.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let decode = func(good: bool) -> string {
+        let bytes: List<uint8> = new([120]);
+        for (let i = 1; i < 4096; i = i + 1) {
+            bytes.append(97);
+        }
+        if (!good) {
+            bytes.append(255);
+        }
+        let (valid, text) = string.from_utf8(bytes);
+        if (valid != good) {
+            return "wrong";
+        }
+        return text;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let text = decode(true);
+        while (text.byte_length < 65536) {
+            text += text;
+        }
+        last slice = text.slice(1, text.byte_length - 1);
+        last invalid = decode(false);
+        console.println("{} {} {} {}", slice.byte_length, slice.byte_at(0), slice.byte_at(4095), invalid.byte_length);
+        return program.ExitCode.Ok;
+    };
+);

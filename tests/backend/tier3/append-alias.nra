@@ -1,0 +1,44 @@
+// An append can change the length and version of the list being read.
+// The two handles can name one list even in a call after many disjoint ones.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+.NoInline
+const copy = func(source: List<int>, target: List<int>) -> int {
+    for (let value in source) {
+        target.append(value);
+    }
+    return target.length;
+};
+
+.NoInline
+const extend = func(source: List<int>, target: List<int>) -> int {
+    for (let i = 0; i < source.length && i < 96; i += 1) {
+        target.append(source[i]);
+    }
+    return target.length;
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last items: List<int> = new;
+        for (let i = 0; i < 32; i += 1) {
+            items.append(i);
+        }
+        last change = args.length > 0 && args[0] == "copy";
+        let sum = 0;
+        for (let turn = 0; turn < 40; turn += 1) {
+            let out: List<int> = new;
+            if (turn == 39 && change) {
+                out = items;
+            }
+            sum += copy(items, out);
+            sum += extend(items, out);
+        }
+        console.print_line(sum.to_string());
+        if (args.length > 0) {
+            console.print_line(extend(items, items).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

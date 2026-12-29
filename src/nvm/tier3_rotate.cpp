@@ -502,6 +502,24 @@ private:
 
 constexpr std::size_t thread_limit = 6;    // ops of a block worth a second copy
 constexpr std::uint64_t thread_copies = 24;  // copies in one function
+// Limit the search to short arms of small dispatches.
+constexpr std::size_t thread_tags = 8;
+constexpr unsigned thread_path = 24;
+
+// Give fold_control the selector known at the end of this block. In
+// particular, leave the choice of dispatch exit to the second table,
+// which may number its exits differently or share an implementation.
+void set_selector(Function& f, std::uint32_t block, std::uint64_t bits) {
+    auto& insts = f.blocks[block].insts;
+    const auto id = insts.back();
+    auto constant = f.insts[id];
+    make_constant(constant, bits);
+    constant.type = f.insts[id].op == Op::Dispatch ? ValueType{Type::Int, 64} : ValueType{Type::Int, 1};
+    const auto index = static_cast<std::uint32_t>(f.insts.size());
+    f.insts.push_back(std::move(constant));
+    insts.insert(insts.end() - 1, index);
+    f.insts[id].operands[0] = index;
+}
 
 // A block that joins paths and then branches on what one of them has decided
 // (`a && b`, the 0, 1 or 2 of a comparison) sends that path on to the
@@ -518,6 +536,7 @@ public:
     bool run(const Cfg& cfg) {
         const auto& block = f_.blocks[h_];
         if (block.preds.size() < 2 || f_.insts[block.insts.front()].op != Op::Phi || !small(cfg, h_)) return false;
+        if (f_.insts[block.insts.back()].op == Op::Dispatch) return run_dispatch(cfg);
         for (const auto p : block.preds) {
             if (!cfg.reachable(p) || cfg.dominates(h_, p)) return false;
         }
@@ -546,12 +565,75 @@ public:
 private:
     const std::uint32_t h_;
 
-    // Whether block `b` ends in a branch and can have a second copy.
+    // The same for a block that ends in a dispatch on the tag that an
+    // earlier dispatch has selected the path by.
+    bool run_dispatch(const Cfg& cfg) {
+        const auto& block = f_.blocks[h_];
+        for (const auto p : block.preds) {
+            if (!cfg.reachable(p) || cfg.dominates(h_, p)) return false;
+        }
+        const auto home = cfg.idom[h_];
+        if (home == cfg.root) return false;
+        const auto word = f_.insts[block.insts.back()].operands[0];
+        for (std::uint32_t k = 0; k < block.preds.size(); ++k) {
+            const auto p = block.preds[k];
+            if (std::count(block.preds.begin(), block.preds.end(), p) != 1) continue;
+            const auto tag = incoming_tag(home, p, word);
+            if (!tag) continue;
+            // With two paths left the original block will lose its
+            // phis. Check its remaining edge while both are in hand.
+            std::optional<std::uint64_t> other;
+            if (block.preds.size() == 2) other = incoming_tag(home, block.preds[1 - k], word);
+            const auto e = copy(h_, p, home);
+            repair();
+            set_selector(f_, e, *tag);
+            if (other) set_selector(f_, h_, *other);
+            return true;
+        }
+        return false;
+    }
+
+    // Follow a single path back to the dominating dispatch on the exact
+    // same SSA word. A fallback or an arm shared by two tags decides
+    // nothing about the next table. There can be no other entry on the path.
+    std::optional<std::uint64_t> incoming_tag(std::uint32_t home, std::uint32_t p, std::uint32_t word) const {
+        const auto& prior = f_.blocks[home];
+        const auto& dispatch = f_.insts[prior.insts.back()];
+        if (dispatch.op != Op::Dispatch || dispatch.operands[0] != word) return {};
+        const auto& table = f_.dispatch_tables[dispatch.imm];
+        if (table.exits.size() > thread_tags || table.fallback >= prior.succs.size()) return {};
+        for (unsigned depth = 0; depth < thread_path; ++depth) {
+            const auto& block = f_.blocks[p];
+            if (block.entry != none || block.preds.size() != 1) return {};
+            const auto from = block.preds.front();
+            if (from != home) {
+                p = from;
+                continue;
+            }
+            if (prior.succs[table.fallback] == p) return {};
+            std::optional<std::uint64_t> tag;
+            for (const auto& [key, exit] : table.exits) {
+                if (exit >= prior.succs.size()) return {};
+                if (prior.succs[exit] != p) continue;
+                if (tag) return {};
+                tag = key;
+            }
+            return tag;
+        }
+        return {};
+    }
+
+    // Whether block `b` ends in a branch, or in a small dispatch whose exits
+    // are all different, and can have a second copy.
     bool small(const Cfg& cfg, std::uint32_t b) const {
         const auto& block = f_.blocks[b];
-        if (block.entry != none || block.succs.size() != 2 || !cfg.reachable(b)) return false;
+        if (block.entry != none || !cfg.reachable(b)) return false;
         const auto& branch = f_.insts[block.insts.back()];
-        if (branch.op != Op::Branch || branch.operands[0] == none) return false;
+        const bool dispatch = branch.op == Op::Dispatch && b == h_;
+        if (branch.operands[0] == none || (!dispatch && (branch.op != Op::Branch || block.succs.size() != 2))) return false;
+        if (dispatch && std::any_of(block.succs.begin(), block.succs.end(), [&](std::uint32_t s) {
+                return std::count(block.succs.begin(), block.succs.end(), s) != 1;
+            })) return false;
         std::size_t ops = 0;
         for (const auto id : block.insts) {
             const auto& in = f_.insts[id];
@@ -593,6 +675,44 @@ private:
         return failed ? std::nullopt : std::optional(result);
     }
 };
+
+// An earlier decision on the very same SSA value still holds along a
+// single path. A successful non-null lookup proves just that the handle
+// is nonzero, even across a call. It says nothing about its current fields.
+std::optional<bool> prior_decision(const Function& f, std::uint32_t b) {
+    const auto& branch = f.insts[f.blocks[b].insts.back()];
+    const auto test = branch.operands[0];
+    if (branch.op != Op::Branch || test == none) return {};
+    const auto& condition = f.insts[test];
+    const auto op = condition.lifted.op;
+    auto handle = none;
+    if (condition.op == Op::Lift && (op == lift::Opcode::Equal || op == lift::Opcode::NotEqual) &&
+        condition.lifted.width == 64 && condition.operands[0] != none && condition.operands[1] != none) {
+        const auto& right = f.insts[condition.operands[1]];
+        if (right.op == Op::Const && right.imm == 0 && f.insts[condition.operands[0]].type.type == Type::Ref)
+            handle = condition.operands[0];
+    }
+    for (unsigned depth = 0; depth < 10; ++depth) {
+        const auto& block = f.blocks[b];
+        if (handle != none) {
+            for (const auto id : block.insts) {
+                const auto& in = f.insts[id];
+                if (in.operands[0] == handle &&
+                    (in.op == Op::CheckNotNil || (in.op == Op::Lookup && in.imm == 0)))
+                    return op == lift::Opcode::NotEqual;
+            }
+        }
+        if (block.entry != none || block.preds.size() != 1) break;
+        const auto& parent = f.blocks[block.preds.front()];
+        if (parent.insts.empty()) break;
+        const auto& earlier = f.insts[parent.insts.back()];
+        if (earlier.op == Op::Branch && earlier.operands[0] == test &&
+            parent.succs.size() == 2 && parent.succs[0] != parent.succs[1])
+            return parent.succs[0] == b;
+        b = block.preds.front();
+    }
+    return {};
+}
 
 } // namespace
 
@@ -729,7 +849,7 @@ bool merge_blocks(Function& f, Counts& counts) {
     const auto movable = [&](const Block& block) {
         for (const auto id : block.insts) {
             const auto& in = f.insts[id];
-            if (id == block.insts.back()) return in.op == Op::Jump || in.op == Op::Branch;
+            if (id == block.insts.back()) return in.op == Op::Jump || in.op == Op::Branch || in.op == Op::Dispatch;
             const bool pure = in.op == Op::Const || in.op == Op::RunConst || in.op == Op::Mask || in.op == Op::Select ||
                               in.op == Op::CounterAdd || (in.op == Op::Lift && (in.flags & Checked) == 0);
             if (!pure || in.state != none) return false;
@@ -813,15 +933,27 @@ bool imply_tests(Function& f, Counts& counts) {
             }
         }
     }
+    std::uint64_t branches = 0;
+    for (std::uint32_t b = 0; b < blocks; ++b) {
+        if (f.blocks[b].insts.empty()) continue;
+        if (const auto bit = prior_decision(f, b)) {
+            set_selector(f, b, *bit);
+            ++branches;
+        }
+    }
     if (implied != 0) counts["imply.test"] += implied;
-    return implied != 0;
+    if (branches != 0) counts["imply.branch"] += branches;
+    return implied != 0 || branches != 0;
 }
 
 bool thread_branches(Function& f, Counts& counts) {
     // Most functions have no candidate: nothing is computed for them.
     const auto candidate = [&](std::uint32_t b) {
         const auto& block = f.blocks[b];
-        if (block.preds.size() < 2 || block.succs.size() != 2 || f.insts[block.insts.front()].op != Op::Phi) return false;
+        if (block.preds.size() < 2 || f.insts[block.insts.front()].op != Op::Phi) return false;
+        if (f.insts[block.insts.back()].op == Op::Dispatch)
+            return block.preds.size() <= thread_tags && block.succs.size() <= thread_tags + 1;
+        if (block.succs.size() != 2) return false;
         for (const auto id : block.insts) {
             const auto& phi = f.insts[id];
             if (phi.op != Op::Phi) break;
@@ -833,7 +965,7 @@ bool thread_branches(Function& f, Counts& counts) {
     };
     std::optional<Cfg> cfg;
     std::vector<std::uint8_t> single;
-    std::uint64_t copies = 0;
+    std::uint64_t copies = 0, dispatches = 0;
     const auto blocks = static_cast<std::uint32_t>(f.blocks.size());
     for (auto before = copies + 1; before != copies;) {
         before = copies;
@@ -841,13 +973,16 @@ bool thread_branches(Function& f, Counts& counts) {
             while (copies < thread_copies && candidate(b)) {
                 if (!cfg) cfg.emplace(f);
                 if (single.empty()) single = single_definitions(f);
+                const bool dispatch = f.insts[f.blocks[b].insts.back()].op == Op::Dispatch;
                 if (!Threading(f, b, single).run(*cfg)) break;
+                if (dispatch) ++dispatches;
                 cfg.reset();
                 ++copies;
             }
         }
     }
-    if (copies != 0) counts["thread.branch"] += copies;
+    if (copies != dispatches) counts["thread.branch"] += copies - dispatches;
+    if (dispatches != 0) counts["thread.dispatch"] += dispatches;
     return copies != 0;
 }
 

@@ -1,0 +1,77 @@
+// The collector's helper beside senders whose message nothing else holds.
+// check.py edits this program's image: the send overwrites the slots that hold
+// the message while the task parks, which source code cannot express. Only the
+// parked operation then keeps the message alive until the root receives it.
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+
+.Immutable
+let Message = class (
+    export last id: int;
+    export last next: Message?;
+
+    export let init = func(number: int, rest: Message?) {
+        id = number;
+        next = rest;
+    };
+);
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+    export let extra: Node? = nil;
+);
+
+const ring = func(length: int) -> Node {
+    last head = new Node(0);
+    let tail = head;
+    for (let i = 1; i < length; i += 1) {
+        last node = new Node(i);
+        tail.next = node;
+        tail = node;
+    }
+    tail.next = head;
+    return head;
+};
+
+const turn = func(head: Node, steps: int) -> Node {
+    let cursor = head;
+    for (let i = 0; i < steps; i += 1) {
+        last fresh = new Node(i);
+        fresh.next = cursor;
+        cursor.extra = fresh;
+        cursor = cursor.next as Node;
+    }
+    return cursor;
+};
+
+const send = func(out: channels.Sender<Message>, first: int) -> void {
+    out.send(new Message(first, new Message(first + 1, nil)));
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let cursor = ring(300);
+        let (out, incoming, closer) = channels.open<Message>(0);
+        let total = 0;
+        scope {
+            for (let i = 0; i < 20; i += 1) {
+                spawn send(out, i * 10);
+            }
+            cursor = turn(cursor, 6000);
+            for (let i = 0; i < 20; i += 1) {
+                cursor = turn(cursor, 1500);
+                match (incoming.receive()) {
+                    channels.Received.Value(message) => {
+                        total += message.id + (message.next as Message).id;
+                    },
+                    _ => {
+                        console.print_line("unexpected end");
+                    },
+                }
+            }
+        }
+        console.print_line("total " + total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

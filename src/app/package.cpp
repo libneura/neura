@@ -10,6 +10,8 @@
 #include "app/project.hpp"
 #include "app/standalone.hpp"
 #include "neura/version.hpp"
+#include "platform/dirs.hpp"
+#include "platform/error.hpp"
 #include "platform/file.hpp"
 #include "cli/tool.hpp"
 #include "project/files.hpp"
@@ -24,6 +26,8 @@
 #ifdef _WIN32
 #include "platform/environment.hpp"
 #include "platform/text.hpp"
+#else
+#include <csignal>
 #endif
 
 namespace {
@@ -31,6 +35,68 @@ namespace {
 namespace fs = std::filesystem;
 using namespace neura;
 using namespace neura::project;
+
+// The package for an output that is written in place: a device, FIFO or
+// socket, or a descriptor such as /dev/stdout. It is made and digested as a
+// file in a private directory and then written into `target`, which nothing
+// reads back. The copy never outlives the command: a signal that would end it
+// is held back until the copy is gone. A desktop packager still gets an
+// interrupt from the terminal, and its status ends the command; a signal to
+// this process alone waits for the packager.
+class InPlaceOutput {
+public:
+    explicit InPlaceOutput(fs::path target) : target_(std::move(target)) {
+        std::error_code error;
+        const auto parent = platform::temp_directory(error);
+        if (error) throw std::system_error(error, "cannot locate the temporary directory");
+        directory_ = fs::absolute(parent / platform::unique_name("neura-package-"));
+        hold_signals();
+        if (!platform::make_private_directory(directory_, error)) {
+            release_signals();
+            throw std::system_error(error, "cannot create a private directory for the package");
+        }
+    }
+    InPlaceOutput(const InPlaceOutput&) = delete;
+    InPlaceOutput& operator=(const InPlaceOutput&) = delete;
+    ~InPlaceOutput() {
+        remove();
+    }
+
+    fs::path file() const { return directory_ / target_.filename(); }
+    const fs::path& target() const { return target_; }
+    // `bytes` are the package's. The copy goes first: the write may wait for a
+    // reader, and one that leaves early ends this process by SIGPIPE.
+    void publish(std::string_view bytes) {
+        remove();
+        std::error_code error;
+        if (!platform::write_in_place(target_, bytes, error))
+            throw std::runtime_error("cannot write " + app::display_path(target_) + ": " + platform::error_message(error));
+    }
+
+private:
+    void remove() {
+        if (directory_.empty()) return;
+        std::error_code ignored;
+        platform::remove_tree(directory_, ignored);
+        directory_.clear();
+        release_signals();
+    }
+#ifdef _WIN32
+    void hold_signals() {}
+    void release_signals() {}
+#else
+    void hold_signals() {
+        sigset_t ending;
+        sigemptyset(&ending);
+        for (const int signal : {SIGHUP, SIGINT, SIGQUIT, SIGTERM}) sigaddset(&ending, signal);
+        ::pthread_sigmask(SIG_BLOCK, &ending, &before_);
+    }
+    void release_signals() { ::pthread_sigmask(SIG_SETMASK, &before_, nullptr); }
+    sigset_t before_{};
+#endif
+
+    fs::path target_, directory_;
+};
 
 constexpr std::string_view usage =
     "usage: neura package [--project <manifest>] --target <name> [--format <format>] [--bundle <directory>]\n"
@@ -612,6 +678,11 @@ int package(const std::vector<std::string>& arguments) {
             cannot_package(target.kind.span, "the bundle in " + app::display_path(bundle) + " is not this target's");
         }
         const auto& identity = loaded.manifest.project;
+        std::optional<InPlaceOutput> in_place;
+        if (output) {
+            const auto out = fs::absolute(detail::path_from_text(*output));
+            if (platform::is_written_in_place(out)) output = detail::path_text(in_place.emplace(out).file());
+        }
         fs::path result;
         const bool service = target.kind.value == TargetKind::Server || target.kind.value == TargetKind::Fullstack;
         if (service && format && *format == "standalone") {
@@ -653,7 +724,14 @@ int package(const std::vector<std::string>& arguments) {
                                                                        "-" + *target_name + "." + chosen);
             result = package_desktop(loaded, target, *target_name, bundle, chosen, out, false);
         }
-        std::cout << app::display_path(result) << ": package " << app::sha256_of(app::read_file(result)).hex()
+        const auto bytes = app::read_file(result);
+        if (in_place) {
+            in_place->publish(bytes);
+            result = in_place->target();
+        }
+        // The report does not mix with a package that goes to standard output.
+        const bool mixes = in_place && platform::named_descriptor(in_place->target()) == 1;
+        (mixes ? std::cerr : std::cout) << app::display_path(result) << ": package " << app::sha256_of(bytes).hex()
                   << " of bundle " << verified.digest().hex() << " (unsigned)\n";
         return 0;
     } catch (const Diagnostic& diagnostic) {

@@ -32,29 +32,37 @@ function int64(value) {
 
 // Host values on the wire (Providers.md, "Value wire"): 64 bits, a byte
 // count and bytes, an element count and elements, little-endian.
-function encodeValue(parts, value) {
-    const head = new DataView(new ArrayBuffer(12));
-    head.setBigUint64(0, value.bits ?? 0n, true);
+function valueSize(value) {
+    let size = 16 + (value.bytes?.length ?? 0);
+    if (value.elements) {
+        for (const element of value.elements) size += valueSize(element);
+    }
+    return size;
+}
+
+function encodeValue(out, view, at, value) {
     const bytes = value.bytes ?? empty;
-    head.setUint32(8, bytes.length, true);
-    parts.push(new Uint8Array(head.buffer), bytes);
-    const count = new DataView(new ArrayBuffer(4));
-    const elements = value.elements ?? [];
-    count.setUint32(0, elements.length, true);
-    parts.push(new Uint8Array(count.buffer));
-    for (const element of elements) encodeValue(parts, element);
+    view.setBigUint64(at, value.bits ?? 0n, true);
+    view.setUint32(at + 8, bytes.length, true);
+    at += 12;
+    if (bytes.length) {
+        out.set(bytes, at);
+        at += bytes.length;
+    }
+    view.setUint32(at, value.elements?.length ?? 0, true);
+    at += 4;
+    if (value.elements) {
+        for (const element of value.elements) at = encodeValue(out, view, at, element);
+    }
+    return at;
 }
 
 function encodeCompletion(success, value) {
-    const parts = [Uint8Array.of(success ? 1 : 0)];
-    encodeValue(parts, value);
-    const size = parts.reduce((sum, part) => sum + part.length, 0);
-    const out = new Uint8Array(size);
-    let at = 0;
-    for (const part of parts) {
-        out.set(part, at);
-        at += part.length;
-    }
+    // A queued completion owns its bytes, even when the host reuses a
+    // response buffer before the VM resumes.
+    const out = new Uint8Array(1 + valueSize(value));
+    out[0] = success ? 1 : 0;
+    encodeValue(out, new DataView(out.buffer), 1, value);
     return out;
 }
 

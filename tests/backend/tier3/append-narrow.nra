@@ -1,0 +1,48 @@
+// Each loop has a single conditional append. The count advances by a
+// word each time even though the three buffers grow at different widths.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let AppendNarrow = module:program.Entry (
+    .NoInline
+    let fill = func(bytes: List<uint8>, halves: List<uint16>, words: List<uint32>, n: int) -> int64 {
+        for (let i = 0; i < n; i += 1) {
+            if ((i & 3) != 2) {
+                bytes.append((i & 255) as uint8);
+            }
+        }
+        for (let i = 0; i < n; i += 1) {
+            if ((i & 3) != 1) {
+                halves.append(((i * 257) & 65535) as uint16);
+            }
+        }
+        for (let i = 0; i < n; i += 1) {
+            if ((i & 3) != 0) {
+                words.append((i * 65537) as uint32);
+            }
+        }
+        let sum: int64 = 0;
+        for (let byte in bytes) {
+            sum += byte as int64;
+        }
+        for (let half in halves) {
+            sum += half as int64;
+        }
+        for (let word in words) {
+            sum += word as int64;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let total: int64 = 0;
+        for (let i = 0; i < 36; i += 1) {
+            total += fill(new List<uint8>(), new List<uint16>(), new List<uint32>(), n);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -11,14 +11,28 @@
 
 #include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <random>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+// A sanitizer keeps freed blocks for a while, so the resident memory grows.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define NEURA_REUSE_TESTS_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define NEURA_REUSE_TESTS_SANITIZED 1
+#endif
+#endif
 #if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 #include <malloc.h>
 #endif
@@ -132,6 +146,7 @@ struct Service {
         : image(build_program({backend_dir(environment) / "reuse" / program})), tier(image, eager()) {
         console.arrived = [this](std::size_t request) {
             if (request == interruption.cancel_at) cancelled = true;
+            if (dump) dump->requested = true;
             if (request == interruption.throw_at) throw std::runtime_error("the service failed");
         };
     }
@@ -145,6 +160,7 @@ struct Service {
     std::uint64_t task_quantum = nvm::RunLimits{}.task_quantum;
     Interruption interruption;
     std::atomic<bool> cancelled = false;
+    nvm::TaskDumpRequest* dump = nullptr; // Asked for a dump at each host request.
 
     nvm::RunLimits limits(std::uint8_t level) {
         nvm::RunLimits limits;
@@ -156,6 +172,7 @@ struct Service {
         limits.tier = level;
         if (level) limits.tier_cache = &tier;
         limits.request_cancelled = &cancelled;
+        limits.task_dump = dump;
         if (interruption.deadline) limits.request_deadline = 1;
         return limits;
     }
@@ -241,6 +258,18 @@ std::size_t allocated_bytes() {
 #endif
 }
 
+// The process's resident memory, which also has what the heap maps itself;
+// zero where it is not read.
+std::size_t resident_bytes() {
+#if defined(__linux__) && !defined(NEURA_REUSE_TESTS_SANITIZED)
+    std::size_t total = 0, resident = 0;
+    std::ifstream("/proc/self/statm") >> total >> resident;
+    return resident * static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+#else
+    return 0;
+#endif
+}
+
 // What each letter does is in requests.nra.
 const std::string operations = "lornaAbBucgGkpihfsSvx";
 
@@ -268,7 +297,7 @@ NEURA_TEST(reuse, the_last_step_of_a_reused_run_returns_this_requests_status) {
 // cut short: each runs as on a new state.
 NEURA_TEST(reuse, storage_of_a_request_is_gone_for_the_next) {
     Service service(environment, "storage.nra");
-    const std::string letters = "qweycCptTvx";
+    const std::string letters = "qweycCpmtTvx";
     for (const std::uint8_t level : {0, 1, 2}) {
         // Every pair on the tier that allocates in native code.
         for (const char first : level == 2 ? letters : std::string()) {
@@ -519,7 +548,7 @@ NEURA_TEST(reuse, large_regions_do_not_stay_with_the_runner) {
 
 // What each letter does is in tasks.nra. Those of `ending` end the run in the
 // middle of a scope or a trap, or collect, and leave no state.
-const std::string task_operations = "jcugtaoinskpGxXfd";
+const std::string task_operations = "jcugtaoinskpmGxXfd";
 const std::string ending = "GxXfd";
 
 // Each operation with tasks after each other one, on every tier.
@@ -624,6 +653,98 @@ NEURA_TEST(reuse, pending_requests_are_counted_for_each_request) {
     }
 }
 
+// Where each task stands when a dump is written depends on every turn before
+// it, and so on what the scheduler counts. An earlier request, with tasks or
+// without, moves none of it.
+NEURA_TEST(reuse, the_turns_of_tasks_are_counted_for_each_request) {
+    Service service(environment, "tasks.nra");
+    std::string written;
+    nvm::TaskDumpRequest dump;
+    dump.on_trap = true;
+    dump.write = [&](const std::string& text) { written += text + "--\n"; };
+    service.dump = &dump;
+    std::size_t several = 0;
+    for (const std::uint8_t level : {0, 2}) {
+        for (const std::uint64_t quantum : {256, 7, 3}) {
+            service.task_quantum = quantum;
+            for (const std::string second : {"pjp", "gp", "cs", "pf"}) {
+                dump.requested = false;
+                written.clear();
+                service.answer(second, nullptr, level);
+                const auto expected = std::exchange(written, {});
+                several += expected.find("task 2") != std::string::npos;
+                for (const std::string first : {"p", "k", "kpk", "kkkkkpp", "j", "ta", "gc"}) {
+                    nvm::ReusableRunner runner;
+                    service.answer(first, &runner, level);
+                    check(runner.held().handles != 0, "the state is kept after request " + first);
+                    dump.requested = false;
+                    written.clear();
+                    service.answer(second, &runner, level);
+                    check_equal(written, expected, "the dumps of request " + second + " after " + first + " at quantum " +
+                                                       std::to_string(quantum) + ", tier " + std::to_string(level));
+                }
+            }
+        }
+    }
+    check(several >= 6, "dumps show several tasks: " + std::to_string(several));
+}
+
+// The scheduler of a kept state is a new one again, member by member, after
+// every operation, whether it stays in place or is made anew, and also after
+// a request that was cut short before.
+NEURA_TEST(reuse, a_scheduler_that_starts_over_equals_a_new_one) {
+    Service service(environment, "tasks.nra");
+    std::set<std::string> changed;
+    const auto check_new = [&](nvm::ReusableRunner& runner, const std::string& after) {
+        const auto [before, left] = runner.check_start_over();
+        check_equal(left, std::string(), "what request " + after + " leaves in the scheduler");
+        std::istringstream names(before);
+        for (std::string name; names >> name;) changed.insert(name);
+    };
+    std::vector<std::string> requests{"p", "k", "kpkp"};
+    for (const char operation : task_operations) {
+        if (ending.find(operation) == std::string::npos) requests.push_back({operation});
+    }
+    for (const std::uint8_t level : {0, 2}) {
+        for (const std::uint64_t quantum : {256, 3}) {
+            service.task_quantum = quantum;
+            for (const auto& request : requests) {
+                nvm::ReusableRunner runner;
+                service.check_request(request, runner, "none", level);
+                check(runner.held().handles != 0, "the state is kept after request " + request);
+                check_new(runner, request);
+                service.check_request("kp", runner, request, level);
+                check_new(runner, "kp after " + request);
+            }
+        }
+    }
+    service.task_quantum = nvm::RunLimits{}.task_quantum;
+    // Trapped, out of steps, cancelled, past its deadline, a failing service.
+    const std::vector<std::pair<std::string, Interruption>> cuts{
+        {"kf", {}},    {"kd", {}},    {"kpkp", {.max_steps = 200}}, {"kjp", {.max_steps = 600}}, {"kpkp", {.cancel_at = 2}},
+        {"kjp", {.cancel_at = 2}}, {"kp", {.deadline = true}},      {"kj", {.deadline = true}},  {"kpkp", {.throw_at = 2}}};
+    for (const std::string first : {"kp", "j"}) {
+        for (const auto& [request, cut] : cuts) {
+            nvm::ReusableRunner runner;
+            service.check_request(first, runner, "none");
+            service.interruption = cut;
+            check(!service.check_request(request, runner, first), "request " + request + " is cut short");
+            service.interruption = {};
+            for (const std::string clean : {"kp", "p", "j", "kp"}) {
+                service.check_request(clean, runner, request + " cut short");
+                check(runner.held().handles != 0, "the state is kept after request " + clean);
+                check_new(runner, clean + " after " + request + " cut short");
+            }
+        }
+    }
+    // The requests did change what is compared.
+    for (const std::string name : {"next_id", "peak_live", "polls", "ticks", "next_scope", "next_channel", "next_timer",
+                                   "next_guard", "peak_queued", "peak_requests", "root.result", "root.state",
+                                   "root.join_slot", "root.selects", "root.armed_timers"}) {
+        check(changed.contains(name), "a request changes " + name);
+    }
+}
+
 // The settings of the tasks belong to a kept state: another one is made for a
 // request under other limits.
 NEURA_TEST(reuse, a_request_with_tasks_runs_under_its_own_limits) {
@@ -657,6 +778,28 @@ NEURA_TEST(reuse, ten_thousand_requests_hold_what_one_does) {
         check_same_run(result, first, "request " + std::to_string(i + 2));
         check_equal(runner.held().handles, held.handles, "handles after request " + std::to_string(i + 2));
         check_equal(runner.held().static_handles, held.static_handles, "static region after request " + std::to_string(i + 2));
+    }
+}
+
+// A request that needs a second chunk of a class ends the rewinding of the
+// pool (Heap::save_pool_for_reuse), which would forget that chunk each time.
+NEURA_TEST(reuse, requests_that_need_a_second_chunk_hold_what_the_first_ones_do) {
+    for (const std::string program : {"storage.nra", "tasks.nra"}) {
+        Service service(environment, program);
+        nvm::ReusableRunner runner;
+        const auto serve = [&](int count) {
+            for (int i = 0; i < count; ++i) {
+                check(service.answer("m", &runner).result.completed, program + ": the request completes");
+                check(runner.held().handles != 0, program + ": the state is kept");
+            }
+        };
+        // The first ones also make the code and the plans, which stay.
+        serve(2000);
+        const auto bytes = resident_bytes();
+        serve(1000);
+        const auto now = resident_bytes();
+        check(now <= bytes + 8 * 1024 * 1024, program + ": a thousand more requests hold " + std::to_string(now) +
+                                                    " bytes, the first ones " + std::to_string(bytes));
     }
 }
 

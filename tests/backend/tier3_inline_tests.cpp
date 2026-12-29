@@ -500,6 +500,41 @@ NEURA_TEST(tier3, a_dispatch_that_has_seen_three_classes_does_not_leave_at_a_new
     }
 }
 
+// Runs that each leave the code a few times have it replaced when all of them
+// do so often for their steps, and keep it when they seldom do.
+NEURA_TEST(tier3, code_left_a_little_by_each_of_many_runs_is_replaced_when_that_is_often) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    struct Builds final : nvm::CompileObserver {
+        std::uint32_t function = 0;
+        int replaced = 0;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function && event.kind == std::string_view{"call_exit_rebuild"}) ++replaced;
+        }
+    };
+    const auto runs = [&](const std::string& count, const std::string& turn, int most) {
+        nvm::TierCache cache(image, inline_options(4));
+        Builds builds;
+        builds.function = work;
+        cache.observe_compilation(&builds);
+        if (!cache.machine_code()) return -1;
+        compare_with_tier_0(image, cache, "one class", {"second", "40", "40"});
+        int done = 0;
+        while (done < most && builds.replaced == 0) {
+            run_captured(image, limits_at(2, &cache), std::nullopt, {"second", count, turn});
+            ++done;
+        }
+        compare_with_tier_0(image, cache, "afterwards", {"second", count, turn});
+        return builds.replaced ? done : 0;
+    };
+    // 16 exits in 32 turns of the loop, and one in 4,000.
+    const auto often = runs("40", "8", 400);
+    if (often < 0) return;
+    check(often >= 100 && often <= 128, "replaced after " + std::to_string(often) + " runs");
+    check_equal(runs("4000", "3998", 2'200), 0, "one exit in each long run replaces nothing");
+}
+
 // The code that leaves is used for 32 exits of a run, and then replaced.
 NEURA_TEST(tier3, code_that_leaves_at_a_new_class_is_replaced_after_a_bounded_number_of_exits) {
     if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;

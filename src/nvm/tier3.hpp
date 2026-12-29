@@ -875,6 +875,9 @@ struct Program {
     std::shared_ptr<WaitingGraphs> waiting_graphs;
     // The cache's too: what its machine code may map.
     std::shared_ptr<jit::CodeRoom> code_room;
+    // What the code that replaces this one may map where a dispatch of this
+    // one leaves targets out: room that no other code takes from it.
+    std::shared_ptr<jit::CodeRoom> replacement_room;
 
     struct EntryCode {
         const Program* program;

@@ -1,0 +1,237 @@
+// Sorts of numbers for sort-with-kernels (docs/IrOptimization.md):
+// tests/ir-optimization/pass_tests.cpp checks which calls are rewritten, and
+// tests/ir-optimization/number-sorts.cmake compares the optimized build with the
+// unoptimized one, which keeps every comparator.
+import Std.Collections.Sorting as sorting;
+import Std.Core.Float64 as float64s;
+import Std.Core.Hash as hashes;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int32 as renamed;
+import Std.Core.Int64 as int64s;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Names of the library's in a module of the program.
+let Sorting = module (
+    export let calls = 0;
+
+    export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) {
+        calls += items.length;
+    };
+);
+
+let Int32 = module (
+    export let compare = func(a: int32, b: int32) -> ordering.Ordering => int32s.compare(b, a);
+);
+
+export let App = module:program.Entry (
+    export let int64_list = func(items: List<int64>) {
+        sorting.sort<int64>(items, int64s.compare);
+    };
+
+    export let uint64_list = func(items: List<uint64>) {
+        sorting.sort<uint64>(items, uint64s.compare);
+    };
+
+    export let float64_list = func(items: List<float64>) {
+        sorting.sort<float64>(items, float64s.total_compare);
+    };
+
+    export let int32_list = func(items: List<int32>) {
+        sorting.sort<int32>(items, int32s.compare);
+    };
+
+    export let uint32_list = func(items: List<uint32>) {
+        sorting.sort<uint32>(items, uint32s.compare);
+    };
+
+    // The same function under another name, and through a function value that
+    // does nothing else.
+    export let same_comparator = func(items: List<int32>) {
+        sorting.sort<int32>(items, renamed.compare);
+        sorting.sort<int32>(items, func(a, b) => int32s.compare(a, b));
+    };
+
+    let comparisons = 0;
+
+    // Each of these keeps its comparator.
+    export let own_comparator = func(items: List<int32>) {
+        sorting.sort<int32>(items, func(a, b) => int32s.compare(b, a));
+    };
+
+    export let own_module = func(items: List<int32>) {
+        sorting.sort<int32>(items, Int32.compare);
+    };
+
+    export let own_sort = func(items: List<int32>) {
+        Sorting.sort<int32>(items, int32s.compare);
+    };
+
+    // Its last statement is what same_comparator's only one is.
+    export let counted = func(items: List<int32>) {
+        sorting.sort<int32>(items, func(a, b) {
+            comparisons += 1;
+            return int32s.compare(a, b);
+        });
+        console.println("{} comparisons", comparisons);
+    };
+
+    export let captured = func(items: List<int32>, sign: int32) {
+        sorting.sort<int32>(items, func(a, b) => if (sign > 0) int32s.compare(a, b) else int32s.compare(b, a));
+    };
+
+    export let passed_on = func(items: List<int32>, c: func(int32, int32) -> ordering.Ordering) {
+        sorting.sort<int32>(items, c);
+    };
+
+    export let part = func(items: List<int32>) {
+        sorting.sort_range<int32>(items, items.length / 4, items.length / 2, int32s.compare);
+    };
+
+    // The same order as a value, which keeps the merge sort: the resources of
+    // the two are compared in one image.
+    let merge_sorted = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) {
+        sorting.sort<T>(items, c);
+    };
+
+    // Sorts the 32-bit lists beside another list that no longer lives when the
+    // result is printed: the sort needs the most heap of the run, so that a
+    // list it makes for a short one shows.
+    let filled = func -> List<int64> {
+        let ballast: List<int64> = new;
+        while (ballast.length < 400) { ballast.append(7); }
+        return ballast;
+    };
+
+    let beside_int32 = func(kernel: bool, items: List<int32>) {
+        last ballast = filled();
+        if (kernel) { int32_list(items); } else { merge_sorted<int32>(items, int32s.compare); }
+        if (ballast[0] != 7) { console.println("ballast"); }
+    };
+
+    let beside_uint32 = func(kernel: bool, items: List<uint32>) {
+        last ballast = filled();
+        if (kernel) { uint32_list(items); } else { merge_sorted<uint32>(items, uint32s.compare); }
+        if (ballast[0] != 7) { console.println("ballast"); }
+    };
+
+    let state: uint64 = 1;
+
+    // Every bit of the state is mixed into the value.
+    let next = func() -> uint64 {
+        state = (state ^ (state << 13)) & 18446744073709551615;
+        state = state ^ (state >> 7);
+        state = (state ^ (state << 17)) & 18446744073709551615;
+        return state;
+    };
+
+    // The value of element `i` of `length` in the pattern `shape`: random,
+    // ascending, descending, all equal, few values, extreme values.
+    let bits = func(shape: int, i: int, length: int) -> uint64 {
+        if (shape == 1) { return i as uint64; }
+        if (shape == 2) { return (length - i) as uint64; }
+        if (shape == 3) { return 7; }
+        if (shape == 4) { return next() % 5; }
+        if (shape == 5) {
+            last which = next() % 5;
+            if (which == 0) { return 0; }
+            if (which == 1) { return 9223372036854775807; }
+            if (which == 2) { return 9223372036854775808; }
+            if (which == 3) { return 18446744073709551615; }
+            return 1;
+        }
+        return next();
+    };
+
+    let low_bits = func(value: uint64) -> uint32 => (value & 4294967295) as uint32;
+
+    // The numbers with these bits.
+    let signed64 = func(value: uint64) -> int64 {
+        if (value < 9223372036854775808) { return value as int64; }
+        return ((value - 9223372036854775808) as int64) - 9223372036854775807 - 1;
+    };
+
+    let signed32 = func(value: uint32) -> int32 => (((value as int64) + 2147483648) % 4294967296 - 2147483648) as int32;
+
+    let float_bits = func(shape: int, value: uint64) -> uint64 {
+        // NaNs of both signs with several payloads, infinities and zeros.
+        if (shape == 5) {
+            last which = value % 7;
+            if (which == 0) { return 9221120237041090560 + next() % 9; }
+            if (which == 1) { return 18444492273895866368 + next() % 9; }
+            if (which == 2) { return 9218868437227405312; }
+            if (which == 3) { return 18442240474082181120; }
+            if (which == 4) { return 9223372036854775808; }
+            if (which == 5) { return 0; }
+        }
+        return value;
+    };
+
+    let print_hash = func(name: string, version: bool, hash: uint32) {
+        console.println("{} {} {}", name, version, hash);
+    };
+
+    let run = func(name: string, shape: int, length: int) {
+        let hash: uint32 = 17;
+        if (name == "int64" || name == "INT64") {
+            let items: List<int64> = new;
+            for (let i = 0; i < length; i++) { items.append(signed64(bits(shape, i, length))); }
+            last version = items.version;
+            if (name == "int64") { int64_list(items); } else { merge_sorted<int64>(items, int64s.compare); }
+            for (let item in items) { hash = hashes.combine(hash, item.hash_code()); }
+            print_hash(name, items.version == version, hash);
+        } else if (name == "uint64" || name == "UINT64") {
+            let items: List<uint64> = new;
+            for (let i = 0; i < length; i++) { items.append(bits(shape, i, length)); }
+            last version = items.version;
+            if (name == "uint64") { uint64_list(items); } else { merge_sorted<uint64>(items, uint64s.compare); }
+            for (let item in items) { hash = hashes.combine(hash, hashes.of_uint64(item)); }
+            print_hash(name, items.version == version, hash);
+        } else if (name == "float64" || name == "FLOAT64") {
+            let items: List<float64> = new;
+            for (let i = 0; i < length; i++) {
+                items.append(float64.from_bits(float_bits(shape, bits(shape, i, length))));
+            }
+            last version = items.version;
+            if (name == "float64") { float64_list(items); } else { merge_sorted<float64>(items, float64s.total_compare); }
+            for (let item in items) { hash = hashes.combine(hash, hashes.of_uint64(item.to_bits())); }
+            print_hash(name, items.version == version, hash);
+        } else if (name == "uint32" || name == "UINT32") {
+            let items: List<uint32> = new;
+            for (let i = 0; i < length; i++) { items.append(low_bits(bits(shape, i, length))); }
+            last version = items.version;
+            beside_uint32(name == "uint32", items);
+            for (let item in items) { hash = hashes.combine(hash, item); }
+            print_hash(name, items.version == version, hash);
+        } else {
+            let items: List<int32> = new;
+            for (let i = 0; i < length; i++) { items.append(signed32(low_bits(bits(shape, i, length)))); }
+            last version = items.version;
+            if (name == "int32" || name == "INT32") { beside_int32(name == "int32", items); }
+            if (name == "same") { same_comparator(items); }
+            if (name == "own") { own_comparator(items); }
+            if (name == "own-module") { own_module(items); }
+            if (name == "own-sort") { own_sort(items); }
+            if (name == "counted") { counted(items); }
+            if (name == "captured") { captured(items, -1); }
+            if (name == "passed-on") { passed_on(items, Int32.compare); }
+            if (name == "part") { part(items); }
+            for (let item in items) { hash = hashes.combine(hash, item.hash_code()); }
+            print_hash(name, items.version == version, hash);
+        }
+    };
+
+    // name seed shape length...: a type's name in capitals sorts its list with
+    // the merge sort.
+    export let main = func(args: string[]) -> program.ExitCode {
+        for (let i = 3; i < args.length; i++) {
+            state = result.value_or<int32>(int32s.parse(args[1]), 1) as uint64;
+            run(args[0], result.value_or<int32>(int32s.parse(args[2]), 0), result.value_or<int32>(int32s.parse(args[i]), 0));
+        }
+        return program.ExitCode.Ok;
+    };
+);

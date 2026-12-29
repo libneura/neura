@@ -1,0 +1,30 @@
+// sizes: 1000 2000
+// scaling: 2.4
+// Sorts n pseudo-random int32 values in descending order with Sorting.sort
+// and a comparator of its own, so the stable merge sort runs.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Collections.Sorting as sorting;
+
+export let SortDescendingBenchmark = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let items: List<int32> = new;
+        let seed: uint64 = 12345;
+        for (let i = 0; i < n; i = i + 1) {
+            seed = (seed * 1103515245 + 12345) & 2147483647;
+            items.append((seed % 1000000) as int32);
+        }
+        sorting.sort<int32>(items, func(a, b) => int32s.compare(b, a));
+        for (let i = 1; i < items.length; i = i + 1) {
+            if (items[i - 1] < items[i]) {
+                console.print_line("not sorted");
+                return program.ExitCode.Failure;
+            }
+        }
+        console.print_line("ok");
+        return program.ExitCode.Ok;
+    };
+);

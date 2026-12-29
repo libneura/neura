@@ -17,13 +17,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Sorting** · [`export let sort_range = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L154)
+- **Sorting** · [`export let sort_range = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L162)
   Sorts items[start, end) stably. Traps with "invalid argument: range" unless 0 <= start <= end <= items.length.
-- **Sorting** · [`export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L175)
+- **Sorting** · [`export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L183)
   Sorts the whole list stably with at most about n log2 n comparator calls.
-- **Sorting** · [`export let sort_ascending = func(items: List<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L185)
+- **Sorting** · [`export let sort_ascending = func(items: List<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L193)
   Sorts a list of numbers in ascending order, with the result of `sort` and the type's `compare` (`Float64.total_compare` for float64: -0.0 before 0.0, and every NaN last, in its original order with its bits unchanged). The built-in kernels neura.sort.i64, u64, and f64 sort the list for about one step per eight element comparisons; an int32 or uint32 list is widened into a new list for the kernel and written back by index. Element writes leave the list's version unchanged, as in `sort`. Since 0.2.0.
-- **Sorting** · [`export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L214)
+- **Sorting** · [`export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L259)
   `items` must be sorted by `c`. Returns the lowest index whose element is not Less than `value` when that element compares Equal, and otherwise -(insertion point) - 1.
 <!-- END SOURCE API -->
 
@@ -43,6 +43,8 @@ The module `Sorting`. Generic sorting needs G1 for the comparator.
 4. If the result ended in the buffer, write it back to `items` by index. Element writes do not change the list's structural version.
 
 It makes at most about `n log2 n` comparator calls. `ArrayList.sort` calls it on `storage`. `sort_range(items, start, end, c)` sorts part of a list.
+
+An optimized build sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list without calling the comparator when the call names the type's own `compare` (`Float64.total_compare` for `float64`): the [`sort-with-kernels`](IrOptimization#sort-with-kernels) pass uses the kernels of `sort_ascending`, with the same result and no more steps, heap cells, or frames. It applies to `sort` with such a comparator written at the call. `sort_range`, `ArrayList.sort`, a comparator that a parameter or a variable holds, and every sort in a program that uses [tasks](Concurrency) run the sort described here.
 
 **`sort_ascending(items)`** sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list in ascending order, with the result `sort` gives with the type's `compare` (`Float64.total_compare` for `float64`, so `-0.0` comes before `0.0` and every NaN comes last, in its original order). The kernels `neura.sort.i64`, `u64`, and `f64` do the work (P2a) for one step per eight element comparisons; an `int32` or `uint32` list is widened into a new list for the kernel and written back by index. Like `sort`, it writes elements and leaves the list's version unchanged. The comparator `sort` stays in Neura, because a kernel cannot call back into the program.
 

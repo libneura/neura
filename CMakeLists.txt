@@ -4824,6 +4824,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --allocations ${neura_path_check})
         set_tests_properties(backend-tier3-allocation-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-append-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --appends ${neura_path_check})
+        set_tests_properties(backend-tier3-append-paths PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-construction-paths COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --constructions ${neura_path_check})

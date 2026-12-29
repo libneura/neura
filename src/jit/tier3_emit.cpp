@@ -148,10 +148,11 @@ std::vector<unsigned> use_counts(const mir::Function& fn) {
     return uses;
 }
 
-// Write a straight-line constructor's initialization bits with the header.
-// Fresh data words are zero, so the first zero stores can go away too.
-// Later field stores can use the new entry directly as a second result of
-// the allocation. Both the pool and the helper publish a live handle.
+// New objects already have zero data words. In a straight-line constructor
+// the first zero store of a field needs only the corresponding initialized
+// bit, which goes into the header. Later field stores can use the new entry
+// directly as a second result of the allocation. Both the pool and the helper
+// publish a live handle.
 // Do this before register allocation. Keep every CounterAdd, and reject a
 // check, branch, alias, merge or helper anywhere in the run. An allocation
 // in an inlined frame is eligible too: its slow path ends the activation
@@ -184,7 +185,7 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
             std::vector<std::uint32_t> folded_stores;
             mir::Operand pointer;
-            std::uint32_t written = 0, zeros = 0;
+            std::uint32_t written = 0;
             std::size_t at = b, j = n + 1;
             for (unsigned k = 0; k < 96; ++k) {
                 const auto& here = fn.blocks[at];
@@ -207,22 +208,20 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
                            i.uses[0].vreg.id == ptr && s.imm < made.imm &&
                            s.index == nvm::Heap::initialized_words(made.imm)) {
                     const auto bit = 1U << s.imm;
-                    mask |= bit;
                     // A zero after a nonzero write still has to clear it.
+                    // Any other store sets its field's bit itself: only the
+                    // IR can say that it need not (FieldInitialized), where
+                    // the verifier asks for the proof.
                     if ((written & bit) == 0 && zero[i.uses[1].vreg.id]) {
                         folded_stores.push_back(i.opcode);
-                        zeros |= bit;
+                        mask |= bit;
                     } else {
                         written |= bit;
-                        l.steps[i.opcode].initialized = true;
                     }
                 } else break;
             }
             if (mask) {
-                if (std::getenv("NEURA_TIER_DUMP")) {
-                    if (zeros) std::fprintf(stderr, "zero constructor f%u mask %u\n", f.function, zeros);
-                    if (mask != zeros) std::fprintf(stderr, "constructor bits f%u mask %u\n", f.function, mask);
-                }
+                if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "zero constructor f%u mask %u\n", f.function, mask);
                 made.b_value = mask;
                 for (const auto op : folded_stores) omit[op] = true;
                 omit[lookup_op] = true;

@@ -3234,12 +3234,45 @@ private:
     }
 
     // Whether the frame state of `in`, if it is one to run the image block of
-    // `b` again from, is of the arrival with the count `count`.
+    // `b` again from, is of the arrival with the count `count`. A state with
+    // another caller than the head's is of another inlined call of the same
+    // function, which has arrivals of its own: its count is made from `count`.
     bool later_arrival(const Inst& in, std::uint32_t b, std::uint32_t count) const {
         if (in.state == none || in.state >= f_.states.size() || (in.flags & Checked) == 0) return true;
         const auto& state = f_.states[in.state];
-        return state.function != f_.blocks[b].origin_function || state.block != f_.blocks[b].origin_block ||
-               state.blocks == count;
+        if (state.function != f_.blocks[b].origin_function || state.block != f_.blocks[b].origin_block) return true;
+        if (state.blocks == count) return true;
+        for (const auto id : f_.blocks[b].insts) {
+            const auto at_head = f_.insts[id].state;
+            if (at_head == none || at_head >= f_.states.size()) continue;
+            const auto& head = f_.states[at_head];
+            if (head.function != state.function || head.block != state.block) continue;
+            return !same_caller(head, state) && counts_on(state.blocks, count);
+        }
+        return false;
+    }
+
+    // Whether the counter `value` is `from` or `from` and what was added to it.
+    bool counts_on(std::uint32_t value, std::uint32_t from) const {
+        for (std::size_t steps = 0; steps < f_.insts.size() && value < f_.insts.size(); ++steps) {
+            if (value == from) return true;
+            if (f_.insts[value].op != Op::CounterAdd) return false;
+            value = f_.insts[value].operands[0];
+        }
+        return false;
+    }
+
+    // Whether two frame states of a function are of the same inlined call.
+    bool same_caller(const FrameState& a, const FrameState& b) const {
+        auto x = a.caller, y = b.caller;
+        while (x != none && y != none && x < f_.states.size() && y < f_.states.size() && x != y) {
+            const auto& left = f_.states[x];
+            const auto& right = f_.states[y];
+            if (left.function != right.function || left.block != right.block) return false;
+            x = left.caller;
+            y = right.caller;
+        }
+        return x == y;
     }
 
     const nvr::Image& image_;

@@ -3252,6 +3252,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
     }
     CompileScope attempt(compile_observer, *ir.region, ir.variant, "function_entry", 0);
     const auto refusal = function_entry_failure.load(std::memory_order_relaxed);
+    bool mapped = true; // Else the system refused the memory, as it would for the other graph.
     const auto make = [&](std::unique_ptr<Program> own, bool refused) {
         if (!own) return false;
         if (refused || !detail::budgets_fit(own->ir)) {
@@ -3261,7 +3262,8 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
         auto generated = jit::native::generate(own->ir, verify);
         if (generated.failure.empty()) {
             own->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
-            if (!own->machine) generated.failure = no_memory(generated.failure);
+            mapped = own->machine != nullptr;
+            if (!mapped) generated.failure = no_memory(generated.failure);
         }
         if (!own->machine) {
             work.failure = std::move(generated.failure);
@@ -3291,7 +3293,7 @@ const Program* Program::make_start(const nvr::Image& image, EntryWork& work) con
                     refusal == EntryFailure::Code || refusal == EntryFailure::Every || refusal == EntryFailure::EveryThrows);
         if (made) {
             work.pass_counts = &function_entry->ir.pass_counts;
-        } else if (!no_room()) {
+        } else if (mapped) {
             // No loop is reached from the start, or its code was refused: the
             // graph with every entry serves it. Its passes count once, with
             // the first entry that needs it.
@@ -3356,13 +3358,14 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
-    const auto refuse = [&](std::string reason) -> EntryCode {
+    // `ask`: whether the reason can hold for the whole program. Its start says
+    // so then. A want of memory is no such reason, and would be the start's too.
+    const auto refuse = [&](std::string reason, bool ask) -> EntryCode {
         work.failure = std::move(reason);
         slot.candidate.reset();
         slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
-        // Whether the whole program is refused, its start says.
-        if (start.load(std::memory_order_relaxed) == Start::Waits) {
+        if (ask && start.load(std::memory_order_relaxed) == Start::Waits) {
             work.start = std::make_unique<EntryWork>();
             make_start(image, *work.start);
         }
@@ -3372,10 +3375,10 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     // what a later one replaced.
     if (start.load(std::memory_order_relaxed) == Start::Failed) {
         work.refused = true;
-        return refuse({});
+        return refuse({}, false);
     }
     const auto no_room = [&] { return code_room && code_room->closed(); };
-    if (no_room()) return refuse(std::string(jit::no_code_room));
+    if (no_room()) return refuse(std::string(jit::no_code_room), false);
 
     bool tried_osr = false;
     if (osr_attempts < max_osr_attempts && std::ranges::binary_search(osr_entries, index)) {
@@ -3417,21 +3420,26 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         attempt.finish(slot.candidate ? "deferred" : "rejected");
     }
 
-    if (no_room()) return refuse(std::string(jit::no_code_room));
+    if (no_room()) return refuse(std::string(jit::no_code_room), false);
     CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
     try {
         const bool made = starts_apart() && !generic_program;
         const auto* generic = &make_generic(image);
         if (made) work.pass_counts = &generic->ir.pass_counts;
-        if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit));
+        if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit), true);
         auto generated = jit::native::generate_entry(generic->ir, index, verify);
+        if (throwing_build.load(std::memory_order_relaxed) == EntryBuild::Refused) {
+            generated.failure = "refused for a test";
+            builds_thrown.fetch_add(1);
+        }
+        const bool generates = generated.failure.empty();
         std::unique_ptr<jit::Program> code;
-        if (generated.failure.empty()) {
+        if (generates) {
             code = jit::Program::load(generated.code.bytes, generated.failure, code_room);
             if (!code) generated.failure = no_memory(generated.failure);
         }
         entry_build_ends(EntryBuild::Generic);
-        if (!code) return refuse(std::move(generated.failure));
+        if (!code) return refuse(std::move(generated.failure), !generates);
         const auto* address = code->address() + generated.code.entries.at(index);
         jit::native::profile(generic->ir, index, "lazy", code->address(), generated.code);
         lazy_code.push_back(std::move(code));
@@ -3443,7 +3451,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         lazy.finish("published");
         return {generic, address, index};
     } catch (const std::exception& error) {
-        return refuse(std::string("internal error: ") + error.what());
+        return refuse(std::string("internal error: ") + error.what(), true);
     }
 }
 
@@ -3818,11 +3826,7 @@ TierCache::CheckedCode TierCache::checked_native(const tier2::Region& program, t
         build = &checked_builds_[{&program, variant}];
         const bool every = build->for_sites > checked_build_limit;
         const bool covered = every || build->sites >= needed;
-        if (covered && (build->beside == beside || build->building)) {
-            const auto* version = build->versions.back().get();
-            const bool refused = version && version->start.load(std::memory_order_acquire) == tier3::Program::Start::Failed;
-            return {refused ? nullptr : version, true};
-        }
+        if (covered && (build->beside == beside || build->building)) return {build->versions.back().get(), true};
         if (build->building) return {nullptr, false};
         build->building = true;
         // What the build covers is said when it is done: until then the other
@@ -4037,7 +4041,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
                 // A cache that serves a second run will serve more, and one of
                 // them would only wait for this code in the middle of its work.
-                if (native.starts_apart() && runs_.load(std::memory_order_relaxed) > 1) {
+                // The code without preflights is for runs that start with it.
+                if (native.starts_apart() && (replacement || runs_.load(std::memory_order_relaxed) > 1)) {
                     tier3::EntryWork work;
                     native.make_start(image_, work);
                     if (work.refused) {
@@ -4057,12 +4062,15 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     const tier3::Program* published = nullptr;
     if (std::getenv("NEURA_TIER_DUMP")) {
         std::string text = "no native program: " + built.reason + "\n";
-        if (built.program) {
+        if (built.program) try {
+            // Built only to be shown: without it the program is as good.
             const auto& ir = built.program->generic(image_).ir;
             text = tier3::describe(ir);
             for (const auto& [name, count] : ir.pass_counts) {
                 text += "pass " + name + " " + std::to_string(count) + "\n";
             }
+        } catch (const std::exception& error) {
+            text = std::string("its graph cannot be shown: ") + error.what() + "\n";
         }
         const char* suffix = ":\n";
         if (replacement) {

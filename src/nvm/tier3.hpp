@@ -820,8 +820,10 @@ void set_function_entry_failure_for_testing(EntryFailure failure);
 // end; returns how many have thrown since the last call. Own: the graph
 // specialized to one entry. Nest: the graphs of a nest's loops. Generic: the
 // entry's code in the graph with every entry. Later: the code of a
-// specialized graph that had waited.
-enum class EntryBuild : std::uint8_t { None, Own, Nest, Generic, Later };
+// specialized graph that had waited. Refused is no throw: the generator
+// refuses the entry's code in the graph with every entry, as it does code
+// that is too large, and the refusals are counted as the others are.
+enum class EntryBuild : std::uint8_t { None, Own, Nest, Generic, Later, Refused };
 std::uint64_t throw_in_entry_builds_for_testing(EntryBuild kind);
 
 // What making the code of an entry took (Program::entry): the size of the
@@ -851,7 +853,8 @@ struct Program {
     // (entry): a function whose loops turned it native is often never called
     // again. In a cache that serves its second run or a later one they are
     // made with the program: a function of such an image is called again, and
-    // the run that calls it should not wait. No arrivals are counted first, so that a function that is called
+    // the run that calls it should not wait. So are those of the code without
+    // preflights (TierCache::checked_native). No arrivals are counted first, so that a function that is called
     // has its code with that call. Set once, under lazy_mutex, before
     // `start` says Made; read by others only after it does.
     mutable std::unique_ptr<Program> function_entry;

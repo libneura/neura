@@ -2609,7 +2609,9 @@ private:
                 fail("V10", at(id) + " is not dominated by the guard that covers it");
                 continue;
             }
-            if (check.op == Op::Guard && (check.flags & SumBound) != 0) {
+            // Other arithmetic can name such a guard too, as one it does not move in front of.
+            const bool index = in.op == Op::Lift && in.lifted.op == lift::Opcode::Index && (in.flags & SumBound) != 0;
+            if (check.op == Op::Guard && ((element && (check.flags & SumBound) != 0) || index)) {
                 const auto wrong = sum_bound(id);
                 if (!wrong.empty()) fail("V19", at(id) + " " + wrong);
             }
@@ -2635,7 +2637,7 @@ private:
     //
     // An access of a loop can name guards in front of it (SumBound) that compare the least and the
     // greatest value of its subscript, and so can the Index op that makes the subscript, whose own
-    // check they replace. The rule makes those two values again from the access: the
+    // check they replace (SumBound on it as well). The rule makes those two values again from the access: the
     // subscript as a sum of constants, values from in front of the guard, and phis of one loop
     // head. Such a phi steps by constants one way only, and a test between the head and the access,
     // which every way round the loop passes, keeps it from passing a limit. Its first and its last
@@ -2694,21 +2696,68 @@ private:
         }
     }
 
+    // Whether `value`, which goes round a loop, is its variable `v` and a constant that counts the
+    // way `step` does, 0 for either way. Where ways round have been joined it is a phi of such
+    // values: what a phi holds came in from outside the phis it takes its values from. `step`
+    // becomes the farthest of the steps.
+    bool steps_by(std::uint32_t value, std::uint32_t v, std::int64_t& step) const {
+        std::vector<std::uint32_t> values{value};
+        for (std::size_t next = 0; next < values.size(); ++next) {
+            if (values[next] >= f_.insts.size() || values[next] == v) return false;
+            const auto& in = f_.insts[values[next]];
+            if (in.op == Op::Phi) {
+                for (std::uint32_t k = 0; k < in.count; ++k) {
+                    const auto from = f_.extras[in.extra + k];
+                    if (std::ranges::find(values, from) == values.end()) values.push_back(from);
+                }
+                continue;
+            }
+            Sum by;
+            if (in.op != Op::Lift || !add_to_sum(by, values[next], 1, 32, [v](std::uint32_t w) { return w == v; }) ||
+                by.terms != std::map<std::uint32_t, std::int64_t>{{v, 1}} || by.constant == 0 ||
+                (step != 0 && (by.constant > 0) != (step > 0))) return false;
+            step = by.constant > 0 ? std::max(step, by.constant) : std::min(step, by.constant);
+        }
+        return true;
+    }
+
+    // What a guard compares: its terms, without a constant, are at most (`below`) or at least
+    // `limit`.
+    struct End {
+        std::uint32_t guard = none;
+        bool below = false;
+        std::map<std::uint32_t, std::int64_t> terms;
+        std::int64_t limit = 0;
+    };
+    mutable std::vector<End> ends_;
+    mutable bool ends_read_ = false;
+
+    // Reads each such guard of the function once: every access asks for several of them.
+    void read_ends() const {
+        ends_read_ = true;
+        for (std::uint32_t g = 0; g < f_.insts.size(); ++g) {
+            const auto& guard = f_.insts[g];
+            if (guard.op != Op::Guard || (guard.flags & SumBound) == 0 || block_of_[g] == none) continue;
+            const auto& test = f_.insts[guard.operands[0]];
+            if (test.op != Op::Lift || test.lifted.width != 64 || !test.lifted.is_signed) continue;
+            const bool below = test.lifted.op == lift::Opcode::LessEqual;
+            if (!below && test.lifted.op != lift::Opcode::GreaterEqual) continue;
+            Sum left, right;
+            const auto no = [](std::uint32_t) { return false; };
+            if (!add_to_sum(left, test.operands[0], 1, 64, no) || !add_to_sum(right, test.operands[1], 1, 64, no) ||
+                !right.terms.empty()) continue;
+            ends_.push_back({g, below, std::move(left.terms), right.constant - left.constant});
+        }
+    }
+
     // Whether a guard in front of the access shows `sum` to be at least (`below` false) or at most
     // (`below` true) `limit`.
     bool shown(const Sum& sum, bool below, std::int64_t limit, std::uint32_t block, std::size_t position) const {
         if (sum.terms.empty()) return below ? sum.constant <= limit : sum.constant >= limit;
-        for (std::uint32_t g = 0; g < f_.insts.size(); ++g) {
-            const auto& guard = f_.insts[g];
-            if (guard.op != Op::Guard || (guard.flags & SumBound) == 0 || block_of_[g] == none || !available(g, block, position)) continue;
-            const auto& test = f_.insts[guard.operands[0]];
-            if (test.op != Op::Lift || test.lifted.width != 64 || !test.lifted.is_signed ||
-                test.lifted.op != (below ? lift::Opcode::LessEqual : lift::Opcode::GreaterEqual)) continue;
-            Sum left, right;
-            const auto no = [](std::uint32_t) { return false; };
-            if (!add_to_sum(left, test.operands[0], 1, 64, no) || !add_to_sum(right, test.operands[1], 1, 64, no) ||
-                !right.terms.empty() || left.terms != sum.terms) continue;
-            const auto known = right.constant - left.constant + sum.constant;
+        if (!ends_read_) read_ends();
+        for (const auto& end : ends_) {
+            if (end.below != below || end.terms != sum.terms || !available(end.guard, block, position)) continue;
+            const auto known = end.limit + sum.constant;
             if (below ? known <= limit : known >= limit) return true;
         }
         return false;
@@ -2722,8 +2771,10 @@ private:
     };
 
     // The limits that tests keep `v` from passing wherever the edge `from` -> `to` is taken, the
-    // nearest first. With `from` none: wherever `to` is reached.
-    std::vector<Limit> limits_of(std::uint32_t v, bool up, std::uint32_t from, std::uint32_t to, std::uint32_t guard) const {
+    // nearest first. With `from` none: wherever `to` is reached, by tests that every one of `ways`
+    // passes as well.
+    std::vector<Limit> limits_of(std::uint32_t v, bool up, std::uint32_t from, std::uint32_t to, std::uint32_t guard,
+                                 const std::vector<std::uint32_t>& ways = {}) const {
         std::vector<std::pair<std::uint32_t, Limit>> found;
         const auto edge = [&](std::uint32_t p, std::uint32_t b, std::uint32_t order) {
             const auto& succs = f_.blocks[p].succs;
@@ -2747,7 +2798,8 @@ private:
         if (from != none) edge(from, to, UINT32_MAX);
         const auto last = from == none ? to : from;
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
-            if (f_.blocks[b].preds.size() == 1 && dominates(b, last)) edge(f_.blocks[b].preds.front(), b, preorder_[b]);
+            if (f_.blocks[b].preds.size() == 1 && dominates(b, last) &&
+                std::ranges::all_of(ways, [&](auto way) { return dominates(b, way); })) edge(f_.blocks[b].preds.front(), b, preorder_[b]);
         }
         std::ranges::stable_sort(found, std::greater{}, [](const auto& one) { return one.first; });
         std::vector<Limit> limits;
@@ -2755,22 +2807,21 @@ private:
         return limits;
     }
 
-    // The limit that `phi` does not pass in `block` on any turn that gets there, nor on a turn
-    // that goes on: a test between the head and `block` that every way round passes, or the same
-    // test of what the phi gets on every way into the head. Two constants need no test.
-    Limit limit_of(std::uint32_t phi, bool up, std::uint32_t block, std::uint32_t guard) const {
+    // The limits that `phi` does not pass in `block` on any turn that gets there, nor on a turn
+    // that goes on: by tests between the head and `block` that every way round passes too, or by
+    // the same test of what the phi gets on every way into the head. Two constants need no test.
+    std::vector<Limit> limits_in(std::uint32_t phi, bool up, std::uint32_t block, std::uint32_t guard) const {
         const auto head = block_of_[phi];
         const auto& preds = f_.blocks[head].preds;
-        const auto round = [&](std::uint32_t p) { return dominates(head, p); };
-        if (std::ranges::all_of(preds, [&](auto p) { return !round(p) || dominates(block, p); })) {
-            if (const auto limits = limits_of(phi, up, none, block, guard); !limits.empty()) return limits.front();
-        }
-        std::vector<Limit> limits;
+        std::vector<std::uint32_t> ways;
+        std::ranges::copy_if(preds, std::back_inserter(ways), [&](std::uint32_t p) { return dominates(head, p); });
+        auto limits = limits_of(phi, up, none, block, guard, ways);
+        std::vector<Limit> behind;
         for (std::uint32_t k = 0; k < preds.size(); ++k) {
             const auto v = f_.extras[f_.insts[phi].extra + k];
-            if (round(preds[k]) && limits.empty()) limits = limits_of(v, up, preds[k], head, guard);
+            if (dominates(head, preds[k]) && behind.empty()) behind = limits_of(v, up, preds[k], head, guard);
         }
-        for (const auto& limit : limits) {
+        for (const auto& limit : behind) {
             bool all = true;
             for (std::uint32_t k = 0; k < preds.size() && all; ++k) {
                 const auto v = f_.extras[f_.insts[phi].extra + k];
@@ -2781,13 +2832,11 @@ private:
                 const auto own = limits_of(v, up, preds[k], head, guard);
                 all = std::ranges::find(own, limit) != own.end();
             }
-            if (all) return limit;
+            if (all && std::ranges::find(limits, limit) == limits.end()) limits.push_back(limit);
         }
-        return {};
+        return limits;
     }
 
-    // What is wrong with the claim that the guard of `id` bounds the subscript it uses or makes,
-    // or nothing.
     std::string sum_bound(std::uint32_t id) const {
         const auto& access = f_.insts[id];
         const auto block = block_of_[id];
@@ -2815,13 +2864,29 @@ private:
         if (!add_to_sum(subscript, index, 1, 32, whole)) return "has a subscript that is no sum";
         // Terms of 32 bits times 2^20: this many stay far from 64 bits.
         if (subscript.terms.size() > 64) return "has a sum of too many terms";
-        Sum least{{}, subscript.constant}, most = least;
+        struct Variable {
+            std::uint32_t first = none;
+            std::int64_t factor = 0;
+            bool up = false;
+            std::vector<Limit> limits;
+        };
+        std::vector<Variable> variables;
+        const auto end = [&](Sum& sum, std::uint32_t value, std::int64_t factor, std::int64_t beside) {
+            sum.constant += factor * beside;
+            if (f_.insts[value].op != Op::Const) {
+                if (f_.insts[value].type != ValueType{Type::Int, 32} || !available(value, front, at_guard)) return false;
+                sum.add(value, factor);
+                return true;
+            }
+            return add_to_sum(sum, value, factor, 32, [](std::uint32_t) { return false; });
+        };
+        const auto beside = [](const Limit& limit, bool up) { return std::int64_t{limit.reached ? 0 : up ? -1 : 1}; };
+        Sum around{{}, subscript.constant};
         for (const auto& [v, factor] : subscript.terms) {
             if (factor > (1 << 20) || factor < -(1 << 20)) return "has a factor too large";
             if (f_.insts[v].type != ValueType{Type::Int, 32}) return "has a subscript of another width";
             if (available(v, front, at_guard)) {
-                least.add(v, factor);
-                most.add(v, factor);
+                around.add(v, factor);
                 continue;
             }
             const auto head = block_of_[v];
@@ -2835,41 +2900,47 @@ private:
                     first = value;
                     continue;
                 }
-                const auto& sum = f_.insts[value];
-                Sum by;
-                if (sum.op != Op::Lift || !add_to_sum(by, value, 1, 32, [v](std::uint32_t w) { return w == v; }) ||
-                    by.terms != std::map<std::uint32_t, std::int64_t>{{v, 1}} || by.constant == 0 ||
-                    (step != 0 && (by.constant > 0) != (step > 0))) return "has " + name + ", which does not count one way";
-                step = step > 0 || by.constant > 0 ? std::max(step, by.constant) : std::min(step, by.constant);
+                if (!steps_by(value, v, step)) return "has " + name + ", which does not count one way";
             }
             if (first == none || step == 0 || step > INT32_MAX || step < INT32_MIN) return "has " + name + ", which is no loop's variable";
             const bool up = step > 0;
-            const auto limit = limit_of(v, up, block, access.guard);
-            if (limit.value == none) return "has " + name + ", which no test stops";
-            const auto end = [&](Sum& sum, std::uint32_t value, std::int64_t factor, std::int64_t beside) {
-                sum.constant += factor * beside;
-                if (f_.insts[value].op != Op::Const) {
-                    if (f_.insts[value].type != ValueType{Type::Int, 32} || !available(value, front, at_guard)) return false;
-                    sum.add(value, factor);
-                    return true;
-                }
-                return add_to_sum(sum, value, factor, 32, [](std::uint32_t) { return false; });
-            };
-            const std::int64_t beside = limit.reached ? 0 : up ? -1 : 1;
-            Sum last;
-            if (!end(last, limit.value, 1, beside)) return "has " + name + ", which ends at another value";
-            if ((limit.reached || (step != 1 && step != -1)) &&
-                !shown(last, up, (up ? INT32_MAX : INT32_MIN) - step, block, position)) return "has " + name + ", whose step may wrap";
-            if (!end(up == (factor > 0) ? least : most, first, factor, 0) || !end(up == (factor > 0) ? most : least, limit.value, factor, beside)) {
-                return "has " + name + ", which starts at another value";
-            }
+            Variable variable{first, factor, up, limits_in(v, up, block, access.guard)};
+            if (variable.limits.empty()) return "has " + name + ", which no test stops";
+            std::erase_if(variable.limits, [&](const Limit& limit) {
+                Sum last;
+                return !end(last, limit.value, 1, beside(limit, up)) ||
+                       ((limit.reached || (step != 1 && step != -1)) &&
+                        !shown(last, up, (up ? INT32_MAX : INT32_MIN) - step, block, position));
+            });
+            if (variable.limits.empty()) return "has " + name + ", whose step may wrap";
+            variables.push_back(std::move(variable));
         }
         Sum bound;
-        if (!add_to_sum(bound, test.operands[0], 1, 64, [](std::uint32_t) { return false; }) || bound.terms != most.terms ||
-            most.constant > bound.constant) return "may reach the length";
-        if (!shown(most, true, INT32_MAX, block, position)) return "may be too large for its 32 bits";
-        if (!shown(least, false, 0, block, position)) return "may be below 0";
-        return {};
+        if (!add_to_sum(bound, test.operands[0], 1, 64, [](std::uint32_t) { return false; })) return "may reach the length";
+        const auto fits = [&](std::size_t choice) -> std::string {
+            Sum least = around, most = around;
+            for (const auto& one : variables) {
+                const auto& limit = one.limits[choice % one.limits.size()];
+                choice /= one.limits.size();
+                const bool rising = one.up == (one.factor > 0);
+                if (!end(rising ? least : most, one.first, one.factor, 0) ||
+                    !end(rising ? most : least, limit.value, one.factor, beside(limit, one.up))) return "starts or ends at another value";
+            }
+            if (bound.terms != most.terms || most.constant > bound.constant) return "may reach the length";
+            if (!shown(most, true, INT32_MAX, block, position)) return "may be too large for its 32 bits";
+            if (!shown(least, false, 0, block, position)) return "may be below 0";
+            return {};
+        };
+        // Any limit that holds will do, and the guards name one for each variable.
+        std::size_t choices = 1;
+        for (const auto& one : variables) choices = std::min<std::size_t>(choices * one.limits.size(), 1024);
+        std::string wrong;
+        for (std::size_t choice = 0; choice < choices; ++choice) {
+            const auto why = fits(choice);
+            if (why.empty()) return {};
+            if (wrong.empty()) wrong = why;
+        }
+        return wrong;
     }
 
     // --- V16: an element access uses one state of its entry ------------------------------------

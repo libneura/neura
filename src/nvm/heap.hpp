@@ -1591,6 +1591,8 @@ public:
         swept_pages_ = 0;
         DeadFlatRun dead_flat{this};
         Blocks::FreeChain freed{blocks_};
+        std::optional<typename Blocks::FreeChain::Measured> measured;
+        if (Blocks::pooled && freed.measures()) measured.emplace(freed);
         for (auto at = kept; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
@@ -1611,7 +1613,8 @@ public:
             const auto cells = frontier != 0 && page == first_page
                 ? sweep_page_read(*stored, static_cast<std::size_t>(frontier & page_mask) + 1, freed)
                 : (stored->irregular || widened_array_ || !Blocks::pooled ? sweep_page_read(*stored, 0, freed)
-                                                                          : sweep_page_unread(*stored, freed));
+                   : measured ? sweep_page_unread(*stored, *measured)
+                              : sweep_page_unread(*stored, freed));
             if (cells != 0) dropped(cells);
             if (stored->live() == 0 && page < seal_page) {
                 recycle_page(std::exchange(stored, nullptr));
@@ -2785,6 +2788,7 @@ private:
         public:
             // Frees an entry's block, whose address is all this reads,
             // unless it is a list's: false then.
+            template <bool Measure = false>
             bool add_entry(void* block) noexcept {
                 if (block == ends_[last_]) {
                     ends_[last_] += sizes[last_];
@@ -2794,7 +2798,7 @@ private:
                 const auto c = chunk_class(block);
                 if (c == list_class) return false;
                 last_ = c;
-                add_in(block, c);
+                add_in<Measure>(block, c);
                 return true;
             }
             // Frees the dead_row blocks at `row` if they are the ones that
@@ -2815,11 +2819,14 @@ private:
                 return true;
             }
             // Frees a block of a size class.
-            void add(void* block) noexcept { add_in(block, chunk_class(block)); }
+            template <bool Measure = false>
+            void add(void* block) noexcept { add_in<Measure>(block, chunk_class(block)); }
 
             // A single run immediately before its class's bump range can
             // be reused in place. In particular, resetting a short run of
             // a reusable VM then costs no writes to the freed blocks.
+            // A class whose blocks were freed with `Measure` gets its runs
+            // joined and ordered first where that is worth it.
             void flush(NativeAllocator& native, bool may_rewind) noexcept {
                 for (std::size_t c = 0; c < allocator_class_count; ++c) {
                     if (!starts_[c]) continue;
@@ -2828,37 +2835,150 @@ private:
                         starts_[c] = ends_[c] = nullptr;
                         continue;
                     }
-                    finish(c);
+                    if (sweep_ != 0) finish<true>(c);
+                    else finish<false>(c);
+                    // Joining reads and writes a block of every run. That pays
+                    // where most runs go; around blocks that live here and
+                    // there most would stay, and as many come next time.
+                    if (ends_seen_[c] >= join_sample) {
+                        const bool worth = join_part * (ends_seen_[c] - 2 * ends_met_[c]) <= ends_seen_[c];
+                        if (worth) join_runs_of(c);
+                        (worth ? joined_ : declined_) = true;
+                    }
                     link(tails_[c], native.free[c]);
                     native.free[c] = std::exchange(heads_[c], nullptr);
                     starts_[c] = ends_[c] = tails_[c] = nullptr;
+                    ends_seen_[c] = ends_met_[c] = 0;
                 }
                 last_ = 0;
+                sweep_ = 0;
             }
+            // Until the next flush the ends of the runs freed with `Measure`
+            // belong to the sweep of this number, which is not 0.
+            void measure(std::uint64_t sweep) noexcept {
+                sweep_ = sweep;
+                joined_ = declined_ = false;
+            }
+            // Whether the flush since measure() left runs apart because
+            // joining was not worth it, and joined none.
+            bool declined() const noexcept { return declined_ && !joined_; }
 
         private:
+            template <bool Measure>
             void add_in(void* block, std::size_t c) noexcept {
                 auto* start = static_cast<unsigned char*>(block);
                 if (start != ends_[c]) {
-                    if (starts_[c]) finish(c);
+                    if (starts_[c]) finish<Measure>(c);
                     starts_[c] = start;
                 }
                 ends_[c] = start + sizes[c];
                 poison(block, sizes[c]);
             }
             // Writes the open run of class c and puts it at the end.
+            template <bool Measure>
             void finish(std::size_t c) noexcept {
                 auto* start = starts_[c];
-                const bool single = static_cast<std::size_t>(ends_[c] - start) == sizes[c];
+                if constexpr (Measure) {
+                    note_end(c, start);
+                    note_end(c, ends_[c]);
+                }
+                append(c, start, ends_[c]);
+            }
+            // Two runs that end and start at the same place are neighbours.
+            // One stretch of every chunk stands for all of it: the chunk's
+            // header has a bit for each place there that a run of this sweep
+            // starts or ends at. The blocks themselves are not read, and only
+            // places within a chunk count, never its address, so that a
+            // program's sweeps decide alike in every run.
+            void note_end(std::size_t c, const unsigned char* at) noexcept {
+                // The end of a chunk's last block is the next chunk's start,
+                // and in neither's stretch.
+                const auto place = reinterpret_cast<std::uintptr_t>(at) % chunk_bytes - sample_start;
+                if (place >= sample_bytes) return;
+                auto* chunk = chunk_of(at);
+                ChunkSample sample;
+                std::memcpy(&sample, chunk + chunk_sample, sizeof sample);
+                if (sample.sweep != sweep_) sample = {.sweep = sweep_, .ends = {}};
+                const auto bit = std::uint32_t{1} << (place / 8 % 32);
+                auto& word = sample.ends[place / 256];
+                ++ends_seen_[c];
+                ends_met_[c] += (word & bit) != 0;
+                word |= bit;
+                std::memcpy(chunk + chunk_sample, &sample, sizeof sample);
+            }
+            // Writes a run of class c and puts it at the end.
+            void append(std::size_t c, unsigned char* start, unsigned char* end) noexcept {
+                const bool single = static_cast<std::size_t>(end - start) == sizes[c];
                 if (!single) {
                     unpoison(start + sizeof(void*), sizeof(void*));
-                    std::memcpy(start + sizeof(void*), &ends_[c], sizeof(void*));
+                    std::memcpy(start + sizeof(void*), &end, sizeof(void*));
                     poison(start + sizeof(void*), sizeof(void*));
                 }
                 link(start, nullptr);
                 if (tails_[c]) link(tails_[c], as_run(start, single));
                 else heads_[c] = as_run(start, single);
                 tails_[c] = start;
+            }
+
+            // A sweep frees in the order of the handles. Where that is not
+            // the order of the blocks (a list's buffer is younger than its
+            // entry), neighbours end up in runs of their own, and the next
+            // sweep finds the blocks in the order these runs were taken:
+            // nothing would ever join them again. This puts the runs of a
+            // class in order, chunk by chunk, and joins neighbours. It
+            // compares no runs with each other and allocates nothing: the
+            // runs are first given to their chunks, whose headers hold the
+            // lists. The chunks come in the order they were first met, which
+            // unlike the order of their addresses is the same in every run.
+            void join_runs_of(std::size_t c) noexcept {
+                unsigned char* first = nullptr;
+                unsigned char* last = nullptr;
+                for (const void* run = std::exchange(heads_[c], nullptr); run;) {
+                    const void* next = free_successor(run);
+                    auto* chunk = chunk_of(run_start(run));
+                    ChunkRuns runs;
+                    std::memcpy(&runs, chunk + chunk_runs, sizeof runs);
+                    if (!runs.head) {
+                        if (last) set_next(last, chunk);
+                        else first = chunk;
+                        last = chunk;
+                        runs.next = nullptr;
+                    }
+                    link(run_start(run), const_cast<void*>(runs.head));
+                    runs.head = run;
+                    std::memcpy(chunk + chunk_runs, &runs, sizeof runs);
+                    run = next;
+                }
+                tails_[c] = nullptr;
+                // One bit per possible start or end of a run. An end that is
+                // another run's start flips the same bit twice.
+                std::array<std::uint64_t, chunk_bytes / 512 + 1> ends{};
+                for (auto* chunk = first; chunk;) {
+                    ChunkRuns runs;
+                    std::memcpy(&runs, chunk + chunk_runs, sizeof runs);
+                    for (const void* run = runs.head; run; run = free_successor(run)) {
+                        const auto flip = [&](const unsigned char* at) {
+                            const auto bit = static_cast<std::size_t>(at - chunk) / 8;
+                            ends[bit / 64] ^= std::uint64_t{1} << (bit % 64);
+                        };
+                        flip(run_start(run));
+                        flip(run_end(run, c));
+                    }
+                    unsigned char* start = nullptr;
+                    for (std::size_t w = 0; w < ends.size(); ++w) {
+                        for (auto bits = std::exchange(ends[w], 0); bits != 0; bits &= bits - 1) {
+                            auto* at = chunk + 8 * (64 * w + static_cast<std::size_t>(std::countr_zero(bits)));
+                            if (start) append(c, std::exchange(start, nullptr), at);
+                            else start = at;
+                        }
+                    }
+                    const ChunkRuns none{};
+                    std::memcpy(chunk + chunk_runs, &none, sizeof none);
+                    chunk = runs.next;
+                }
+            }
+            static void set_next(unsigned char* chunk, unsigned char* next) noexcept {
+                std::memcpy(chunk + chunk_runs + offsetof(ChunkRuns, next), &next, sizeof next);
             }
             static void link(unsigned char* run, void* following) noexcept {
                 unpoison(run, sizeof(void*));
@@ -2869,6 +2989,11 @@ private:
             std::array<unsigned char*, allocator_class_count> starts_{}, ends_{}, tails_{};
             std::array<void*, allocator_class_count> heads_{};
             std::size_t last_ = 0;
+            // The starts and ends that note_end() has seen since the last
+            // flush, and how many of them were the second at their place.
+            std::array<std::size_t, allocator_class_count> ends_seen_{}, ends_met_{};
+            std::uint64_t sweep_ = 0;
+            bool joined_ = false, declined_ = false;
         };
 
         // The runs one sweep frees, for the lists of `blocks`.
@@ -2888,6 +3013,40 @@ private:
                 else runs_.add(block);
             }
             void flush() noexcept { runs_.flush(blocks_.native, true); }
+
+#ifndef NEURA_WASM_RUNTIME
+            // The same runs for a sweep that also measures what joining them
+            // would bring. A type of its own, so that the loop of the others
+            // carries nothing of it. After a sweep where joining was not
+            // worth it, as around blocks that live here and there, the next
+            // rest_sweeps do not measure.
+            class Measured {
+            public:
+                explicit Measured(FreeChain& chain) noexcept : chain_(chain) { chain.runs_.measure(++chain.blocks_.sweeps_); }
+                Measured(const Measured&) = delete;
+                Measured& operator=(const Measured&) = delete;
+                ~Measured() {
+                    chain_.flush();
+                    if (chain_.runs_.declined()) chain_.blocks_.rest_ = rest_sweeps;
+                }
+                bool add_entry(void* block) noexcept { return chain_.runs_.template add_entry<true>(block); }
+                template <typename Item>
+                bool add_row(Item* const* row) noexcept { return chain_.runs_.add_row(row); }
+                void add(void* block, std::size_t bytes) {
+                    if (pooled && bytes != 0 && bytes <= largest) chain_.runs_.template add<true>(block);
+                    else chain_.add(block, bytes);
+                }
+
+            private:
+                FreeChain& chain_;
+            };
+            // Whether this sweep is to measure.
+            bool measures() noexcept {
+                if (blocks_.rest_ == 0) return true;
+                --blocks_.rest_;
+                return false;
+            }
+#endif
 
         private:
             Blocks& blocks_;
@@ -2987,6 +3146,32 @@ private:
         // the class of its blocks, so an address alone tells a block's
         // class. The blocks follow the header.
         static constexpr std::size_t chunk_header = 64;
+        // After the class, while FreeRuns joins runs: the chunk's own and
+        // the next chunk that has any.
+        static constexpr std::size_t chunk_runs = 8;
+        struct ChunkRuns {
+            const void* head = nullptr;
+            unsigned char* next = nullptr;
+        };
+        // Where the runs of the last sweep of the owner's that noted any here
+        // start and end within one stretch, a bit for every 8 bytes.
+        static constexpr std::size_t chunk_sample = chunk_runs + sizeof(ChunkRuns);
+        static constexpr std::size_t sample_start = chunk_bytes / 2;
+        static constexpr std::size_t sample_bytes = 2048;
+        struct ChunkSample {
+            std::uint64_t sweep = 0;
+            std::array<std::uint32_t, sample_bytes / 256> ends{};
+        };
+        static_assert(chunk_sample + sizeof(ChunkSample) <= chunk_header);
+        // A class's runs are joined when a sweep noted at least join_sample
+        // of their starts and ends (fewer or longer runs are taken too seldom
+        // to pay for it) and at most one in join_part of them would be left.
+        static constexpr std::size_t join_sample = 8;
+        static constexpr std::size_t join_part = 8;
+        static constexpr std::uint32_t rest_sweeps = 7;
+        static unsigned char* chunk_of(const unsigned char* block) noexcept {
+            return const_cast<unsigned char*>(block) - reinterpret_cast<std::uintptr_t>(block) % chunk_bytes;
+        }
         static std::size_t chunk_class(const void* block) noexcept {
             const auto at = reinterpret_cast<std::uintptr_t>(block);
             return *reinterpret_cast<const std::uint32_t*>(at - at % chunk_bytes);
@@ -3100,6 +3285,7 @@ private:
             }
             const auto slot = static_cast<std::uint32_t>(c);
             std::memcpy(chunk, &slot, sizeof slot);
+            std::memset(chunk + sizeof slot, 0, chunk_header - sizeof slot);
             poison(chunk + chunk_header, chunk_used - chunk_header);
             native.next[c] = chunk + chunk_header;
             native.end[c] = native.next[c] + (chunk_used - chunk_header) / sizes[c] * sizes[c];
@@ -3167,6 +3353,9 @@ private:
     private:
 #ifndef NEURA_WASM_RUNTIME
         std::unique_ptr<NativeAllocator> saved_;
+        // The sweeps that measured, and how many are to pass without.
+        std::uint64_t sweeps_ = 0;
+        std::uint32_t rest_ = 0;
 #endif
         friend class Heap;
     };
@@ -4033,6 +4222,8 @@ public:
 
     // A detached batch always publishes completed free chains to the
     // owner. Leave its active bump range alone, including on fallback.
+    // The runs stay as the worker wrote them: joining them would lengthen
+    // the owner's pause, and only the owner writes to a chunk's header.
     void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native, false); }
 
 private:

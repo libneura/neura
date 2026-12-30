@@ -5,6 +5,7 @@
 #include "kernels/neura_hash.h"
 #include "lift/lowered_block.hpp"
 #include "nvr/image.hpp"
+#include "task_receipt.hpp"
 #include "tier2.hpp"
 
 #include <algorithm>
@@ -314,6 +315,9 @@ constexpr std::uint64_t byte_place(std::uint64_t spec) { return spec & 0xFFU; }
 constexpr std::uint64_t byte_group(std::uint64_t spec) { return (spec >> 8) & 0xFFU; }
 constexpr std::uint64_t byte_batch(std::uint64_t spec) { return spec >> 16; }
 
+// The most texts a ConcatText joins as a fast op, and so in machine code.
+inline constexpr std::uint32_t max_fast_concat = 16;
+
 enum class FastOpKind : std::uint8_t {
     TextSlice = 1,
     IntText = 2,
@@ -327,7 +331,14 @@ enum class FastOpKind : std::uint8_t {
     // list in a storage region, and what the variant must record go to the
     // helper, which may move elements.
     RemoveLast = 7,
+    // A kernel that text_kernel_spec accepts. The extra is the index of its
+    // KERN entry and, from bit 8, the type of its byte lists. It charges the
+    // kernel's steps, so C and K are in the context before it is tried.
+    KernelText = 8,
 };
+constexpr bool charges_steps(std::uint64_t spec) {
+    return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::KernelText);
+}
 constexpr bool removes_last(std::uint64_t spec) {
     return (spec & 0xFFU) == static_cast<std::uint64_t>(FastOpKind::RemoveLast);
 }
@@ -759,6 +770,7 @@ struct Function {
 // Whether an operation charges the run steps besides those of its block, which
 // no Budget before it covers: a helper that runs a kernel or an append run.
 inline bool charges_own_steps(const Function& function, const Inst& in) {
+    if (in.op == Op::FastOp) return charges_steps(in.imm);
     if (in.op != Op::Helper || in.aux >= function.exits.size()) return false;
     const auto& exit = *function.exits[in.aux];
     return exit.kind == nvr::ExitKind::State &&
@@ -1039,10 +1051,21 @@ struct Program {
 
     // Calls the first inlining pass left because the callee's Tier 2 program
     // was not settled: the callee, and the function whose body has the call.
-    // Only the cache's publication path reads or writes this metadata,
-    // under its mutex. The IR and machine code of both versions stay live.
+    // The list is immutable after publication. The IR and machine code of
+    // both versions stay live. The attempt flag is set under the
+    // cache's mutex, and read without it to skip a revisit.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending_callees;
-    mutable bool rebuild_attempted = false;
+    // The graph as the inliner left it, before any pass. A second build whose
+    // graph is of the same shape has inlined nothing more and is not finished.
+    struct InlinedShape {
+        std::uint64_t calls = 0, class_tests = 0;
+        std::size_t values = 0, blocks = 0, states = 0;
+        bool operator==(const InlinedShape&) const = default;
+    } inlined_shape;
+    mutable std::atomic<bool> rebuild_attempted = false;
+    // Whether a second build that did not wait for all of them inlined
+    // nothing more. The next one then waits for all.
+    mutable std::atomic<bool> early_rebuild_failed = false;
     // Whether a call left out of this code runs often after all
     // (TierCache::retire_call_exits), and a rebuild without such exits was
     // tried. Under the cache's mutex.
@@ -1616,6 +1639,8 @@ struct Context {
     // from inside native code (Op::HostReady), 0 when they leave as events.
     // One byte per import, the run's own, set before the run starts.
     const std::uint8_t* host_ready = nullptr;
+    // Valid only while running a native task without frame hooks.
+    TaskReceipt* receipt = nullptr;
 };
 
 // The call a native frame came from: its last link word points at one, in
@@ -1766,6 +1791,7 @@ inline constexpr std::int32_t native_base = static_cast<std::int32_t>(offsetof(C
 inline constexpr std::int32_t native_calls = static_cast<std::int32_t>(offsetof(Context, native_calls));
 inline constexpr std::int32_t sync_frames = static_cast<std::int32_t>(offsetof(Context, sync_frames));
 inline constexpr std::int32_t host_ready = static_cast<std::int32_t>(offsetof(Context, host_ready));
+inline constexpr std::int32_t receipt = static_cast<std::int32_t>(offsetof(Context, receipt));
 } // namespace offsets
 
 // How deep activations of the IR interpreter nest. Machine code nests as

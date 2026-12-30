@@ -917,6 +917,7 @@ export let SortedSet = interface<T>:SetView<T> (
 export let sort_range = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering)
 export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering)
 .Since("0.2.0") export let sort_ascending = func(items: List<int64>)
+export let sort_natural = func(items: List<int32>)
 export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int
 ```
 

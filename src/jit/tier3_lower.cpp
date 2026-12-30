@@ -182,7 +182,8 @@ Cfg analyze(const t3::Function& f, const std::vector<std::uint32_t>& roots) {
 
 class Lowering {
 public:
-    Lowering(const t3::Function& f, const std::vector<std::uint32_t>& entries) : f_(f), entries_(entries) {}
+    Lowering(const t3::Function& f, const std::vector<std::uint32_t>& entries, std::uint32_t long_join_texts)
+        : f_(f), entries_(entries), long_join_texts_(long_join_texts) {}
 
     Lowered run() {
         if (f_.blocks.empty() || f_.entries.empty()) refuse("a function without entries");
@@ -237,6 +238,7 @@ private:
     const t3::Function& f_;
     // The IR entries this unit's code has.
     const std::vector<std::uint32_t>& entries_;
+    std::uint32_t long_join_texts_;
     Lowered out_;
     // The IR blocks of the unit, and the predecessors of each among them (by
     // index in Block::preds).
@@ -1071,6 +1073,24 @@ private:
         return found;
     }
 
+    // A binary32 read from four-byte storage clears the high bits in
+    // XMM. A mask on its way to another XMM operand would copy it into
+    // a general register and back. A widened list must keep that mask.
+    void fold_float_mask(std::uint32_t id) {
+        const auto& mask = f_.insts[id];
+        if (mask.imm != 32 || canon(id) != id || uses_[id] != 1 || user_[id] == t3::none) return;
+        const auto& use = f_.insts[user_[id]];
+        if (use.op != Op::Lift || use.lifted.format != lift::FloatType::Binary32) return;
+        const auto shape = lift_shape(use.lifted, Step{});
+        if (!(shape.a_xmm && use.operands[0] == id) && !(shape.b_xmm && use.operands[1] == id)) return;
+        const auto source = canon(mask.operands[0]);
+        const auto& load = f_.insts[source];
+        if (load.op == Op::LoadElement && load.type.type == t3::Type::F32 && load.imm == 4 &&
+            known(load.operands[2]) && known_value(load.operands[2]) == 4) {
+            canon_[id] = source;
+        }
+    }
+
     // Compares whose only use is the branch that ends their block, and the
     // constants that some operand needs in a register.
     void decide_constants() {
@@ -1095,6 +1115,7 @@ private:
                 }
             }
             for (const auto id : insts) {
+                if (f_.insts[id].op == Op::Mask) fold_float_mask(id);
                 if (const auto r = match_rotate(f_.insts[id])) {
                     if (uses_[r->a] == 1 && block_of_[r->a] == b) fused_[r->a] = 1;
                     if (uses_[r->b] == 1 && block_of_[r->b] == b) fused_[r->b] = 1;
@@ -1851,6 +1872,21 @@ private:
             step.index = in.aux;
             step.reason = static_cast<std::uint8_t>(t3::Reason::StateTraps);
             if (in.aux >= f_.exits.size()) refuse("an exit out of range");
+            const auto* exit = f_.exits[in.aux];
+            if (t3::task_variant(f_.variant) && exit && exit->kind == nvr::ExitKind::Scheduler &&
+                exit->scheduler == nvr::SchedulerOp::Take && in.count == 1 && in.type.type == t3::Type::Int) {
+                // The builder passes the type of the receiving slot, even
+                // when the operation came from an inlined callee.
+                const auto& type = f_.insts[f_.extras[in.extra]];
+                if (type.op == Op::Const && type.imm < nvr::absent) {
+                    step.kind = Kind::Take;
+                    step.index = static_cast<std::uint32_t>(type.imm);
+                    auto& inst = emit(std::move(step));
+                    inst.defs.push_back(reg(vreg(id)));
+                    add_state(inst, in.state);
+                    return;
+                }
+            }
             auto& inst = emit(std::move(step));
             add_arguments(inst, in);
             if (in.type.type != t3::Type::None) inst.defs.push_back(fixed(vreg(id), rax));
@@ -2342,12 +2378,13 @@ private:
             // An inline text slice (tier3_emit's text_slice) takes six.
             const bool slice = in.op == Op::FastOp && (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::TextSlice) &&
                                in.count == 3;
-            // So do the text of an integer (int_text) and a join of up to
-            // four texts (concat_text).
+            // So do the text of an integer (int_text) and a join of texts
+            // (concat_text), as long as the code may grow by it; a join
+            // without them is a call.
             const auto fast_kind = static_cast<t3::FastOpKind>(in.op == Op::FastOp ? in.imm & 0xFFU : 0U);
             const bool small_text = in.op == Op::FastOp &&
                                     ((fast_kind == t3::FastOpKind::IntText && ((in.imm >> 40) & 0xFFU) != 0) ||
-                                     (fast_kind == t3::FastOpKind::ConcatText && in.count <= 4));
+                                     (fast_kind == t3::FastOpKind::ConcatText && inline_join(in.count)));
             // An inline empty list (tier3_emit's empty_list) takes four.
             const bool empty_list = in.op == Op::FastOp &&
                                     (in.imm & 0xFFU) == static_cast<std::uint64_t>(t3::FastOpKind::AllocCollection) &&
@@ -2394,6 +2431,16 @@ private:
         default: break;
         }
         refuse("an operation the code generator does not handle");
+    }
+
+    // Whether a join of `count` texts is made inline. More than four count
+    // against long_join_texts_.
+    bool inline_join(std::uint32_t count) {
+        if (count <= 4) return true;
+        if (count > t3::max_fast_concat || count > long_join_texts_) return false;
+        long_join_texts_ -= count;
+        out_.long_join_texts += count;
+        return true;
     }
 
     // The operands of a Lift (or a fused compare), in the register files its
@@ -3108,8 +3155,9 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
     }
 }
 
-Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries) {
-    return Lowering(function, entries).run();
+Lowered lower(const nvm::tier3::Function& function, const std::vector<std::uint32_t>& entries,
+              std::uint32_t long_join_texts) {
+    return Lowering(function, entries, long_join_texts).run();
 }
 
 std::vector<std::vector<std::uint32_t>> entry_units(const nvm::tier3::Function& function) {

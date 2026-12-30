@@ -1,0 +1,35 @@
+// Texts so long that the steps of the kernel that makes them pass, or just do
+// not pass, what the word of steps and polls has for a kernel's steps, beside
+// a scheduler (see kernel-long-tasks.nra). The arguments are how often 16
+// bytes are doubled and how many bytes the text then lacks.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+const lowered = func(doublings: int, less: int, rounds: int) -> int64 {
+    let text = "ABCDEFGHIJKLMNOP";
+    for (let i = 0; i < doublings; i++) {
+        text = text + text;
+    }
+    text = text.substring(0, text.byte_length - less);
+    let sum: int64 = 0;
+    for (let round = 0; round < rounds; round++) {
+        let low = strings.to_ascii_lower(text);
+        sum = (sum * 31 + (low.byte_at(low.byte_length - 1 - round) as int64)) % 1000000007;
+    }
+    return sum;
+};
+
+export let TextKernelLongTasks = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let doublings = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let less = result.value_or<int32>(int32s.parse(args[1]), 0);
+        scope {
+            let one = spawn lowered(doublings, less, 5);
+            console.print_line(one.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

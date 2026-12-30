@@ -69,6 +69,8 @@ struct Code {
     // The branches with no way on to the next block whose conditional jump is
     // the one that goes back, into a loop.
     std::uint32_t back_branches = 0;
+    // The texts of the joins of more than four texts made inline.
+    std::uint32_t long_join_texts = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

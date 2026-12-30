@@ -2030,7 +2030,7 @@ private:
                     fast_spec = pack(FastOpKind::IntText, fn_types[exit.result_slot], extra);
                 }
             } else if (exit.operation == nvr::StateOp::ConcatText && arguments.size() >= 2 &&
-                       arguments.size() <= 16 && exit.result_slot != none && exit.result_slot < fn_types.size()) {
+                       arguments.size() <= max_fast_concat && exit.result_slot != none && exit.result_slot < fn_types.size()) {
                 fast_spec = pack(FastOpKind::ConcatText, fn_types[exit.result_slot]);
             } else if (exit.operation == nvr::StateOp::AllocateCollection && arguments.size() <= max_fast_elements &&
                        exit.immediate < image_.types.size()) {
@@ -2058,6 +2058,9 @@ private:
                     const std::uint64_t extra = is_text | (src_list << 1) | (std::uint64_t{exit.arguments[0].type} << 4);
                     fast_spec = pack(FastOpKind::ConstructText, exit.immediate, extra);
                 }
+            }
+            if (exit.operation == nvr::StateOp::Kernel && exit.result_slot != none) {
+                fast_spec = detail::text_kernel_spec(image_, exit).value_or(0);
             }
             if (fast_spec == 0) return false;
         }
@@ -3750,6 +3753,30 @@ std::uint64_t TierCache::entry_activity(std::uint32_t function) const {
     return count_of(first).load(std::memory_order_relaxed) + region_count_of(first).load(std::memory_order_relaxed);
 }
 
+bool TierCache::settled_in_part(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending,
+                                std::uint32_t root) {
+    // A cold error path may never form a program. Don't let it block a
+    // successor forever. Save the one rebuild for callees warming up
+    // together and require at least one newly available inline candidate.
+    // One that has not come half the way in all runs so far would take at
+    // least as long again, and is not waited for.
+    // As in native_ready(), the counters only guide compilation timing.
+    const auto near = std::max(1U, options_.native_after / 2);
+    bool available = false;
+    for (const auto& [callee, within] : pending) {
+        const auto& found = programs_[callee];
+        // One that a run calls a few times is no reason to build again, nor to
+        // wait: over many runs it warms up long after the others.
+        if (called_outside_loops(callee)) continue;
+        if (settled_for(callee, within, root)) {
+            if (found.region) available = true;
+        } else if (found.state == RegionEntry::State::Forming || entry_activity(callee) >= near) {
+            return false;
+        }
+    }
+    return available;
+}
+
 const tier3::Program* TierCache::native_code(const tier2::Region& program, tier3::Variant variant) const {
     if (program.program_id >= native_capacity_) return nullptr;
     const auto* found =
@@ -3871,7 +3898,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     const tier3::Program* previous = nullptr;
     // Whether this build replaces code whose left-out calls run often. It
     // waits for callees as a first build does.
+    // It is tried once. Where it is refused, as by a limit on machine code,
+    // the code before it stays, and each such call goes on leaving native
+    // code, which costs time alone.
     bool retires = false;
+    // Whether it is a second build that does not wait for all callees.
+    bool early = false;
     // On the first build, the other runs go on interpreting. On a rebuild,
     // they keep using the published code until its replacement is ready.
     if (!replacement && !slot.compare_exchange_strong(expected, native_forming, std::memory_order_acq_rel)) {
@@ -3883,8 +3915,18 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                   leaves_out_calls(*previous);
         if (retires) {
             previous->call_exits_retired = true;
+            // Never refused, as leaving native code each time costs more. The
+            // builds that can wait then wait longer.
+            early_rebuilt_operations_.fetch_add(previous->ir.insts.size(), std::memory_order_relaxed);
         } else {
-            if (previous->rebuild_attempted || !nothing_to_wait_for(waits_for, program.function)) return previous;
+            if (previous->rebuild_attempted) return previous;
+            if (!nothing_to_wait_for(waits_for, program.function)) {
+                if (previous->early_rebuild_failed) return previous;
+                const auto operations = previous->ir.insts.size();
+                if (!settled_in_part(waits_for, program.function) || !pays_for_early_rebuild(operations)) return previous;
+                early_rebuilt_operations_.fetch_add(operations, std::memory_order_relaxed);
+                early = true;
+            }
             previous->rebuild_attempted = true;
             // This build costs what the first did: inlining calls that a run
             // makes a few times does not pay for it.
@@ -3959,6 +4001,30 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     built = tier3::build(image_, program, tier3::verify_enabled(), variant);
                     fallback.finish(built.program ? "built" : "rejected");
                 }
+            }
+        }
+        if (built.program) {
+            const auto& ir = built.program->ir;
+            built.program->inlined_shape = {ir.inlined_calls, ir.class_tested_dispatches, ir.insts.size(), ir.blocks.size(),
+                                            ir.states.size()};
+            // The published code stays. It is right in any case, so a graph
+            // that differs only inside its shape loses speed at most.
+            if (previous && !retires && built.program->inlined_shape == previous->inlined_shape) {
+                bool settled = false;
+                {
+                    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                    for (const auto& [reason, count] : inline_refusals) statistics_.native_inline_refusals[reason] += count;
+                    if (early) {
+                        // A callee may be settled and still never inlined.
+                        // The build for all of them stays open; the last may
+                        // have settled during this one, which kept it back.
+                        previous->early_rebuild_failed = true;
+                        previous->rebuild_attempted = false;
+                        settled = nothing_to_wait_for(previous->pending_callees, program.function);
+                    }
+                }
+                work.finish("unchanged");
+                return settled ? compile_native(program, variant, {}, nullptr, waiting) : previous;
             }
         }
         if (built.program) {

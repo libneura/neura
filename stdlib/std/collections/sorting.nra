@@ -1,4 +1,9 @@
+import Std.Core.Float64 as float64s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
 import Std.Core.Ordering as ordering;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
 import Std.Internal.Kernels.Sort as sort_kernels;
 
 /// @brief Stable sorting and binary search over built-in lists (Stdlib.md section
@@ -10,6 +15,9 @@ import Std.Internal.Kernels.Sort as sort_kernels;
 export let Sorting = module (
     /// @brief Runs of this length are sorted by binary insertion before merging.
     const BlockSize: int = 16;
+
+    /// @brief The longest list that takes less time to sort by insertion than the call of a kernel does.
+    const KernelCall: int = 5;
 
     /// @brief Sorts items[start, end) in place with binary insertion. Each element
     /// goes after the last element of the sorted prefix that is not Greater
@@ -205,6 +213,61 @@ export let Sorting = module (
         sort_kernels.u64(wide);
         for (let i = 0; i < wide.length; i++) {
             items[i] = wide[i] as uint32;
+        }
+    };
+
+    /// @brief Makes the buffer of `merge_blocks` for the whole list, for a sort that has no use for it. The heap
+    /// limit does not count a kernel's scratch space, and counts this, as it does for `sort`.
+    let take_buffer = func<T>(items: List<T>) {
+        let buffer: List<T> = new;
+        for (let item in items) {
+            buffer.append(item);
+        }
+    };
+
+    /// @brief What `sort` with the type's own `compare` (`Float64.total_compare`) becomes in an optimized build
+    /// (docs/IrOptimization.md, sort-with-kernels). A list too short to pay for the call of a kernel is sorted in
+    /// place. So is a 32-bit list of one block: `sort` makes a buffer only for more, and `sort_ascending` always
+    /// makes a wide list.
+    .Internal
+    export let sort_natural = func(items: List<int32>) {
+        if (items.length <= BlockSize) {
+            insertion_sort<int32>(items, 0, items.length, int32s.compare, items.version);
+        } else {
+            sort_ascending(items);
+        }
+    } or func(items: List<uint32>) {
+        if (items.length <= BlockSize) {
+            insertion_sort<uint32>(items, 0, items.length, uint32s.compare, items.version);
+        } else {
+            sort_ascending(items);
+        }
+    } or func(items: List<int64>) {
+        if (items.length <= KernelCall) {
+            insertion_sort<int64>(items, 0, items.length, int64s.compare, items.version);
+        } else {
+            if (items.length > BlockSize) {
+                take_buffer<int64>(items);
+            }
+            sort_ascending(items);
+        }
+    } or func(items: List<uint64>) {
+        if (items.length <= KernelCall) {
+            insertion_sort<uint64>(items, 0, items.length, uint64s.compare, items.version);
+        } else {
+            if (items.length > BlockSize) {
+                take_buffer<uint64>(items);
+            }
+            sort_ascending(items);
+        }
+    } or func(items: List<float64>) {
+        if (items.length <= KernelCall) {
+            insertion_sort<float64>(items, 0, items.length, float64s.total_compare, items.version);
+        } else {
+            if (items.length > BlockSize) {
+                take_buffer<float64>(items);
+            }
+            sort_ascending(items);
         }
     };
 

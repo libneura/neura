@@ -1,0 +1,51 @@
+// A guard and a partially drained channel are the only owners of their
+// values across collection. Closing the channel leaves its messages live.
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guards;
+import Std.Program as program;
+
+let MessageRoots = module:program.Entry (
+    let Box = class (
+        export let value: int = 43;
+    );
+
+    let expect = func(incoming: channels.Receiver<string>, index: int) {
+        match (incoming.receive()) {
+            channels.Received.Value(text) => {
+                if (text != "message " + index.to_string()) {
+                    trap_with_message("wrong buffered message");
+                }
+            },
+            _ => { trap_with_message("missing buffered message"); },
+        }
+    };
+
+    let discard = func(index: int) {
+        let (outgoing, incoming, closer) = channels.open<string>(1);
+        outgoing.send("discard " + index.to_string());
+        closer.close();
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last guard = guards.create<Box>(func -> Box => new Box());
+        let (outgoing, incoming, closer) = channels.open<string>(5);
+        for (let i = 0; i < 5; i++) {
+            outgoing.send("message " + i.to_string());
+        }
+        for (let i = 0; i < 3; i++) {
+            expect(incoming, i);
+            outgoing.send("message " + (i + 5).to_string());
+        }
+        closer.close();
+        for (let i = 0; i < 256; i++) {
+            discard(i);
+        }
+        for (let i = 3; i < 8; i++) {
+            expect(incoming, i);
+        }
+        if (guard.with<int>(func(state: Box) -> int => state.value) != 43) {
+            trap_with_message("lost guarded value");
+        }
+        return program.ExitCode.Ok;
+    };
+);

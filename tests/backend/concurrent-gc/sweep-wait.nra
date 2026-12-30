@@ -1,0 +1,63 @@
+// sweep.nra for a busy machine. The helper of the collector can finish a trace
+// only when it gets a processor before the next collection. This program
+// therefore sleeps several times between collections during its first half and
+// gives up its own processor each time. The rest is as in sweep.nra: a stable
+// ring over several handle pages, one self-cycle kept from each pair of
+// 256-handle pages, holes in some of them, and a final request that forces
+// exact live-cell accounting before everything is read.
+import Std.Program as program;
+import Std.Time.SystemClock as system_clock;
+import Std.Time.Duration as duration;
+
+let Node = class (export id: int) (
+    export let next: Node? = nil;
+);
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last head = new Node(0);
+        let tail = head;
+        for (let i = 1; i < 1024; i += 1) {
+            last node = new Node(i);
+            tail.next = node;
+            tail = node;
+        }
+        tail.next = head;
+
+        last clock = system_clock.create();
+        last pause = duration.of_millis(6);
+        last sparse: List<Node> = new;
+        for (let i = 0; i < 32768; i += 1) {
+            last node = new Node(i);
+            node.next = node;
+            if (i < 16384 && i % 64 == 63) {
+                clock.sleep(pause);
+            }
+            if (i % 512 == 0) {
+                sparse.append(node);
+            }
+            if (i % 1024 == 17) {
+                destroy node;
+            }
+        }
+
+        last pressure: List<int> = new(0 .. 8192);
+        if (pressure[8191] != 8191 || sparse.length != 64) {
+            return program.ExitCode.Failure;
+        }
+        for (let i = 0; i < sparse.length; i += 1) {
+            last kept = sparse[i];
+            if (kept.id != i * 512 || (kept.next as Node) !== kept) {
+                return program.ExitCode.Failure;
+            }
+        }
+        let cursor = head;
+        for (let i = 0; i < 1024; i += 1) {
+            if (cursor.id != i) {
+                return program.ExitCode.Failure;
+            }
+            cursor = cursor.next as Node;
+        }
+        return if (cursor === head) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

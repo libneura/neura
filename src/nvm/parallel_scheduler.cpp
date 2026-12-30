@@ -3091,16 +3091,27 @@ struct ParallelScheduler::Impl {
             std::uint32_t rtype = 0;
             bool faulted = false;
             Trap ctrap{};
+            // Under the child's lock.
+            const auto take_result = [&] {
+                if (!cpin->finished) return;
+                ready_now = true;
+                rval = cpin->return_value;
+                rtype = cpin->return_type;
+                faulted = cpin->faulted;
+                ctrap = cpin->trap;
+            };
             {
                 std::lock_guard<std::mutex> clock(cpin->mutex);
-                if (cpin->finished) {
-                    ready_now = true;
-                    rval = cpin->return_value;
-                    rtype = cpin->return_type;
-                    faulted = cpin->faulted;
-                    ctrap = cpin->trap;
-                } else {
-                    std::lock_guard<std::mutex> tlock(task.mutex);
+                take_result();
+            }
+            if (!ready_now) {
+                // To wait takes both locks, the task's own before the child's,
+                // as a select that parks does. The child may have finished
+                // since the look above, and then it wakes nobody: look again.
+                std::lock_guard<std::mutex> tlock(task.mutex);
+                std::lock_guard<std::mutex> clock(cpin->mutex);
+                take_result();
+                if (!ready_now) {
                     task.state = Lifecycle::Parking;
                     ++task.park_epoch;
                     task.woken_early = false;

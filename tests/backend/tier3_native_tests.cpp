@@ -2165,13 +2165,13 @@ NEURA_TEST(tier3, a_rebuild_whose_start_is_refused_leaves_the_code_before_it) {
             const auto failed = cache.statistics().native_failed;
             const auto counted = rebuilds();
             t3::set_function_entry_failure_for_testing(t3::EntryFailure::Every);
-            const auto* after = cache.retire_call_exits(*region, variant);
+            const auto* after = cache.retire_call_exits(*region, variant, t3::LeftOut::Call);
             t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
             if (cache.statistics().native_failed == failed) continue; // It leaves out no calls.
             check(after == code && cache.native_code(*region, variant) == code, "the code before the rebuild");
             check_equal(cache.statistics().native_failed, failed + 1, "one build failed");
             check_equal(rebuilds(), counted + 1, "as a rebuild");
-            cache.retire_call_exits(*region, variant);
+            cache.retire_call_exits(*region, variant, t3::LeftOut::Call);
             check_equal(cache.statistics().native_failed, failed + 1, "nobody tries again");
             check(cache.native_code(*region, variant) == code, "and the code is still the one before");
             ++kept;

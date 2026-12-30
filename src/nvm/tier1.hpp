@@ -37,6 +37,7 @@ struct EntryWork;
 struct WaitingGraphs;
 struct DispatchRecord;
 struct LoopSite;
+enum class LeftOut : std::uint8_t;
 enum class Variant : std::uint8_t;
 }
 
@@ -573,17 +574,26 @@ public:
     bool native_ready(const tier2::Region& program, std::uint64_t arrivals);
     const tier3::Program* native_code(const tier2::Region& program, tier3::Variant variant) const;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant);
-    // The code that replaces a program whose left-out calls run often, for
-    // every run of this cache: it keeps them as calls. Null when the program
-    // has no native code. Runs in the replaced code go on in it.
-    const tier3::Program* retire_call_exits(const tier2::Region& program, tier3::Variant variant);
-    // Notes that a run left the code of `function` at a call left out, and
-    // returns whether all runs together did so too often for their steps. An
+    // The code that replaces a program that is often left at one kind of what
+    // it leaves out, for every run of this cache: it keeps that kind, and
+    // goes on leaving out the other. Null when the program has no native code. Runs
+    // in the replaced code go on in it.
+    const tier3::Program* retire_call_exits(const tier2::Region& program, tier3::Variant variant, tier3::LeftOut kind);
+    // Notes that a run left the code of `function` at something left out, and
+    // returns whether all runs together did so too often for their steps, at
+    // this kind. An
     // exit costs some hundred steps, and as many of them as here make up for
     // a build. Runs that seldom come to such a call keep the faster code.
     static constexpr std::uint64_t call_exits_for_rebuild = 2048;
     static constexpr std::uint64_t steps_per_call_exit = 4096;
-    bool note_call_exit(std::uint32_t function);
+    bool note_call_exit(std::uint32_t function, tier3::LeftOut kind);
+    // Whether code built now for a target that a dispatch left out would be
+    // worth it. Before the callee's program is settled its calls would stay
+    // calls, for as long as a loop goes on in that code. Exits count as
+    // arrivals of the callee, so that ends; where the callee has no program or
+    // is not known, as many exits in all runs as turn a program native do.
+    bool target_ready(const tier2::Region& program, std::uint32_t table, std::uint64_t tag) const;
+    bool many_target_exits(std::uint32_t function) const;
     // The native code of `program` without the preflights of `failed`, which
     // failed too often in the calling run (at least one). The cache builds and
     // keeps it for every run, with the checks of all the sites that failed in
@@ -786,9 +796,11 @@ private:
         // since; and whether form_open was tried.
         bool open = false;
         bool open_tried = false;
-        // Whether code of this function has left out a call that then ran
-        // often: no build of it leaves out calls again.
+        // Whether code of this function has left out a call, or targets of a
+        // dispatch, that then ran often: no build of it leaves out that kind
+        // again.
         bool keeps_rare_calls = false;
+        bool keeps_targets = false;
         // The functions whose own code has this one inlined, while it is open.
         std::vector<std::uint32_t> inlined_in;
     };
@@ -882,7 +894,7 @@ private:
     // starts with the preflights again.
     static constexpr std::uint32_t checked_start_runs = 32;
     std::unique_ptr<std::atomic<std::uint32_t>[]> checked_starts_;
-    // By function, the exits at calls left out, and the steps of ended runs
+    // By function and kind (LeftOut), the exits at what was left out, and the steps of ended runs
     // when the counting of the last `call_exits_for_rebuild` began.
     struct CallExits {
         std::atomic<std::uint64_t> count = 0;

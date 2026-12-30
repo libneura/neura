@@ -24,6 +24,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <set>
 #include <thread>
 
@@ -113,6 +114,13 @@ const t3::Function* native_ir(nvm::TierCache& cache, std::uint32_t function) {
     }
     const auto* code = cache.native_code(*resolved.region, t3::Variant::Standard);
     return code == nullptr ? nullptr : &code->generic(cache.image()).ir;
+}
+
+// What the runs of `function` use, with the machine code of its own.
+const t3::Program* published(nvm::TierCache& cache, std::uint32_t function) {
+    const auto& region = *cache.program(function, std::uint64_t{1} << 40).region;
+    const auto* code = cache.native_code(region, t3::Variant::SparseFrames);
+    return code ? code : cache.native_code(region, t3::Variant::Standard);
 }
 
 // Whether some frame state of `ir` is an inlined frame of `function`.
@@ -560,6 +568,73 @@ NEURA_TEST(tier3, code_that_leaves_targets_out_is_replaced_without_room_for_othe
         check(!leaves(cache, "work"), "every target stays with a limit of " + std::to_string(limit));
         check(cache.code_room().held() < limit / 8, "and nothing is set aside");
     }
+}
+
+// Room is set aside only where half of the room stays free for other code, and
+// a refusal closes nothing. Without that room, code keeps every target.
+NEURA_TEST(tier3, room_for_replacements_leaves_half_of_the_room_to_other_code) {
+    static_cast<void>(environment);
+    jit::CodeRoom room(1'000);
+    check(!room.set_aside(501), "more than half is refused");
+    check(room.take(200), "other code takes room after that");
+    check(!room.set_aside(301), "what other code holds counts");
+    check_equal(room.held(), std::uint64_t{200}, "a refusal takes nothing");
+    check(!room.closed(), "and closes nothing");
+    check(room.set_aside(300), "half stays free");
+    check_equal(room.held(), std::uint64_t{500}, "the share is taken");
+    check(room.take(500), "the other half is there for other code");
+    check(!room.take(1) && !room.set_aside(0), "a full room gives nothing");
+}
+
+NEURA_TEST(tier3, code_keeps_every_target_where_other_code_holds_the_room) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    for (const bool filled : {false, true}) {
+        nvm::TierCache cache(image, inline_options(4));
+        if (!cache.machine_code()) return;
+        const auto limit = inline_options(4).native_code_bytes;
+        if (filled) check(cache.take_code_room_for_testing(limit / 2), "other code holds half of the room");
+        compare_with_tier_0(image, cache, "one class", {"second", "400", "400"});
+        const auto* code = native_ir(cache, function_named(image, "work"));
+        check(code != nullptr, "the function is compiled");
+        const bool leaves = code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+        check(leaves != filled, filled ? "every target stays" : "a class not seen is left out");
+        check(!cache.code_room().closed(), "other code still gets room");
+        compare_with_tier_0(image, cache, "the other function", {"nested", "400", "400"});
+        check(native_ir(cache, function_named(image, "nested")) != nullptr, "and is compiled");
+    }
+}
+
+// The code that leaves targets out is bounded, each entry counted: past the
+// bound code keeps every target, so that the room set aside replaces it all.
+NEURA_TEST(tier3, only_so_much_code_leaves_targets_out) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "wide-classes.nra"}, {}, false);
+    auto options = inline_options(4);
+    options.native_code_bytes = std::uint64_t{8} << 20;
+    nvm::TierCache cache(image, options);
+    if (!cache.machine_code()) return;
+    std::vector<std::uint64_t> narrowed;
+    std::size_t whole = 0;
+    for (const std::string function : {"one", "two", "three", "four", "five", "six"}) {
+        compare_with_tier_0(image, cache, function + ", one class", {function, "400", "no"});
+        const auto* native = published(cache, function_named(image, function));
+        check(native != nullptr, function + " is compiled");
+        if (!native) return;
+        if (std::ranges::any_of(native->ir.states, [](const auto& state) { return state.outlined_call; })) {
+            check_equal(whole, std::size_t{0}, function + " leaves targets out after one that may not");
+            narrowed.push_back(native->machine->size() * native->ir.entries.size());
+        } else {
+            ++whole;
+        }
+        compare_with_tier_0(image, cache, function + ", other classes", {function, "400", "late"});
+    }
+    check(!narrowed.empty() && whole > 0, "some code leaves targets out and some does not: " +
+                                              std::to_string(narrowed.size()) + " and " + std::to_string(whole));
+    if (narrowed.empty()) return;
+    const auto before_last = std::accumulate(narrowed.begin(), narrowed.end() - 1, std::uint64_t{0});
+    check(before_last <= options.native_code_bytes / 32, "the last was built within the bound");
+    check(before_last + narrowed.back() > options.native_code_bytes / 32, "and the next is past it");
 }
 
 // The exit records the class, so the code built next inlines its method: where

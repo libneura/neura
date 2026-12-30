@@ -148,16 +148,11 @@ std::vector<unsigned> use_counts(const mir::Function& fn) {
     return uses;
 }
 
-// New objects already have zero data words. In a straight-line constructor
-// the first zero store of a field needs only the corresponding initialized
-// bit, which goes into the header. Later field stores can use the new entry
-// directly as a second result of the allocation. Both the pool and the helper
-// publish a live handle.
+// New objects already have zero data words. A straight-line run that
+// initializes fields to zero needs only the corresponding initialized bits.
 // Do this before register allocation. Keep every CounterAdd, and reject a
-// check, branch, alias, merge or helper anywhere in the run. An allocation
-// in an inlined frame is eligible too: its slow path ends the activation
-// at the allocation's resume block, before the original field stores.
-void fold_initial_fields(const t3::Function& f, Lowered& l) {
+// check, branch, alias, merge or helper anywhere in the run.
+void fold_zero_fields(const t3::Function& f, Lowered& l) {
 #ifdef NEURA_TEST_FRAME_HOOKS
     return;
 #endif
@@ -175,17 +170,15 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
     }
     std::vector<bool> omit(l.steps.size());
     for (std::size_t b = 0; b < fn.blocks.size(); ++b) {
-        auto& block = fn.blocks[b];
+        const auto& block = fn.blocks[b];
         for (std::size_t n = 0; n < block.insts.size(); ++n) {
-            auto& alloc = block.insts[n];
+            const auto& alloc = block.insts[n];
             auto& made = l.steps[alloc.opcode];
-            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.arguments != 0 ||
+            if (made.kind != Kind::AllocObject || made.imm == 0 || made.imm > 31 || made.inlined || made.arguments != 0 ||
                 alloc.defs.size() != 1) continue;
             const auto handle = alloc.defs[0].vreg.id;
             std::uint32_t ptr = t3::none, lookup_op = t3::none, mask = 0;
             std::vector<std::uint32_t> folded_stores;
-            mir::Operand pointer;
-            std::uint32_t written = 0;
             std::size_t at = b, j = n + 1;
             for (unsigned k = 0; k < 96; ++k) {
                 const auto& here = fn.blocks[at];
@@ -203,29 +196,17 @@ void fold_initial_fields(const t3::Function& f, Lowered& l) {
                     i.uses[0].vreg.id == handle && i.defs.size() == 1) {
                     ptr = i.defs[0].vreg.id;
                     lookup_op = i.opcode;
-                    pointer = i.defs[0];
                 } else if (ptr != t3::none && s.kind == Kind::StoreField && i.uses.size() == 2 &&
-                           i.uses[0].vreg.id == ptr && s.imm < made.imm &&
-                           s.index == nvm::Heap::initialized_words(made.imm)) {
-                    const auto bit = 1U << s.imm;
-                    // A zero after a nonzero write still has to clear it.
-                    // Any other store sets its field's bit itself: only the
-                    // IR can say that it need not (FieldInitialized), where
-                    // the verifier asks for the proof.
-                    if ((written & bit) == 0 && zero[i.uses[1].vreg.id]) {
-                        folded_stores.push_back(i.opcode);
-                        mask |= bit;
-                    } else {
-                        written |= bit;
-                    }
+                           i.uses[0].vreg.id == ptr && zero[i.uses[1].vreg.id] && s.imm < made.imm && s.index == 1) {
+                    mask |= 1U << s.imm;
+                    folded_stores.push_back(i.opcode);
                 } else break;
             }
             if (mask) {
                 if (std::getenv("NEURA_TIER_DUMP")) std::fprintf(stderr, "zero constructor f%u mask %u\n", f.function, mask);
                 made.b_value = mask;
                 for (const auto op : folded_stores) omit[op] = true;
-                omit[lookup_op] = true;
-                if (folded_stores.size() != uses[ptr]) alloc.defs.push_back(pointer);
+                if (lookup_op != t3::none && folded_stores.size() == uses[ptr]) omit[lookup_op] = true;
             }
         }
     }
@@ -698,7 +679,7 @@ private:
             for (auto& i : b.insts) {
                 const auto& s = unit.steps[i.opcode];
                 if (s.kind == Kind::StoreField && (pointer[i.uses.front().vreg.id] == t3::none ||
-                    s.imm >= probe_fields_ || s.index != H::initialized_words(probe_fields_))) return false;
+                    s.imm >= probe_fields_ || s.index != 1)) return false;
                 i.state_uses.clear();
                 for (auto& u : i.uses) rename(u.vreg);
             }
@@ -4616,16 +4597,21 @@ private:
         a_.jcc(Cond::ae, fail);
     }
 
-    // The address of a field: after the entry's extra flag words, `words`
+    // The address of a field: after the entry's initialized words, `words`
     // of them when known, else as many as its count needs (in `scratch`).
     Mem field(Gpr e, std::uint64_t index, std::uint32_t words) {
         const auto base = H::initialized_offset() + 8 * index;
         if (words != t3::none) return Mem::at(e, displacement(base + 8ULL * words));
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::count_offset())));
-        // ceil((count - header_bits) / 64), including zero for small objects.
-        a_.alu(Alu::add, S64, scratch, Imm32{63 - H::header_bits});
+        a_.alu(Alu::add, S64, scratch, Imm32{63});
         a_.shift(Shift::shr, S64, scratch, Imm8{6});
         return Mem::at(e, scratch, 8, displacement(base));
+    }
+
+    // Sets bit `bit` of the word at `word`.
+    void set_bit(const Mem& word, unsigned bit) {
+        if (bit < 31) a_.alu(Alu::or_, S64, word, imm32(std::uint64_t{1} << bit));
+        else a_.bit(Bit::bts, S64, Rm(word), Imm8{static_cast<std::uint8_t>(bit)});
     }
 
     static Size width_size(std::uint64_t bytes) {
@@ -4727,11 +4713,7 @@ private:
                 a_.alu(Alu::and_, S32, scratch, imm32(H::handle_page_mask()));
                 a_.mov(S64, t, Mem::at(t, static_cast<std::int32_t>(H::page_entries_offset())));
                 a_.mov(S64, t, Mem::at(t, scratch, 8));
-                if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), t);
-                a_.mov(S16, Mem::at(t, displacement(H::header_flags_offset())), imm32(step.b_value & 0xffff));
-                if (const auto extra = step.b_value >> H::header_bits) {
-                    a_.mov(S64, Mem::at(t, displacement(H::initialized_offset())), imm32(extra));
-                }
+                a_.mov(S64, Mem::at(t, static_cast<std::int32_t>(H::initialized_offset())), imm32(step.b_value));
                 if (t3::concurrent_variant(f_.variant)) {
                     a_.alu(Alu::or_, S8, Mem::at(t, static_cast<std::int32_t>(H::flags_offset())), Imm32{H::gc_dirty_flag_mask()});
                 }
@@ -4950,9 +4932,15 @@ private:
         }
         case Kind::CheckInit: {
             const auto e = gpr(ia.uses[0]);
-            const auto byte = Mem::at(e, displacement(H::field_flag_offset(step.imm)));
-            a_.test(S8, byte, imm32(H::field_flag_mask(step.imm)));
-            a_.jcc(Cond::e, stub(inst, ia));
+            const auto word = Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64)));
+            const auto bit = static_cast<unsigned>(step.imm % 64);
+            if (bit < 31) {
+                a_.test(S64, word, imm32(std::uint64_t{1} << bit));
+                a_.jcc(Cond::e, stub(inst, ia));
+            } else {
+                a_.bit(Bit::bt, S64, Rm(word), Imm8{static_cast<std::uint8_t>(bit)});
+                a_.jcc(Cond::ae, stub(inst, ia));
+            }
             return;
         }
         case Kind::CheckIndex: {
@@ -5088,9 +5076,7 @@ private:
                 dirty_row(e);
                 if (!probe_) mark_old_dirty(e);
             }
-            if (!step.initialized) {
-                a_.alu(Alu::or_, S8, Mem::at(e, displacement(H::field_flag_offset(step.imm))), imm32(H::field_flag_mask(step.imm)));
-            }
+            set_bit(Mem::at(e, displacement(H::initialized_offset() + 8 * (step.imm / 64))), static_cast<unsigned>(step.imm % 64));
             return;
         }
         case Kind::Select: {
@@ -6340,41 +6326,31 @@ private:
             (t3::concurrent_variant(f_.variant) && step.b_value != 0)
                 ? (static_cast<std::uint64_t>(H::gc_dirty_flag_mask()) << 8)
                 : 0;
-        // Pairs of words up to the exact end of the object. It need only
-        // have eight-byte alignment. Nothing can see it until publication.
-        // The flags of the fields it starts out with, folded stores or all.
-        const auto set = step.arguments != 0 ? (std::uint64_t{1} << step.arguments) - 1 : step.b_value;
-        const auto header = ((set & 0xffff) << 16) | dirty_flag | (layout << 32);
-        const auto extra = set >> H::header_bits;
-        const auto x = x64::xmm15;
-        a_.movups(x, constant(header, fields));
-        a_.movups(Mem::at(scratch, 0), x);
-        const auto flag_words = H::initialized_words(fields);
-        const auto cleared = flag_words + fields;
+        a_.mov_constant(t, std::uint64_t{0x08080000} | dirty_flag | (layout << 32));
+        a_.mov(S64, Mem::at(scratch, 0), t);
+        if (simm32(fields)) {
+            a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), imm32(fields));
+        } else {
+            a_.mov_constant(t, fields);
+            a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), t);
+        }
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
+        const auto zeroed = (fields + 63) / 64 + fields;
         if (step.arguments != 0) {
             // It has all its fields, which are scalars, from the start.
-            a_.mov(S64, Mem::at(scratch, displacement(H::identity_offset())), Imm32{0});
-            if (flag_words != 0) {
-                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())), imm32(extra));
-            }
+            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset())),
+                   imm32((std::uint64_t{1} << step.arguments) - 1));
             for (std::uint32_t i = 0; i < step.arguments; ++i) {
                 const auto& location = ia.uses.at(i);
-                const auto field = Mem::at(scratch, displacement(H::initialized_offset() + 8 * (flag_words + i)));
+                const auto field = Mem::at(scratch, displacement(H::initialized_offset() + 8 * (1ULL + i)));
                 if (!in_register(location)) a_.mov(S64, t, memory(location));
                 a_.mov(S64, field, in_register(location) ? gpr(location) : t);
             }
-        } else if (cleared == 0) {
-            a_.mov(S64, Mem::at(scratch, displacement(H::identity_offset())), Imm32{0});
         } else {
-            if (extra) a_.movups(x, constant(0, extra));
-            else a_.xorpd(x, x);
-            a_.movups(Mem::at(scratch, displacement(H::identity_offset())), x);
-            if (extra && cleared >= 3) a_.xorpd(x, x);
-            std::uint64_t k = 1;
-            for (; k + 1 < cleared; k += 2)
-                a_.movups(Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), x);
-            if (k < cleared)
-                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), Imm32{0});
+            for (std::uint64_t k = 0; k < zeroed; ++k) {
+                a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)),
+                       imm32(k == 0 ? step.b_value : 0));
+            }
         }
         if (ia.defs.size() == 2) a_.mov(S64, gpr(ia.defs[1]), scratch);
     }
@@ -8212,7 +8188,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
         std::uint64_t cost = 0;
         for (const auto& unit : units) {
             auto lowered = lower(function, unit, long_join_texts / static_cast<std::uint32_t>(units.size()));
-            fold_initial_fields(function, lowered);
+            fold_zero_fields(function, lowered);
             undo_on_overflow(function, lowered);
             mir::Allocation allocation;
             try {

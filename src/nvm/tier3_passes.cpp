@@ -1436,11 +1436,7 @@ bool number_pure(Function& f, Counts& counts, bool has_soft_cells) {
                 // The write's own key: the check after it, under the
                 // versions after the write.
                 implied_check(in, repl, memory, own);
-                // The bit never clears while the entry is alive. Use the
-                // same evidence as for eliminating a redundant check.
-                if (table.contains(own)) {
-                    if (in.op == Op::StoreField) f.insts[id].flags |= FieldInitialized;
-                } else {
+                if (!table.contains(own)) {
                     table[own] = id;
                     frame.added.push_back(std::move(own));
                 }

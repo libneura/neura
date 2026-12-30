@@ -247,8 +247,8 @@ NEURA_TEST(tier3, heap_runs_match_tier_0_at_every_handle_limit) {
 // --- Field offsets (an entry's field count decides them) --------------------------------
 
 // A field read and written through a Base reference whose entries are a
-// Base, a Small (flags in the header) and a Wide (two extra flag words).
-// The offset depends on the entry's count.
+// Base, a Small (both one initialized word) and a Wide (70 fields: two
+// words): the offset comes from the entry's count, not a constant.
 void a_base_field_through_a_reference_to_an_entry_of_more_than_64_fields_uses_its_count(const Environment& environment) {
     const auto image = heap_image(environment);
     nvm::TierCache cache(image, heap_options());
@@ -265,7 +265,7 @@ void a_base_field_through_a_reference_to_an_entry_of_more_than_64_fields_uses_it
         }
         for (const auto& test : ir->type_tests) {
             if (test.kind != static_cast<std::uint8_t>(nvm::EntryKind::Object) || test.types.size() < 3) continue;
-            check(test.words == t3::none, "layouts with zero and two extra flag words have no common count");
+            check(test.words == t3::none, "a set of layouts with one and two initialized words has no common count");
         }
     }
     check(counted >= 3, "the reads and the write through Base take the offset from the count");
@@ -698,12 +698,10 @@ std::pair<std::vector<std::uint64_t>, nvm::Event::Kind> heap_after(const nvr::Im
 NEURA_TEST(tier3, inline_allocations_and_appends_leave_the_heap_the_reference_leaves_word_for_word) {
     // held-entries.nra keeps entry pointers across the allocations and
     // appends (rule V6), whose slow paths collect while native code holds
-    // them. first-buffers.nra repeatedly takes the first block at every list
-    // width, keeping some lists across collections. object-flags.nra makes
-    // objects whose flags end on both sides of the header and of each word
-    // after it.
-    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra", "first-buffers.nra",
-                                      "object-flags.nra"}) {
+    // them.
+    // first-buffers.nra repeatedly takes the first block at every list
+    // width, keeping some lists across collections.
+    for (const std::string program : {"alloc.nra", "held-entries.nra", "append-elements.nra", "first-buffers.nra"}) {
     const auto image = build_program({backend_dir(environment) / "tier3" / program});
     for (const std::uint64_t cells : {std::uint64_t{1} << 26, std::uint64_t{700}, std::uint64_t{3000}}) {
         auto reference_limits = heap_limits(0);
@@ -2917,9 +2915,8 @@ NEURA_TEST(tier3, utf8_result_preserves_allocation_order_and_leaves_no_changes_o
 
     object();
     miss("x"); // The text class is empty. Do not consume a result block.
-    // Make both allocations draw from the same class, even when the
-    // relative sizes of the object and text headers change.
-    const std::string shared(H::object_block_bytes(2) - H::inline_data_offset(), 'a');
+    // A text of 17 to 24 bytes shares the 48-byte result class.
+    constexpr std::string_view shared = "abcdefghijklmnopqrst";
     hit(shared, true);
     const auto c = H::allocator_class_of(H::object_block_bytes(2));
     const auto size = H::allocator_class_size(c);

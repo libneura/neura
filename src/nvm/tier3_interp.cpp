@@ -121,8 +121,7 @@ bool passes(const TypeTest& test, std::uint64_t entry) {
 // The address of field `field` of an object entry: after its initialized
 // words, `words` of them when known, else as many as its count needs.
 std::uint64_t field_address(std::uint64_t entry, std::uint64_t field, std::uint32_t words) {
-    const auto count = words != none ? words
-        : Heap::initialized_words(static_cast<std::size_t>(load(entry + Heap::count_offset(), 8)));
+    const auto count = words != none ? words : (load(entry + Heap::count_offset(), 8) + 63) / 64;
     return entry + Heap::initialized_offset() + 8 * (count + field);
 }
 
@@ -167,10 +166,10 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
     auto* block = words.next[c];
     words.next[c] += size;
     const auto address = reinterpret_cast<std::uintptr_t>(block);
-    store(address, 8, std::uint64_t{layout} << 32);
+    store(address, 8, std::uint64_t{0x08080000} | (std::uint64_t{layout} << 32));
     store(address + Heap::count_offset(), 8, fields);
     store(address + Heap::identity_offset(), 8, 0);
-    const auto zeroed = Heap::initialized_words(fields) + fields;
+    const auto zeroed = (fields + 63) / 64 + fields;
     if (zeroed != 0) std::memset(block + Heap::initialized_offset(), 0, static_cast<std::size_t>(8 * zeroed));
     store(load(page + Heap::page_entries_offset(), 8) + 8 * (h & Heap::handle_page_mask()), 8, address);
     store(page + Heap::page_counts_offset(), 8, load(page + Heap::page_counts_offset(), 8) + Heap::page_count(cells));
@@ -603,8 +602,8 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 break;
             }
             case Op::CheckInit: {
-                const auto byte = load(operand(0) + Heap::field_flag_offset(in.imm), 1);
-                if ((byte & Heap::field_flag_mask(in.imm)) == 0) return deoptimize(in, heap_reason(in));
+                const auto word = load(operand(0) + Heap::initialized_offset() + 8 * (in.imm / 64), 8);
+                if (((word >> (in.imm % 64)) & 1U) == 0) return deoptimize(in, heap_reason(in));
                 break;
             }
             case Op::CheckIndex:
@@ -644,8 +643,8 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     (load(entry + Heap::flags_offset(), 1) & Heap::old_gen_flag_mask()) != 0) {
                     Heap::log_old_write(context.old_gen_dirty, entry);
                 }
-                const auto byte = entry + Heap::field_flag_offset(in.imm);
-                store(byte, 1, load(byte, 1) | Heap::field_flag_mask(in.imm));
+                const auto flags = entry + Heap::initialized_offset() + 8 * (in.imm / 64);
+                store(flags, 8, load(flags, 8) | (std::uint64_t{1} << (in.imm % 64)));
                 break;
             }
             case Op::StoreElement: {
@@ -679,11 +678,9 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     if (fast && in.count != 0) {
                         const auto entry = lookup(context, result);
                         for (std::uint32_t i = 0; i < in.count; ++i) {
-                            store(field_address(entry, i, static_cast<std::uint32_t>(Heap::initialized_words(in.count))), 8,
-                                  values[fn.extras[in.extra + i]]);
-                            const auto byte = entry + Heap::field_flag_offset(i);
-                            store(byte, 1, load(byte, 1) | Heap::field_flag_mask(i));
+                            store(field_address(entry, i, (in.count + 63) / 64), 8, values[fn.extras[in.extra + i]]);
                         }
+                        store(entry + Heap::initialized_offset(), 8, (std::uint64_t{1} << in.count) - 1);
                     }
                 } else if (in.op == Op::FastOp) {
                     gather_arguments();

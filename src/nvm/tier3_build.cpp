@@ -1515,7 +1515,7 @@ private:
     }
 
     // The objects whose layout derives from `layout` (TypeSystem::derives),
-    // and the extra flag word count they share, if they all have one.
+    // and the initialized-word count they share, if they all have one.
     std::uint32_t class_test(std::uint32_t layout, std::pair<std::uint32_t, std::uint32_t> key) {
         TypeTest test;
         test.kind = static_cast<std::uint8_t>(EntryKind::Object);
@@ -1524,7 +1524,7 @@ private:
         for (std::uint32_t l = 0; l < image_.layouts.size(); ++l) {
             if (!types_.derives(l, layout)) continue;
             test.types.push_back(l);
-            const auto w = static_cast<std::uint32_t>(Heap::initialized_words(image_.layouts[l].fields.size()));
+            const auto w = static_cast<std::uint32_t>((image_.layouts[l].fields.size() + 63) / 64);
             if (words == none) words = w;
             else if (w != words) same = false;
         }

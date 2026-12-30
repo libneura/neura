@@ -61,7 +61,7 @@ enum class Kind : std::uint8_t {
     CheckGlobalInit, // deoptimizes unless global imm is initialized
     TestKind,        // defs[0] = whether entry uses[0] is not 0 and passes type test `index`
     LoadTag,         // defs[0] = the type word of entry uses[0]
-    LoadField,       // defs[0] = field imm of entry uses[0]; index: extra flag words, or none
+    LoadField,       // defs[0] = field imm of entry uses[0]; index: its initialized words, or none
     LoadLength,      // defs[0] = the count word of entry uses[0]
     LoadData,        // defs[0] = the data pointer of entry uses[0]
     LoadStorage,     // defs[0] = the storage width of entry uses[0]
@@ -147,8 +147,6 @@ struct Step {
     bool ref_write = false;
     // LoadElement reads the data and storage directly from the entry.
     bool from_entry = false;
-    // StoreField: a prior check, store or the allocation itself sets the bit.
-    bool initialized = false;
     // Gather: one run of lanes for each use (gather_runs.hpp).
     std::vector<GatherRun> runs;
     // AllocObject, Append: the uses that are the helper's arguments (the

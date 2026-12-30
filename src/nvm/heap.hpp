@@ -464,7 +464,7 @@ public:
     std::size_t field_count(Ref ref) const { return static_cast<std::size_t>(ref.entry_->count); }
 
     bool initialized(Ref ref, std::uint32_t field) const {
-        return field_initialized(object(ref), field);
+        return ((flag_words(object(ref))[field >> 6] >> (field & 63U)) & 1U) != 0;
     }
 
     // The field's bits; zero, and meaningless, while it is not initialized.
@@ -475,7 +475,7 @@ public:
         note_gc_write(ref);
         auto& item = object(ref);
         field_words(item)[field] = bits;
-        set_field_flag(item, field);
+        flag_words(item)[field >> 6] |= std::uint64_t{1} << (field & 63U);
     }
 
     // Puts back a field and its initialized flag as an undo log recorded
@@ -484,7 +484,9 @@ public:
         note_gc_write(ref);
         auto& item = object(ref);
         field_words(item)[field] = bits;
-        set_field_flag(item, field, initialized);
+        auto& word = flag_words(item)[field >> 6];
+        const auto bit = std::uint64_t{1} << (field & 63U);
+        word = initialized ? word | bit : word & ~bit;
     }
 
     // --- Arrays, lists, text, and bytes ---------------------------------
@@ -501,7 +503,7 @@ public:
     // a text or bytes entry's byte zero-extended.
     NEURA_HEAP_INLINE std::uint64_t element(Ref ref, std::size_t index) const {
         const auto& item = sequence(ref);
-        const auto width = item.head.widths.storage;
+        const auto width = item.head.storage;
         return load(item.data + index * static_cast<std::size_t>(width), width);
     }
 
@@ -509,7 +511,7 @@ public:
     NEURA_HEAP_INLINE void set_element(Ref ref, std::size_t index, std::uint64_t bits) {
         note_gc_write(ref);
         auto& item = sequence(ref);
-        auto width = item.head.widths.storage;
+        auto width = item.head.storage;
         if (!fits(bits, width)) [[unlikely]] {
             widen(ref);
             width = ElementWidth::W8;
@@ -526,7 +528,7 @@ public:
     bool store_existing_wide_region_word(Ref ref, std::uint64_t index, std::uint64_t bits) noexcept {
         if (!ref || ref.entry_->kind != EntryKind::Array || !in_region(ref)) return false;
         const auto& item = sequence(ref);
-        if (item.head.widths.declared != ElementWidth::W8 || item.head.widths.storage != ElementWidth::W8 ||
+        if (item.head.declared != ElementWidth::W8 || item.head.storage != ElementWidth::W8 ||
             index >= item.head.count) return false;
         store(bits, item.data + static_cast<std::size_t>(index) * 8, ElementWidth::W8);
         return true;
@@ -535,14 +537,12 @@ public:
     // The element width the entry was created with: the width its creator
     // passed for an array or list, W1 for text and bytes, W8 for an object.
     // Storage may be wider (ElementView).
-    ElementWidth declared_width(Ref ref) const {
-        return ref.entry_->kind == EntryKind::Object ? ElementWidth::W8 : ref.entry_->widths.declared;
-    }
+    ElementWidth declared_width(Ref ref) const { return ref.entry_->declared; }
 
     // The elements in place (ElementView states how long that holds).
     ElementView elements(Ref ref) const {
         const auto& item = sequence(ref);
-        return {item.data, static_cast<std::size_t>(item.head.count), item.head.widths.storage};
+        return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
     }
 
     // Before a kernel writes elements() in place, at the width they have.
@@ -564,7 +564,7 @@ public:
         const auto& item = sequence(ref);
         auto* bytes = static_cast<unsigned char*>(out);
         const auto count = static_cast<std::size_t>(item.head.count);
-        const auto storage = item.head.widths.storage;
+        const auto storage = item.head.storage;
         if (text_like(item.head.kind) || storage == width) {
             if (count != 0) std::memcpy(bytes, item.data, count * static_cast<std::size_t>(storage));
             return;
@@ -584,12 +584,12 @@ public:
         const auto w = static_cast<std::size_t>(width);
         const auto stored = std::min(static_cast<std::size_t>(item.head.count), count);
         if (stored != 0) note_gc_write(ref);
-        if (width > item.head.widths.storage) {
+        if (width > item.head.storage) {
             std::uint64_t any = 0;
             for (std::size_t i = 0; i < stored; ++i) any |= load(bytes + i * w, width);
-            if (!fits(any, item.head.widths.storage)) widen(ref);
+            if (!fits(any, item.head.storage)) widen(ref);
         }
-        const auto storage = item.head.widths.storage;
+        const auto storage = item.head.storage;
         if (storage == width) {
             if (stored != 0) std::memcpy(item.data, bytes, stored * w);
             return stored;
@@ -619,9 +619,9 @@ public:
     void append(Ref ref, std::uint64_t bits) {
         note_gc_write(ref);
         auto& item = list(ref);
-        if (!fits(bits, item.array.head.widths.storage)) widen(ref);
+        if (!fits(bits, item.array.head.storage)) widen(ref);
         if (item.array.head.count == item.capacity) grow(item);
-        const auto width = item.array.head.widths.storage;
+        const auto width = item.array.head.storage;
         annotate_list(item, item.array.head.count, item.array.head.count + 1);
         store(bits, item.array.data + item.array.head.count * static_cast<std::size_t>(width), width);
         ++item.array.head.count;
@@ -656,11 +656,11 @@ public:
     void append_repeated(Ref ref, std::span<const std::uint64_t> words, std::size_t count) {
         note_gc_write(ref);
         auto& item = list(ref);
-        if (words.size() == 1 && !fits(words.front(), item.array.head.widths.storage)) widen(ref);
+        if (words.size() == 1 && !fits(words.front(), item.array.head.storage)) widen(ref);
         const auto length = static_cast<std::size_t>(item.array.head.count);
         const auto end = length + count * words.size();
         if (end > item.capacity) grow(item, end);
-        const auto width = item.array.head.widths.storage;
+        const auto width = item.array.head.storage;
         annotate_list(item, length, end);
         auto* dest = item.array.data + length * static_cast<std::size_t>(width);
         if (width == ElementWidth::W1) {
@@ -678,7 +678,7 @@ public:
     }
 
     bool bytes_are_packed(Ref ref) const {
-        return list(ref).array.head.widths.storage == ElementWidth::W1;
+        return list(ref).array.head.storage == ElementWidth::W1;
     }
 
     // A byte of a text or of a list whose bytes are packed. The caller checks
@@ -691,7 +691,7 @@ public:
     // Makes the room that append_repeated(ref, words, count) makes.
     void reserve_run(Ref ref, std::span<const std::uint64_t> words, std::size_t count) {
         auto& item = list(ref);
-        if (words.size() == 1 && !fits(words.front(), item.array.head.widths.storage)) widen(ref);
+        if (words.size() == 1 && !fits(words.front(), item.array.head.storage)) widen(ref);
         const auto end = static_cast<std::size_t>(item.array.head.count) + count * words.size();
         if (end > item.capacity) grow(item, end);
     }
@@ -732,7 +732,7 @@ public:
     void remove(Ref ref, std::size_t index) {
         note_gc_write(ref);
         auto& item = list(ref);
-        const auto w = static_cast<std::size_t>(item.array.head.widths.storage);
+        const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto after = static_cast<std::size_t>(item.array.head.count) - index - 1;
         if (after != 0) std::memmove(item.array.data + index * w, item.array.data + (index + 1) * w, after * w);
         annotate_list(item, item.array.head.count, item.array.head.count - 1);
@@ -794,7 +794,7 @@ public:
         if (array.words().empty()) throw std::invalid_argument("empty or consumed wide array parcel");
         reserve_handle();
         auto* item = new (blocks_.allocate(sizeof(ArrayEntry))) ArrayEntry{};
-        item->head = {EntryKind::Array, adopted_wide_flag, {{ElementWidth::W8, ElementWidth::W8}},
+        item->head = {EntryKind::Array, adopted_wide_flag, ElementWidth::W8, ElementWidth::W8,
                       array.type_, array.count_};
         item->data = reinterpret_cast<unsigned char*>(array.data_.release());
         return store_new(&item->head);
@@ -856,7 +856,7 @@ public:
     std::uint64_t create_text(EntryKind kind, std::uint32_t type, std::string_view bytes) {
         reserve_handle();
         auto* item = new (blocks_.allocate(inline_bytes(bytes.size(), ElementWidth::W1))) ArrayEntry{};
-        item->head = {kind, inline_flag, {{ElementWidth::W1, ElementWidth::W1}}, type, bytes.size()};
+        item->head = {kind, inline_flag, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
         item->data = reinterpret_cast<unsigned char*>(item + 1);
         if (!bytes.empty()) std::memcpy(item->data, bytes.data(), bytes.size());
         ++text_counters_.allocations;
@@ -873,7 +873,7 @@ public:
         if (size <= Blocks::largest) throw std::logic_error("expected an unpooled text block");
         std::unique_ptr<void, decltype(&std::free)> block(detail::allocate_unpooled(size), &std::free);
         auto* item = new (block.get()) ArrayEntry{};
-        item->head = {EntryKind::Text, inline_flag, {{ElementWidth::W1, ElementWidth::W1}}, type, bytes.size()};
+        item->head = {EntryKind::Text, inline_flag, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
         item->data = reinterpret_cast<unsigned char*>(item + 1);
         std::memcpy(item->data, bytes.data(), bytes.size());
         check();
@@ -892,7 +892,7 @@ public:
     std::uint64_t create_text_parts(std::uint32_t type, std::size_t total, std::span<const std::string_view> parts) {
         reserve_handle();
         auto* item = new (blocks_.allocate(inline_bytes(total, ElementWidth::W1))) ArrayEntry{};
-        item->head = {EntryKind::Text, inline_flag, {{ElementWidth::W1, ElementWidth::W1}}, type, total};
+        item->head = {EntryKind::Text, inline_flag, ElementWidth::W1, ElementWidth::W1, type, total};
         item->data = reinterpret_cast<unsigned char*>(item + 1);
         std::size_t at = 0;
         for (const auto part : parts) {
@@ -918,7 +918,7 @@ public:
         if (!block) return 0;
         auto* item = new (block) ArrayEntry{};
         const auto flags = static_cast<std::uint8_t>(inline_flag | (track_gc_writes_ ? gc_dirty_flag : 0));
-        item->head = {kind, flags, {{ElementWidth::W1, ElementWidth::W1}}, type, length};
+        item->head = {kind, flags, ElementWidth::W1, ElementWidth::W1, type, length};
         item->data = reinterpret_cast<unsigned char*>(item + 1);
         out_data = item->data;
         auto& stored = *pages_[page_idx];
@@ -948,7 +948,8 @@ public:
         if (!text) return 0;
         if (!bytes.empty()) std::memcpy(out, bytes.data(), bytes.size());
         auto* item = new (blocks_.try_allocate_fast(result_size)) ObjectEntry{};
-        item->head = {EntryKind::Object, 0, {.initialized = {3, 0}}, layout, 2};
+        item->head = {EntryKind::Object, 0, ElementWidth::W8, ElementWidth::W8, layout, 2};
+        flag_words(*item)[0] = 3;
         field_words(*item)[0] = valid;
         field_words(*item)[1] = text;
         return store_new(&item->head);
@@ -976,14 +977,14 @@ public:
             auto* item = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
             item->capacity = bytes ? Blocks::usable(bytes) / size : 0;
             item->array.data = data;
-            item->array.head = {kind, 0, {{width, width}}, type, values.size()};
+            item->array.head = {kind, 0, width, width, type, values.size()};
             annotate_list(*item, item->capacity, values.size());
             result = &item->array;
         } else {
             void* block = blocks_.try_allocate_fast(sizeof(ArrayEntry) + bytes);
             if (!block) return 0;
             result = new (block) ArrayEntry{};
-            result->head = {kind, inline_flag, {{width, width}}, type, values.size()};
+            result->head = {kind, inline_flag, width, width, type, values.size()};
             result->data = reinterpret_cast<unsigned char*>(result + 1);
         }
         copy_elements(result, values);
@@ -1007,7 +1008,8 @@ public:
         }
         const auto list = new_byte_list(type, bytes);
         auto* item = new (blocks_.try_allocate_fast(size)) ObjectEntry{};
-        item->head = {EntryKind::Object, 0, {.initialized = {7, 0}}, layout, 3};
+        item->head = {EntryKind::Object, 0, ElementWidth::W8, ElementWidth::W8, layout, 3};
+        flag_words(*item)[0] = 7;
         field_words(*item)[0] = status;
         field_words(*item)[1] = offset;
         field_words(*item)[2] = list;
@@ -1399,10 +1401,10 @@ public:
     template <typename Visit>
     void visit_fields(Ref ref, std::span<const std::size_t> positions, Visit&& visit) const {
         const auto& item = object(ref);
+        const auto* flags = flag_words(item);
         const auto* fields = field_words(item);
-        const FieldFlags flags(item);
         for (const auto field : positions) {
-            if (flags[field]) visit(fields[field]);
+            if (((flags[field >> 6] >> (field & 63U)) & 1U) != 0) visit(fields[field]);
         }
     }
 
@@ -1412,7 +1414,7 @@ public:
         const auto& item = sequence(ref);
         if (text_like(item.head.kind)) return;
         const auto count = static_cast<std::size_t>(item.head.count);
-        const auto storage = item.head.widths.storage;
+        const auto storage = item.head.storage;
         const auto s = static_cast<std::size_t>(storage);
         for (std::size_t i = 0; i < count; ++i) visit(load(item.data + i * s, storage));
     }
@@ -1421,11 +1423,11 @@ public:
     template <typename Visit>
     void visit_fields_reverse(Ref ref, std::span<const std::size_t> positions, Visit&& visit) const {
         const auto& item = object(ref);
+        const auto* flags = flag_words(item);
         const auto* fields = field_words(item);
-        const FieldFlags flags(item);
         for (auto at = positions.size(); at-- > 0;) {
             const auto field = positions[at];
-            if (flags[field]) visit(fields[field]);
+            if (((flags[field >> 6] >> (field & 63U)) & 1U) != 0) visit(fields[field]);
         }
     }
 
@@ -1438,10 +1440,10 @@ public:
                                   Visit&& visit) const {
         const auto& item = sequence(ref);
         const auto elements = static_cast<std::size_t>(item.head.count) / stride;
-        const auto s = static_cast<std::size_t>(item.head.widths.storage);
+        const auto s = static_cast<std::size_t>(item.head.storage);
         for (auto element = elements; element-- > 0;) {
             for (auto at = positions.size(); at-- > 0;) {
-                visit(load(item.data + (element * stride + positions[at]) * s, item.head.widths.storage));
+                visit(load(item.data + (element * stride + positions[at]) * s, item.head.storage));
             }
         }
     }
@@ -1452,7 +1454,7 @@ public:
         const auto& item = sequence(ref);
         if (text_like(item.head.kind)) return;
         const auto count = static_cast<std::size_t>(item.head.count);
-        const auto storage = item.head.widths.storage;
+        const auto storage = item.head.storage;
         const auto s = static_cast<std::size_t>(storage);
         for (auto i = count; i-- > 0;) visit(load(item.data + i * s, storage));
     }
@@ -1589,6 +1591,8 @@ public:
         swept_pages_ = 0;
         DeadFlatRun dead_flat{this};
         Blocks::FreeChain freed{blocks_};
+        std::optional<typename Blocks::FreeChain::Measured> measured;
+        if (Blocks::pooled && freed.measures()) measured.emplace(freed);
         for (auto at = kept; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
@@ -1609,7 +1613,8 @@ public:
             const auto cells = frontier != 0 && page == first_page
                 ? sweep_page_read(*stored, static_cast<std::size_t>(frontier & page_mask) + 1, freed)
                 : (stored->irregular || widened_array_ || !Blocks::pooled ? sweep_page_read(*stored, 0, freed)
-                                                                          : sweep_page_unread(*stored, freed));
+                   : measured ? sweep_page_unread(*stored, *measured)
+                              : sweep_page_unread(*stored, freed));
             if (cells != 0) dropped(cells);
             if (stored->live() == 0 && page < seal_page) {
                 recycle_page(std::exchange(stored, nullptr));
@@ -1884,7 +1889,7 @@ private:
         default: break;
         }
         return (item->flags & inline_flag) != 0 &&
-               count <= (Blocks::largest - sizeof(ArrayEntry)) / static_cast<std::size_t>(item->widths.storage);
+               count <= (Blocks::largest - sizeof(ArrayEntry)) / static_cast<std::size_t>(item->storage);
     }
 
     // Ends a collection for one page, reading each entry from `begin` on:
@@ -2025,14 +2030,14 @@ public:
         case EntryKind::Object: {
             const auto& o = object(x);
             const auto& r = object(y);
-            if (o.identity != r.identity || p.initialized != q.initialized) return false;
+            if (o.identity != r.identity) return false;
             const auto* of = flag_words(o);
             const auto* rf = flag_words(r);
-            if (std::memcmp(of, rf, initialized_words(count) * 8) != 0) return false;
+            if (std::memcmp(of, rf, word_count(count) * 8) != 0) return false;
             const auto* ov = field_words(o);
             const auto* rv = field_words(r);
             for (std::size_t i = 0; i < count; ++i) {
-                if (field_initialized(o, i) && ov[i] != rv[i]) return false;
+                if (((of[i >> 6] >> (i & 63U)) & 1U) != 0 && ov[i] != rv[i]) return false;
             }
             return true;
         }
@@ -2042,12 +2047,12 @@ public:
         case EntryKind::Array: {
             const auto& o = sequence(x);
             const auto& r = sequence(y);
-            if (o.head.widths.storage == r.head.widths.storage) {
-                return count == 0 || std::memcmp(o.data, r.data, count * static_cast<std::size_t>(o.head.widths.storage)) == 0;
+            if (o.head.storage == r.head.storage) {
+                return count == 0 || std::memcmp(o.data, r.data, count * static_cast<std::size_t>(o.head.storage)) == 0;
             }
             for (std::size_t i = 0; i < count; ++i) {
-                if (load(o.data + i * static_cast<std::size_t>(o.head.widths.storage), o.head.widths.storage) !=
-                    load(r.data + i * static_cast<std::size_t>(r.head.widths.storage), r.head.widths.storage)) {
+                if (load(o.data + i * static_cast<std::size_t>(o.head.storage), o.head.storage) !=
+                    load(r.data + i * static_cast<std::size_t>(r.head.storage), r.head.storage)) {
                     return false;
                 }
             }
@@ -2113,10 +2118,9 @@ public:
                 if (!item) continue;
                 counts += Page::count_of(item);
                 if (handle == 0 || handle > last) return "handle " + std::to_string(handle) + " above the last";
-                const bool widths = item->kind == EntryKind::Object ||
-                    ((item->widths.declared == ElementWidth::W1 || item->widths.declared == ElementWidth::W2 ||
-                      item->widths.declared == ElementWidth::W4 || item->widths.declared == ElementWidth::W8) &&
-                     (item->widths.storage == item->widths.declared || item->widths.storage == ElementWidth::W8));
+                const bool widths = (item->declared == ElementWidth::W1 || item->declared == ElementWidth::W2 ||
+                                     item->declared == ElementWidth::W4 || item->declared == ElementWidth::W8) &&
+                                    (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
                     (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag |
                                      published_storage_flag | gc_dirty_flag | old_gen_flag | gc_scanned_flag)) != 0 ||
@@ -2124,21 +2128,9 @@ public:
                     ((item->flags & gc_scanned_flag) != 0 && (item->flags & marked_flag) == 0)) {
                     return "the header of handle " + std::to_string(handle);
                 }
-                if (item->kind == EntryKind::Object) {
-                    // Only a stray write sets a flag that belongs to no field.
-                    // It can only be in the last of the flags: those of
-                    // the header, or the last word after it.
-                    const auto fields = static_cast<std::size_t>(item->count);
-                    const auto words = initialized_words(fields);
-                    const auto& object = *reinterpret_cast<const ObjectEntry*>(item);
-                    const auto flags = words == 0 ? FieldFlags(object).header() : flag_words(object)[words - 1];
-                    const auto used = words == 0 ? fields : fields - header_bits - 64 * (words - 1);
-                    if (used < 64 && (flags >> used) != 0)
-                        return "an initialized field past the last of handle " + std::to_string(handle);
-                }
                 if ((item->flags & adopted_wide_flag) != 0 &&
                     (item->kind != EntryKind::Array || (item->flags & inline_flag) != 0 ||
-                     item->widths.declared != ElementWidth::W8 || item->widths.storage != ElementWidth::W8 ||
+                     item->declared != ElementWidth::W8 || item->storage != ElementWidth::W8 ||
                      item->count == 0 || item->count > FinalizedWideArray::max_cells ||
                      !reinterpret_cast<const ArrayEntry*>(item)->data)) {
                     return "the adopted wide payload of handle " + std::to_string(handle);
@@ -2280,12 +2272,12 @@ public:
                 if (item->kind == EntryKind::Object) {
                     const auto* words = reinterpret_cast<const std::uint64_t*>(reinterpret_cast<const ObjectEntry*>(item) + 1);
                     out.push_back(reinterpret_cast<const ObjectEntry*>(item)->identity);
-                    out.insert(out.end(), words, words + initialized_words(count) + count);
+                    out.insert(out.end(), words, words + word_count(count) + count);
                     continue;
                 }
                 const auto& sequence = *reinterpret_cast<const ArrayEntry*>(item);
                 out.push_back((item->flags & inline_flag) != 0 ? 0 : place(sequence.data));
-                const auto stored_bytes = count * static_cast<std::size_t>(item->widths.storage);
+                const auto stored_bytes = count * static_cast<std::size_t>(item->storage);
                 for (std::size_t i = 0; i < stored_bytes; ++i) out.push_back(sequence.data[i]);
                 if (item->kind == EntryKind::List) {
                     const auto& l = *reinterpret_cast<const ListEntry*>(item);
@@ -2339,9 +2331,8 @@ public:
     //                               bit 2 region, bit 3 adopted W8 payload,
     //                               bit 4 published through retained storage,
     //                               bit 5 copied GC row invalidated
-    //   2   initialized     two bytes of field flags on objects
-    //                       Sequences use those same bytes as follows.
-    //   2   declared width  uint8   ElementWidth passed (W1 for text and bytes)
+    //   2   declared width  uint8   ElementWidth the creator passed (W1 for
+    //                               text and bytes, W8 for objects)
     //   3   storage width   uint8   ElementWidth the elements are stored at
     //                               now: the declared width, or W8 once a
     //                               value did not fit
@@ -2349,11 +2340,10 @@ public:
     //   8   count           uint64  fields of an object, elements of an array
     //                               or list, bytes of text or bytes
     //
-    // Object: 16 identity (uint64, zero while not requested). The flags
-    //   for the first 16 fields occupy the two width bytes. From 24, any
-    //   remaining flags, padded to a whole number of words. Field i uses
-    //   bit i % 8 of field_flag_offset(i). Fields follow as uint64 words
-    //   at first_field_offset(count). An object never widens.
+    // Object: 16 identity (uint64, zero while not requested); 24 the
+    //   initialized bits, bit i of word i / 64 for field i, in
+    //   ceil(count / 64) uint64 words; then the fields, uint64 each, at
+    //   first_field_offset(count). An object never widens.
     // Array, text, bytes: 16 data (a pointer to element 0); 24 the inline
     //   elements, count of them at the storage width. Text and bytes are
     //   always inline at W1. An array whose storage widened has flag bit 1
@@ -2373,29 +2363,16 @@ public:
     // does; native code calls back into the heap for that.
     static constexpr std::size_t kind_offset() { return offsetof(Entry, kind); }
     static constexpr std::size_t flags_offset() { return offsetof(Entry, flags); }
-    static constexpr std::size_t declared_width_offset() { return offsetof(Entry, widths.declared); }
-    static constexpr std::size_t storage_width_offset() { return offsetof(Entry, widths.storage); }
+    static constexpr std::size_t declared_width_offset() { return offsetof(Entry, declared); }
+    static constexpr std::size_t storage_width_offset() { return offsetof(Entry, storage); }
     static constexpr std::size_t type_offset() { return offsetof(Entry, type); }
     static constexpr std::size_t count_offset() { return offsetof(Entry, count); }
     static constexpr std::uint8_t marked_flag_mask() { return marked_flag; }
     static constexpr std::uint8_t inline_flag_mask() { return inline_flag; }
     static constexpr std::size_t identity_offset() { return offsetof(ObjectEntry, identity); }
-    static constexpr unsigned header_bits = 16;
-    static constexpr std::size_t header_flags_offset() { return offsetof(Entry, initialized); }
     static constexpr std::size_t initialized_offset() { return sizeof(ObjectEntry); }
-    static constexpr std::size_t field_flag_offset(std::size_t field) {
-        return field < header_bits ? header_flags_offset() + field / 8
-                                   : initialized_offset() + (field - header_bits) / 8;
-    }
-    static constexpr unsigned char field_flag_mask(std::size_t field) {
-        return static_cast<unsigned char>(1U << (field % 8));
-    }
-    // Count only whole words after the identity. The first 16 flags fit in the header.
-    static constexpr std::size_t initialized_words(std::size_t fields) {
-        return fields / 64 + (fields % 64 > header_bits);
-    }
     static constexpr std::size_t first_field_offset(std::size_t fields) {
-        return sizeof(ObjectEntry) + 8 * initialized_words(fields);
+        return sizeof(ObjectEntry) + 8 * word_count(fields);
     }
     static constexpr std::size_t length_offset() { return offsetof(Entry, count); }
     static constexpr std::size_t data_offset() { return offsetof(ArrayEntry, data); }
@@ -2409,7 +2386,7 @@ public:
     // malloc is asked, so nothing here can fail.
     bool try_grow_list_entry(void* entry) noexcept {
         auto& item = *static_cast<ListEntry*>(entry);
-        const auto w = static_cast<std::size_t>(item.array.head.widths.storage);
+        const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto capacity = static_cast<std::size_t>(item.capacity);
         if (capacity > Blocks::largest / 2) return false;
         const auto bytes = std::max(2 * capacity, initial_list_capacity(w)) * w;
@@ -2611,22 +2588,12 @@ private:
     struct Entry {
         EntryKind kind;
         std::uint8_t flags;
-        // The constructor keeps two widths without their own braces from
-        // initializing the header: in an object they would be flags.
-        struct Widths {
-            constexpr Widths() = default;
-            constexpr Widths(ElementWidth d, ElementWidth s) : declared(d), storage(s) {}
-            ElementWidth declared;
-            ElementWidth storage;
-        };
-        union {
-            Widths widths;
-            std::array<unsigned char, header_bits / 8> initialized;
-        };
+        ElementWidth declared;
+        ElementWidth storage;
         std::uint32_t type;
         std::uint64_t count;
     };
-    // An object's header. Any extra flag words and its fields follow.
+    // An object's header; its initialized words and fields follow.
     struct ObjectEntry {
         Entry head;
         std::uint64_t identity;
@@ -2648,6 +2615,8 @@ private:
     static_assert(sizeof(Entry) == 16 && sizeof(ObjectEntry) == 24 && sizeof(ArrayEntry) == 24 &&
                   sizeof(ListEntry) == 40);
 
+    static constexpr std::size_t word_count(std::size_t fields) { return fields / 64 + (fields % 64 != 0); }
+
     // The entry a Ref names, as the header of its kind.
     static ObjectEntry& object(Ref ref) { return *reinterpret_cast<ObjectEntry*>(ref.entry_); }
     static ArrayEntry& sequence(Ref ref) { return *reinterpret_cast<ArrayEntry*>(ref.entry_); }
@@ -2656,63 +2625,19 @@ private:
     static const std::uint64_t* flag_words(const ObjectEntry& item) {
         return reinterpret_cast<const std::uint64_t*>(&item + 1);
     }
-    // Marks every field of a new object initialized: those of the header, then
-    // the rest by whole words. The bits past the last field stay 0, which
-    // same() relies on.
+    // Marks every field of a new object initialized, by whole words. The bits
+    // past the last field stay 0, which same() relies on.
     static void set_all_field_flags(ObjectEntry& item) {
         const auto fields = static_cast<std::size_t>(item.head.count);
-        const auto first = (1U << std::min<std::size_t>(fields, header_bits)) - 1;
-        item.head.initialized[0] = static_cast<std::uint8_t>(first);
-        item.head.initialized[1] = static_cast<std::uint8_t>(first >> 8);
-        if (fields <= header_bits) return;
-        const auto left = fields - header_bits;
         auto* flags = flag_words(item);
-        std::fill_n(flags, left / 64, ~std::uint64_t{0});
-        if (const auto rest = left % 64; rest != 0) flags[left / 64] = (std::uint64_t{1} << rest) - 1;
-    }
-    template <class Object>
-    static auto& flag_byte(Object& item, std::size_t field) {
-        if (field < header_bits) return item.head.initialized[field / 8];
-        using Byte = std::conditional_t<std::is_const_v<Object>, const unsigned char, unsigned char>;
-        return reinterpret_cast<Byte*>(&item + 1)[(field - header_bits) / 8];
-    }
-    // initialized_words() of an entry there is, whose count is far from the
-    // largest: the sum cannot wrap.
-    static std::size_t initialized_words_of(const ObjectEntry& item) {
-        return (static_cast<std::size_t>(item.head.count) + 63 - header_bits) / 64;
-    }
-    static bool field_initialized(const ObjectEntry& item, std::size_t field) {
-        return (flag_byte(item, field) & field_flag_mask(field)) != 0;
-    }
-    // The flags of an object for a loop over its fields, which writes none:
-    // those of the header are read once.
-    class FieldFlags {
-    public:
-        explicit FieldFlags(const ObjectEntry& item)
-            : item_(item), header_(item.head.initialized[0] | std::uint32_t{item.head.initialized[1]} << 8) {
-            static_assert(header_bits == 16);
-        }
-        bool operator[](std::size_t field) const {
-            if (field < header_bits) return ((header_ >> field) & 1U) != 0;
-            return field_initialized(item_, field);
-        }
-        // The first header_bits of them.
-        std::uint64_t header() const { return header_; }
-
-    private:
-        const ObjectEntry& item_;
-        std::uint32_t header_;
-    };
-    static void set_field_flag(ObjectEntry& item, std::size_t field, bool initialized = true) {
-        auto& byte = flag_byte(item, field);
-        const auto bit = field_flag_mask(field);
-        byte = static_cast<unsigned char>(initialized ? byte | bit : byte & ~bit);
+        std::fill_n(flags, fields / 64, ~std::uint64_t{0});
+        if (const auto rest = fields % 64; rest != 0) flags[fields / 64] = (std::uint64_t{1} << rest) - 1;
     }
     static std::uint64_t* field_words(ObjectEntry& item) {
-        return flag_words(item) + initialized_words_of(item);
+        return flag_words(item) + word_count(static_cast<std::size_t>(item.head.count));
     }
     static const std::uint64_t* field_words(const ObjectEntry& item) {
-        return flag_words(item) + initialized_words_of(item);
+        return flag_words(item) + word_count(static_cast<std::size_t>(item.head.count));
     }
 
     static bool text_like(EntryKind kind) { return kind == EntryKind::Text || kind == EntryKind::Bytes; }
@@ -2863,6 +2788,7 @@ private:
         public:
             // Frees an entry's block, whose address is all this reads,
             // unless it is a list's: false then.
+            template <bool Measure = false>
             bool add_entry(void* block) noexcept {
                 if (block == ends_[last_]) {
                     ends_[last_] += sizes[last_];
@@ -2872,7 +2798,7 @@ private:
                 const auto c = chunk_class(block);
                 if (c == list_class) return false;
                 last_ = c;
-                add_in(block, c);
+                add_in<Measure>(block, c);
                 return true;
             }
             // Frees the dead_row blocks at `row` if they are the ones that
@@ -2893,14 +2819,15 @@ private:
                 return true;
             }
             // Frees a block of a size class.
-            void add(void* block) noexcept { add_in(block, chunk_class(block)); }
+            template <bool Measure = false>
+            void add(void* block) noexcept { add_in<Measure>(block, chunk_class(block)); }
 
             // A single run immediately before its class's bump range can
             // be reused in place. In particular, resetting a short run of
             // a reusable VM then costs no writes to the freed blocks.
-            // With `join`, a class whose runs did not end in the order of
-            // their places gets them joined and ordered first.
-            void flush(NativeAllocator& native, bool may_rewind, bool join) noexcept {
+            // A class whose blocks were freed with `Measure` gets its runs
+            // joined and ordered first where that is worth it.
+            void flush(NativeAllocator& native, bool may_rewind) noexcept {
                 for (std::size_t c = 0; c < allocator_class_count; ++c) {
                     if (!starts_[c]) continue;
                     if (may_rewind && !heads_[c] && ends_[c] == native.next[c]) {
@@ -2908,38 +2835,76 @@ private:
                         starts_[c] = ends_[c] = nullptr;
                         continue;
                     }
-                    finish(c);
-                    if (join && disordered_[c] && count_[c] >= join_runs && bytes_[c] / sizes[c] < join_blocks * count_[c]) {
-                        join_runs_of(c);
+                    if (sweep_ != 0) finish<true>(c);
+                    else finish<false>(c);
+                    // Joining reads and writes a block of every run. That pays
+                    // where most runs go; around blocks that live here and
+                    // there most would stay, and as many come next time.
+                    if (ends_seen_[c] >= join_sample) {
+                        const bool worth = join_part * (ends_seen_[c] - 2 * ends_met_[c]) <= ends_seen_[c];
+                        if (worth) join_runs_of(c);
+                        (worth ? joined_ : declined_) = true;
                     }
                     link(tails_[c], native.free[c]);
                     native.free[c] = std::exchange(heads_[c], nullptr);
                     starts_[c] = ends_[c] = tails_[c] = nullptr;
-                    disordered_[c] = false;
-                    count_[c] = bytes_[c] = 0;
+                    ends_seen_[c] = ends_met_[c] = 0;
                 }
                 last_ = 0;
+                sweep_ = 0;
             }
+            // Until the next flush the ends of the runs freed with `Measure`
+            // belong to the sweep of this number, which is not 0.
+            void measure(std::uint64_t sweep) noexcept {
+                sweep_ = sweep;
+                joined_ = declined_ = false;
+            }
+            // Whether the flush since measure() left runs apart because
+            // joining was not worth it, and joined none.
+            bool declined() const noexcept { return declined_ && !joined_; }
 
         private:
+            template <bool Measure>
             void add_in(void* block, std::size_t c) noexcept {
                 auto* start = static_cast<unsigned char*>(block);
                 if (start != ends_[c]) {
-                    if (starts_[c]) finish(c);
+                    if (starts_[c]) finish<Measure>(c);
                     starts_[c] = start;
                 }
                 ends_[c] = start + sizes[c];
                 poison(block, sizes[c]);
             }
             // Writes the open run of class c and puts it at the end.
+            template <bool Measure>
             void finish(std::size_t c) noexcept {
                 auto* start = starts_[c];
-                // Any order of the chunks will do here: runs in order under it
-                // have no neighbours left to join and stay as they are.
-                disordered_[c] |= tails_[c] && std::less<>()(start, tails_[c]);
-                ++count_[c];
-                bytes_[c] += static_cast<std::size_t>(ends_[c] - start);
+                if constexpr (Measure) {
+                    note_end(c, start);
+                    note_end(c, ends_[c]);
+                }
                 append(c, start, ends_[c]);
+            }
+            // Two runs that end and start at the same place are neighbours.
+            // One stretch of every chunk stands for all of it: the chunk's
+            // header has a bit for each place there that a run of this sweep
+            // starts or ends at. The blocks themselves are not read, and only
+            // places within a chunk count, never its address, so that a
+            // program's sweeps decide alike in every run.
+            void note_end(std::size_t c, const unsigned char* at) noexcept {
+                // The end of a chunk's last block is the next chunk's start,
+                // and in neither's stretch.
+                const auto place = reinterpret_cast<std::uintptr_t>(at) % chunk_bytes - sample_start;
+                if (place >= sample_bytes) return;
+                auto* chunk = chunk_of(at);
+                ChunkSample sample;
+                std::memcpy(&sample, chunk + chunk_sample, sizeof sample);
+                if (sample.sweep != sweep_) sample = {.sweep = sweep_, .ends = {}};
+                const auto bit = std::uint32_t{1} << (place / 8 % 32);
+                auto& word = sample.ends[place / 256];
+                ++ends_seen_[c];
+                ends_met_[c] += (word & bit) != 0;
+                word |= bit;
+                std::memcpy(chunk + chunk_sample, &sample, sizeof sample);
             }
             // Writes a run of class c and puts it at the end.
             void append(std::size_t c, unsigned char* start, unsigned char* end) noexcept {
@@ -3024,10 +2989,11 @@ private:
             std::array<unsigned char*, allocator_class_count> starts_{}, ends_{}, tails_{};
             std::array<void*, allocator_class_count> heads_{};
             std::size_t last_ = 0;
-            // Of the runs written since the last flush: how many, their
-            // bytes, and whether one lies before the one written ahead of it.
-            std::array<std::size_t, allocator_class_count> count_{}, bytes_{};
-            std::array<bool, allocator_class_count> disordered_{};
+            // The starts and ends that note_end() has seen since the last
+            // flush, and how many of them were the second at their place.
+            std::array<std::size_t, allocator_class_count> ends_seen_{}, ends_met_{};
+            std::uint64_t sweep_ = 0;
+            bool joined_ = false, declined_ = false;
         };
 
         // The runs one sweep frees, for the lists of `blocks`.
@@ -3046,7 +3012,41 @@ private:
                 if (!pooled || bytes > largest) blocks_.deallocate(block, bytes);
                 else runs_.add(block);
             }
-            void flush() noexcept { runs_.flush(blocks_.native, true, true); }
+            void flush() noexcept { runs_.flush(blocks_.native, true); }
+
+#ifndef NEURA_WASM_RUNTIME
+            // The same runs for a sweep that also measures what joining them
+            // would bring. A type of its own, so that the loop of the others
+            // carries nothing of it. After a sweep where joining was not
+            // worth it, as around blocks that live here and there, the next
+            // rest_sweeps do not measure.
+            class Measured {
+            public:
+                explicit Measured(FreeChain& chain) noexcept : chain_(chain) { chain.runs_.measure(++chain.blocks_.sweeps_); }
+                Measured(const Measured&) = delete;
+                Measured& operator=(const Measured&) = delete;
+                ~Measured() {
+                    chain_.flush();
+                    if (chain_.runs_.declined()) chain_.blocks_.rest_ = rest_sweeps;
+                }
+                bool add_entry(void* block) noexcept { return chain_.runs_.template add_entry<true>(block); }
+                template <typename Item>
+                bool add_row(Item* const* row) noexcept { return chain_.runs_.add_row(row); }
+                void add(void* block, std::size_t bytes) {
+                    if (pooled && bytes != 0 && bytes <= largest) chain_.runs_.template add<true>(block);
+                    else chain_.add(block, bytes);
+                }
+
+            private:
+                FreeChain& chain_;
+            };
+            // Whether this sweep is to measure.
+            bool measures() noexcept {
+                if (blocks_.rest_ == 0) return true;
+                --blocks_.rest_;
+                return false;
+            }
+#endif
 
         private:
             Blocks& blocks_;
@@ -3153,12 +3153,22 @@ private:
             const void* head = nullptr;
             unsigned char* next = nullptr;
         };
-        static_assert(chunk_runs + sizeof(ChunkRuns) <= chunk_header);
-        // A class's runs are joined when a sweep left at least join_runs of
-        // them with fewer than join_blocks blocks each on average. Fewer
-        // runs, or longer ones, are taken too seldom to pay for it.
-        static constexpr std::size_t join_runs = 16;
-        static constexpr std::size_t join_blocks = 64;
+        // Where the runs of the last sweep of the owner's that noted any here
+        // start and end within one stretch, a bit for every 8 bytes.
+        static constexpr std::size_t chunk_sample = chunk_runs + sizeof(ChunkRuns);
+        static constexpr std::size_t sample_start = chunk_bytes / 2;
+        static constexpr std::size_t sample_bytes = 2048;
+        struct ChunkSample {
+            std::uint64_t sweep = 0;
+            std::array<std::uint32_t, sample_bytes / 256> ends{};
+        };
+        static_assert(chunk_sample + sizeof(ChunkSample) <= chunk_header);
+        // A class's runs are joined when a sweep noted at least join_sample
+        // of their starts and ends (fewer or longer runs are taken too seldom
+        // to pay for it) and at most one in join_part of them would be left.
+        static constexpr std::size_t join_sample = 8;
+        static constexpr std::size_t join_part = 8;
+        static constexpr std::uint32_t rest_sweeps = 7;
         static unsigned char* chunk_of(const unsigned char* block) noexcept {
             return const_cast<unsigned char*>(block) - reinterpret_cast<std::uintptr_t>(block) % chunk_bytes;
         }
@@ -3275,8 +3285,7 @@ private:
             }
             const auto slot = static_cast<std::uint32_t>(c);
             std::memcpy(chunk, &slot, sizeof slot);
-            const ChunkRuns none{};
-            std::memcpy(chunk + chunk_runs, &none, sizeof none);
+            std::memset(chunk + sizeof slot, 0, chunk_header - sizeof slot);
             poison(chunk + chunk_header, chunk_used - chunk_header);
             native.next[c] = chunk + chunk_header;
             native.end[c] = native.next[c] + (chunk_used - chunk_header) / sizes[c] * sizes[c];
@@ -3344,6 +3353,9 @@ private:
     private:
 #ifndef NEURA_WASM_RUNTIME
         std::unique_ptr<NativeAllocator> saved_;
+        // The sweeps that measured, and how many are to pass without.
+        std::uint64_t sweeps_ = 0;
+        std::uint32_t rest_ = 0;
 #endif
         friend class Heap;
     };
@@ -3373,7 +3385,7 @@ private:
     // The block of an object, or of an array, text, or bytes entry whose
     // `length` elements are inline at `width`.
     static constexpr std::size_t object_bytes(std::size_t fields) {
-        const auto words = detail::add_elements(fields, initialized_words(fields), detail::addressable_bytes / 8);
+        const auto words = detail::add_elements(fields, word_count(fields), detail::addressable_bytes / 8);
         return detail::allocation_bytes(words, 8, sizeof(ObjectEntry));
     }
     static std::size_t inline_bytes(std::size_t length, ElementWidth width) {
@@ -3383,8 +3395,8 @@ private:
     // A new object block with no field initialized and every field zero.
     ObjectEntry* new_object(std::uint32_t layout, std::size_t fields) {
         auto* item = new (blocks_.allocate(object_bytes(fields))) ObjectEntry{};
-        item->head = {EntryKind::Object, 0, {.initialized = {}}, layout, fields};
-        const auto words = initialized_words(fields) + fields;
+        item->head = {EntryKind::Object, 0, ElementWidth::W8, ElementWidth::W8, layout, fields};
+        const auto words = word_count(fields) + fields;
         if (words != 0) std::memset(static_cast<void*>(item + 1), 0, words * 8);
         return item;
     }
@@ -3417,11 +3429,11 @@ private:
     // The same for the buffer of `item` as it is: `from` elements to `to`.
     static void annotate_list(const ListEntry& item, std::size_t from, std::size_t to) {
         annotate_list(item.array.data, static_cast<std::size_t>(item.capacity),
-                      static_cast<std::size_t>(item.array.head.widths.storage), from, to);
+                      static_cast<std::size_t>(item.array.head.storage), from, to);
     }
 
     static void copy_elements(ArrayEntry* item, std::span<const std::uint64_t> elements) noexcept {
-        const auto storage = item->head.widths.storage;
+        const auto storage = item->head.storage;
         if (storage == ElementWidth::W8) {
             if (!elements.empty()) std::memcpy(item->data, elements.data(), elements.size() * 8);
         } else {
@@ -3439,7 +3451,7 @@ private:
     std::uint64_t new_byte_list(std::uint32_t type, std::string_view bytes) noexcept {
         auto* data = static_cast<unsigned char*>(bytes.empty() ? blocks_.empty_block() : blocks_.try_allocate_fast(bytes.size()));
         auto* list = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
-        list->array.head = {EntryKind::List, 0, {{ElementWidth::W1, ElementWidth::W1}}, type, bytes.size()};
+        list->array.head = {EntryKind::List, 0, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
         list->array.data = data;
         list->capacity = Blocks::usable(bytes.size());
         annotate_list(*list, list->capacity, bytes.size());
@@ -3463,14 +3475,14 @@ private:
                 throw;
             }
             auto* item = new (block) ListEntry{};
-            item->array.head = {kind, 0, {{declared, storage}}, type, length};
+            item->array.head = {kind, 0, declared, storage, type, length};
             item->array.data = data;
             item->capacity = bytes / w;
             annotate_list(*item, item->capacity, length);
             return &item->array;
         }
         auto* item = new (blocks_.allocate(inline_bytes(length, storage))) ArrayEntry{};
-        item->head = {kind, inline_flag, {{declared, storage}}, type, length};
+        item->head = {kind, inline_flag, declared, storage, type, length};
         item->data = reinterpret_cast<unsigned char*>(item + 1);
         return item;
     }
@@ -3480,7 +3492,7 @@ private:
     // are left unused until it is freed.
     NEURA_HEAP_OUT_OF_LINE void widen(Ref ref) {
         auto& item = sequence(ref);
-        const auto from = item.head.widths.storage;
+        const auto from = item.head.storage;
         const auto length = static_cast<std::size_t>(item.head.count);
         const bool is_list = item.head.kind == EntryKind::List;
         const auto capacity = is_list ? static_cast<std::size_t>(list(ref).capacity) : length;
@@ -3495,7 +3507,7 @@ private:
         if (!is_list) widened_array_ = true;
         item.head.flags &= static_cast<std::uint8_t>(~inline_flag);
         item.data = data;
-        item.head.widths.storage = ElementWidth::W8;
+        item.head.storage = ElementWidth::W8;
     }
 
     // Gives a full list room for at least one more element: at least twice
@@ -3506,7 +3518,7 @@ private:
     }
 
     NEURA_HEAP_OUT_OF_LINE void grow(ListEntry& item, std::size_t requested) {
-        const auto w = static_cast<std::size_t>(item.array.head.widths.storage);
+        const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto capacity = static_cast<std::size_t>(item.capacity);
         note_gc_write(Ref{&item.array.head});
         // Capacity is host memory only. Cells count elements.
@@ -3931,7 +3943,7 @@ private:
         case EntryKind::List: {
             auto* l = reinterpret_cast<ListEntry*>(item);
             annotate_list(*l, static_cast<std::size_t>(item->count), static_cast<std::size_t>(l->capacity));
-            deallocate(l->array.data, static_cast<std::size_t>(l->capacity) * static_cast<std::size_t>(item->widths.storage));
+            deallocate(l->array.data, static_cast<std::size_t>(l->capacity) * static_cast<std::size_t>(item->storage));
             deallocate(item, sizeof(ListEntry));
             return;
         }
@@ -3946,7 +3958,7 @@ private:
             if ((item->flags & inline_flag) == 0) {
                 const auto length = static_cast<std::size_t>(item->count);
                 deallocate(reinterpret_cast<ArrayEntry*>(item)->data, length * 8);
-                deallocate(item, inline_bytes(length, item->widths.declared));
+                deallocate(item, inline_bytes(length, item->declared));
                 return;
             }
             break;
@@ -3954,7 +3966,7 @@ private:
         case EntryKind::Bytes:
             break;
         }
-        deallocate(item, inline_bytes(static_cast<std::size_t>(item->count), item->widths.storage));
+        deallocate(item, inline_bytes(static_cast<std::size_t>(item->count), item->storage));
     }
 
     bool clear_mark(std::uint64_t handle, Entry* item) {
@@ -4211,8 +4223,8 @@ public:
     // A detached batch always publishes completed free chains to the
     // owner. Leave its active bump range alone, including on fallback.
     // The runs stay as the worker wrote them: joining them would lengthen
-    // the owner's pause.
-    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native, false, false); }
+    // the owner's pause, and only the owner writes to a chunk's header.
+    void merge(Heap& heap) noexcept { runs_.flush(heap.blocks_.native, false); }
 
 private:
     friend class Heap;
@@ -4304,10 +4316,9 @@ inline std::uint64_t Heap::sweep_pages(SweepBatch& batch) noexcept {
 static_assert(Heap::kind_offset() == 0 && Heap::flags_offset() == 1 && Heap::declared_width_offset() == 2 &&
               Heap::storage_width_offset() == 3 && Heap::type_offset() == 4 && Heap::count_offset() == 8);
 static_assert(Heap::marked_flag_mask() == 1 && Heap::inline_flag_mask() == 2);
-static_assert(Heap::header_flags_offset() == 2 && Heap::header_bits == 16 && Heap::identity_offset() == 16);
-static_assert(Heap::initialized_offset() == 24 && Heap::first_field_offset(0) == 24 &&
-              Heap::first_field_offset(16) == 24 && Heap::first_field_offset(17) == 32 &&
-              Heap::first_field_offset(80) == 32 && Heap::first_field_offset(81) == 40);
+static_assert(Heap::identity_offset() == 16 && Heap::initialized_offset() == 24 && Heap::first_field_offset(0) == 24 &&
+              Heap::first_field_offset(1) == 32 && Heap::first_field_offset(64) == 32 &&
+              Heap::first_field_offset(65) == 40);
 static_assert(Heap::handle_page_bits() == 8 && Heap::handle_page_mask() == 255 && Heap::page_entries_offset() == 0);
 static_assert(Heap::page_counts_offset() == 8);
 #ifndef NEURA_WASM_RUNTIME
@@ -4484,10 +4495,11 @@ inline std::uint64_t Heap::create(Builder&& built) {
     case EntryKind::Object: {
         reserve_handle();
         auto* item = new_object(built.type_, built.cells_.size());
+        auto* flags = flag_words(*item);
         auto* fields = field_words(*item);
         for (std::size_t i = 0; i < built.cells_.size(); ++i) {
             fields[i] = built.cells_[i];
-            if (built.initialized_[i] != 0) set_field_flag(*item, i);
+            if (built.initialized_[i] != 0) flags[i >> 6] |= std::uint64_t{1} << (i & 63U);
         }
         return store_new(&item->head);
     }
@@ -4503,7 +4515,7 @@ inline std::uint64_t Heap::create(Builder&& built) {
         const auto length = built.block_length_;
         blocks_.note_unpooled(inline_bytes(length, ElementWidth::W1));
         auto* item = new (built.block_.release()) ArrayEntry{};
-        item->head = {built.kind_, inline_flag, {{ElementWidth::W1, ElementWidth::W1}}, built.type_, length};
+        item->head = {built.kind_, inline_flag, ElementWidth::W1, ElementWidth::W1, built.type_, length};
         item->data = reinterpret_cast<unsigned char*>(item + 1);
         ++text_counters_.allocations;
         text_counters_.bytes_copied += length;

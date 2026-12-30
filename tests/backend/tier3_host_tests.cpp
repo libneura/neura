@@ -26,7 +26,10 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <optional>
+#include <random>
+#include <set>
 #include <thread>
 #ifndef _WIN32
 #include <sys/socket.h>
@@ -56,6 +59,48 @@ nvm::TierOptions eager(nvm::TierOptions::Tier3 tier3) {
 HostValue word(std::uint64_t bits) { return {bits, {}, {}}; }
 HostValue text(std::string bytes) { return {0, std::move(bytes), {}}; }
 
+// Answers in views (HostService::answer_views) for a service that gives a
+// HostCompletion. The views refer to that completion, which is overwritten
+// and freed when the next call begins, as the buffer of a connection is.
+struct ViewedAnswer {
+    std::unique_ptr<HostCompletion> held;
+    // An answer without views: the call is declined, and answer() gives it.
+    std::optional<HostCompletion> declined;
+
+    ~ViewedAnswer() { reuse(); }
+    static void scribble(HostValue& value) {
+        std::ranges::fill(value.bytes, '#');
+        for (auto& element : value.elements) scribble(element);
+    }
+    void reuse() {
+        if (held) scribble(held->value);
+        held.reset();
+    }
+
+    bool give(HostCompletion completion, bool tuple, nvm::HostViewAnswer& answer) {
+        check(answer.count == 0 && answer.texts.empty() && answer.bytes.empty() && answer.success && !answer.tuple &&
+                  !answer.utf8 && answer.parts[0].bytes.empty() && answer.parts[8].bytes.empty(),
+              "nothing is left in the views");
+        const bool fields = completion.success && tuple && !completion.value.elements.empty();
+        if (completion.exit_status || completion.value.elements.size() > answer.parts.size()) {
+            declined = std::move(completion);
+            return false;
+        }
+        held = std::make_unique<HostCompletion>(std::move(completion));
+        const auto view = [&](const HostValue& value, nvm::HostView& part) {
+            part.bits = value.bits;
+            part.bytes = value.bytes;
+            for (const auto& element : value.elements) answer.texts.push_back(element.bytes);
+            part.texts = answer.texts;
+        };
+        answer.success = held->success;
+        answer.tuple = fields;
+        answer.count = fields ? held->value.elements.size() : held->value == HostValue{} ? 0 : 1;
+        for (std::size_t i = 0; i < answer.count; ++i) view(fields ? held->value.elements[i] : held->value, answer.parts[i]);
+        return true;
+    }
+};
+
 // The services of fixtures/native-host. What each answers depends only on how many
 // requests came before it in the run.
 struct TestHost {
@@ -66,6 +111,16 @@ struct TestHost {
     std::vector<HostRequest> requests;
     nvm::HostRegistry registry;
     std::vector<std::unique_ptr<nvm::FunctionService>> services;
+    std::vector<nvm::FunctionService::Viewer> viewers;
+    // Unset when some requests do not come here, so that a request in views
+    // could not tell its number: these services then keep to copies, whose
+    // numbers show that the requests in views before them were counted.
+    bool complete = true;
+    // Of the requests in views, some are declined at once. answer() then gets
+    // them as they are, with the number the run gave them.
+    bool declining = false;
+    ViewedAnswer viewed; // The last one, whichever service gave it.
+    std::map<std::string, std::uint32_t, std::less<>> imports; // of the image that runs
 
     // With `overlaps`, services that a run with tasks starts without waiting;
     // they answer at once all the same.
@@ -93,6 +148,10 @@ struct TestHost {
             [](std::uint64_t at, const HostRequest&) {
                 return at % 5 == 2 ? HostCompletion::failed(word(at)) : HostCompletion::ok();
             });
+        add({"test.native.join", 1, {texts, {Kind::Text}, byte_list, {Kind::Text}}, {Kind::Signed, 64}, error},
+            [](std::uint64_t at, const HostRequest& request) {
+                return HostCompletion::ok(word(at + request.arguments.at(1).bytes.size()));
+            });
         add({"neura.process.exit", 1, {{Kind::Signed, 32}}, {Kind::Void}, error},
             [](std::uint64_t, const HostRequest& request) {
                 return HostCompletion::terminate(static_cast<std::int32_t>(request.arguments.at(0).bits));
@@ -101,6 +160,8 @@ struct TestHost {
 
     void add(nvm::HostSignature signature, std::function<HostCompletion(std::uint64_t, const HostRequest&)> answer) {
         const nvm::FunctionService::Handler handler = [this, answer = std::move(answer)](const HostRequest& request) {
+            viewed.reuse();
+            if (viewed.declined) return *std::exchange(viewed.declined, std::nullopt);
             const std::uint64_t at = requests.size();
             requests.push_back(request);
             requests.back().callbacks = nullptr;
@@ -109,14 +170,30 @@ struct TestHost {
             }
             return answer(at, request);
         };
+        viewers.push_back([this, handler, name = signature.name, tuple = signature.success.kind == Kind::Object](
+                              std::span<const nvm::HostView> arguments, nvm::HostViewAnswer& answer) {
+            if (declining && requests.size() % 3 == 1) return false;
+            HostRequest request;
+            request.sequence = requests.size(); // Every request of a run comes here.
+            request.import = imports.at(name);
+            for (const auto& argument : arguments) {
+                HostValue value{argument.bits, std::string(argument.bytes), {}};
+                for (const auto element : argument.texts) value.elements.push_back(text(std::string(element)));
+                request.arguments.push_back(std::move(value));
+            }
+            return viewed.give(handler(request), tuple, answer);
+        });
         services.push_back(overlapping
             ? std::make_unique<nvm::FunctionService>(std::move(signature), handler, handler, false)
             : std::make_unique<nvm::FunctionService>(std::move(signature), handler));
         registry.add(*services.back());
     }
 
-    void in_place(bool allowed) {
-        for (const auto& service : services) service->set_in_place(allowed);
+    void in_place(bool allowed, bool views = false) {
+        for (std::size_t i = 0; i < services.size(); ++i) {
+            services[i]->set_in_place(allowed);
+            services[i]->set_views(views && complete ? viewers[i] : nvm::FunctionService::Viewer{});
+        }
     }
 };
 
@@ -150,6 +227,7 @@ struct Bench {
     nvm::TierCache interpreted;
     TestHost host;
     std::size_t rounds = 8;
+    bool views = false;  // Requests in place are in views.
     std::vector<std::string> arguments;  // in place of the rounds, when there are any
     // Reset before each run.
     std::function<void()> prepare;
@@ -162,7 +240,9 @@ struct Bench {
         limits.soft_heap_window = 256;
         if (adjust) adjust(limits);
         host.requests.clear();
-        host.in_place(in_place);
+        host.in_place(in_place, views);
+        host.imports.clear();
+        for (std::uint32_t i = 0; i < image.imports.size(); ++i) host.imports[image.imports[i].name] = i;
         if (prepare) prepare();
         const auto bindings = nvm::bind(image, host.registry);
         const auto given = arguments.empty() ? std::vector<std::string>(rounds, "x") : arguments;
@@ -179,20 +259,24 @@ struct Bench {
     }
 
     // Tier 0 against native code and the IR interpreter, each with its
-    // requests leaving and in place. Returns the run at tier 0.
+    // requests leaving, in place, and in place in views, all or some of them.
+    // Returns the run at tier 0.
     Ended compare(const std::string& label, const Adjust& adjust = {}) {
         const auto reference = run(0, nullptr, false, adjust);
         check_same(run(0, nullptr, true, adjust), reference, label + ", tier 0 in place");
-        for (const bool in_place : {false, true}) {
-            const std::string how = in_place ? " in place" : " leaving";
-            check_same(run(2, &native, in_place, adjust), reference, label + ", native" + how);
-            check_same(run(2, &interpreted, in_place, adjust), reference, label + ", interpreted" + how);
+        for (const std::string how : {" leaving", " in place", " in views", " partly in views"}) {
+            host.declining = how == " partly in views";
+            views = host.declining || how == " in views";
+            check_same(run(2, &native, how != " leaving", adjust), reference, label + ", native" + how);
+            check_same(run(2, &interpreted, how != " leaving", adjust), reference, label + ", interpreted" + how);
         }
+        views = host.declining = false;
         return reference;
     }
 
     // Requests served in place so far.
     std::uint64_t served() const { return native.statistics().native.host_calls; }
+    std::uint64_t viewed() const { return native.statistics().native.host_views; }
     std::uint64_t exits() const { return native.statistics().native.exits; }
 
     void warm() {
@@ -659,9 +743,13 @@ NEURA_TEST(tier3, host_requests_served_in_place_answer_a_dump_request) {
     const auto reference = bench.run(0, nullptr, false, with_dumps);
     const auto expected = std::exchange(dumped_after, {});
     check(!expected.empty(), "dumps were written");
-    const auto actual = bench.run(2, &bench.native, true, with_dumps);
-    check_same(actual, reference, "with dump requests");
-    check(dumped_after == expected, "each dump is written before the next request");
+    for (const bool views : {false, true}) {
+        bench.views = views;
+        dumped_after.clear();
+        const auto actual = bench.run(2, &bench.native, true, with_dumps);
+        check_same(actual, reference, "with dump requests");
+        check(dumped_after == expected, "each dump is written before the next request");
+    }
 }
 
 NEURA_TEST(tier3, only_a_plain_run_serves_host_requests_in_place) {
@@ -849,7 +937,10 @@ NEURA_TEST(tier3, a_reused_execution_serves_host_requests_in_place) {
     const auto reference = bench.run(0, nullptr, false);
     for (int i = 0; i < 4; ++i) {
         const auto before = bench.served();
+        bench.views = i == 2;
+        const auto viewed = bench.viewed();
         check_same(bench.run(2, &bench.native, i % 2 == 0, {}, reuse), reference, "reuse " + std::to_string(i));
+        if (native_runs()) check_equal(bench.viewed() != viewed, i == 2, "in views when allowed");
         if (native_runs()) check_equal(bench.served() != before, i % 2 == 0, "served in place when allowed");
     }
 }
@@ -884,6 +975,7 @@ NEURA_TEST(tier3, a_reused_execution_leaves_nothing_of_a_request_in_the_next) {
     for (const std::size_t at : {2, 0, 1, 0, 3, 0, 2, 1, 3, 3, 0}) {
         length = lengths[at];
         kept += runner.held().handles != 0;
+        bench.views = !bench.views;
         check_same(bench.run(2, &bench.native, true, roomy, reuse), expected[at],
                    "after another run, texts of " + std::to_string(length));
     }
@@ -933,6 +1025,7 @@ NEURA_TEST(tier3, configuration_lookups_write_over_nothing_the_program_holds) {
     };
     for (const bool granted : {true, false}) {
         Bench bench(native_host(environment, true, "config.nra"));
+        bench.host.complete = false;
         Exchange exchange(bench.host.requests);
         nvm::ApplicationServices services(&exchange, false, granted);
         nvm::HostRegistry provided;
@@ -987,6 +1080,391 @@ NEURA_TEST(tier3, configuration_lookups_write_over_nothing_the_program_holds) {
         }
         if (native_runs()) check(bench.served() != before, "lookups are served in place");
     }
+}
+
+// An answer that both breaks a rule and does not fit traps as a copied one
+// does, for the reason that comes first there, at every limit of cells.
+NEURA_TEST(tier3, refused_answers_in_views_trap_for_the_reason_of_copied_ones) {
+    Bench bench(native_host(environment));
+    bench.warm();
+    bench.rounds = 2;
+    std::vector<HostValue> answers;
+    for (const auto& bytes : {std::string("plain"), std::string(40, 'l') + "\xff", std::string("\xc3"), std::string(700, 'l')}) {
+        HostValue answer;
+        for (const std::uint64_t bits : {1, 2}) {
+            answer.elements = {word(bits), text(bytes)};
+            answers.push_back(answer);
+        }
+        answer.elements = {word(1), {3, bytes, {}}};
+        answers.push_back(answer);
+        answer.elements = {word(1), {0, {}, {text(bytes)}}};
+        answers.push_back(answer);
+        answer.elements = {word(1), text(bytes), word(0)};
+        answers.push_back(answer);
+    }
+    const auto whole = bench.run(0, nullptr, false).result;
+    std::set<nvm::TrapKind> traps;
+    for (std::size_t i = 0; i < answers.size(); ++i) {
+        bench.host.before = [&](std::uint64_t at, const HostRequest& request) -> std::optional<HostCompletion> {
+            if (at != 1 && request.arguments.size() == 1 && !request.arguments[0].bytes.empty()) return HostCompletion::ok(answers[i]);
+            return std::nullopt;
+        };
+        for (std::uint64_t cells = 1; cells < whole.peak_heap_cells + 60; cells += 3) {
+            const auto ended = bench.compare("answer " + std::to_string(i) + ", " + std::to_string(cells) + " cells",
+                                             [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+            if (!ended.result.completed) traps.insert(ended.result.trap.kind);
+        }
+    }
+    check(traps.contains(nvm::TrapKind::HeapLimit) && traps.contains(nvm::TrapKind::InvalidCompletion), "both reasons occur");
+}
+
+// A request may copy no more cells than the heap may hold. A text that the
+// arguments name more than once counts each time, so a program whose heap fits
+// can still ask for too much, and does so at the same limits in views.
+NEURA_TEST(tier3, arguments_in_views_count_against_the_limit_as_copied_ones) {
+    Bench bench(native_host(environment, true, "shared.nra"));
+    bench.warm();
+    bench.rounds = 3;
+    const auto whole = bench.compare("no limit").result;
+    check(whole.completed, "without a limit");
+    std::uint64_t refused = 0, cells = 1;
+    for (bool completed = false; !completed; ++cells) {
+        const auto ended = bench.compare(std::to_string(cells) + " cells",
+                                         [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        completed = ended.result.completed;
+        refused += !completed && cells > whole.peak_heap_cells;
+    }
+    check(refused > 30, "the arguments are refused although the heap fits: " + std::to_string(refused));
+}
+
+// The services of a server image, over an exchange whose buffers are written
+// over and freed as soon as the next call begins, or the run ends: answered in
+// views, copied, outside native code and at tier 0, a request is the same run
+// and the client is sent the same, whatever the request holds.
+struct RequestScript {
+    nvm::ServerRequest request;
+    std::vector<std::string> body;
+    std::uint32_t body_error = 0;  // after the body, instead of its end
+    std::uint32_t respond_error = 0;
+    std::map<std::string, std::string, std::less<>> config;
+};
+
+struct ScriptedExchange final : nvm::ServerExchange {
+    const RequestScript* script = nullptr;
+    bool views = true;  // of the request, bodies and configuration values; without, as a worker's
+    std::size_t piece = 0, offset = 0;
+    std::vector<std::string> sent;
+    std::unique_ptr<nvm::ServerRequest> request;
+    std::unique_ptr<std::vector<char>> buffer;
+
+    void begin(const RequestScript& next, bool in_views) {
+        reuse();
+        script = &next;
+        views = in_views;
+        piece = offset = 0;
+        sent.clear();
+    }
+    void reuse() {
+        if (request) {
+            for (auto* text : {&request->request_id, &request->method, &request->target, &request->peer, &request->scheme})
+                std::ranges::fill(*text, '#');
+            for (auto& [name, value] : request->headers) {
+                std::ranges::fill(name, '#');
+                std::ranges::fill(value, '#');
+            }
+        }
+        request.reset();
+        if (buffer) std::ranges::fill(*buffer, '#');
+        buffer.reset();
+    }
+    std::string_view lend(std::string_view bytes) {
+        buffer = std::make_unique<std::vector<char>>(bytes.begin(), bytes.end());
+        return {buffer->data(), buffer->size()};
+    }
+    std::optional<nvm::ServerRequest> next() override { return script->request; }
+    std::optional<nvm::ServerRequestView> peek_next() override {
+        reuse();
+        if (!views) return std::nullopt;
+        request = std::make_unique<nvm::ServerRequest>(script->request);
+        return nvm::ServerRequestView(*request);
+    }
+    std::uint32_t take(std::size_t max, std::string_view& out) {
+        reuse();
+        if (piece == script->body.size()) {
+            out = {};
+            return script->body_error;
+        }
+        const auto& from = script->body[piece];
+        out = lend(std::string_view(from).substr(offset, max));
+        offset += out.size();
+        if (offset == from.size()) {
+            ++piece;
+            offset = 0;
+        }
+        return 0;
+    }
+    std::uint32_t read_body(std::size_t max, std::string& out) override {
+        std::string_view bytes;
+        const auto code = take(max, bytes);
+        out = bytes;
+        return code;
+    }
+    bool view_body(std::size_t max, std::string_view& out, std::uint32_t& code) override {
+        if (!views) return false;
+        code = take(max, out);
+        return true;
+    }
+    std::uint32_t respond(std::uint32_t status, const nvm::HeaderPairs& headers, std::string_view body, bool complete) override {
+        reuse();
+        auto line = "respond " + std::to_string(status) + (complete ? " complete" : " head");
+        for (const auto& [name, value] : headers) line += "\n" + name + ": " + value;
+        sent.push_back(line + "\n\n" + std::string(body));
+        return script->respond_error;
+    }
+    std::uint32_t write_body(std::string_view bytes) override {
+        reuse();
+        sent.push_back("write " + std::string(bytes));
+        return 0;
+    }
+    std::uint32_t close_body() override {
+        reuse();
+        sent.push_back("close");
+        return 0;
+    }
+    std::optional<std::string> config(std::string_view key) override {
+        reuse();
+        sent.push_back("config " + std::string(key));
+        const auto found = script->config.find(key);
+        return found == script->config.end() ? std::nullopt : std::optional(found->second);
+    }
+    std::optional<std::string_view> view_config(std::string_view key, std::string& storage) override {
+        check(storage.empty(), "nothing of an earlier value");
+        if (!views) return ServerExchange::view_config(key, storage);
+        const auto value = config(key);
+        return value ? std::optional(lend(*value)) : std::nullopt;
+    }
+    std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string&) override { return 0; }
+    void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
+    std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
+};
+
+// `service` as it is without views, and outside native code unless `in_place`.
+class PlainService final : public nvm::HostService {
+public:
+    PlainService(nvm::HostService& service, bool in_place) : service_(service), in_place_(in_place) {}
+    const nvm::HostSignature& signature() const override { return service_.signature(); }
+    HostCompletion invoke(const HostRequest& request) override { return service_.invoke(request); }
+    void answer(const HostRequest& request, HostCompletion& completion) override { service_.answer(request, completion); }
+    bool in_place() const override { return in_place_; }
+
+private:
+    nvm::HostService& service_;
+    bool in_place_;
+};
+
+RequestScript random_request(std::mt19937_64& random) {
+    const auto below = [&](std::uint64_t limit) { return random() % limit; };
+    const auto any = [&](std::size_t longest) {
+        static constexpr std::string_view parts[] = {"a", "/", "?x=1", " ", "caf\xc3\xa9", "\xe2\x82\xac", "\xf0\x9f\x98\x80", "Z-9"};
+        static constexpr std::string_view broken[] = {"\xff", "\xc3", "\xed\xa0\x80", "\xc0\x80", "\xf4\x90\x80\x80", "\r\n", std::string_view("\0", 1)};
+        std::string text;
+        const auto wanted = below(4) == 0 ? 0 : below(longest);
+        while (text.size() < wanted) text += parts[below(std::size(parts))];
+        if (below(60) == 0) text += broken[below(std::size(broken))];
+        return text;
+    };
+    RequestScript script;
+    auto& request = script.request;
+    request.kind = below(4) == 0 ? 2 : 1;
+    request.request_id = any(20);
+    request.method = below(3) != 0 ? "GET" : any(8);
+    request.target = any(below(20) == 0 ? 20'000 : 60);
+    request.peer = any(20);
+    request.scheme = "http";
+    request.body_length = static_cast<std::int64_t>(random());
+    request.deadline = static_cast<std::int64_t>(random());
+    for (auto count = below(below(12) == 0 ? 120 : 9); count != 0; --count) {
+        request.headers.emplace_back(below(80) == 0 ? any(9) : "x-" + std::to_string(below(1000)), any(below(30) == 0 ? 5'000 : 40));
+    }
+    for (auto count = below(4); count != 0; --count) {
+        std::string piece(1 + below(below(6) == 0 ? 9'000 : 200), '\0');
+        for (auto& byte : piece) byte = static_cast<char>(random());
+        script.body.push_back(std::move(piece));
+    }
+    if (below(6) == 0) script.body_error = nvm::host_error::connection_reset;
+    if (below(12) == 0) script.respond_error = nvm::host_error::timed_out;
+    if (below(2) == 0) script.config["GET"] = any(300);
+    if (below(3) == 0) script.config["sql." + request.target] = any(30);
+    return script;
+}
+
+struct ServerBench {
+    explicit ServerBench(const Environment& environment)
+        : bench(native_host(environment, true, "server.nra")), services(&exchange, true, true) {
+        bench.arguments = {"x", "x"};
+        services.register_all(provided);
+        for (const auto* service : provided.all()) {
+            auto& own = *provided.find(service->signature().name, service->signature().version);
+            check(!own.in_views() || own.in_place(), "in views only in place");
+            for (const bool in_place : {false, true}) {
+                plain.push_back(std::make_unique<PlainService>(own, in_place && own.in_place()));
+                (in_place ? copied : leaving).add(*plain.back());
+            }
+            bench.host.registry.add(own);  // The bench binds its registry before a run.
+        }
+    }
+
+    struct Sent {
+        Ended ended;
+        std::vector<std::string> sent;
+    };
+    Sent run(const RequestScript& script, std::uint8_t tier, nvm::TierCache* cache, const nvm::HostRegistry& registry,
+             bool views, const Adjust& adjust = {}, const Runner& runner = {}) {
+        exchange.begin(script, views);
+        services.reset(&exchange, http_server, app, response_bytes);
+        const Runner ours = [&](const nvr::Image& image, const nvm::Bindings&, std::span<const std::string> arguments,
+                                const nvm::RunLimits& limits) {
+            const auto bindings = nvm::bind(image, registry);
+            return runner ? runner(image, bindings, arguments, limits) : nvm::run(image, bindings, arguments, limits);
+        };
+        Sent made{bench.run(tier, cache, false, adjust, ours), {}};
+        exchange.reuse();
+        made.sent = exchange.sent;
+        return made;
+    }
+    void same(const Sent& actual, const Sent& expected, const std::string& label) {
+        check_same(actual.ended, expected.ended, label);
+        check(actual.sent == expected.sent, label + ": the exchange sees the same");
+    }
+    Sent compare(const RequestScript& script, const std::string& label, const Adjust& adjust = {}) {
+        const auto reference = run(script, 0, nullptr, leaving, false, adjust);
+        for (auto* cache : {&bench.native, &bench.interpreted}) {
+            same(run(script, 2, cache, copied, false, adjust), reference, label + ", copied");
+            same(run(script, 2, cache, provided, true, adjust), reference, label + ", in views");
+            same(run(script, 2, cache, provided, false, adjust), reference, label + ", some in views");
+        }
+        return reference;
+    }
+    Bench bench;
+    ScriptedExchange exchange;
+    nvm::ApplicationServices services;
+    nvm::HostRegistry provided, leaving, copied;
+    std::vector<std::unique_ptr<PlainService>> plain;
+    bool http_server = true, app = true;
+    std::uint64_t response_bytes = nvm::default_response_bytes;
+};
+
+RequestScript plain_request() {
+    RequestScript script;
+    script.request = {1, "id-1", "GET", "/caf\xc3\xa9?q=1", {{"host", "localhost"}, {"accept", ""}, {"x-long", std::string(90, 'v')}},
+                      9, "127.0.0.1", "http", 1234567890123456789};
+    script.body = {"first ", std::string("\xff\x00z", 3)};
+    script.config = {{"GET", "a value"}};
+    return script;
+}
+
+NEURA_TEST(tier3, server_requests_in_views_are_the_copied_ones) {
+    ServerBench server(environment);
+    const auto usual = plain_request();
+    for (int i = 0; i < 6; ++i) server.compare(usual, "warm");
+    const auto viewed = server.bench.viewed();
+    const auto whole = server.compare(usual, "a request");
+    check(whole.ended.result.completed && whole.sent.size() >= 3, "the request is answered: " + whole.ended.error);
+    if (native_runs()) check(server.bench.viewed() - viewed >= 12, "its calls are in views");
+    // Without a grant, with a small response limit, and out of order.
+    for (int variant = 0; variant < 4; ++variant) {
+        server.http_server = variant != 0;
+        server.app = variant != 1;
+        server.response_bytes = variant == 2 ? 3 : nvm::default_response_bytes;
+        server.bench.arguments.assign(variant == 3 ? 1 : 2, "x");
+        server.compare(usual, "variant " + std::to_string(variant));
+    }
+    server.http_server = server.app = true;
+    server.bench.arguments = {"x", "x"};
+    std::mt19937_64 random(20261230);
+    for (int i = 0; i < 400; ++i) {
+        const auto label = "random request " + std::to_string(i);
+        const auto script = random_request(random);
+        const auto reference = server.compare(script, label);
+        const auto cells = 1 + random() % (reference.ended.result.peak_heap_cells + 8);
+        const auto steps = 1 + random() % (reference.ended.result.steps + 8);
+        const auto window = 1 + random() % 5'000;
+        server.compare(script, label + ", cells", [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+        server.compare(script, label + ", steps", [&](nvm::RunLimits& limits) {
+            limits.max_steps = steps;
+            limits.soft_heap_window = window;
+        });
+    }
+}
+
+NEURA_TEST(tier3, server_requests_in_views_end_where_a_limit_does) {
+    ServerBench server(environment);
+    const auto script = plain_request();
+    for (int i = 0; i < 6; ++i) server.compare(script, "warm");
+    const auto whole = server.compare(script, "no limit").ended.result;
+    for (std::uint64_t cells = 1; cells <= whole.peak_heap_cells + 1; ++cells) {
+        server.compare(script, std::to_string(cells) + " cells", [&](nvm::RunLimits& limits) { limits.max_heap_cells = cells; });
+    }
+    bool completed = false;
+    for (std::uint64_t handles = 1; !completed; ++handles) {
+        completed = server.compare(script, std::to_string(handles) + " handles", [&](nvm::RunLimits& limits) {
+            limits.max_handles = handles;
+        }).ended.result.completed;
+    }
+    for (std::uint64_t steps = 1; steps <= whole.steps; steps += 1 + whole.steps / 150) {
+        server.compare(script, std::to_string(steps) + " steps", [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+    }
+    for (std::uint64_t window = 1; window <= 1024; window *= 2) {
+        server.compare(script, "window " + std::to_string(window), [&](nvm::RunLimits& limits) { limits.soft_heap_window = window; });
+    }
+}
+
+// A reused execution goes from request to request, some in views and some
+// copied, each with its own buffers. A recording of either kind replays, and
+// both are the same bytes.
+NEURA_TEST(tier3, server_requests_in_views_leave_nothing_for_the_next_and_record_the_same) {
+    ServerBench server(environment);
+    server.bench.arguments.clear();  // a reusable runner passes none
+    server.bench.rounds = 0;
+    auto usual = plain_request();
+    for (int i = 0; i < 6; ++i) server.compare(usual, "warm");
+    nvm::ReusableRunner runner;
+    const Runner reuse = [&](const nvr::Image& image, const nvm::Bindings& bindings, std::span<const std::string>,
+                             const nvm::RunLimits& limits) { return runner.run(image, bindings, limits); };
+    const Adjust roomy = [](nvm::RunLimits& limits) { limits.soft_heap_window = nvm::RunLimits{}.soft_heap_window; };
+    std::mt19937_64 random(7);
+    std::size_t kept = 0;
+    for (int i = 0; i < 200; ++i) {
+        auto script = random_request(random);
+        const std::string mark = "only-in-" + std::to_string(i) + ";";
+        script.request.target += mark;
+        script.request.headers.emplace_back("x-mark", mark);
+        script.body.push_back(mark);
+        script.config["GET"] = mark;
+        const auto label = "request " + std::to_string(i);
+        const auto reference = server.run(script, 0, nullptr, server.leaving, false, roomy);
+        kept += runner.held().handles != 0;
+        const auto made = server.run(script, 2, &server.bench.native, i % 3 == 0 ? server.copied : server.provided, i % 4 != 0, roomy, reuse);
+        server.same(made, reference, label);
+        for (const auto& line : made.sent) {
+            for (auto at = line.find("only-in-"); at != line.npos; at = line.find("only-in-", at + 1)) {
+                check_equal(line.substr(at, mark.size()), mark, label + ": nothing of another request");
+            }
+        }
+        if (i % 10 != 0) continue;
+        std::vector<std::string> traces;
+        for (const auto* registry : {&server.leaving, &server.provided}) {
+            server.exchange.begin(script, true);
+            server.services.reset(&server.exchange, true, true);
+            const auto trace = nvm::record(server.bench.image, nvm::bind(server.bench.image, *registry), {});
+            traces.push_back(nvm::write_trace(trace));
+            const auto replayed = nvm::replay(server.bench.image, trace, {});
+            check(replayed.matches, label + ", replay: " + replayed.difference);
+            check_equal(trace.steps, made.ended.result.steps, label + ": steps of the recording");
+        }
+        check_equal(traces[1], traces[0], label + ": the recordings are the same bytes");
+    }
+    check(kept > 100, "requests go on from the execution of another: " + std::to_string(kept));
 }
 
 // What the storage of the requests holds is bounded by what has passed since

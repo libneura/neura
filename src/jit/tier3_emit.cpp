@@ -352,6 +352,10 @@ public:
             // A forward edge is skipped when no step has to be added on it.
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
+        // Before the labels: a loop that keeps a bound needs the block in
+        // front of it.
+        find_append_runs(entry);
+        find_append_loops();
         next_block_.assign(blocks.size(), 0);
         place_.assign(blocks.size(), 0);
         auto next = static_cast<std::uint32_t>(blocks.size());
@@ -362,9 +366,6 @@ public:
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
         }
-
-        find_append_runs(entry);
-        find_append_loops();
 
         for (const auto b : l_.code_order) {
             const auto& block = blocks[b];
@@ -951,8 +952,8 @@ private:
     }
 
     // Allow one append or one whole run, to the same invariant entry,
-    // and otherwise just reads, control, arithmetic and scalar field
-    // writes. None can change list storage, spend the cell allowance
+    // and otherwise just reads, control, arithmetic and scalar field and
+    // element writes. None can change list storage, spend the cell allowance
     // or collect. A single append still logs its reference write.
     std::uint32_t append_site(std::uint32_t head, std::uint32_t back) const {
         const auto& blocks = l_.function.blocks;
@@ -972,8 +973,12 @@ private:
                 case Kind::CompareBranch: case Kind::Branch: case Kind::Dispatch: case Kind::Lookup:
                 case Kind::CheckKind: case Kind::CheckInit: case Kind::CheckIndex: case Kind::CheckNotNil:
                 case Kind::LoadLength: case Kind::LoadElement: case Kind::LoadData: case Kind::LoadField:
-                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather: break;
-                case Kind::StoreField:
+                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather:
+                case Kind::GuardCompare: case Kind::SwitchCheck: case Kind::Switch: case Kind::Select:
+                case Kind::LoadStorage: case Kind::LoadGlobal: case Kind::CheckGlobalInit: case Kind::TestKind:
+                case Kind::Convert: case Kind::Sqrt: case Kind::Abs: case Kind::RotateRight: case Kind::AndNot:
+                case Kind::TextEqual: break;
+                case Kind::StoreField: case Kind::StoreElement:
                     if (step.ref_write) return t3::none;
                     break;
                 case Kind::Append: {
@@ -1014,7 +1019,7 @@ private:
             const auto pre = std::ranges::min(preds);
             const auto back = std::ranges::max(preds);
             if (back <= h || back - h > 64 || std::ranges::count_if(preds, [h](auto p) { return p < h; }) != 1 ||
-                empty_[pre] || blocks[pre].succs.size() != 1) continue;
+                blocks[pre].succs.size() != 1) continue;
             const auto first = append_site(h, back);
             if (first == t3::none) continue;
             if (append_loops_.empty()) {
@@ -1023,6 +1028,8 @@ private:
                 if (frame_bytes_ < saved_program_ + 16) frame_bytes_ += 16;
             }
             append_loops_[first] = append_preheaders_[pre] = true;
+            // The bound starts there, also when nothing else does.
+            empty_[pre] = false;
             if (std::getenv("NEURA_TIER_DUMP"))
                 std::fprintf(stderr, "append room f%u head %u back %u\n", f_.function, h, back);
         }
@@ -1076,9 +1083,7 @@ private:
             // been written over.
             const auto grown = a_.label();
             first_list_buffer(e, count, storage, width, grown);
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::ne, exception_exit_);
+            grow_entry(e, grown, exception_exit_);
             a_.bind(grown);
             a_.mov(S64, count, Mem::at(e, displacement(H::count_offset())));
             a_.jmp(refresh);
@@ -3362,11 +3367,13 @@ private:
         // native frames written before the push). The fast-op helper reads
         // no frame and leaves the context's frame fields, collects nothing,
         // and fails only by returning 0: native frames stay as they are.
-        // So does the one for storage regions, which only reads the links.
-        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op);
+        // So does the one for storage regions, which only reads the links,
+        // and the one that grows a list into a block at hand.
+        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op ||
+                                                  offset == off::try_grow_list);
         if (offset != off::enter && !frameless) sync_frames();
         if (offset != off::check_reference && offset != off::set_element && offset != off::check_heap &&
-            offset != off::grow_list && offset != off::fast_op) {
+            offset != off::grow_list && offset != off::fast_op && offset != off::try_grow_list) {
             store_program(scratch, pushed);
         }
         a_.call(Mem::at(context, offset));
@@ -4644,6 +4651,20 @@ private:
         for (auto i = std::size(saved); i > 0; --i) a_.pop(saved[i - 1]);
     }
 
+    // Gives the full list whose entry `list` holds room for another element:
+    // into a block at hand without leaving, or by the heap's helper. Then on
+    // to `grown`; to `failed` when that helper fails. Keeps the registers of
+    // call_saving.
+    void grow_entry(Gpr list, Label grown, Label failed) {
+        call_saving(off::try_grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::ne, grown);
+        call_saving(off::grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+        a_.jcc(Cond::e, grown);
+        a_.jmp(failed);
+    }
+
     // NEURA_TIER3_VERIFY=1: the heap's consistency after an inline
     // allocation or append.
     void check_heap() {
@@ -5464,10 +5485,12 @@ private:
                 a_.bind(odd);
             };
             if (features().ssse3) {
-                // Up to four bytes go in pairs, without a jump: there the
-                // vector unit does not pay.
+                // Up to eight bytes go in pairs, without a jump. A key that
+                // was just put together lies in the store buffer in parts, and
+                // a load across two of them waits until both are written:
+                // on so short a text that costs more than wide loads save.
                 const auto more = a_.label();
-                a_.alu(Alu::cmp, S64, t2, Imm32{4});
+                a_.alu(Alu::cmp, S64, t2, Imm32{8});
                 a_.jcc(Cond::a, more);
                 cold_.push_back([this, more, start, pair, e, length, base_off, t1, t2, done] {
                     a_.bind(more);
@@ -6460,10 +6483,7 @@ private:
             cold_.push_back([this, grow, retry, e, count, storage, declared] {
                 a_.bind(grow);
                 first_list_buffer(e, count, storage, declared, retry);
-                call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-                a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-                a_.jcc(Cond::e, retry);
-                a_.jmp(exception_exit_);
+                grow_entry(e, retry, exception_exit_);
             });
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
@@ -6668,18 +6688,23 @@ private:
                 }
             }
             const auto room = static_cast<std::int32_t>((8 * kept.size() + 15) / 16 * 16);
-            if (room != 0) a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
+            if (room == 0) return grow_entry(e, retry, exception_exit_);
+            a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)), kept[k]);
             }
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            const auto grown = a_.label();
+            const auto failed = a_.label();
+            grow_entry(e, grown, failed);
+            a_.bind(failed);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(exception_exit_);
+            a_.bind(grown);
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, kept[k], Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)));
             }
-            if (room != 0) a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(retry);
         });
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), scratch);
         a_.mov(S64, data, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));

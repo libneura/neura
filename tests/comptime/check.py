@@ -406,6 +406,16 @@ let Lib = module (
         ("X: int = new D(3).a + new D(3).b",
          ["let D = class:C (export let b: int = 7; export const init = func(n: int) { super.init(n); b = b + a; };);",
           "let C = class (export let a: int = 5; export const init = func(n: int) { a = a * n; };);"], 37),
+        # Only the constructor without parameters runs: another one of the
+        # base may use the value.
+        ("X: int = new D().a",
+         ["let D = class:C (export let b: int = 7;);",
+          "let C = class (export let a: int = 5; export const init = func(n: int) { a = X; } "
+          "or func() { a = a * 2; };);"], 10),
+        ("X: int = new E().a",
+         ["let E = class:D (export let c: int = 7;);", "let D = class:C (export let b: int = 7;);",
+          "let C = class (export let a: int = 5; export const init = func(n: int) { a = X; } "
+          "or func() { a = a * 2; };);"], 10),
         # What an initializer reaches is declared later too.
         ("X: int = new C().e.a", ["let C = class (export let e: E = new E(););",
                                   "let E = class (export let a: int = h(););",
@@ -466,10 +476,69 @@ let Lib = module (
         ("return if ((new D(), 1).hash_code() == (new D(), 1).hash_code()) 3 else 0;",
          ["let D = class (.Pure export override let equals = func(other: class) -> bool => true; "
           ".Pure export override let hash_code = func() -> uint32 => 5;);"], 3),
+        # An interface that gives an inherited method a new default body.
+        ("let c: I = new C(); return c.m();",
+         ["let I = interface (.Pure let m = func() -> int => 1;);", "let J = interface : I (.Pure let m = func() -> int => 8;);",
+          "let C = class implements J ();"], 8),
+        # A method that dispatch could select and does not run may use the
+        # value itself: directly, through a function, behind an interface, and
+        # as a value member while a tuple of another class is compared.
+        ("let c: C = new C(); let d = new D(); return c.m();",
+         ["let C = class (.Pure export let m = func() -> int => 1;);",
+          "let D = class:C (.Pure export override let m = func() -> int => X;);"], 1),
+        ("let c: C = new C(); let d = new D(); return c.m();",
+         ["let C = class (.Pure export let m = func() -> int => 1;);",
+          "let D = class:C (.Pure export override let m = func() -> int => h(););", ".Pure const h = func() -> int => X;"], 1),
+        ("let c: I = new C(); let d: I = new D(); return c.m();",
+         ["let I = interface (.Pure let m = func() -> int => 3;);",
+          "let C = class implements I (.Pure export let m = func() -> int => 1;);",
+          "let D = class implements I (.Pure export let m = func() -> int => X;);"], 1),
+        ("let d = new D(); return if ((new C(), 1) == (new C(), 1)) 3 else 0;",
+         ["let C = class (.Pure export override let equals = func(other: class) -> bool => true; "
+          ".Pure export override let hash_code = func() -> uint32 => 5;);",
+          "let D = class (.Pure export override let equals = func(other: class) -> bool => X == 1; "
+          ".Pure export override let hash_code = func() -> uint32 => 5;);"], 3),
+        ('let d = new D(); return if ($"{(new C(), 1)}" == "(c, 1)") 3 else 0;',
+         ['let C = class (.Pure export override let to_string = func() -> string => "c";);',
+          'let D = class (.Pure export override let to_string = func() -> string => $"{X}";);'], 3),
     ]
-    for order in orders:
+    for order in [*orders, lambda uses, classes: classes[:1] + uses + classes[1:]]:
         ordered([(["f = func() -> int { " + main + " }", "X: int = f()"], declarations, printed)
                  for main, declarations, printed in dispatched], order)
+    # A method that does run and uses the value needs itself in every order.
+    runs = ["comptime X: int = f();", ".Pure const f = func() -> int { let c: C = new D(); return c.m(); };",
+            "let C = class (.Pure export let m = func() -> int => 1;);",
+            "let D = class:C (.Pure export override let m = func() -> int => X;);"]
+    for order in (runs, runs[::-1], runs[2:] + runs[:2], runs[3:] + runs[:3]):
+        assert "E0309" in reject("\n".join(order), "cyclic declaration of"), order
+    # So does a function called by name that is being lowered.
+    runs = [".Pure const f = func() -> int => h();", ".Pure const h = func() -> int => comptime f();"]
+    for order in (runs, runs[::-1]):
+        assert "E0309" in reject("\n".join(order), "cyclic declaration of"), order
+    # What the evaluation reported before it met the later classes is
+    # reported once, also where the build then fails.
+    noted = reject("""import Std.Comptime as compile;
+comptime f = func() -> int { compile.note("once"); let c: C = new D(); compile.note("twice"); return c.m(); };
+comptime X: int = f();
+let C = class (.Pure export let m = func() -> int => 1;);
+let D = class:C (export let k: int = 0; .Pure export override let m = func() -> int => 1 / k;);""", "division by zero")
+    assert noted.count("note: once") == noted.count("note: twice") == 1, noted
+    # An initializer that cannot run at compile time, whether something reads
+    # its field or not, is named with its field and class.
+    use, cls = "comptime X: int = new C().a;", "let C = class (export let a: int = 1; let g: %s;);"
+    for field, code, message, note in [
+        ("func() -> int = new func() -> int => 2", "E1501", "a function value is not available at compile time",
+         "the initializer of field 'g' runs when 'C' is constructed"),
+        ("int = X", "E0309", "cyclic declaration of",
+         "the initializer of field 'g' runs when 'C' is constructed, and it needs the value"),
+    ]:
+        for order in ([use, cls % field], [cls % field, use]):
+            refused = reject("\n".join(order), message)
+            assert code in refused and note in refused, refused
+    # The field is the one that failed, not one of an object that it made.
+    refused = reject("comptime X: int = new C().a; let C = class (export let a: int = 1; let g: int = new E().e / zero(););"
+                     " let E = class (export let e: int = 1;); .Pure const zero = func() -> int => 0;", "division by zero")
+    assert "initializer of field 'g' runs when 'C'" in refused, refused
     # A field that needs the value itself is a cycle, not a missing value.
     for source, message in [
         ("comptime X: int = new C().a; let C = class (export let a: int = X;);", "cyclic declaration of 'X'"),

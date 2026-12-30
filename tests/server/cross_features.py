@@ -293,6 +293,11 @@ export const Main = module (
         p.reject(endpoint + "comptime Called = Main.one();", "E1501", "compile-time call to endpoint 'one'", *flags)
         p.reject(endpoint + "comptime call = func() -> Result<int64> => Main.one();\ncomptime Called = call();",
                  "E1501", "compile-time call to endpoint 'one'", *flags)
+        # A field's initializer runs with the construction, wherever the class is.
+        holder = "let Holder = class (export let a: int = 1; let b: Result<int64> = Main.one(););\n"
+        called = "comptime Called = new Holder().a;\n"
+        for order in (holder + called, called + holder):
+            p.reject(endpoint + order, "E1501", "compile-time call to endpoint 'one'", *flags)
     p.reject('comptime setting = func(context: app.RequestContext) -> string? => context.config("x");',
              "E1501", "makes the host request neura.app.config")
     p.reject('comptime enter = func(context: app.RequestContext) -> Result<Unit> => context.login("staff", "x");',

@@ -460,14 +460,10 @@ private:
     struct Preparation {
         std::set<SymbolId> seen;
         std::map<SymbolId, reference::ClassInitializers> classes;
-        // The classes constructed and the methods called with dynamic
-        // dispatch, which together say which implementations can run.
-        std::set<SymbolId> constructed;
-        std::set<SymbolId> dispatched;
     };
     void prepare_evaluation(const IrNode&, Preparation&, bool);
     void prepare_construction(SymbolId cls, Preparation&);
-    void prepare_dispatch(SymbolId cls, SymbolId method, Preparation&);
+    bool prepare_missing(SymbolId id, const Span&, Preparation&);
     // Classes whose body holds their field initializers.
     std::set<SymbolId> completed_classes_;
     void constant_binding(SymbolId, const Declaration&, Context);

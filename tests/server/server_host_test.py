@@ -468,14 +468,22 @@ def test_basic(args, image):
         host.stop()
 
 
-def copied_heap_pages(zygote, worker):
+def process_page(pid, address, size):
+    with open(f"/proc/{pid}/mem", "rb") as memory:
+        memory.seek(address)
+        return memory.read(size)
+
+
+def copied_heap_pages(zygote, worker, read=process_page):
     """How many pages of the zygote's malloc heap a worker has its own copy of: the present pages of that range
-    that no other process maps (bit 56 of the page map).
+    that no other process maps (bit 56 of the page map). Two numbers: every such page, and the same with a pair
+    counted once.
 
     A block of memory whose size word is the last word of a page lies on the next one, so a write to that block
-    alone copies both. Whether a block falls so is chance: the length of a path moves it. Such a pair counts once.
-    A page in which anything else was written, or whose next page was not copied, counts by itself. That the two
-    pages belong to one block is not checked, so two writes that happen to look like this count once as well."""
+    alone copies both. Whether a block falls so is chance: the length of a path moves it. A pair is a page in which
+    only the last word was written, and the next page, if that was copied too. That the two belong to one block is
+    not checked, so the caller must not accept a pair everywhere. Where the system does not let the test read the
+    processes' memory, no pair is known and both numbers are the first."""
     def heap(pid):
         for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
             if line.endswith("[heap]"):
@@ -489,15 +497,14 @@ def copied_heap_pages(zygote, worker):
     copied = [index for index, (entry,) in enumerate(struct.iter_unpack("=Q", entries))
               if entry >> 63 & 1 and entry >> 56 & 1]
 
-    def contents(pid, index):
-        with open(f"/proc/{pid}/mem", "rb") as memory:
-            memory.seek(begin + index * page)
-            return memory.read(page)
-
     def only_last_word(index):
-        before, after = contents(zygote, index), contents(worker, index)
+        before, after = (read(pid, begin + index * page, page) for pid in (zygote, worker))
         return before[:-8] == after[:-8] and before[-8:] != after[-8:]
-    return sum(1 for index in copied if not (index + 1 in copied and only_last_word(index)))
+    try:
+        pairs = sum(1 for index in copied if index + 1 in copied and only_last_word(index))
+    except PermissionError:  # For example under kernel.yama.ptrace_scope 2 or 3.
+        pairs = 0
+    return len(copied), len(copied) - pairs
 
 
 def test_worker_arena(args, image):
@@ -528,8 +535,12 @@ def test_worker_arena(args, image):
     # Where the chunks lie in their pages depends on the length of the image's
     # path, in steps of malloc's 16 bytes, and at some lengths unsorted chunks
     # or one more write stay within the limit. So the limit holds at each of
-    # five lengths, one step apart.
+    # five lengths, one step apart. A pair of pages counts once at one of them
+    # only: one that is there by chance is gone a step further.
     if args.fault_preload:
+        def refused(*_):
+            raise PermissionError
+        in_pairs = 0
         for step in range(5):
             moved = Path(args.work) / ("arena-image-" + "x" * (16 * step))
             moved.unlink(missing_ok=True)
@@ -547,14 +558,18 @@ def test_worker_arena(args, image):
                 time.sleep(1.0)
                 workers, zygotes = host.children(running=True), host.children(zygote=True)
                 check(len(workers) == 1 and len(zygotes) == 1, f"a sleeping worker and its zygote: {workers} {zygotes}")
-                copied = copied_heap_pages(zygotes[0], workers[0])
-                print(f"heap pages a worker copied: {copied}", flush=True)
+                every, copied = copied_heap_pages(zygotes[0], workers[0])
+                print(f"heap pages a worker copied: {every}, a pair counted once {copied}", flush=True)
                 check(0 < copied <= 6, f"pages of the zygote's heap a worker copied, layout {step}: {copied}")
+                in_pairs += every > 6
+                without = copied_heap_pages(zygotes[0], workers[0], refused)
+                check(without == (every, every), f"without the processes' memory every page counts: {without} {every}")
                 os.kill(workers[0], signal.SIGKILL)
                 thread.join(10)
             finally:
                 host.stop()
                 moved.unlink()
+        check(in_pairs <= 1, f"pairs of copied pages at {in_pairs} of 5 layouts, which is not chance")
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.
     if args.fault_preload:  # A sanitizer build cannot run under such limits.

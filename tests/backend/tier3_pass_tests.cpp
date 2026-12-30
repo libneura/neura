@@ -2425,6 +2425,136 @@ void check_heap_bound(Arithmetic arithmetic, bool bounded, BackOff backed_off) {
     }
 }
 
+// Rule V19 takes the last value of a loop's variable from a test. The test
+// has to stand between the head and the access on every way round, or on the
+// way in and on every way round, where two constants need none unless the
+// loop makes no turn. The subscript is the variable itself here, and the
+// guards in front of the loop fit it in each shape. In the last two it is a
+// sum of 64 and of 65 values, of which the second is one too many.
+NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
+    enum class Shape { Tested, Skipped, Inverted, EntryUntested, WayUntested, From11To12, From12To12, NoTurn, Terms64, Terms65 };
+    for (const auto shape : {Shape::Tested, Shape::Skipped, Shape::Inverted, Shape::EntryUntested, Shape::WayUntested,
+                             Shape::From11To12, Shape::From12To12, Shape::NoTurn, Shape::Terms64,
+                             Shape::Terms65}) {
+        const auto label = "shape " + std::to_string(static_cast<int>(shape));
+        const unsigned others = shape == Shape::Terms64 ? 63 : shape == Shape::Terms65 ? 64 : 0;
+        Ir ir(3 + others, 32);
+        const auto pre = ir.block(0);
+        const auto head = ir.block(1);
+        const auto test = ir.block(1, false);
+        const auto body = ir.block(2);
+        const auto latch = ir.block(2, false);
+        const auto other = ir.block(2, false);
+        const auto exit = ir.block(3);
+        const auto entry = ir.entry(0, pre);
+        const bool constants = shape == Shape::From11To12 || shape == Shape::From12To12 || shape == Shape::NoTurn;
+        const std::uint64_t from = shape == Shape::From11To12 ? 11 : 12;
+        const auto start = constants ? ir.konst(pre, from) : entry.slot[2];
+        const auto limit = constants ? ir.konst(pre, 12) : entry.slot[1];
+        const auto state = ir.state(0, entry.counter);
+        const auto add = [&](t3::Op op, t3::ValueType type, std::uint32_t operand) {
+            t3::Inst in;
+            in.op = op;
+            in.type = type;
+            in.operands[0] = operand;
+            return ir.add(pre, in);
+        };
+        const auto list = add(t3::Op::Lookup, {t3::Type::Ptr, 0}, entry.slot[0]);
+        const auto length = add(t3::Op::LoadLength, {t3::Type::Int, 64}, list);
+        const auto pointer = add(t3::Op::LoadData, {t3::Type::Ptr, 0}, list);
+        const auto width = add(t3::Op::LoadStorage, {t3::Type::Int, 8}, list);
+        const auto guard = [&](Opcode op, std::uint32_t a, std::uint32_t b) {
+            t3::Inst in;
+            in.op = t3::Op::Guard;
+            in.operands[0] = ir.lift(pre, op, true, a, b, false, t3::none, 64);
+            in.state = state;
+            in.flags = t3::Checked | t3::SumBound;
+            return ir.add(pre, in);
+        };
+        const auto wide = [&](std::uint32_t v, std::uint64_t value) {
+            return constants ? ir.konst(pre, value, 64) : ir.convert(pre, 32, true, 64, true, v, false, t3::none);
+        };
+        // The sum of the values, halves first: a long chain is no sum either.
+        const auto total = [&](std::uint32_t b, std::vector<std::uint32_t> values, unsigned bits) {
+            while (values.size() > 1) {
+                std::vector<std::uint32_t> pairs;
+                for (std::size_t k = 0; k + 1 < values.size(); k += 2) {
+                    pairs.push_back(ir.lift(b, Opcode::AddWrapping, true, values[k], values[k + 1], false, t3::none, bits));
+                }
+                if (values.size() % 2 != 0) pairs.push_back(values.back());
+                values = std::move(pairs);
+            }
+            return values.front();
+        };
+        std::vector<std::uint32_t> firsts{wide(start, from)}, pasts{wide(limit, 12)};
+        for (unsigned k = 0; k < others; ++k) {
+            firsts.push_back(wide(entry.slot[3 + k], 0));
+            pasts.push_back(firsts.back());
+        }
+        const auto first = total(pre, firsts, 64);
+        const auto past = total(pre, pasts, 64);
+        const auto last = ir.lift(pre, Opcode::SubtractWrapping, true, past, ir.konst(pre, 1, 64), false, t3::none, 64);
+        guard(Opcode::GreaterEqual, first, ir.konst(pre, 0, 64));
+        guard(Opcode::LessEqual, last, ir.konst(pre, 0x7fffffff, 64));
+        const auto covers = guard(Opcode::Less, last, length);
+        const auto way = ir.lift(pre, Opcode::Less, true, entry.slot[0], limit, false);
+
+        const bool inverted = shape != Shape::Tested && shape != Shape::Skipped && others == 0;
+        const auto i = ir.phi(head, 32, shape == Shape::WayUntested ? 3 : 2);
+        const auto step = [&](std::uint32_t b) { return ir.lift(b, Opcode::Add, true, i, ir.konst(b, 1), true, state); };
+        const auto below = [&](std::uint32_t b, std::uint32_t v) { return ir.lift(b, Opcode::Less, true, v, limit, false); };
+        ir.set_phi(i, 0, start);
+        if (inverted && shape != Shape::EntryUntested && (!constants || shape == Shape::NoTurn)) ir.branch(pre, below(pre, start), head, exit);
+        else ir.jump(pre, head);
+        if (inverted) ir.jump(head, body);
+        else if (shape == Shape::Skipped) ir.branch(head, way, test, latch);
+        else ir.jump(head, test);
+        if (!inverted) ir.branch(test, below(test, i), body, exit);
+        // An Index op without its check has the same proof.
+        std::vector<std::uint32_t> terms{i};
+        for (unsigned k = 0; k < others; ++k) terms.push_back(entry.slot[3 + k]);
+        const auto sum = total(body, terms, 32);
+        lift::Instruction extend;
+        extend.op = Opcode::Index;
+        extend.width = 32;
+        extend.is_signed = true;
+        const auto index = ir.lifted(body, extend, sum, t3::none, 64, false, t3::none);
+        ir.f.insts[index].guard = covers;
+        t3::Inst load;
+        load.op = t3::Op::LoadElement;
+        load.type = {t3::Type::Int, 32};
+        load.operands[0] = pointer;
+        load.operands[1] = index;
+        load.operands[2] = width;
+        load.imm = 4;
+        load.guard = covers;
+        const auto access = ir.add(body, load);
+        if (shape == Shape::WayUntested) ir.branch(body, way, latch, other);
+        else ir.jump(body, latch);
+        const auto next = step(latch);
+        ir.set_phi(i, 1, next);
+        if (inverted) ir.branch(latch, below(latch, next), head, exit);
+        else ir.jump(latch, head);
+        if (shape == Shape::WayUntested) {
+            ir.set_phi(i, 2, step(other));
+            ir.jump(other, head);
+        } else {
+            ir.deopt(other, entry.counter, state);
+        }
+        if (inverted) ir.deopt(test, entry.counter, state);
+        ir.deopt(exit, entry.counter, state);
+
+        const auto violations = ir.violations();
+        const bool bounded = shape == Shape::Tested || shape == Shape::Inverted || shape == Shape::From11To12 ||
+                             shape == Shape::NoTurn || shape == Shape::Terms64;
+        const bool refused = std::ranges::any_of(violations, [](const auto& one) { return one.starts_with("V19:"); });
+        check_equal(refused, !bounded, label + " is refused by V19" + (violations.empty() ? "" : ": " + violations.front()));
+        check_equal(d3::guards_hold(ir.image, ir.f), bounded, label + " passes the rules on guards");
+        std::erase(ir.f.blocks[body].insts, access);
+        check_equal(d3::guards_hold(ir.image, ir.f), bounded, label + " passes them with the Index op alone");
+    }
+}
+
 // The range pass removes a bounds check only when every access that names it
 // is the access the check is about (docs/design/MemorySafety031.md, gap 2):
 // a proof of `i < length` says nothing about an access of another index that

@@ -381,6 +381,8 @@ enum Flag : std::uint16_t {
     // A checked Lift that a test keeps beside the operation whose check the range analysis removed. It has
     // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
     Kept = 512,
+    // Guard: one of those in front of a loop for the subscripts that are sums of its variables (rule V19).
+    SumBound = 2048,
 };
 
 struct Inst {

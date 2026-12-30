@@ -231,6 +231,9 @@ bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
 bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> checked_loops);
 // Bounds checks covered by stable heap metadata and a preheader guard.
 bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
+// Whether every access and comparison that names a guard passes the verifier's
+// rules on it (V10 and V19), which do not use what the passes found out.
+bool guards_hold(const nvr::Image& image, const Function& f);
 // Storage-width guards in loop preheaders for invariant narrow collections.
 bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 

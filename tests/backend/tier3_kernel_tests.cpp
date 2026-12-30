@@ -51,7 +51,7 @@ nvm::TierOptions kernel_options(Tier3 mode) {
     return options;
 }
 
-// For a cache that keeps the programs of every case of every_kernel().
+// For a cache that keeps the programs of every case of one part of every_kernel().
 nvm::TierOptions every_kernel_options(Tier3 mode) {
     auto options = kernel_options(mode);
     options.native_code_bytes = std::uint64_t{256} << 20;
@@ -226,7 +226,12 @@ struct KernelImage {
 // three times or in turn with another, whose first calls make the programs. Of a kernel with an
 // outcome, one such pair for each field of the object, read in one of the ways
 // of `Use` below.
-KernelImage every_kernel() {
+//
+// The cases are divided into parts, and each is in one of them. A kernel with an
+// outcome has a part of its own, since its cases use each other's functions. The
+// cases of the other kernels are dealt out in turn over the parts after those.
+constexpr std::size_t kernel_parts = 6;
+KernelImage every_kernel(std::size_t part) {
     using Kind = nvr::TypeKind;
     KernelImage built;
     auto& image = built.image;
@@ -251,8 +256,14 @@ KernelImage every_kernel() {
         exit.arguments = {value};
         return one_exit(std::move(exit));
     };
+    const auto with_outcome = static_cast<std::size_t>(std::ranges::count_if(kernels::kKernels, [](const auto& info) {
+        return t3::detail::pure_kernel(info) && t3::detail::kernel_outcome(info);
+    }));
+    check(with_outcome < kernel_parts, "parts remain for the kernels without an outcome");
+    std::size_t outcomes = 0, dealt = 0;
     for (const auto& info : kernels::kKernels) {
         if (!t3::detail::pure_kernel(info)) continue;
+        if (t3::detail::kernel_outcome(info) && outcomes++ != part) continue;
         const auto parameters = t3::detail::pure_kernel_arguments(info);
         const bool outcome = t3::detail::kernel_outcome(info);
         const auto status = type_of(t3::detail::pure_kernel_result(info));
@@ -279,6 +290,7 @@ KernelImage every_kernel() {
         // left behind would show.
         std::map<std::size_t, std::uint32_t> others;
         for (std::size_t c = 0; c < combinations; c += step) for (std::size_t field = 0; field < std::max<std::size_t>(fields.size(), 1); ++field) {
+            if (!outcome && with_outcome + dealt++ % (kernel_parts - with_outcome) != part) continue;
             const auto result = outcome ? fields[field] : returned;
             nvr::Exit call;
             call.kind = nvr::ExitKind::State;
@@ -478,7 +490,7 @@ std::uint64_t kernel_index(const std::string& name) {
 
 } // namespace
 
-NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_does) {
+NEURA_TEST(tier3, the_kernels_native_code_calls_directly_are_the_listed_ones) {
     std::set<std::string> found;
     for (const auto& info : kernels::kKernels) {
         if (t3::detail::pure_kernel(info)) found.insert(info.name);
@@ -486,8 +498,10 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
         if (info.buffer_count != 0) check(!t3::detail::pure_kernel(info), info.name + std::string(" writes a buffer"));
     }
     check(found == admitted, "the kernels native code calls directly are the listed ones");
+}
 
-    const auto built = every_kernel();
+static void check_kernels_give_what_their_helper_does(std::size_t part) {
+    const auto built = every_kernel(part);
     nvm::TierCache machine(built.image, every_kernel_options(Tier3::Native));
     nvm::TierCache interpreter(built.image, every_kernel_options(Tier3::Interp));
     std::size_t traps = 0;
@@ -528,11 +542,20 @@ NEURA_TEST(tier3, every_kernel_native_code_calls_directly_gives_what_its_helper_
     }
 }
 
+// Together these are every kernel native code calls directly.
+NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_1) { check_kernels_give_what_their_helper_does(0); }
+NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_2) { check_kernels_give_what_their_helper_does(1); }
+NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_3) { check_kernels_give_what_their_helper_does(2); }
+NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_4) { check_kernels_give_what_their_helper_does(3); }
+NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_5) { check_kernels_give_what_their_helper_does(4); }
+NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_6) { check_kernels_give_what_their_helper_does(5); }
+static_assert(kernel_parts == 6, "each part has its test");
+
 // Code with float operations of its own is refused when the host has set
 // another rounding mode; code that only calls a float kernel is not, and
 // calls it in the mode that the helper would.
-NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
-    const auto built = every_kernel();
+static bool check_kernels_keep_the_rounding_mode(std::size_t part) {
+    const auto built = every_kernel(part);
     nvm::TierCache machine(built.image, every_kernel_options(Tier3::Native));
     nvm::TierCache interpreter(built.image, every_kernel_options(Tier3::Interp));
     std::vector<bool> refused, entered;  // by and in machine code, for each case
@@ -566,7 +589,6 @@ NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
     }
     std::fesetround(saved);
     check(kept, "the kernels leave the rounding mode alone");
-    check(upward != nearest, "some kernel's result shows the rounding mode");
     for (std::size_t i = 0; i < built.cases.size(); ++i) {
         check_equal(on_machine[i], upward[i], built.cases[i].label + ", machine code, rounding upward");
         check_equal(on_interpreter[i], upward[i], built.cases[i].label + ", IR interpreter, rounding upward");
@@ -581,6 +603,13 @@ NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
         check(machine.statistics().native.steps > 0, "machine code ran the calls when rounding upward");
         check_equal(machine.statistics().native.kernel_helpers, std::uint64_t{0}, "no kernel ran through the helper");
     }
+    return upward != nearest;
+}
+
+NEURA_TEST(tier3, direct_kernel_calls_keep_the_hosts_rounding_mode) {
+    bool shown = false;
+    for (std::size_t part = 0; part < kernel_parts; ++part) shown = check_kernels_keep_the_rounding_mode(part) || shown;
+    check(shown, "some kernel's result shows the rounding mode");
 }
 
 static void check_direct_kernel_calls_match_tier_0_for_texts_of_every_shape(const nvr::Image& image) {

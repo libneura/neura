@@ -3813,6 +3813,7 @@ const std::vector<std::pair<std::string, bool>> sum_subscript_cases{
     {"turning", true},   {"again", true},     {"hopeless", true},  {"paired", true},  {"uneven", true},
     {"nearer", true},    {"seldom", false},   {"unsigned", false}, {"few", false},    {"reading", false},
     {"wavering", false}, {"growing", false},  {"replaced", false}, {"striding", false}, {"hopping", false},
+    {"distant", false},
 };
 
 NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {

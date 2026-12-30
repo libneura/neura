@@ -73,6 +73,86 @@ const skipping = func(x: List<int>, from: int, to: int) {
     }
 };
 
+// Two ways round, which go on by different steps.
+.NoInline
+const hopping = func(x: List<int>, from: int, to: int) {
+    let i = from;
+    while (i < to) {
+        x[i] = (x[i - 1] + x[i + 1] * 3 + x[i + 2] * 5) % 1009;
+        if (i % 4 == 2) {
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+};
+
+// The same with the test at the top of a turn, and a sum that falls.
+.NoInline
+const turning = func(x: List<int>, y: List<int>, from: int, to: int) {
+    let i = from;
+    while (true) {
+        if (i >= to) {
+            break;
+        }
+        y[to - i + 1] = (x[to - i] + x[to - i + 1] * 3 + x[to - i + 2]) % 1009;
+        if (i % 4 == 2) {
+            i += 1;
+            continue;
+        }
+        i += 2;
+    }
+};
+
+// Some turns access an element again, behind a check that every turn makes.
+.NoInline
+const again = func(x: List<int>, y: List<int>, from: int, to: int) {
+    let i = to;
+    while (i >= from) {
+        x[i + 1] = (y[i - 1] + x[i] * 3) % 1009;
+        x[i - 2] = (y[i] + 7) % 1009;
+        if (i % 2 == 1) {
+            y[i - 1] = (x[i + 1] + x[i - 2]) % 1009;
+        }
+        i -= 3;
+    }
+};
+
+// The second loop returns in front of a subscript below 0.
+.NoInline
+const hopeless = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 1) {
+        y[i] = (x[i] + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+    for (let i = 0; i < to; i += 1) {
+        if (y[i] >= 0) {
+            return;
+        }
+        y[i] = (x[i - 2] + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+};
+
+// Two variables, each with a test of its own.
+.NoInline
+const paired = func(x: List<int>, from: int, to: int) {
+    let j = 9;
+    for (let i = from; i < to; i += 1) {
+        if (j < 1) {
+            break;
+        }
+        x[i + j] = (x[i + j - 1] + x[i + j + 1] * 3 + x[i + j + 2]) % 1009;
+        j -= 1;
+    }
+};
+
+// The second list is shorter, and long enough.
+.NoInline
+const uneven = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 1) {
+        y[i] = (x[i] + x[i + 1] * 3 + x[i + 2] + y[i - 1]) % 1009;
+    }
+};
+
 // Both ends of the variable are constants.
 .NoInline
 const fixed = func(x: List<int>, y: List<int>, from: int, to: int) {
@@ -203,6 +283,22 @@ let SumSubscripts = module:program.Entry (
             ending(x, from, to);
         } else if (name == "skipping") {
             skipping(x, from, to);
+        } else if (name == "hopping") {
+            hopping(x, from, to);
+        } else if (name == "turning") {
+            turning(x, y, from, to);
+        } else if (name == "again") {
+            again(x, y, from, to);
+        } else if (name == "hopeless") {
+            hopeless(x, y, from, to);
+        } else if (name == "paired") {
+            paired(x, from, to);
+        } else if (name == "uneven") {
+            last short = numbers(if (to < 40) to else 40);
+            uneven(x, short, from, to);
+            for (let item in short) {
+                sum = (sum * 3 + (item as int64)) % 1000003;
+            }
         } else if (name == "fixed") {
             fixed(x, y, from, to);
         } else if (name == "leaving") {

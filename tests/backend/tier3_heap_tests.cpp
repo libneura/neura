@@ -3809,7 +3809,8 @@ NEURA_TEST(tier3, a_loop_that_appends_to_its_own_source_reads_the_length_it_ends
 // there has guards in front of it on the ends of its subscripts.
 const std::vector<std::pair<std::string, bool>> sum_subscript_cases{
     {"smooth", true},    {"grid", true},      {"falling", true},  {"striding", true}, {"mirrored", true},
-    {"ending", true},    {"skipping", true},  {"fixed", true},   {"leaving", true},   {"unsigned", false},
+    {"ending", true},    {"skipping", true},  {"hopping", true},   {"fixed", true},    {"leaving", true},   {"unsigned", false},
+    {"turning", true},   {"again", true},    {"hopeless", true}, {"paired", true},    {"uneven", true},
     {"wavering", false}, {"growing", false},  {"replaced", false}, {"few", false},     {"reading", false},
 };
 
@@ -3849,6 +3850,18 @@ NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {
                 if (t3::standard_variant(ir->variant)) found |= ir->pass_counts.contains("guard.heap_linear");
             }
             if (t3::passes_enabled()) check_equal(found, guarded, name + " has guards on its sums");
+            // Where a run enters at its start alone, the ends can be known
+            // before it: such a guard is left out if it cannot hold.
+            for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+                const auto* program = function_program(cache, function);
+                const auto* code = program ? cache.native_code(*program, t3::Variant{}) : nullptr;
+                if (!code || !code->function_entry) continue;
+                check(!code->function_entry->ir.pass_counts.contains("guard.heap_refused"), name + " has an entry with guards that do not prove its accesses");
+            }
+            // The first subscript of one loop of `hopeless` lies below the list.
+            if (name != "hopeless") {
+                check_equal(cache.statistics().native.loop_preflight_backoffs, std::uint64_t{0}, name + " keeps its guards");
+            }
             // A limit inside the loop stops at the same step.
             for (std::uint64_t steps = run.result.steps / 2; steps <= run.result.steps + 1; steps += 1 + run.result.steps / 17) {
                 same_as_tier_0(image, cache, name + " with step limit " + std::to_string(steps), fits,
@@ -3912,6 +3925,8 @@ NEURA_TEST(tier3, the_verifier_rejects_a_sum_that_its_guards_do_not_bound) {
                     const auto& in = ir->insts[id];
                     if (in.op == t3::Op::Guard && (in.flags & t3::SumBound) != 0) {
                         const auto compare = in.operands[0];
+                        // Two constants, which are their own proof.
+                        if (ir->insts[compare].op == t3::Op::Const) continue;
                         const auto op = ir->insts[compare].lifted.op;
                         const auto label = name + " %" + std::to_string(id);
                         const auto& end = ir->insts[ir->insts[compare].operands[1]];

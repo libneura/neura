@@ -1949,6 +1949,32 @@ std::uint32_t insert_linear_bound(Function& f, const Loop& loop, const LinearBou
     return guard(lift::Opcode::Less, top, bound.length);
 }
 
+// Whether the guards of a plan can hold, as far as constants tell. One that
+// cannot would cost every sum of the loop.
+bool can_hold(const Function& f, const Loop& loop, const LinearBound& bound, std::int64_t least, std::int64_t most) {
+    const auto known = [&](std::uint32_t v) -> std::optional<std::int64_t> {
+        if (f.insts[v].op != Op::Const) return std::nullopt;
+        return static_cast<std::int64_t>(lift::sign_extend(f.insts[v].imm, 32));
+    };
+    std::optional<std::int64_t> low = least, high = most;
+    for (const auto& [value, factor] : bound.terms) {
+        auto first = known(value), last = first;
+        if (const auto found = bound.courses.find(value); found != bound.courses.end()) {
+            const auto& course = found->second;
+            const bool up = course.step > 0;
+            first = known(entry_operand(f, loop, value));
+            last = known(course.reach.value);
+            if (last && !course.reach.inclusive) *last += up ? -1 : 1;
+            if (last && (up ? *last > smax(32) - course.step : *last < smin(32) - course.step)) return false;
+            if (!up) std::swap(first, last);
+        }
+        if (factor < 0) std::swap(first, last);
+        low = low && first ? std::optional(*low + factor * *first) : std::nullopt;
+        high = high && last ? std::optional(*high + factor * *last) : std::nullopt;
+    }
+    return !(low && *low < 0) && !(high && *high > smax(32));
+}
+
 // `limit_state` is the state of the guard on `factor_limit`, and none without
 // one: the access rests on the other guards alone.
 std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state,
@@ -2575,6 +2601,12 @@ bool guard_heap_bounds(const nvr::Image& image, Function& f, Counts& counts, std
         }
     }
 
+    for (auto& [header, group] : linear_plans) {
+        const auto loop = std::ranges::find(loops, header, &Loop::header);
+        std::erase_if(group, [&](const auto& plan) {
+            return !can_hold(f, *loop, plan.first, plan.second.least, plan.second.most);
+        });
+    }
     // The guards cost about as much as the checks of two turns, and many
     // loops make only a few. A loop that writes no element keeps its checks
     // too: the emitter makes several turns of such a sum at once, by them.
@@ -2660,7 +2692,7 @@ bool guard_heap_bounds(const nvr::Image& image, Function& f, Counts& counts, std
                 auto& index = f.insts[f.insts[check].operands[0]];
                 if (index.op != Op::Lift || index.lifted.op != lift::Opcode::Index || (index.flags & Checked) == 0 ||
                     places.block[f.insts[check].operands[0]] != places.block[check]) continue;
-                index.flags = static_cast<std::uint16_t>(index.flags & ~Checked);
+                index.flags = static_cast<std::uint16_t>((index.flags & ~Checked) | SumBound);
                 index.lifted.reason = 0;
                 index.lifted.trap_exit = lift::no_exit;
                 index.state = none;

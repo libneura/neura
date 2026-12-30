@@ -382,6 +382,7 @@ enum Flag : std::uint16_t {
     // no other purpose than to fail: the process ends then (NEURA_TIER3_TEST_KEEP_CHECKS, test builds only).
     Kept = 512,
     // Guard: one of those in front of a loop for the subscripts that are sums of its variables (rule V19).
+    // An Index op: they replace its own check.
     SumBound = 2048,
 };
 

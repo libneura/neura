@@ -1301,7 +1301,8 @@ export let Sequence = module (
             }
         };
 
-        export let may_ask_twice = func -> bool => first.may_ask_twice() && second.may_ask_twice();
+        // Asking the second sequence can run a callback that changes the list behind the first one.
+        export let may_ask_twice = func -> bool => false;
 
         export let drives_within = func(calls: int) -> bool => true;
     );
@@ -1330,7 +1331,8 @@ export let Sequence = module (
             }
         };
 
-        export let may_ask_twice = func -> bool => first.may_ask_twice() && second.may_ask_twice();
+        // Asking the second sequence can run a callback that changes the list behind the first one.
+        export let may_ask_twice = func -> bool => false;
 
         export let drives_within = func(calls: int) -> bool => true;
     );

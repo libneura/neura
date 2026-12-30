@@ -1,0 +1,20 @@
+// status: 134
+// stderr: explicit program failure \(trap reason 3\): collection modified during iteration
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Collections.Sequence as sequence;
+
+// `skip` finds too few elements and asks once more, after a callback of the
+// second sequence has changed the list behind the first one.
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let items: List<int> = new([1, 2]);
+        let other = sequence.range(0, 1).filter(new func(v: int) -> bool {
+            console.print_line("asked");
+            items.append(3);
+            return false;
+        });
+        console.print_line($"{sequence.from_list<int>(items).zip<int>(other).skip(5).count()}");
+        return program.ExitCode.Ok;
+    };
+);

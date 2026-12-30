@@ -1,0 +1,119 @@
+// One request of a server image (neura.http.server.*, neura.app.config),
+// with everything the host gave sent back to it: the fields of the request
+// and the configuration as header fields, the body as the body. What it held
+// from the first call it sends after the last. Calls out of order and refused
+// fields are among them, and each error is answered with.
+// tests/backend/tier3_host_tests.cpp serves the services of probe/ and runs it
+// at every tier.
+import Std.Probe.HttpServer as server;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let code_of = func(outcome: server.DoneOutcome) -> string => match (outcome) {
+        server.DoneOutcome.Ok => "ok",
+        server.DoneOutcome.Error(code) => "error " + code.to_string(),
+    };
+
+    let setting = func(key: string) -> string => match (server.config(key)) {
+        server.ConfigOutcome.Ok(found) => (if (found[0]) "found " else "absent ") + found[1],
+        server.ConfigOutcome.Error(code) => "error " + code.to_string(),
+    };
+
+    let answer = func(assigned: (uint32, string, string, string, List<string>, int64, string, string, int64))
+        -> int {
+        let body: List<uint8> = new;
+        let ended = "end";
+        let reading = true;
+        for (let i = 0; reading && i < 6; i = i + 1) {
+            match (server.read_body(if (i == 0) 5 else i * 700)) {
+                server.BytesOutcome.Ok(chunk) => {
+                    for (let at = 0; at < chunk.length; at = at + 1) {
+                        body.append(chunk[at]);
+                    }
+                    reading = chunk.length != 0;
+                },
+                server.BytesOutcome.Error(code) => {
+                    ended = "error " + code.to_string();
+                    reading = false;
+                },
+            }
+        }
+        let fields: List<string> = new;
+        for (let i = 0; i < assigned[4].length; i = i + 1) {
+            fields.append(assigned[4][i]);
+        }
+        fields.append("x-kind");
+        fields.append(assigned[0].to_string());
+        fields.append("x-id");
+        fields.append(assigned[1]);
+        fields.append("x-method");
+        fields.append(assigned[2]);
+        fields.append("x-target");
+        fields.append(assigned[3]);
+        fields.append("x-length");
+        fields.append(assigned[5].to_string());
+        fields.append("x-peer");
+        fields.append(assigned[6]);
+        fields.append("x-scheme");
+        fields.append(assigned[7]);
+        fields.append("x-deadline");
+        fields.append(assigned[8].to_string());
+        fields.append("x-body");
+        fields.append(ended);
+        fields.append("x-config");
+        fields.append(setting(assigned[2]));
+        fields.append("x-other");
+        fields.append(setting("sql." + assigned[3]));
+        last complete = assigned[0] == 1 as uint32;
+        last sent = code_of(server.respond((100 + body.length % 500) as uint32, fields, body, complete));
+        let failures = if (sent == "ok") 0 else 1;
+        if (failures == 1) {
+            let plain: List<string> = new;
+            plain.append("x-refused");
+            plain.append(sent);
+            if (code_of(server.respond(500, plain, body, complete)) != "ok") {
+                failures = failures + 1;
+            }
+        }
+        if (code_of(server.write_body(body)) != "ok") {
+            failures = failures + 1;
+        }
+        if (code_of(server.close_body()) != "ok") {
+            failures = failures + 1;
+        }
+        return failures;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let failures = 0;
+        if (args.length % 2 == 1) {
+            match (server.read_body(10)) {
+                server.BytesOutcome.Ok(_) => {},
+                server.BytesOutcome.Error(_) => {
+                    failures = failures + 1;
+                },
+            }
+        }
+        match (server.next_request()) {
+            server.RequestOutcome.Ok(assigned) => {
+                failures = failures + answer(assigned);
+            },
+            server.RequestOutcome.Error(code) => {
+                last none: List<uint8> = new;
+                let fields: List<string> = new;
+                fields.append("x-next");
+                fields.append(code.to_string());
+                if (code_of(server.respond(400, fields, none, true)) != "ok") {
+                    failures = failures + 1;
+                }
+            },
+        }
+        match (server.next_request()) {
+            server.RequestOutcome.Ok(_) => {},
+            server.RequestOutcome.Error(_) => {
+                failures = failures + 1;
+            },
+        }
+        return if (failures % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

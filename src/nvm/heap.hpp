@@ -991,6 +991,31 @@ public:
         return store_new(&result->head);
     }
 
+    // create_byte_collection of a list, and with `outcome` the object of
+    // `layout` that holds the two words and the list after it. All blocks and
+    // the page of the last handle are asked for before the first is taken:
+    // 0, and nothing changed, when one is not at hand.
+    std::uint64_t try_fast_create_byte_list(std::uint32_t type, std::string_view bytes) noexcept {
+        return next_page_exists() && can_create_byte_list(bytes.size()) ? new_byte_list(type, bytes) : 0;
+    }
+    std::uint64_t try_fast_byte_list_outcome(std::uint32_t layout, std::uint32_t type, std::string_view bytes,
+                                             std::uint64_t status, std::uint64_t offset) noexcept {
+        const auto page = (blocks_.native.last + 2) >> page_bits;
+        const auto size = object_bytes(3);
+        if (page >= pages_.size() || !pages_[page] || !can_create_byte_list(bytes.size()) ||
+            !(bytes.empty() ? blocks_.can_allocate_fast(size) : blocks_.can_allocate_fast_after(bytes.size(), size))) {
+            return 0;
+        }
+        const auto list = new_byte_list(type, bytes);
+        auto* item = new (blocks_.try_allocate_fast(size)) ObjectEntry{};
+        item->head = {EntryKind::Object, 0, ElementWidth::W8, ElementWidth::W8, layout, 3};
+        flag_words(*item)[0] = 7;
+        field_words(*item)[0] = status;
+        field_words(*item)[1] = offset;
+        field_words(*item)[2] = list;
+        return store_new(&item->head);
+    }
+
     // create_object and create_collection of an array when the handle's page
     // and a block for the entry are at hand, so that they cannot fail; 0, and
     // nothing changed, when not.
@@ -1949,30 +1974,53 @@ private:
         }
         auto cells = (page.counts - marked) >> 16;
         page.counts = marked;
+        const auto free_at = [&](Entry*& slot) {
+            auto* item = std::exchange(slot, nullptr);
+            if (freed.add_entry(item)) return;
+            cells += 1 + item->count;
+            dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+        };
+        // Entries made one after another lie one after another: a row of
+        // dead ones that goes on from the last block freed needs its
+        // addresses compared and its slots cleared.
+        const auto free_row = [&](Entry** row) {
+            if (!freed.add_row(row)) return false;
+            std::memset(row, 0, dead_row * sizeof(*row));
+            return true;
+        };
         for (std::size_t w = 0; w < page.marks.size(); ++w) {
             const auto mask = std::exchange(page.marks[w], 0);
             auto* const group = page.entries + 64 * w;
+            if (mask != 0) {
+                // Where entries live between dead ones a processor cannot
+                // foresee which slot is which: find the dead without a
+                // branch, then visit those alone.
+                std::uint64_t dead = 0;
+                for (std::size_t index = 0; index < 64; ++index) dead |= std::uint64_t{group[index] != nullptr} << index;
+                dead &= ~mask;
+                while (dead != 0) {
+                    const auto index = static_cast<std::size_t>(std::countr_zero(dead));
+                    if (((dead >> index) & dead_row_mask) == dead_row_mask && free_row(group + index)) {
+                        dead &= ~(dead_row_mask << index);
+                    } else {
+                        dead &= dead - 1;
+                        free_at(group[index]);
+                    }
+                }
+                continue;
+            }
             // Where to look for a row again after one that was not.
             std::size_t next_row = 0;
             for (std::size_t index = 0; index < 64; ++index) {
-                // Entries made one after another lie one after another: a
-                // row of dead ones that goes on from the last block freed
-                // needs its addresses compared and its slots cleared.
                 while (index >= next_row && index + dead_row <= 64) {
-                    if (((mask >> index) & dead_row_mask) != 0 || !freed.add_row(group + index)) {
+                    if (!free_row(group + index)) {
                         next_row = index + dead_row;
                         break;
                     }
-                    std::memset(group + index, 0, dead_row * sizeof(*group));
                     index += dead_row;
                 }
                 if (index == 64) break;
-                auto* item = group[index];
-                if (!item || ((mask >> index) & 1U) != 0) continue;
-                group[index] = nullptr;
-                if (freed.add_entry(item)) continue;
-                cells += 1 + item->count;
-                dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+                if (group[index]) free_at(group[index]);
             }
         }
         return cells;
@@ -2353,6 +2401,30 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
+    // As grow_list_entry, when the pool has a block of the doubled size at
+    // hand. Otherwise false, and nothing has changed. Neither a chunk nor
+    // malloc is asked, so nothing here can fail.
+    bool try_grow_list_entry(void* entry) noexcept {
+        auto& item = *static_cast<ListEntry*>(entry);
+        const auto w = static_cast<std::size_t>(item.array.head.storage);
+        const auto capacity = static_cast<std::size_t>(item.capacity);
+        if (capacity > Blocks::largest / 2) return false;
+        const auto bytes = std::max(2 * capacity, initial_list_capacity(w)) * w;
+        if (bytes > Blocks::largest) return false;
+        const auto c = Blocks::class_of(bytes);
+        auto* data = static_cast<unsigned char*>(blocks_.try_allocate_in(c));
+        if (data == nullptr) return false;
+        const auto room = static_cast<std::size_t>(Blocks::sizes[c]) / w;
+        const auto length = static_cast<std::size_t>(item.array.head.count);
+        note_gc_write(Ref{&item.array.head});
+        annotate_list(item.array.data, capacity, w, length, capacity);
+        if (length != 0) std::memcpy(data, item.array.data, length * w);
+        blocks_.deallocate(item.array.data, capacity * w);
+        item.array.data = data;
+        item.capacity = room;
+        annotate_list(item, room, length);
+        return true;
+    }
     // Gives the byte list `entry` room for `bytes` more, as the first `singles`
     // of them appended one at a time and the rest by one append_byte_run do.
     void grow_list_entry_for_run(void* entry, std::size_t bytes, std::size_t singles) {
@@ -3202,6 +3274,23 @@ private:
             const auto s = static_cast<std::size_t>(storage);
             for (std::size_t i = 0; i < elements.size(); ++i) store(elements[i], item->data + i * s, storage);
         }
+    }
+
+    // Whether new_byte_list has its blocks. No other block has a list entry's
+    // class, so the bytes' block leaves that answer as it is.
+    bool can_create_byte_list(std::size_t length) const noexcept {
+        return blocks_.can_allocate_in(Blocks::list_class) && (length == 0 || blocks_.can_allocate_fast(length));
+    }
+    // create_byte_collection of a list whose blocks and handle are at hand.
+    std::uint64_t new_byte_list(std::uint32_t type, std::string_view bytes) noexcept {
+        auto* data = static_cast<unsigned char*>(bytes.empty() ? blocks_.empty_block() : blocks_.try_allocate_fast(bytes.size()));
+        auto* list = new (blocks_.try_allocate_in(Blocks::list_class)) ListEntry{};
+        list->array.head = {EntryKind::List, 0, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
+        list->array.data = data;
+        list->capacity = Blocks::usable(bytes.size());
+        annotate_list(*list, list->capacity, bytes.size());
+        if (!bytes.empty()) std::memcpy(data, bytes.data(), bytes.size());
+        return store_new(&list->array.head);
     }
 
     // A new array (inline) or list (with a buffer of at least `length`

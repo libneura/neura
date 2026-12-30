@@ -1,0 +1,88 @@
+// Loops that read one list and append to two, one of which may be the list
+// that is read. Its elements can then move in any turn, so no loop may read
+// their address in front of it, whatever list the other append names.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let AppendTargets = module:program.Entry (
+    .NoInline
+    let itself_last = func(source: List<int64>, target: List<int64>, n: int) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < n && i < source.length; i += 1) {
+            last value = source[i];
+            sum = (sum * 3 + value) % 1000003;
+            target.append(value + 5);
+            if (i % 3 == 1) {
+                source.append(sum);
+            }
+        }
+        return sum;
+    };
+
+    .NoInline
+    let itself_first = func(source: List<int64>, target: List<int64>, n: int) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < n && i < source.length; i += 1) {
+            last value = source[i];
+            sum = (sum * 3 + value) % 1000003;
+            if (i % 3 == 1) {
+                source.append(sum);
+            }
+            target.append(value + 5);
+        }
+        return sum;
+    };
+
+    // The second target is the source only in some calls.
+    .NoInline
+    let maybe_itself = func(source: List<int64>, target: List<int64>, other: List<int64>, n: int) -> int64 {
+        let sum: int64 = 0;
+        for (let i = 0; i < n && i < source.length; i += 1) {
+            last value = source[i];
+            sum = (sum * 3 + value) % 1000003;
+            if (value % 2 == 0) {
+                target.append(value);
+            } else {
+                other.append(value);
+            }
+        }
+        return sum;
+    };
+
+    let numbers = func(n: int) -> List<int64> {
+        last xs: List<int64> = new;
+        for (let i = 0; i < n; i += 1) {
+            xs.append((i * 7) as int64);
+        }
+        return xs;
+    };
+
+    let digest = func(xs: List<int64>) -> int64 {
+        let sum = xs.length as int64;
+        for (let x in xs) {
+            sum = (sum * 5 + x) % 1000003;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let total: int64 = 0;
+        for (let round = 0; round < 40; round += 1) {
+            last a = numbers(n + round);
+            last b = numbers(0);
+            total = (total * 7 + itself_last(a, b, n * 2) + digest(a) + digest(b)) % 1000000007;
+            last c = numbers(n + round);
+            last d = numbers(0);
+            total = (total * 7 + itself_first(c, d, n * 2) + digest(c) + digest(d)) % 1000000007;
+            last e = numbers(n + round);
+            last f = numbers(0);
+            last g = if (round % 3 == 2) e else numbers(3);
+            total = (total * 7 + maybe_itself(e, f, g, n * 2) + digest(e) + digest(f) + digest(g)) % 1000000007;
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

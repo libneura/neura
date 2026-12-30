@@ -895,9 +895,9 @@
             }
         }
         return d.differs(task.selects, peer.selects, [&] { return item() + " selects"; }) ||
-               d.differs(task.stashed, peer.stashed, [&] { return item() + " stashed"; }) ||
-               d.differs(task.stash, peer.stash, [&] { return item() + " stash"; }) ||
-               d.differs(task.stash_type, peer.stash_type, [&] { return item() + " stash type"; }) ||
+               d.differs(task.receipt.ready, peer.receipt.ready, [&] { return item() + " stashed"; }) ||
+               d.differs(task.receipt.value, peer.receipt.value, [&] { return item() + " stash"; }) ||
+               d.differs(task.receipt.type, peer.receipt.type, [&] { return item() + " stash type"; }) ||
                d.differs(task.pending.import, peer.pending.import, [&] { return item() + " pending import"; }) ||
                d.differs(task.pending.success_slot, peer.pending.success_slot,
                          [&] { return item() + " pending success slot"; }) ||
@@ -1032,7 +1032,8 @@
                 return true;
             }
         }
-        if (d.differs(a.next_channel, b.next_channel, [] { return std::string("next channel number"); }) ||
+        if (d.differs(a.reference_owners, b.reference_owners, [] { return std::string("scheduler reference owners"); }) ||
+            d.differs(a.next_channel, b.next_channel, [] { return std::string("next channel number"); }) ||
             d.differs(a.next_timer, b.next_timer, [] { return std::string("next timer number"); }) ||
             d.differs(a.next_guard, b.next_guard, [] { return std::string("next guard number"); }) ||
             d.differs(a.queued, b.queued, [] { return std::string("queued messages"); }) ||

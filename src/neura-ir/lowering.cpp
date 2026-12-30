@@ -455,7 +455,17 @@ private:
     void bind_inputs(Context&, SymbolId, const Span&, const std::map<std::string, IrType>&,
                      const std::map<std::string, IrNode>&);
     IrNode constant_node(const reference::Value&, const IrType&, const reference::Heap&, const Span&);
-    void prepare_evaluation(const IrNode&, std::set<SymbolId>&, bool);
+    // What a compile-time evaluation reaches: the declarations visited, and
+    // the field initializers of the classes that have no body yet.
+    struct Preparation {
+        std::set<SymbolId> seen;
+        std::map<SymbolId, reference::ClassInitializers> classes;
+    };
+    void prepare_evaluation(const IrNode&, Preparation&, bool);
+    void prepare_construction(SymbolId cls, Preparation&);
+    bool prepare_missing(SymbolId id, const Span&, Preparation&);
+    // Classes whose body holds their field initializers.
+    std::set<SymbolId> completed_classes_;
     void constant_binding(SymbolId, const Declaration&, Context);
     IrNode compile_statement(const Statement&, Context&);
     IrNode compile_match(const Statement&, Context&, bool, const IrType*, bool selecting_type = false);
@@ -9721,6 +9731,16 @@ void Lowering::lower_declaration(SymbolId id) {
         // The optional fields that start absent are stored first, so no
         // initializer or constructor ever reads one unwritten.
         std::vector<IrNode> absent_initializers;
+        // The initializers stay with their fields until every member is
+        // lowered: a member may construct the class at compile time
+        // (prepare_construction).
+        std::map<SymbolId, SymbolId> initialized;
+        const auto take_initializers = [&](std::vector<IrNode>& region) {
+            for (auto& instruction : region)
+                if (instruction.op == IrOp::Initialize && instruction.operands.empty())
+                    instruction.operands.push_back(
+                        std::move(*entries_[initialized.at(instruction.symbol)].initializer));
+        };
         bool header_lowered = false;
         for (const auto& member : declaration.members) {
             // A header's constructor is lowered where it is declared.
@@ -9741,11 +9761,11 @@ void Lowering::lower_declaration(SymbolId id) {
             auto child = own_member(id, member.name);
             lower_declaration(child);
             if (!member.accessors.empty()) lower_accessors(child);
-            if (auto& initializer = entries_[child].initializer) {
+            if (entries_[child].initializer) {
                 auto instruction = node(IrOp::Initialize, member.span);
                 const auto instance = entries_[child].singleton_instance;
                 instruction.symbol = instance == no_symbol ? child : instance;
-                instruction.operands.push_back(std::move(*initializer));
+                initialized[instruction.symbol] = child;
                 auto& region = member.static_member ? static_initializers
                                : entries_[child].starts_absent ? absent_initializers
                                                                : initializers;
@@ -9758,13 +9778,14 @@ void Lowering::lower_declaration(SymbolId id) {
             auto ctx = context(id);
             initializers.push_back(startup_block(block, ctx));
         }
-        if (header_constructors_.contains(id)) {
-            if (!header_lowered) lower_declaration(header_constructors_.at(id));
-            lower_header_constructor(id, initializers);
-        }
+        if (header_constructors_.contains(id) && !header_lowered) lower_declaration(header_constructors_.at(id));
         if (declaration.kind == DeclKind::Module) check_module_contract(id);
         lower_record_members(id);
         lower_accessor_overrides(id);
+        take_initializers(initializers);
+        take_initializers(static_initializers);
+        if (header_constructors_.contains(id)) lower_header_constructor(id, initializers);
+        completed_classes_.insert(id);
         if (!initializers.empty()) program_.bodies.push_back({id, std::move(initializers)});
         if (!static_initializers.empty())
             program_.bodies.push_back({entries_[id].static_scope, std::move(static_initializers)});

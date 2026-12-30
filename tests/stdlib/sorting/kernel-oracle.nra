@@ -1,6 +1,7 @@
 import Std.Core.Float64 as float64s;
 import Std.Core.Int32 as int32s;
 import Std.Core.Int64 as int64s;
+import Std.Core.Ordering as ordering;
 import Std.Random.Random as random;
 import Std.Collections.Sorting as sorting;
 import Std.Test as test;
@@ -20,12 +21,18 @@ let SortingKernelOracle = module (
     // The lengths around the insertion-sort block and the first merges.
     let lengths: int[] = [0, 1, 2, 15, 16, 17, 31, 32, 33, 64, 100, 257];
 
+    // The optimizer turns a sort by a comparator it knows into the kernel; one
+    // that is a parameter stays with the merge sort, which is the oracle.
+    let merge_sorted = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) {
+        sorting.sort<T>(items, c);
+    };
+
     let check_int64 = func(items: List<int64>) {
         let expected: List<int64> = new;
         for (let item in items) {
             expected.append(item);
         }
-        sorting.sort<int64>(expected, int64s.compare);
+        merge_sorted<int64>(expected, int64s.compare);
         let version = items.version;
         sorting.sort_ascending(items);
         test.assert_equal_uint64(version, items.version);
@@ -40,7 +47,7 @@ let SortingKernelOracle = module (
         for (let item in items) {
             expected.append(item);
         }
-        sorting.sort<uint64>(expected, uint64s.compare);
+        merge_sorted<uint64>(expected, uint64s.compare);
         let version = items.version;
         sorting.sort_ascending(items);
         test.assert_equal_uint64(version, items.version);
@@ -55,7 +62,7 @@ let SortingKernelOracle = module (
         for (let item in items) {
             expected.append(item);
         }
-        sorting.sort<float64>(expected, float64s.total_compare);
+        merge_sorted<float64>(expected, float64s.total_compare);
         let version = items.version;
         sorting.sort_ascending(items);
         test.assert_equal_uint64(version, items.version);
@@ -70,7 +77,7 @@ let SortingKernelOracle = module (
         for (let item in items) {
             expected.append(item);
         }
-        sorting.sort<int32>(expected, int32s.compare);
+        merge_sorted<int32>(expected, int32s.compare);
         let version = items.version;
         sorting.sort_ascending(items);
         test.assert_equal_uint64(version, items.version);
@@ -85,7 +92,7 @@ let SortingKernelOracle = module (
         for (let item in items) {
             expected.append(item);
         }
-        sorting.sort<uint32>(expected, uint32s.compare);
+        merge_sorted<uint32>(expected, uint32s.compare);
         let version = items.version;
         sorting.sort_ascending(items);
         test.assert_equal_uint64(version, items.version);

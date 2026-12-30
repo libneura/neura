@@ -112,6 +112,10 @@ constexpr std::uint64_t max_proved_nodes = 512;
 // up to this size, theirs included.
 constexpr std::uint64_t max_opened_blocks = 32;
 constexpr std::uint64_t max_opened_ops = 128;
+// A function further up that has open callees somewhere below it, up to this
+// size: with their copies in it too, a larger one costs more to compile than
+// its calls do.
+constexpr std::uint64_t max_ops_above_open = 256;
 // And one that the root calls itself, in a loop, up to this size.
 constexpr std::uint64_t max_root_open_blocks = 16;
 constexpr std::uint64_t max_root_open_ops = 16;
@@ -128,6 +132,8 @@ struct Size {
     std::uint64_t extended = 0;
     // The ops among `ops` that come from open callees.
     std::uint64_t open = 0;
+    // Those of `open` that no settled callee has around them.
+    std::uint64_t bare = 0;
 };
 
 Size size_of(const tier2::Region& program) { return {program.blocks.size(), program.code.size()}; }
@@ -383,6 +389,7 @@ private:
             own.blocks += add.blocks;
             own.extended += growth.program;
             own.open += add.open;
+            own.bare += add.bare;
             caller_growth += growth.caller;
             if (level == 0) {
                 total_ += add.ops - add.open;
@@ -689,13 +696,18 @@ private:
         chain.push_back(program.function);
         auto own = inline_into(ir, chain, level, base, cold_blocks);
         chain.pop_back();
-        if (!settled) own.open = own.ops;
+        if (!settled) own.open = own.bare = own.ops;
         prepared.refusal = inlining_refusal(ir, own);
         const auto most = settled ? max_opened_ops : level == 1 ? max_root_open_ops : max_callee_ops;
-        if (!prepared.refusal && own.open != 0 && own.ops > most) {
+        if (!prepared.refusal && ((own.bare != 0 && own.ops > most) ||
+                                  (settled && own.open != 0 && own.ops > max_ops_above_open))) {
             prepared.refusal = "open callees make the callee large";
         }
         if (prepared.refusal) return;
+        // Only the function that calls them has to be that small. Its callers
+        // would otherwise lose their inlining to a call on a path that never
+        // ran.
+        if (settled) own.bare = 0;
         detail::remove_unreachable(ir);
         detail::compact(ir);
         if (!cold_blocks.empty() && std::ranges::none_of(ir.insts, [](const Inst& in) { return in.op == Op::Return; })) {
@@ -803,7 +815,7 @@ private:
             work.pop_back();
             for (const auto id : g.blocks[b].insts) {
                 const auto op = g.insts[id].op;
-                if (needs_frame(op)) return false;
+                if (needs_frame(g.insts[id])) return false;
                 returns |= op == Op::Return;
             }
             for (const auto s : g.blocks[b].succs) {
@@ -819,7 +831,9 @@ private:
     // A kernel called directly needs none, but takes most of the time of the
     // function around it: copies of that function would cost more to compile
     // than the frames they save.
-    static bool needs_frame(Op op) {
+    static bool needs_frame(const Inst& in) {
+        const auto op = in.op;
+        if (op == Op::FastOp && charges_steps(in.imm)) return true;
         return op == Op::Call || op == Op::Helper || op == Op::Leave || op == Op::WriteBack || op == Op::PureKernel;
     }
 
@@ -930,13 +944,13 @@ private:
         auto b = g.entries.front().ir_block;
         for (std::size_t steps = 0; g.blocks[b].succs.size() == 1; ++steps) {
             if (steps > g.blocks.size() ||
-                std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id].op); })) {
+                std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id]); })) {
                 return std::nullopt;
             }
             b = g.blocks[b].succs.front();
         }
         if (g.blocks[b].insts.empty() ||
-            std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id].op); })) {
+            std::ranges::any_of(g.blocks[b].insts, [&](auto id) { return needs_frame(g.insts[id]); })) {
             return std::nullopt;
         }
         const auto branch = g.blocks[b].insts.back();
@@ -1024,6 +1038,9 @@ private:
                 case Op::Leave:
                 case Op::WriteBack:
                 case Op::PureKernel: return false;
+                case Op::FastOp:
+                    if (charges_steps(in.imm)) return false;
+                    break;
                 case Op::EntryCounter:
                     if (b != g.entries.front().ir_block || in.imm > 1) return false;
                     break;

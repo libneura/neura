@@ -193,6 +193,7 @@ std::string describe(const TierStatistics& s) {
                std::to_string(n.cell_entries) +
                (n.native_calls ? ", with native frames " + std::to_string(n.native_calls) : std::string()) + "\n";
         if (n.host_calls != 0) out += "tier: native host requests served in place " + std::to_string(n.host_calls) + "\n";
+        if (n.host_views != 0) out += "tier: native host requests served in views " + std::to_string(n.host_views) + "\n";
         if (n.clock_reads != 0) out += "tier: native clock reads without leaving " + std::to_string(n.clock_reads) + "\n";
         if (n.finished != 0) out += "tier: runs finished in native code " + std::to_string(n.finished) + "\n";
         if (n.continued != 0) out += "tier: native activations continued without the dispatcher " + std::to_string(n.continued) + "\n";
@@ -507,6 +508,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     native_arrivals_ = std::make_unique<std::atomic<std::uint64_t>[]>(native_capacity_);
     native_programs_ = std::make_unique<std::atomic<const tier3::Program*>[]>(native_capacity_ * tier3::variant_count);
     dispatch_records_ = std::make_unique<std::atomic<tier3::DispatchRecord*>[]>(native_capacity_);
+    checked_starts_ = std::make_unique<std::atomic<std::uint32_t>[]>(image.functions.size());
 #endif
     statistics_.blocks = total;
     statistics_.hinted = hints_.size();

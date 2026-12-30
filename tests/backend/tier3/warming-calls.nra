@@ -1,0 +1,84 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// It has more blocks than the inliner takes of a function that has hardly run,
+// and few enough for one that is warm.
+.NoInline
+const step = func(value: int) -> int {
+    let sum = value + 2;
+    if (sum == -1) {
+        sum += 1;
+    }
+    if (sum == -2) {
+        sum += 2;
+    }
+    if (sum == -3) {
+        sum += 3;
+    }
+    if (sum == -4) {
+        sum += 4;
+    }
+    if (sum == -5) {
+        sum += 5;
+    }
+    if (sum == -6) {
+        sum += 6;
+    }
+    if (sum == -7) {
+        sum += 7;
+    }
+    if (sum == -8) {
+        sum += 8;
+    }
+    if (sum == -9) {
+        sum += 9;
+    }
+    if (sum == -10) {
+        sum += 10;
+    }
+    if (sum == -11) {
+        sum += 11;
+    }
+    if (sum == -12) {
+        sum += 12;
+    }
+    if (sum == -13) {
+        sum += 13;
+    }
+    if (sum == -14) {
+        sum += 14;
+    }
+    return sum;
+};
+
+.NoInline
+const negative = func(value: int) -> int {
+    return -value;
+};
+
+.NoInline
+const accumulate = func(seed: int, count: int, use_step: bool) -> int {
+    // This edge stays cold through the first runs.
+    let total = if (seed < 0) negative(seed) else seed;
+    for (let index = 0; index < count; index += 1) {
+        if (use_step) {
+            total = step(total);
+        } else {
+            total += 1;
+        }
+    }
+    return total;
+};
+
+let Entry = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(accumulate(0, 300, false).to_string());
+        console.print_line(accumulate(0, 300, true).to_string());
+        if (args.length > 0 && args[0] == "negative") {
+            console.print_line(accumulate(-10, 10, true).to_string());
+        } else if (args.length > 0) {
+            console.print_line(accumulate(2147483646, 1, true).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

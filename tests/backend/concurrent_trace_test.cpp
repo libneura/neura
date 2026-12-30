@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <random>
 #include <vector>
 
@@ -157,6 +158,81 @@ void sequence_and_alias() {
     require(!heap.find(old) && heap.find(fresh) && !heap.find(cell) && heap.find(alias) &&
             heap.find(list) && credited == 1, "shared mark plane or sequence invalidation");
     require(heap.check().empty(), "aliased survivor consistency");
+}
+
+// Lists that machine code grows into blocks at hand while the worker traces
+// the rows copied from them. The old blocks go straight to other lists, which
+// hold names of dead objects: neither the trace nor the cut may read them.
+void grown_lists() {
+    if (!Heap::native_allocation()) return;
+    const auto edges = [](const Heap& heap) {
+        return [&heap](Heap::Ref ref, const auto& offer) {
+            if (heap.kind(ref) == EntryKind::List) heap.visit_elements_reverse(ref, offer);
+        };
+    };
+    const auto entry_of = [](Heap& heap, Id list) {
+        void* entry = nullptr;
+        std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + list), sizeof entry);
+        return entry;
+    };
+    unsigned grown = 0;
+    for (unsigned trial = 0; trial < 60; ++trial) {
+        Heap heap;
+        heap.prepare_native_handles();
+        heap.track_gc_writes();
+        std::vector<Id> lists, dead, kept, used;
+        // Every size of a buffer has a free block.
+        for (std::size_t n = 1; n <= 256; n *= 2) {
+            for (int i = 0; i < 40; ++i) used.push_back(heap.create_filled(EntryKind::List, 1, ElementWidth::W8, n, 0));
+        }
+        for (int i = 0; i < 32; ++i) dead.push_back(heap.create_object(0, 0));
+        for (unsigned i = 0; i < 48; ++i) {
+            std::vector<Id> held;
+            for (unsigned n = 0; n < (4U << i % 4); ++n) {
+                held.push_back(heap.create_object(0, 0));
+                kept.push_back(held.back());
+            }
+            lists.push_back(heap.create_collection(EntryKind::List, 1, ElementWidth::W8, held));
+        }
+        for (const auto id : used) heap.free(id);
+        TraceForest forest;
+        forest.begin(heap);
+        while (forest.capture(heap, edges(heap)) == TraceForest::Capture::More) {}
+        require(forest.seed([&](auto visit) { for (const auto id : lists) visit(id); }), "list seed");
+        std::thread worker([&] { forest.trace(); });
+        std::vector<Id> reusing;
+        for (const auto id : lists) {
+            if (id % 3 == trial % 3) continue;
+            const auto ref = heap.find(id);
+            const auto before = heap.elements(ref);
+            require(!heap.gc_dirty(ref), "a copied row is clean");
+            if (!heap.try_grow_list_entry(entry_of(heap, id))) continue;
+            ++grown;
+            require(heap.gc_dirty(ref), "growth left a copied row clean");
+            // Once the pool's current range of that size is used up, the block
+            // given back is the next one.
+            const std::vector<Id> names(static_cast<std::size_t>(before.length), dead[id % dead.size()]);
+            bool reused = false;
+            for (int i = 0; i < 10'000 && !reused; ++i) {
+                reusing.push_back(heap.create_collection(EntryKind::List, 1, ElementWidth::W8, names));
+                reused = heap.elements(heap.find(reusing.back())).data == before.data;
+            }
+            require(reused, "the old block was not given back");
+            kept.push_back(heap.create_object(0, 0));
+            heap.append(ref, kept.back());
+        }
+        worker.join();
+        std::vector<Id> pending;
+        forest.apply(heap, [&](auto visit) { for (const auto id : lists) visit(id); }, edges(heap), [](Id, auto) {},
+                     [](Id) { return false; }, pending);
+        heap.sweep([](Id, Id) {});
+        for (const auto id : lists) require(static_cast<bool>(heap.find(id)), "a list was reclaimed");
+        for (const auto id : kept) require(static_cast<bool>(heap.find(id)), "an element of a grown list was reclaimed");
+        for (const auto id : dead) require(!heap.find(id), "an old block kept an object alive");
+        for (const auto id : reusing) require(!heap.find(id), "a dropped list survived");
+        require(heap.check().empty(), "heap after lists grew inside a trace");
+    }
+    require(grown > 1000, "no list grew into a block at hand");
 }
 
 // Only the test waits. Taking a cut too early irrevocably rejects the
@@ -343,6 +419,7 @@ int main() {
     differential<false>();
     differential<true>();
     sequence_and_alias();
+    grown_lists();
     cache();
     fallback_merges_completed_sweep();
     budgets();

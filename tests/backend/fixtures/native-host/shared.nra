@@ -1,0 +1,35 @@
+// Requests whose arguments name the same text many times: it takes its cells
+// in the heap once, and counts once for each time against what a request may
+// copy. The number of arguments is the number of rounds.
+// tests/backend/tier3_host_tests.cpp runs it at every tier and limit of cells.
+import Std.Probe.NativeHost as native;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let round = func(at: int) -> int {
+        let line = "at " + at.to_string();
+        for (let i = 0; i < 3; i = i + 1) {
+            line = line + ", " + line;
+        }
+        let lines: List<string> = new;
+        for (let i = 0; i < 14; i = i + 1) {
+            lines.append(line);
+        }
+        let bytes: List<uint8> = new;
+        for (let i = 0; i < 30; i = i + 1) {
+            bytes.append((at + i) as uint8);
+        }
+        return match (native.join(lines, line, bytes, line)) {
+            native.CountOutcome.Ok(value) => value as int,
+            native.CountOutcome.Error(code) => 0 - (code as int),
+        };
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        for (let at = 0; at < args.length; at = at + 1) {
+            total = total + round(at);
+        }
+        return if (total % 2 == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

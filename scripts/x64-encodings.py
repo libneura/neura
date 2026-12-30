@@ -510,7 +510,8 @@ def gen_sse():
         add("movups", f"movups xmmword ptr {{m}}, xmm{x}", f"a.movups({{m}}, xmm{x});", m)
     for x, g in gpairs:
         add("pmovmskb", f"pmovmskb {reg(g, 32)}, xmm{x}", f"a.pmovmskb({GPR64[g]}, xmm{x});")
-    for mn, fn in (("andpd", "andpd"), ("andnpd", "andnpd"), ("xorpd", "xorpd"), ("pcmpeqb", "pcmpeqb")):
+    for mn, fn in (("andpd", "andpd"), ("andnpd", "andnpd"), ("xorpd", "xorpd"), ("pcmpeqb", "pcmpeqb"),
+                   ("pmaddubsw", "pmaddubsw"), ("pmaddwd", "pmaddwd")):
         for x, y in xpairs:
             add(mn, f"{mn} xmm{x}, xmm{y}", f"a.{fn}(xmm{x}, xmm{y});")
         for m, r in with_mems(mems_tiny()):

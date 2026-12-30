@@ -576,6 +576,12 @@ public:
     };
     CheckedCode checked_native(const tier2::Region& program, tier3::Variant variant,
                                std::span<const tier3::LoopSite> failed);
+    // The slots of the small stack that a spawned task can start with, and
+    // whether the calls below a task's entry function can need more: a chain
+    // of calls the image names, each function counted once in it. How deep a
+    // recursion goes is not known here, nor what a virtual call reaches.
+    static constexpr std::size_t small_stack_slots = 64;
+    bool calls_need_more_slots(std::uint32_t entry) const { return !wide_entries_.empty() && wide_entries_[entry]; }
     // A run's preflights at `site` in `function` failed too often: the runs
     // after it start with the checked code of the function.
     void note_failed_loop(std::uint32_t function, tier3::LoopSite site);
@@ -854,6 +860,10 @@ private:
     // starts with the preflights again.
     static constexpr std::uint32_t checked_start_runs = 32;
     std::unique_ptr<std::atomic<std::uint32_t>[]> checked_starts_;
+    // By function (calls_need_more_slots). Empty when the image spawns no
+    // task, and not written after the cache is made.
+    std::vector<bool> wide_entries_;
+    void find_wide_entries();
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,

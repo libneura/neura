@@ -508,10 +508,65 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     native_programs_ = std::make_unique<std::atomic<const tier3::Program*>[]>(native_capacity_ * tier3::variant_count);
     dispatch_records_ = std::make_unique<std::atomic<tier3::DispatchRecord*>[]>(native_capacity_);
     checked_starts_ = std::make_unique<std::atomic<std::uint32_t>[]>(image.functions.size());
+    find_wide_entries();
 #endif
     statistics_.blocks = total;
     statistics_.hinted = hints_.size();
 }
+
+#ifndef NEURA_WASM_RUNTIME
+void TierCache::find_wide_entries() {
+    const auto& functions = image_.functions;
+    std::vector<std::uint32_t> entries;
+    for (const auto& function : functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Spawn) {
+                    entries.push_back(exit.target);
+                }
+            }
+        }
+    }
+    if (entries.empty()) return;
+    // The slots of the widest chain of calls from each function visited. One
+    // still being visited has 0 there: a recursion counts it once.
+    std::vector<std::size_t> chain(functions.size());
+    std::vector<bool> seen(functions.size());
+    struct Visit {
+        std::uint32_t function;
+        std::vector<std::uint32_t> callees;
+        std::size_t next = 0;
+    };
+    std::vector<Visit> visits;
+    const auto visit = [&](std::uint32_t index) {
+        seen[index] = true;
+        Visit made{index, {}};
+        for (const auto& block : functions[index].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Call) made.callees.push_back(exit.target);
+            }
+        }
+        visits.push_back(std::move(made));
+    };
+    wide_entries_.resize(functions.size());
+    for (const auto entry : entries) {
+        if (!seen[entry]) visit(entry);
+        while (!visits.empty()) {
+            auto& top = visits.back();
+            if (top.next < top.callees.size()) {
+                if (const auto callee = top.callees[top.next++]; !seen[callee]) visit(callee);
+                continue;
+            }
+            std::size_t below = 0;
+            for (const auto callee : top.callees) below = std::max(below, chain[callee]);
+            // More than enough is as good as the sum, and cannot overflow.
+            chain[top.function] = std::min(small_stack_slots + 1, functions[top.function].frame_types.size() + below);
+            visits.pop_back();
+        }
+        wide_entries_[entry] = chain[entry] > small_stack_slots;
+    }
+}
+#endif
 
 TierCache::~TierCache() {
     {

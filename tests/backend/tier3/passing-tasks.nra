@@ -1,0 +1,62 @@
+// Tasks that end while others start, move on or wait: some are joined, and of
+// the others no record stays. What a receive brings is handed to a task
+// through its record. The answer does not depend on the order.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const mix = func(value: int) -> int => (value * 31 + 7) % 1009;
+
+const twice = func(value: int) -> int {
+    let sum = 0;
+    for (let i = 0; i < value % 9 + 1; i++) {
+        sum = sum + mix(value + i) - mix(i);
+    }
+    return sum + value * 2;
+};
+
+const send_one = func(out: channels.Sender<int>, value: int) -> void {
+    out.send(twice(value));
+};
+
+const relay = func(out: channels.Sender<int>, value: int) -> void {
+    scope {
+        spawn send_one(out, value + 100);
+        let task = spawn twice(value);
+        spawn send_one(out, value + 200);
+        out.send(task.join());
+    }
+};
+
+const value_of = func(r: channels.Received<int>) -> int => match (r) {
+    channels.Received.Value(value) => value,
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -2,
+};
+
+const receive_all = func(incoming: channels.Receiver<int>, count: int) -> int {
+    let sum = 0;
+    for (let i = 0; i < count; i++) {
+        sum = sum + mix(value_of(incoming.receive()));
+    }
+    return sum;
+};
+
+let Tier3PassingTasks = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        for (let round = 0; round < 6; round++) {
+            let (out, incoming, closer) = channels.open<int>(round % 3);
+            scope {
+                let receiver = spawn receive_all(incoming, 30);
+                for (let i = 0; i < 20; i++) {
+                    spawn relay(out, round * 20 + i);
+                }
+                total = total + receive_all(incoming, 30) + receiver.join();
+            }
+            closer.close();
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

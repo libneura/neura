@@ -719,11 +719,11 @@ NEURA_TEST(tier3, code_made_with_its_program_counts_where_it_leaves_targets_out)
     check_equal(cache.replaceable_bytes_for_testing(), expected, "what counts is the code made with the programs");
 }
 
-// Code that replaces one with targets left out is made in one piece with its
-// start, from the room set aside: also in the first run of a cache, and where
-// the stub that enters native code is missing and there is no other room. Where
-// its start is refused the build is, once, and the code before it stays.
-NEURA_TEST(tier3, code_that_replaces_one_with_targets_left_out_has_its_start_at_once) {
+// Code that replaces one with targets left out in the first run of a cache has
+// its start made when a run enters it there. That code comes from the room set
+// aside too, also where the stub that enters native code is missing and there is
+// no other room. Where the start is refused the code before comes back, once.
+NEURA_TEST(tier3, code_that_replaces_one_with_targets_left_out_has_its_start_made_at_the_first_entry) {
     if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
     const auto work = function_named(image, "work");
@@ -738,15 +738,13 @@ NEURA_TEST(tier3, code_that_replaces_one_with_targets_left_out_has_its_start_at_
         void compilation(const nvm::CompileEvent& event) noexcept override {
             if (event.function != function) return;
             if (event.outcome != "published") {
-                if (event.kind == "call_exit_rebuild") ++refused;
                 return;
             }
             // Once the loop has the code that this run needs.
             if (event.kind == "lazy_entry" && !changed) {
                 changed = true;
                 if (kind == Case::NoRoom || kind == Case::NoStub) cache->close_code_room_for_testing();
-                t3::set_function_entry_failure_for_testing(kind == Case::Refused ? t3::EntryFailure::Every
-                                                                                 : t3::EntryFailure::None);
+                t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
             }
             if (event.kind == "call_exit_rebuild") ++replaced;
         }
@@ -755,7 +753,6 @@ NEURA_TEST(tier3, code_that_replaces_one_with_targets_left_out_has_its_start_at_
         nvm::TierCache* cache = nullptr;
         bool changed = false;
         std::atomic<int> replaced = 0;
-        std::atomic<int> refused = 0;
     };
     for (const auto& [kind, name] : {std::pair{Case::Plain, "plain"}, std::pair{Case::NoRoom, "no other room"},
                                      std::pair{Case::NoStub, "no stub"}, std::pair{Case::Refused, "refused"}}) {
@@ -774,19 +771,22 @@ NEURA_TEST(tier3, code_that_replaces_one_with_targets_left_out_has_its_start_at_
         const auto leaves = [](const t3::Program& program) {
             return std::ranges::any_of(program.ir.states, [](const auto& state) { return state.outlined_target; });
         };
-        check(leaves(*code) == refused, label + (refused ? ": the code before stays" : ": the code is replaced"));
-        check_equal(builds.replaced.load(), refused ? 0 : 1, label + ": builds that are published");
-        check_equal(builds.refused.load(), refused ? 1 : 0, label + ": builds that are refused");
-        if (!refused) {
-            check(code->start.load() == t3::Program::Start::Made, label + ": its start has code before a run enters there");
-        }
-        // The code before has a start of its own to make now.
+        check(!leaves(*code), label + ": the code is replaced");
+        check(code->start.load() == t3::Program::Start::Waits, label + ": its start waits for a run that enters there");
+        const auto* before = code->replaces;
+        check(before && leaves(*before), label + ": the code before left targets out");
+        if (refused) t3::set_function_entry_failure_for_testing(t3::EntryFailure::Every);
+        compare_with_tier_0(image, cache, label + ", the first entry", {"second", "4000", "40"});
         t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
-        const auto before = cache.statistics().native.exits;
+        check(code->start.load() == (refused ? t3::Program::Start::Failed : t3::Program::Start::Made),
+              label + ": then it is asked for");
+        const auto* stays = refused ? before : code;
+        check(published(cache, work) == stays, label + (refused ? ": the code before comes back" : ": the code stays"));
+        const auto exits = cache.statistics().native.exits;
         for (int run = 0; run < 4; ++run) compare_with_tier_0(image, cache, label + ", later", {"second", "4000", "40"});
-        check(published(cache, work) == code, label + ": the code stays from then on");
-        check_equal(builds.replaced + builds.refused, 1, label + ": it is built again once");
-        const auto left = cache.statistics().native.exits - before;
+        check(published(cache, work) == stays, label + ": and stays from then on");
+        check_equal(builds.replaced.load(), 1, label + ": it is built again once");
+        const auto left = cache.statistics().native.exits - exits;
         if (refused) check(left > 64, label + ": it goes on leaving at the class: " + std::to_string(left));
         else check(left <= 4 * 4, label + ": it no longer leaves at the class: " + std::to_string(left));
     }

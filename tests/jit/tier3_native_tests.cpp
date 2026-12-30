@@ -37,11 +37,13 @@
 #include <vector>
 
 #ifndef _WIN32
-#include <csignal>
 #include <sys/mman.h>
 #include <sys/wait.h>
-#include <ucontext.h>
 #include <unistd.h>
+#endif
+#if defined(__linux__) && defined(__x86_64__)
+#include <csignal>
+#include <ucontext.h>
 #endif
 
 namespace neura::testing {

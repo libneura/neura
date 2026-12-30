@@ -20,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -306,6 +307,83 @@ NEURA_TEST(tier3_tasks, children_start_small_unless_one_of_their_entry_outgrew_i
             std::uint64_t started = 0;
             heap_ending(image, cache, {kind}, [](nvm::RunLimits&) {}, nullptr, &started);
             check_equal(started, small, std::string(kind) + (cache ? " in programs" : " in tier 0") + ": children that start small");
+        }
+    }
+}
+
+// The image tells when the calls below a task's entry need more than the small
+// stack has. Such children all start with the ordinary one, in every run on a
+// cache: a service has a run for each request, so none could learn it.
+NEURA_TEST(tier3_tasks, children_whose_calls_need_more_than_the_small_stack_never_start_with_it) {
+    const auto original = build_program({backend_dir(environment) / "tier3" / "deep-children.nra"});
+    const auto calls = [&](std::uint32_t index) {
+        std::set<std::uint32_t> targets;
+        for (const auto& block : original.functions[index].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Call) targets.insert(exit.target);
+            }
+        }
+        return targets;
+    };
+    // The entries whose one call leads, one function after another, to the
+    // recursion, with the slots of all the functions on the way.
+    std::map<std::uint32_t, std::size_t> chains;
+    for (const auto& function : original.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Spawn) continue;
+                auto at = exit.target;
+                auto slots = original.functions[at].frame_types.size();
+                auto next = calls(at);
+                while (next.size() == 1 && !next.contains(at)) {
+                    at = *next.begin();
+                    slots += original.functions[at].frame_types.size();
+                    next = calls(at);
+                }
+                if (next.contains(at)) chains[exit.target] = slots;
+            }
+        }
+    }
+    check(!chains.empty(), "a child's calls lead to a recursive function");
+    // What just fits is left to what the run sees (the test above).
+    for (const std::size_t chain : {64U, 65U}) {
+        auto image = original;
+        for (const auto& [entry, slots] : chains) {
+            auto& own = image.functions[entry].frame_types;
+            check(!own.empty() && slots < 64, "the functions are small as they are compiled");
+            own.resize(own.size() + chain - slots, own.front());
+            check(own.size() < 64, "the entry alone does not fill the small stack");
+        }
+        const auto edited = nvr::load(nvr::encode(image));
+        Subject subject{edited, {"deep"}, "a chain of " + std::to_string(chain) + " slots"};
+        subject.compare("with quantum 7", quantum_of(7));
+        subject.compare_heap("with quantum 7", quantum_of(7));
+        for (auto* cache : {&subject.machine, &subject.interpreter}) {
+            for (const char* run : {"first", "second"}) {
+                std::uint64_t started = 0;
+                heap_ending(edited, cache, {"deep"}, [](nvm::RunLimits&) {}, nullptr, &started);
+                check_equal(started, std::uint64_t{chain == 64 ? 4U : 0U},
+                            std::to_string(chain) + " slots, " + run + " run: children that start small");
+            }
+        }
+    }
+}
+
+// A child starts with the ordinary stack only if every way to its first wait,
+// or to its end, needs it. Many children may wait, and each holds its stack
+// while it does.
+NEURA_TEST(tier3_tasks, children_start_small_if_one_way_to_a_wait_needs_no_more) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "waiting-children.nra"});
+    const std::map<std::string, std::uint64_t> kinds{{"after", 8}, {"maybe", 8}, {"rare", 8},  {"leave", 8},
+                                                     {"one", 8},   {"inside", 0}, {"either", 0}};
+    for (const auto& [kind, small] : kinds) {
+        Subject subject{image, {kind}, "children that wait, " + kind};
+        subject.compare("with quantum 7", quantum_of(7));
+        subject.compare_heap("with quantum 7", quantum_of(7));
+        for (auto* cache : {&subject.machine, &subject.interpreter}) {
+            std::uint64_t started = 0;
+            heap_ending(image, cache, {kind}, [](nvm::RunLimits&) {}, nullptr, &started);
+            check_equal(started, small, kind + ": children that start small");
         }
     }
 }

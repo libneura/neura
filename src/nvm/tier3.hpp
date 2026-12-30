@@ -491,9 +491,11 @@ struct FrameState {
     // A rarely taken call in an inlined callee resumes here before
     // committing. Repeated hits retire the speculation for this run.
     bool outlined_call = false;
-    // The leaf state of an exit at a target that a dispatch has not seen: the
-    // SSA value of its tag, and the dispatch table of `program`. The runtime
-    // records the tag, so the code built next knows the target.
+    // The same for an exit at a target that a dispatch has not seen. Where it
+    // is known there, the SSA value of its tag, and the dispatch table of
+    // `program`: the runtime records the tag, so the code built next knows
+    // the target.
+    bool outlined_target = false;
     std::uint32_t tag = none;
     std::uint32_t table = none;
     // The slots whose word or flag recovery writes (state_writes), in
@@ -1088,6 +1090,11 @@ struct Program {
     mutable bool call_exits_retired = false;
 };
 
+// What code leaves out where it leaves native code: a rare call
+// (FrameState::outlined_call), or the targets that a dispatch has not seen
+// (FrameState::outlined_target).
+enum class LeftOut : std::uint8_t { Call, Targets };
+
 // The speculation record of one Dispatch op of a function program: the first
 // `size` distinct tags the program interpreter and the IR interpreter
 // selected there, in the order they were first seen, each held as the tag
@@ -1099,8 +1106,16 @@ struct DispatchRecord {
     static constexpr unsigned size = 8;
     std::atomic<std::uint64_t> tags[size] = {};
     std::atomic<std::uint8_t> megamorphic = 0;
+    // Whether a tag was added after code without it had been left there often.
+    // The inliner then takes each target by itself: the targets that were
+    // inlined before stay so where the late one cannot be.
+    std::atomic<bool> late = false;
 
     void record(std::uint64_t tag);
+    void record_late(std::uint64_t tag) {
+        late.store(true, std::memory_order_relaxed);
+        record(tag);
+    }
     // The recorded tags in recording order; false when megamorphic.
     bool read(std::vector<std::uint64_t>& tags) const;
 };

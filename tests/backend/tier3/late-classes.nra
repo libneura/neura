@@ -43,6 +43,24 @@ let Late = module:program.Entry (
             return value + seen.length;
         };
     );
+    // Its method calls itself, so it is not inlined either.
+    let Counting = class implements Meter (
+        export let calls: int32 = 0;
+        export let init = func() {};
+        let down = func(value: int32) -> int32 {
+            if (value <= 0) {
+                return calls;
+            }
+            return down(value - 3) + 1;
+        };
+        export let add = func(value: int32) -> int32 {
+            calls += 1;
+            if (value > 9) {
+                return add(value % 10) + down(value % 7);
+            }
+            return value + 2;
+        };
+    );
 
     .NoInline
     let work = func(first: Meter, later: Meter, count: int32, turn: int32) -> int32 {
@@ -84,6 +102,8 @@ let Late = module:program.Entry (
             later = new Failing();
         } else if (args[0] == "building") {
             later = new Building();
+        } else if (args[0] == "counting") {
+            later = new Counting();
         }
         if (args[0] == "nested") {
             console.println("{}", nested(first, later, count, turn));

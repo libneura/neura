@@ -142,9 +142,10 @@
                 return version->second;
             }
         }
-        if (!tier3_retiring_.empty() && tier3_retiring_.erase(program.function) != 0) {
+        for (const auto kind : {tier3::LeftOut::Call, tier3::LeftOut::Targets}) {
+            if (tier3_retiring_.erase({program.function, kind}) == 0) continue;
             const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-            if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
+            if (const auto* code = tier_->retire_call_exits(program, variant, kind)) return code;
         }
         return tier3_cached_code(program, variant, count);
     }
@@ -184,14 +185,36 @@
     // the code, for every run: one that is made again by each run would cost
     // a process that runs the program many times a compilation each time.
     // The count starts again, for a run that got the old code once more
-    // while another thread made the new one.
+    // while another thread made the new one. Each kind counts by itself: code
+    // that is often left at a new target loses nothing where a call is rare.
+    static constexpr unsigned exit_limit = 32;
     void tier3_note_call_exit(std::uint32_t function) {
-        constexpr unsigned exit_limit = 32;
-        auto& exits = tier3_call_exits_[function];
-        const bool often = tier_ && tier_->note_call_exit(function);
-        if (++exits != exit_limit && !often) return;
-        exits = 0;
-        tier3_retiring_.insert(function);
+        const bool often = tier_ && tier_->note_call_exit(function, tier3::LeftOut::Call);
+        if (++tier3_call_exits_[{function, tier3::LeftOut::Call}] == exit_limit || often) {
+            tier3_retire(function, tier3::LeftOut::Call);
+        }
+    }
+
+    // An exit at `tag`, a target that the code of `function` leaves out at a
+    // dispatch of `program` (null: which one is not known). The code built next
+    // waits until it can do more with that target than call it, and only then
+    // is the target recorded, for every graph with this dispatch: one that
+    // hardly ever comes is not worth a test in them.
+    void tier3_note_target_exit(std::uint32_t function, const tier2::Region* program, std::uint32_t table, std::uint64_t tag) {
+        const bool often = tier_ && tier_->note_call_exit(function, tier3::LeftOut::Targets);
+        const auto exits = ++tier3_call_exits_[{function, tier3::LeftOut::Targets}];
+        if (!often && exits % exit_limit != 0) return;
+        const bool ready = !tier_ || (program && tier_->target_ready(*program, table, tag));
+        if (!often && !ready && !tier_->many_target_exits(function)) return;
+        if (program && ready && tier_) {
+            if (auto* record = tier_->dispatch_record(*program, table)) record->record_late(tag);
+        }
+        tier3_retire(function, tier3::LeftOut::Targets);
+    }
+
+    void tier3_retire(std::uint32_t function, tier3::LeftOut kind) {
+        tier3_call_exits_[{function, kind}] = 0;
+        tier3_retiring_.emplace(function, kind);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
     }
 
@@ -815,9 +838,10 @@
             std::abort();
         }
 #endif
-        if (leaf.outlined_call && reason == tier3::Reason::Exits) {
-            if (leaf.tag != tier3::none) self.tier3_record(*fn->programs[leaf.program], leaf.table, values[leaf.tag]);
-            self.tier3_note_call_exit(fn->function);
+        if ((leaf.outlined_call || leaf.outlined_target) && reason == tier3::Reason::Exits) {
+            if (leaf.outlined_call) self.tier3_note_call_exit(fn->function);
+            else if (leaf.tag == tier3::none) self.tier3_note_target_exit(fn->function, nullptr, 0, 0);
+            else self.tier3_note_target_exit(fn->function, fn->programs[leaf.program], leaf.table, values[leaf.tag]);
         }
         if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, leaf.input_preflight});
         if (leaf.start_guard) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block, false, true});

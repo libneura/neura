@@ -5485,9 +5485,10 @@ private:
                 a_.bind(odd);
             };
             if (features().ssse3) {
-                // Up to eight bytes go in pairs, without a jump, and longer
-                // texts in wide loads. A load across two parts of a text that
-                // were just stored waits until both are written.
+                // Up to eight bytes go in pairs, without a jump. A key that
+                // was just put together lies in the store buffer in parts, and
+                // a load across two of them waits until both are written:
+                // on so short a text that costs more than wide loads save.
                 const auto more = a_.label();
                 a_.alu(Alu::cmp, S64, t2, Imm32{8});
                 a_.jcc(Cond::a, more);

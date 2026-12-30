@@ -1449,6 +1449,42 @@ NEURA_TEST(tier3_osr, a_nest_entered_at_its_inner_loop_moves_out_to_the_outermos
         check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "beside a run that asked first");
         check(moved(cache) > 0, "the inner entry moved out");
     }
+    // An entry without code of its own waits until its arrivals pay for it.
+    // Once its nest is due it does not: the nest's other code is made at the
+    // next arrival, and entered at those after it.
+    {
+        nvm::TierCache cache(image, usual_options());
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "before");
+        std::size_t asked = 0;
+        const auto without_code = [&](const auto& visit) {
+            for (const auto* code : nests(cache)) {
+                for (std::uint32_t e = 0; e < code->nest_of.size(); ++e) {
+                    auto& entry = code->lazy_entries[e];
+                    if (!code->in_nest(e) || &code->for_entry(e) != code || entry.address.load() != nullptr) continue;
+                    if (code->entry_code[e] != jit::native::lazy) continue;
+                    entry.last_run.store(1);
+                    entry.arrivals.store(0);
+                    visit(*code, e);
+                }
+            }
+        };
+        without_code([&](const t3::Program& code, std::uint32_t e) {
+            check(!code.nest_ready(e) && !code.wants_entry(e, 1), "an entry waits for its arrivals");
+        });
+        make_due(cache);
+        without_code([&](const t3::Program& code, std::uint32_t e) {
+            check(code.nest_ready(e) && code.wants_entry(e, 1), "an entry does not wait once its nest is due");
+            code.lazy_entries[e].outward_tried.store(true);
+            check(!code.nest_ready(e) && !code.wants_entry(e, 1), "an entry asks for the nest's code once");
+            code.lazy_entries[e].outward.store(&code);
+            check(code.nest_ready(e) && code.wants_entry(e, 1), "an entry goes into the nest's code");
+            code.lazy_entries[e].outward.store(nullptr);
+            code.lazy_entries[e].outward_tried.store(false);
+            ++asked;
+        });
+        check(asked != 0, "a nest has an entry without code of its own");
+        check_same(run_at(image, 2, &cache, {"few", "60000"}, serial), reference, "after the questions");
+    }
     // An outermost loop that can have no code of its own: the inner entries
     // keep theirs, and no graph ends there.
     {

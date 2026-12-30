@@ -78,6 +78,23 @@
         return tier3_full_frames_ ? tier3::Variant::Standard : tier3::Variant::SparseFrames;
     }
 
+    // The start of a program whose loops failed their preflights in earlier
+    // runs. Few have one: out of line, it costs the others nothing.
+    NEURA_OUT_OF_LINE const tier3::Program* tier3_checked_start(const tier2::Region& program, tier3::Variant variant,
+                                                                const tier3::Program* code) {
+        // Loops of the function failed their preflights in earlier runs.
+        // This one has seen no failure: it need not wait for a build.
+        const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+        std::vector<tier3::LoopSite> sites;
+        const auto* checked_code = tier_->checked_start(program, variant, sites);
+        if (checked_code == nullptr) return code;
+        auto& checked = tier3_checked_loops_[program.function];
+        checked.sites = std::move(sites);
+        checked.compiled_sites = checked.sites.size();
+        checked.versions.emplace(&program, checked_code);
+        return checked_code;
+    }
+
     // The native code of `program`, or null. At a checkpoint (`count`), an
     // arrival is counted and the program is turned native once the cache's
     // threshold is reached.
@@ -115,17 +132,7 @@
         }
         if (const auto* code = tier_->native_code(program, variant)) {
             if (!tier_->starts_checked(program.function)) return code;
-            // Loops of the function failed their preflights in earlier runs.
-            // This one has seen no failure: it need not wait for a build.
-            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-            std::vector<tier3::LoopSite> sites;
-            const auto* checked_code = tier_->checked_start(program, variant, sites);
-            if (checked_code == nullptr) return code;
-            auto& checked = tier3_checked_loops_[program.function];
-            checked.sites = std::move(sites);
-            checked.compiled_sites = checked.sites.size();
-            checked.versions.emplace(&program, checked_code);
-            return checked_code;
+            return tier3_checked_start(program, variant, code);
         }
         if (!count) return nullptr;
         const auto arrivals = tier_->count_native(program.program_id);
@@ -2040,8 +2047,10 @@
             } else {
                 selected = initial.entry(image_, entry_index, work);
             }
-            selected.owner = &initial;
-            selected.entry = entry_index;
+            if (initial.has_nests()) {
+                selected.owner = &initial;
+                selected.entry = entry_index;
+            }
             if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
@@ -2100,8 +2109,7 @@
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
                 code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr &&
-                code.lazy_entries[entry_index].outward.load(std::memory_order_relaxed) == nullptr &&
-                !code.nest_due(entry_index)) {
+                !code.nest_ready(entry_index)) {
                 return nullptr;
             }
         }

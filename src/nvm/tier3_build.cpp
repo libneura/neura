@@ -3236,13 +3236,12 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         const bool osr = slot.program != this && slot.program->generic_of != this;
         return {slot.program, address, osr ? 0 : index, osr};
     };
-    if (const auto* outward = slot.outward.load(std::memory_order_acquire)) {
-        return {outward, outward->machine->address() + outward->entry_code.front(), 0, true};
-    }
-    if (nest_due(index) && !slot.outward_tried.exchange(true, std::memory_order_relaxed)) {
-        if (const auto* outward = leave_nest(image, index, work.bytes)) {
-            return {outward, outward->machine->address() + outward->entry_code.front(), 0, true};
+    if (has_nests()) {
+        const auto* outward = slot.outward.load(std::memory_order_acquire);
+        if (!outward && nest_due(index) && !slot.outward_tried.exchange(true, std::memory_order_relaxed)) {
+            outward = leave_nest(image, index, work.bytes);
         }
+        if (outward) return {outward, outward->machine->address() + outward->entry_code.front(), 0, true};
     }
     if (const auto* better = slot.replacement.load(std::memory_order_acquire)) {
         return {better, better->machine->address() + better->entry_code.front(), 0, true};
@@ -3339,6 +3338,7 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
 }
 
 bool Program::count_arrival(std::uint32_t index, std::uint64_t run) const {
+    if (nest_ready(index)) return true;
     auto& slot = lazy_entries[index];
     std::uint64_t paid = 1;
     if (slot.last_run.load(std::memory_order_relaxed) != run && slot.last_run.exchange(run, std::memory_order_relaxed) != 0) {

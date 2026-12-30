@@ -678,7 +678,7 @@ private:
             if (a.function != b.function || a.block != b.block || a.program != b.program ||
                 a.return_slot != b.return_slot || a.return_block != b.return_block || a.blocks != b.blocks ||
                 a.kernel_steps != b.kernel_steps || a.loop_preflight != b.loop_preflight ||
-                a.input_preflight != b.input_preflight || a.start_guard != b.start_guard ||
+                a.input_preflight != b.input_preflight || a.sum_preflight != b.sum_preflight || a.start_guard != b.start_guard ||
                 !std::ranges::equal(a.slots, b.slots, [](const auto& s, const auto& t) {
                     return s.kind == t.kind && s.value == t.value;
                 }) ||

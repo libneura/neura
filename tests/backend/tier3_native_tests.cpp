@@ -2181,6 +2181,39 @@ NEURA_TEST(tier3, a_rebuild_whose_start_is_refused_leaves_the_code_before_it) {
     check_same(run_at(image, 2, &cache, {}, serial), reference, "the run after it");
 }
 
+// Code built again for the calls it leaves out has its start made when a run
+// enters it there, as a first build has: many programs never do.
+NEURA_TEST(tier3, a_rebuild_for_rare_calls_in_the_first_run_leaves_its_start_for_later) {
+    if (!machine_code_runs() || !t3::passes_enabled() || nvm::tier_eager() || nvm::tier3_after() != 0) return;
+    using Start = t3::Program::Start;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "cold-call.nra"}, {}, false);
+    const auto serial = [](nvm::RunLimits& limits) {
+        limits.profile = false;
+        limits.jit = neura::jit::Mode::On;
+    };
+    const auto reference = run_at(image, 0, nullptr, {}, serial);
+    auto options = machine_options();
+    options.region_after = 512;
+    options.native_after = 1024;
+    nvm::TierCache cache(image, options);
+    check_same(run_at(image, 2, &cache, {}, serial), reference, "the first run");
+    std::size_t rebuilt = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        for (unsigned v = 0; region && v < t3::variant_count; ++v) {
+            const auto variant = static_cast<t3::Variant>(v);
+            const auto* code = cache.native_code(*region, variant);
+            if (!code || !code->starts_apart()) continue;
+            const auto* after = cache.retire_call_exits(*region, variant, t3::LeftOut::Call);
+            if (after == code) continue; // It leaves out no calls.
+            check(after->start.load() == Start::Waits, "the start of the new code is not made yet");
+            ++rebuilt;
+        }
+    }
+    check(rebuilt > 0, "a program was built again");
+    check_same(run_at(image, 2, &cache, {}, serial), reference, "the run after it");
+}
+
 // Every way in which a start is asked for, with every way in which that ends:
 // what is published then, how often it was tried and counted, and that nobody
 // tries again.

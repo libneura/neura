@@ -2286,10 +2286,8 @@ private:
                 // the one that other checks of the block use.
                 auto state = f_->states[in.state];
                 state.outlined_target = true;
-                if (f_->blocks[cur_].preds.size() == 1) {
-                    state.tag = value(left->second->a);
-                    state.table = left->second->index;
-                }
+                state.table = left->second->index;
+                if (f_->blocks[cur_].preds.size() == 1) state.tag = value(left->second->a);
                 in.state = static_cast<std::uint32_t>(f_->states.size());
                 f_->states.push_back(std::move(state));
                 in.flags |= Checked;

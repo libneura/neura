@@ -2420,6 +2420,179 @@ NEURA_TEST(heap, a_sweep_of_mixed_groups_frees_what_a_sweep_by_entry_does) {
     }
 }
 
+// What a whole or minor collection traces by marks in the pages, against a
+// search with a set and against the same trace one entry at a time: the same
+// entries marked, each traced once, and sequences met in the same order.
+NEURA_TEST(heap, a_trace_in_pages_marks_what_is_reachable_in_the_order_of_a_plain_one) {
+    if (!Heap::native_allocation()) return;
+    // The fields of each layout that hold references; the others hold numbers
+    // that look like handles.
+    const std::vector<std::vector<std::size_t>> plans{
+        {}, {0, 1}, {1}, {0, 14, 15, 16, 17}, {2, 63, 79, 80, 81, 143, 144, 149}};
+    const std::vector<std::size_t> widths{3, 2, 4, 18, 150};
+    std::vector<Heap::Ref> kept_stack;
+
+    const auto compare = [&](const std::string& text, const std::function<std::vector<std::uint64_t>(Heap&)>& build,
+                             const std::vector<std::vector<std::size_t>>& references, std::uint64_t frontier) {
+        Heap fast, plain;
+        const auto roots = build(fast);
+        check(build(plain) == roots, text + "the heaps start alike");
+        const auto children = [&](Heap& heap, Heap::Ref item, const auto& visit) {
+            if (heap.kind(item) == EntryKind::Object) heap.visit_fields_reverse(item, references[heap.type(item)], visit);
+            else if (heap.type(item) == 3) heap.visit_elements_reverse(item, visit);
+        };
+        std::set<std::uint64_t> reached;
+        std::size_t with_children = 0;
+        std::vector<std::uint64_t> open;
+        const auto reach = [&](std::uint64_t handle) {
+            const auto ref = handle > frontier ? plain.find(handle) : Heap::Ref{};
+            if (ref && reached.insert(handle).second && !plain.leaf(ref)) open.push_back(handle), ++with_children;
+        };
+        for (const auto handle : roots) reach(handle);
+        while (!open.empty()) {
+            const auto handle = open.back();
+            open.pop_back();
+            children(plain, live(plain, handle), reach);
+        }
+
+        std::array<std::vector<std::uint64_t>, 2> sequences;
+        std::array<std::size_t, 2> traced{};
+        std::array<std::uint64_t, 2> cells{};
+        for (std::size_t which = 0; which < 2; ++which) {
+            auto& heap = which == 0 ? fast : plain;
+            std::vector<Heap::Ref> work;
+            const auto mark = [&](std::uint64_t handle) {
+                if (handle <= frontier) return;
+                const auto child = heap.find(handle);
+                if (child && heap.mark_in_page(handle, child) && !heap.leaf(child)) work.push_back(child);
+            };
+            for (const auto handle : roots) mark(handle);
+            const auto sequence = [&](Heap::Ref item) {
+                sequences[which].push_back(heap.length(item) == 0 ? 0 : heap.element(item, 0));
+                children(heap, item, mark);
+            };
+            if (which == 0) {
+                traced[0] = heap.trace_in_pages(
+                    work, kept_stack, frontier,
+                    [&](std::uint32_t layout) { return std::span<const std::size_t>(references[layout]); }, sequence);
+                check(work.empty(), text + "the worklist is used up");
+            } else {
+                for (; !work.empty(); ++traced[1]) {
+                    const auto item = work.back();
+                    work.pop_back();
+                    if (heap.kind(item) == EntryKind::Object) children(heap, item, mark);
+                    else sequence(item);
+                }
+            }
+            for (auto h = heap.next_live(0); h != 0; h = heap.next_live(h))
+                check_equal(heap.marked_in_page(h), reached.contains(h), text + "handle " + std::to_string(h));
+            heap.sweep_marked_pages(frontier, 0, [&](std::uint64_t dead) { cells[which] += dead; });
+            check_equal(heap.check(), std::string(), text + "consistent");
+        }
+        check_equal(traced[0], with_children, text + "each entry with children is traced once");
+        check_equal(traced[1], with_children, text + "and by the plain trace");
+        check(sequences[0] == sequences[1], text + "the same order");
+        check_equal(cells[0], cells[1], text + "the cells of the dead entries");
+        check(fast.snapshot() == plain.snapshot(), text + "the heaps end alike");
+    };
+
+    for (std::uint64_t seed = 1; seed <= 80; ++seed) {
+        const std::uint64_t count = seed % 4 == 0 ? 4000 : 700;
+        const auto build = [&](Heap& heap) {
+            std::mt19937_64 random(seed);
+            std::vector<std::uint64_t> all;
+            for (std::uint64_t i = 0; i < count; ++i) {
+                const auto what = random() % 12;
+                if (what < 8) {
+                    const auto layout = what < 5 ? what % 3 : random() % 40 == 0 ? 4 : 3;
+                    all.push_back(heap.create_object(static_cast<std::uint32_t>(layout), widths[layout]));
+                } else if (what < 11) {
+                    all.push_back(heap.create_collection(what == 8 ? EntryKind::Array : EntryKind::List, 3, ElementWidth::W8,
+                                                         std::vector<std::uint64_t>(random() % 9)));
+                } else {
+                    all.push_back(heap.create_filled(EntryKind::List, 8, ElementWidth::W8, 6, 1 + random() % count));
+                }
+            }
+            // Any entry may refer to any: cycles, itself, nil, freed ones, and
+            // from below the frontier to above it and back.
+            const auto any = [&] { return random() % 8 == 0 ? 0 : all[random() % all.size()]; };
+            for (const auto handle : all) {
+                const auto item = live(heap, handle);
+                if (heap.kind(item) == EntryKind::Object) {
+                    for (std::uint32_t field = 0; field < widths[heap.type(item)]; ++field) {
+                        const auto how = random() % 4;
+                        if (how == 0) heap.restore_field(item, field, any(), false);
+                        else if (how != 1 || heap.type(item) != 1) heap.set_field(item, field, any());
+                    }
+                } else if (heap.type(item) == 3) {
+                    for (std::size_t i = 0; i < heap.length(item); ++i) heap.set_element(item, i, any());
+                }
+            }
+            std::vector<std::uint64_t> roots;
+            for (int i = 0; i < 6; ++i) roots.push_back(any());
+            for (std::uint64_t i = 0; i < count / 20; ++i) {
+                const auto handle = any();
+                if (heap.find(handle)) heap.free(handle);
+            }
+            return roots;
+        };
+        for (const std::uint64_t frontier : {std::uint64_t{0}, std::uint64_t{1}, std::uint64_t{256}, count / 2, count})
+            compare("seed " + std::to_string(seed) + ", above " + std::to_string(frontier) + ": ", build, plans, frontier);
+    }
+
+    // A holder with as many children as the worklist's first storage takes,
+    // one fewer and one more, and with several times that: held by an object
+    // and by a list, with a second holder found first and left waiting. The
+    // storage has room for one entry more, which stays as it was. A child has
+    // one reference, so what follows the holder does not grow the storage.
+    const auto first = Heap::trace_stack_entries;
+    for (const auto children : {first - 2, first - 1, first, first + 1, 2 * first, 2 * first + 1, 5 * first + 3}) {
+        std::vector<std::size_t> every(children);
+        for (std::size_t i = 0; i < children; ++i) every[i] = i;
+        for (const bool list : {false, true}) {
+            kept_stack = {};
+            kept_stack.reserve(first + 1);
+            kept_stack.resize(first + 1);
+            kept_stack.pop_back();
+            const auto* const past = kept_stack.data() + first;
+            compare(std::to_string(children) + (list ? " children of a list: " : " children of an object: "),
+                    [&](Heap& heap) {
+                        std::vector<std::uint64_t> holders;
+                        for (int holder = 0; holder < 2; ++holder) {
+                            std::vector<std::uint64_t> entries;
+                            for (std::size_t i = 0; i < children; ++i) {
+                                const std::array<std::uint64_t, 2> end{heap.create_object(0, 3), 0};
+                                entries.push_back(heap.create_object(1, end));
+                            }
+                            holders.push_back(list ? heap.create_collection(EntryKind::List, 3, ElementWidth::W8, entries)
+                                                   : heap.create_object(2, entries));
+                        }
+                        heap.create_object(1, 2);
+                        return holders;
+                    },
+                    {{}, {0}, every}, 0);
+            check(kept_stack.size() > first || !*past, "the trace stays within its storage");
+        }
+    }
+
+    // A chain deeper than any stack of calls would take, and one whose every
+    // link leaves an entry waiting, so that the worklist grows with it.
+    for (const bool waiting : {false, true}) {
+        kept_stack = {};
+        compare(waiting ? "a chain that leaves entries: " : "a chain: ",
+                [&](Heap& heap) {
+                    std::uint64_t next = 0;
+                    for (int i = 0; i < 300000; ++i) {
+                        const std::array<std::uint64_t, 2> side{0, 0};
+                        const std::array<std::uint64_t, 2> link{next, waiting ? heap.create_object(1, side) : 0};
+                        next = heap.create_object(1, link);
+                    }
+                    return std::vector<std::uint64_t>{next};
+                },
+                plans, 0);
+    }
+}
+
 // A mark in a page that is taken back leaves no trace, and marks in the
 // pages can go to the entries before the sweep.
 NEURA_TEST(heap, page_marks_are_taken_back_or_moved_to_the_entries) {

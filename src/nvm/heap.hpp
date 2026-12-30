@@ -1552,6 +1552,61 @@ public:
         page.marked += Page::count_of(ref.entry_);
         return true;
     }
+    // Marks in the pages, and counts there, what the entries of `work` reach
+    // above handle `frontier`, and empties `work`. Returns how many entries
+    // it traced, `work`'s own included. `positions(layout)` gives the places
+    // of an object's references; `trace_sequence(ref)` adds the unmarked
+    // children of another entry that have children of their own to `work`.
+    // The last entry found is traced first. `stack` is storage kept from one
+    // collection to the next; what is in it means nothing between them.
+    template <typename Positions, typename TraceSequence>
+    std::size_t trace_in_pages(std::vector<Ref>& work, std::vector<Ref>& stack, std::uint64_t frontier,
+                               const Positions& positions, const TraceSequence& trace_sequence) {
+        std::size_t traced = 0, held = 0, room = stack.size();
+        auto* entries = stack.data();
+        const auto make_room = [&](std::size_t more) {
+            if (more <= room - held) [[likely]] return;
+            stack.resize(std::max(trace_stack_entries, 2 * (held + more)));
+            entries = stack.data();
+            room = stack.size();
+        };
+        // Entries of one layout often follow one another.
+        std::uint32_t layout = 0;
+        std::span<const std::size_t> references;
+        bool known = false;
+        while (!work.empty()) {
+            auto item = work.back();
+            work.pop_back();
+            for (;;) {
+                ++traced;
+                if (item.entry_->kind == EntryKind::Object) [[likely]] {
+                    if (!known || item.entry_->type != layout) {
+                        layout = item.entry_->type;
+                        references = positions(layout);
+                        known = true;
+                    }
+                    make_room(references.size());
+                    visit_fields_reverse(item, references, [&](std::uint64_t handle) {
+                        if (handle <= frontier) return;
+                        const auto child = find(handle);
+                        if (child && mark_in_page(handle, child) && !leaf(child)) entries[held++] = child;
+                    });
+                } else {
+                    const auto before = work.size();
+                    trace_sequence(item);
+                    make_room(work.size() - before);
+                    held = static_cast<std::size_t>(std::copy(work.begin() + static_cast<std::ptrdiff_t>(before),
+                                                              work.end(), entries + held) - entries);
+                    work.resize(before);
+                }
+                if (held == 0) break;
+                item = entries[--held];
+            }
+        }
+        return traced;
+    }
+    // What the stack of trace_in_pages() holds when it is first made.
+    static constexpr std::size_t trace_stack_entries = 1024;
     bool marked_in_page(std::uint64_t handle) const noexcept {
         const auto* page = (handle >> page_bits) < pages_.size() ? pages_[handle >> page_bits] : nullptr;
         return page && ((page->marks[(handle & page_mask) >> 6] >> (handle & 63U)) & 1U) != 0;

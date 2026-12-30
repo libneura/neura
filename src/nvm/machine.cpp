@@ -2749,6 +2749,7 @@ public:
     std::uint64_t live_stack_cells() const { return live_stack_cells_; }
     std::uint64_t peak_stack_cells() const { return peak_stack_cells_; }
     std::uint64_t small_children() const { return scheduler_ ? scheduler_->small_children : 0; }
+    std::uint64_t task_record_searches() const { return scheduler_ ? scheduler_->record_searches : 0; }
     std::uint64_t text_allocations() const { return heap_.text_counters().allocations - text_baseline_.allocations; }
     std::uint64_t text_bytes_copied() const { return heap_.text_counters().bytes_copied - text_baseline_.bytes_copied; }
     std::vector<HeapEntryWidth> heap_entry_widths() const {
@@ -3409,6 +3410,12 @@ private:
         std::map<std::uint64_t, Task> tasks;
         std::deque<std::uint64_t> runnable;
         std::uint64_t current = 0;
+        // The record of task `record_of`, the last one looked up as the
+        // current task, or null. A record stays where it is until it is
+        // erased (erase_task), and a scheduler gives an id only once.
+        Task* record = nullptr;
+        std::uint64_t record_of = 0;
+        std::uint64_t record_searches = 0;  // Test-only: how often it was not the one kept.
         std::uint64_t next_id = 1;
         std::uint64_t live = 1;
         std::uint64_t peak_live = 1;
@@ -3501,6 +3508,23 @@ private:
             return false;
         }
 
+        [[gnu::always_inline]] Task& current_record() {
+            return record != nullptr && record_of == current ? *record : find_record();
+        }
+
+        NEURA_OUT_OF_LINE Task& find_record() {
+            record = &tasks.at(current);
+            record_of = current;
+            ++record_searches;
+            return *record;
+        }
+
+        // Every record that goes, goes here, so that it is not the one kept.
+        void erase_task(std::map<std::uint64_t, Task>::iterator task) {
+            if (&task->second == record) record = nullptr;
+            tasks.erase(task);
+        }
+
 #ifndef NEURA_WASM_RUNTIME
         // Back to a new scheduler with the root task, for the next run of a
         // kept state. After a run that had no other task, scope, channel,
@@ -3510,8 +3534,8 @@ private:
         // storage it grew stays. Every member is named here: a new one does
         // not compile until it has its place in both lists.
         void start_over() {
-            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+            auto& [tasks, runnable, current, record, record_of, record_searches, next_id, live, peak_live, polls,
+                   ticks, deciding, polled, next_scope, scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
                    next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
                    held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
                    small_children] = *this;
@@ -3527,6 +3551,8 @@ private:
                 return;
             }
             tasks.begin()->second = Task{};
+            record = nullptr;
+            record_of = record_searches = 0;
             current = polls = ticks = reference_owners = queued = held = held_answer_cells = over_limit_records = 0;
             deciding = polled = false;
             last_send = last_receive = {};
@@ -3538,8 +3564,8 @@ private:
         // with its root task, bound as in start_over().
         std::string differs_from_new() {
             const Scheduler made{};
-            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+            auto& [tasks, runnable, current, record, record_of, record_searches, next_id, live, peak_live, polls,
+                   ticks, deciding, polled, next_scope, scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
                    next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
                    held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
                    small_children] = *this;
@@ -3552,6 +3578,9 @@ private:
             if (root != tasks.end()) out += root->second.differs_from_new();
             same("runnable", runnable.empty());
             same("current", current == made.current);
+            same("record", record == made.record);
+            same("record_of", record_of == made.record_of);
+            same("record_searches", record_searches == made.record_searches);
             same("next_id", next_id == made.next_id);
             same("live", live == made.live);
             same("peak_live", peak_live == made.peak_live);
@@ -3591,8 +3620,8 @@ private:
         // Test-only: changes one member of a new scheduler, or its root
         // task, and names it; empty past the last.
         std::string change_member(std::size_t index) {
-            auto& [tasks, runnable, current, next_id, live, peak_live, polls, ticks, deciding, polled, next_scope,
-                   scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
+            auto& [tasks, runnable, current, record, record_of, record_searches, next_id, live, peak_live, polls,
+                   ticks, deciding, polled, next_scope, scopes, budgets, channels, last_send, last_receive, timers, guards, reference_owners, next_channel,
                    next_timer, next_guard, queued, peak_queued, requests, peak_requests, started, held,
                    held_answer_cells, over_limit_records, deadlines, cancellations, sites, site_index, deep_entries,
                    small_children] = *this;
@@ -3606,6 +3635,9 @@ private:
             change("tasks", [&] { tasks.try_emplace(7); });
             change("runnable", [&] { runnable.push_back(7); });
             change("current", [&] { current += 7; });
+            change("record", [&] { record = &tasks.at(0); });
+            change("record_of", [&] { record_of += 7; });
+            change("record_searches", [&] { record_searches += 7; });
             change("next_id", [&] { next_id += 7; });
             change("live", [&] { live += 7; });
             change("peak_live", [&] { peak_live += 7; });
@@ -7414,7 +7446,7 @@ private:
         if (scheduler_) add_live_cells(frame_cells(function));
     }
 
-    Task& current_task() { return scheduler_->tasks.at(scheduler_->current); }
+    Task& current_task() { return scheduler_->current_record(); }
 
     // An authority-only borrow for one reference turn. Capture the task
     // record and its active frame custody together at the effect boundary.
@@ -7427,7 +7459,7 @@ private:
 
     ReferenceTurn reference_turn() {
         const auto id = scheduler_->current;
-        return {id, scheduler_->tasks.at(id), frames_};
+        return {id, scheduler_->current_record(), frames_};
     }
 
     // A spawn site or a spawning frame: always user code, so the block's own
@@ -7560,7 +7592,7 @@ private:
             const auto found = scheduler_->tasks.find(child);
             if (found == scheduler_->tasks.end()) continue;
             retire_task(found->second);
-            scheduler_->tasks.erase(found);
+            scheduler_->erase_task(found);
         }
         remove_live_cells(1 + task_record_cells * scope.children.size());
         if (const auto record = scheduler_->scopes.find(scope.id); record != scheduler_->scopes.end()) {
@@ -10472,7 +10504,7 @@ private:
         const bool last_of_scope = child.parent_scope + 1 == parent.scopes.size() && scope.live_children == 0;
         if (child.unjoinable) {
             retire_task(child);
-            scheduler_->tasks.erase(id);
+            scheduler_->erase_task(scheduler_->tasks.find(id));
             remove_live_cells(task_record_cells);
         }
         if (parent.state == TaskState::Joining) {
@@ -24745,6 +24777,7 @@ std::uint64_t Execution::collections() const { return state_->collections(); }
 std::uint64_t Execution::next_collection() const { return state_->next_collection(); }
 std::uint64_t Execution::soft_evictions() const { return state_->soft_evictions(); }
 std::uint64_t Execution::small_children() const { return state_->small_children(); }
+std::uint64_t Execution::task_record_searches() const { return state_->task_record_searches(); }
 std::uint64_t Execution::text_allocations() const { return state_->text_allocations(); }
 std::uint64_t Execution::text_bytes_copied() const { return state_->text_bytes_copied(); }
 std::uint64_t Execution::live_stack_cells() const { return state_->live_stack_cells(); }

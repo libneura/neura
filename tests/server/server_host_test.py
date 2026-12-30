@@ -524,20 +524,36 @@ def test_worker_arena(args, image):
     # allocation, and the zygote has sorted its free chunks (worker_zygote.cpp).
     # A program that counts in more than 1,536 blocks copies one page more, the
     # fourth of a table of counters (CountPage in tier1.hpp).
+    # Where the chunks lie in their pages depends on the length of the image's
+    # path, in steps of malloc's 16 bytes, and at some lengths unsorted chunks
+    # or one more write stay within the limit. So the limit holds at each of
+    # five lengths, one step apart.
     if args.fault_preload:
-        host = Host(args, image, "--ready-workers", "0", "--request-timeout", "30")
-        try:
-            thread = threading.Thread(target=lambda: request(host.port, "GET", "/sleep"), daemon=True)
-            thread.start()
-            # The handler sleeps far longer than the worker takes to reach it.
-            time.sleep(1.0)
-            workers, zygotes = host.children(running=True), host.children(zygote=True)
-            check(len(workers) == 1 and len(zygotes) == 1, f"a sleeping worker and its zygote: {workers} {zygotes}")
-            copied = copied_heap_pages(zygotes[0], workers[0])
-            print(f"heap pages a worker copied: {copied}", flush=True)
-            check(0 < copied <= 6, f"pages of the zygote's heap a worker copied: {copied}")
-        finally:
-            host.stop()
+        for step in range(5):
+            moved = Path(args.work) / ("arena-image-" + "x" * (16 * step))
+            moved.unlink(missing_ok=True)
+            moved.symlink_to(Path(image).resolve())
+            host = Host(args, moved, "--ready-workers", "0", "--request-timeout", "30")
+            try:
+                def sleeping(port=host.port):
+                    try:
+                        request(port, "GET", "/sleep")
+                    except (OSError, http.client.HTTPException):
+                        pass  # Its worker is stopped below.
+                thread = threading.Thread(target=sleeping, daemon=True)
+                thread.start()
+                # The handler sleeps far longer than the worker takes to reach it.
+                time.sleep(1.0)
+                workers, zygotes = host.children(running=True), host.children(zygote=True)
+                check(len(workers) == 1 and len(zygotes) == 1, f"a sleeping worker and its zygote: {workers} {zygotes}")
+                copied = copied_heap_pages(zygotes[0], workers[0])
+                print(f"heap pages a worker copied: {copied}", flush=True)
+                check(0 < copied <= 6, f"pages of the zygote's heap a worker copied, layout {step}: {copied}")
+                os.kill(workers[0], signal.SIGKILL)
+                thread.join(10)
+            finally:
+                host.stop()
+                moved.unlink()
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.
     if args.fault_preload:  # A sanitizer build cannot run under such limits.

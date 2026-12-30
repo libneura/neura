@@ -1985,9 +1985,6 @@ bool can_hold(const Function& f, const Loop& loop, const LinearBound& bound, std
         const auto& course = found->second;
         const bool up = course.step > 0;
         const auto beside = course.reach.inclusive ? 0 : up ? -1 : 1;
-        End last;
-        add(last, course.reach.value, 1, beside);
-        if (last.terms.empty() && (up ? last.constant > smax(32) - course.step : last.constant < smin(32) - course.step)) return false;
         const bool rising = up == (factor > 0);
         add(rising ? low : high, entry_operand(f, loop, value), factor);
         add(rising ? high : low, course.reach.value, factor, beside);

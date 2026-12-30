@@ -3212,6 +3212,83 @@ NEURA_TEST(heap, free_runs_are_joined_again_by_every_sweep) {
     check_equal(runs_of(shapes[0]), std::size_t{15}, "a short sweep after longer ones leaves its runs");
 }
 
+// Two chunks whose blocks were taken by turns. The joined runs come chunk by
+// chunk, in the order the sweep met the chunks and ahead of the blocks that
+// were free before it, and are the same in every heap. A batch that a helper
+// swept keeps its runs.
+NEURA_TEST(heap, joined_free_runs_come_chunk_by_chunk_ahead_of_the_blocks_at_hand) {
+    if (!Heap::native_allocation()) return;
+    constexpr std::size_t fields = 2;
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(fields));
+    const auto size = Heap::allocator_class_size(c);
+    constexpr std::size_t turns = 300;
+    // Runs as (chunk, first block, blocks), the chunks numbered as they were made.
+    using Runs = std::vector<std::array<std::size_t, 3>>;
+    const auto runs_after = [&](bool batch) {
+        Heap heap;
+        if (batch) heap.track_gc_writes();
+        const auto* pool = heap.native_allocator();
+        const auto address = [&](std::uint64_t h) {
+            std::uint64_t word = 0;
+            std::memcpy(&word, static_cast<const void*>(heap.handle_table()->flat + h), sizeof word);
+            return static_cast<std::uintptr_t>(word);
+        };
+        heap.prepare_native_handles();
+        std::array<std::vector<std::uint64_t>, 4> chunks;
+        for (auto& chunk : chunks) {
+            do chunk.push_back(heap.create_object(1, fields));
+            while (pool->next[c] != pool->end[c]);
+        }
+        std::array<std::uintptr_t, 4> starts{};
+        for (std::size_t i = 0; i < 4; ++i) starts[i] = address(chunks[i][0]);
+        // The last freed is the first taken: 3, 1, 3, 1 and so on, upwards.
+        for (std::size_t i = turns; i > 0; --i)
+            for (const std::size_t chunk : {1, 3}) heap.free(chunks[chunk][i - 1]);
+        const auto first = heap.last_handle() + 1;
+        for (std::size_t i = 0; i < 2 * turns; ++i) heap.create_object(1, fields);
+        check(address(first) == starts[3] && address(first + 1) == starts[1], "taken by turns");
+        // Free before the sweep, each by itself.
+        for (const std::size_t i : {10, 20, 30}) heap.free(chunks[2][i]);
+        std::size_t alive = 0;
+        for (std::uint64_t h = 1; h < first; ++h) {
+            if (!heap.find(h)) continue;
+            ++alive;
+            if (batch) heap.mark_page(h);
+            else heap.mark_in_page(h, live(heap, h));
+        }
+        if (batch) {
+            Heap::SweepBatch swept;
+            heap.sweep_pages(swept);
+            check(swept.handles() >= 256, "the batch has a page of the dead at least");
+            swept.sweep();
+            swept.merge(heap);
+        } else heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        check_equal(heap.check(), std::string(), "consistent after the sweep");
+        Runs runs;
+        std::size_t free_blocks = 0;
+        for (auto run = reinterpret_cast<std::uintptr_t>(pool->free[c]); run != 0;) {
+            const auto start = run & ~std::uintptr_t{1};
+            std::uintptr_t words[2]{};
+            std::memcpy(words, reinterpret_cast<const void*>(start), (run & 1U) != 0 ? sizeof *words : sizeof words);
+            const auto blocks = (run & 1U) != 0 ? 1 : (words[1] - start) / size;
+            const auto of = [](std::uintptr_t at) { return at / Heap::chunk_size(); };
+            const auto chunk = static_cast<std::size_t>(std::ranges::find(starts, of(start), of) - starts.begin());
+            check(chunk < 4, "a run in one of the chunks");
+            runs.push_back({chunk, (start - starts[chunk]) / size, blocks});
+            free_blocks += blocks;
+            run = words[0];
+        }
+        check_equal(free_blocks + alive, chunks[0].size() * 4, "every block is live or free");
+        return runs;
+    };
+    const Runs joined{{3, 0, turns}, {1, 0, turns}, {2, 30, 1}, {2, 20, 1}, {2, 10, 1}};
+    check(runs_after(false) == joined, "chunk by chunk, then the blocks that were free");
+    check(runs_after(false) == joined, "the same in another heap");
+#ifdef __linux__
+    check(runs_after(true).size() >= 256, "a batch keeps its runs");
+#endif
+}
+
 // The size arithmetic every heap allocation goes through
 // (docs/lang/Collections.md "Indexing and safety"; docs/design/MemorySafety031.md,
 // gap 13): a count, a width and a prefix whose bytes would pass PTRDIFF_MAX,

@@ -2916,7 +2916,7 @@ private:
                     native.free[c] = std::exchange(heads_[c], nullptr);
                     starts_[c] = ends_[c] = tails_[c] = nullptr;
                     disordered_[c] = false;
-                    count_[c] = bytes_[c] = places_[c] = 0;
+                    count_[c] = bytes_[c] = 0;
                 }
                 last_ = 0;
             }
@@ -2934,9 +2934,9 @@ private:
             // Writes the open run of class c and puts it at the end.
             void finish(std::size_t c) noexcept {
                 auto* start = starts_[c];
-                const auto at = place(start);
-                disordered_[c] |= at < places_[c];
-                places_[c] = at;
+                // Any order of the chunks will do here: runs in order under it
+                // have no neighbours left to join and stay as they are.
+                disordered_[c] |= tails_[c] && std::less<>()(start, tails_[c]);
                 ++count_[c];
                 bytes_[c] += static_cast<std::size_t>(ends_[c] - start);
                 append(c, start, ends_[c]);
@@ -2963,7 +2963,8 @@ private:
             // class in order, chunk by chunk, and joins neighbours. It
             // compares no runs with each other and allocates nothing: the
             // runs are first given to their chunks, whose headers hold the
-            // lists, in the order the chunks were first met.
+            // lists. The chunks come in the order they were first met, which
+            // unlike the order of their addresses is the same in every run.
             void join_runs_of(std::size_t c) noexcept {
                 unsigned char* first = nullptr;
                 unsigned char* last = nullptr;
@@ -3014,13 +3015,6 @@ private:
             static void set_next(unsigned char* chunk, unsigned char* next) noexcept {
                 std::memcpy(chunk + chunk_runs + offsetof(ChunkRuns, next), &next, sizeof next);
             }
-            // Where a block lies: the number of its chunk, then its offset.
-            static std::uint64_t place(const unsigned char* block) noexcept {
-                const auto* chunk = chunk_of(block);
-                std::uint32_t number = 0;
-                std::memcpy(&number, chunk + chunk_number, sizeof number);
-                return std::uint64_t{number} << 32 | static_cast<std::uint64_t>(block - chunk);
-            }
             static void link(unsigned char* run, void* following) noexcept {
                 unpoison(run, sizeof(void*));
                 std::memcpy(run, &following, sizeof(void*));
@@ -3031,10 +3025,8 @@ private:
             std::array<void*, allocator_class_count> heads_{};
             std::size_t last_ = 0;
             // Of the runs written since the last flush: how many, their
-            // bytes, the place of the last one, and whether one lies before
-            // the one written ahead of it.
+            // bytes, and whether one lies before the one written ahead of it.
             std::array<std::size_t, allocator_class_count> count_{}, bytes_{};
-            std::array<std::uint64_t, allocator_class_count> places_{};
             std::array<bool, allocator_class_count> disordered_{};
         };
 
@@ -3154,10 +3146,8 @@ private:
         // the class of its blocks, so an address alone tells a block's
         // class. The blocks follow the header.
         static constexpr std::size_t chunk_header = 64;
-        // After the class, the chunk's number in the order of chunks_, which
-        // unlike its address is the same in every run; then, while
-        // FreeRuns joins runs, the chunk's own and the next such chunk.
-        static constexpr std::size_t chunk_number = 4;
+        // After the class, while FreeRuns joins runs: the chunk's own and
+        // the next chunk that has any.
         static constexpr std::size_t chunk_runs = 8;
         struct ChunkRuns {
             const void* head = nullptr;
@@ -3285,8 +3275,6 @@ private:
             }
             const auto slot = static_cast<std::uint32_t>(c);
             std::memcpy(chunk, &slot, sizeof slot);
-            const auto number = static_cast<std::uint32_t>(chunks_.size() - 1);
-            std::memcpy(chunk + chunk_number, &number, sizeof number);
             const ChunkRuns none{};
             std::memcpy(chunk + chunk_runs, &none, sizeof none);
             poison(chunk + chunk_header, chunk_used - chunk_header);

@@ -1,0 +1,42 @@
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let StridedDot = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last side = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last poison = result.value_or<int32>(int32s.parse(args[1]), -1);
+        last a = lists.filled<int64>(side * side, 3);
+        last b = lists.filled<int64>(side * side, -2);
+        last out = lists.filled<int64>(side * side, 0);
+        if (poison < 0) {
+            for (let i = 0; i < side; i++) {
+                for (let j = 0; j < side; j++) {
+                    a[i * side + j] = (i * 3 - j * 7) as int64;
+                    b[i * side + j] = (i * 11 + j * 13) as int64;
+                }
+            }
+        } else {
+            // Overflow the product or only the accumulation in the final row.
+            last start = (side - 1) * side;
+            a[start + poison] = if (args[2] == "mul") 9223372036854775807 else 4611686018427387903;
+        }
+        for (let i = 0; i < side; i++) {
+            for (let j = 0; j < side; j++) {
+                let sum: int64 = 0;
+                for (let k = 0; k < side; k++) {
+                    sum += a[i * side + k] * b[k * side + j];
+                }
+                out[i * side + j] = sum;
+            }
+        }
+        let total: int64 = 0;
+        for (let i = 0; i < out.length; i++) {
+            total = (total * 31 + out[i]) % 4194301;
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

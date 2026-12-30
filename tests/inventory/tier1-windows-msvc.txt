@@ -107,7 +107,9 @@ backend-tier3-8
 backend-tier3-9
 backend-tier3-check
 backend-tier3-parts
-backend-tier3-tasks
+backend-tier3-tasks-1
+backend-tier3-tasks-2
+backend-tier3-tasks-parts
 backend-vm
 backend-x64
 benchmarks
@@ -194,6 +196,7 @@ imports-legacy-classes
 ir-optimization-behavior
 ir-optimization-cli
 ir-optimization-concurrency
+ir-optimization-number-sorts
 ir-optimization-structure
 ir-optimization-verifier
 kernel-fuzz

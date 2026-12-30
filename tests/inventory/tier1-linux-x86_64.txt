@@ -113,6 +113,7 @@ backend-tier3-9
 backend-tier3-allocation-paths
 backend-tier3-byte-loops
 backend-tier3-check
+backend-tier3-construction-paths
 backend-tier3-fast-paths
 backend-tier3-flag-facts
 backend-tier3-float-text
@@ -123,8 +124,10 @@ backend-tier3-hash-walk
 backend-tier3-kept-checks
 backend-tier3-kernel-results
 backend-tier3-native-profile
+backend-tier3-nests
 backend-tier3-nil-result
 backend-tier3-osr-preheader
+backend-tier3-overflowing-sums
 backend-tier3-parts
 backend-tier3-poisoned-callbacks
 backend-tier3-poisoned-requests
@@ -136,7 +139,11 @@ backend-tier3-removed-elements
 backend-tier3-return-frame-stack
 backend-tier3-return-frame-stack-words
 backend-tier3-sparse-verify
-backend-tier3-tasks
+backend-tier3-subscripts
+backend-tier3-sums
+backend-tier3-tasks-1
+backend-tier3-tasks-2
+backend-tier3-tasks-parts
 backend-tier3-tasks-shadow
 backend-tier3-tasks-shadow-deadline
 backend-tier3-waiting-registers
@@ -230,6 +237,7 @@ imports-legacy-classes
 ir-optimization-behavior
 ir-optimization-cli
 ir-optimization-concurrency
+ir-optimization-number-sorts
 ir-optimization-structure
 ir-optimization-verifier
 kernel-fuzz

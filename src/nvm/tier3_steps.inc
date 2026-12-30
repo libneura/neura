@@ -113,7 +113,20 @@
             const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
             if (const auto* code = tier_->retire_call_exits(program, variant)) return code;
         }
-        if (const auto* code = tier_->native_code(program, variant)) return code;
+        if (const auto* code = tier_->native_code(program, variant)) {
+            if (!tier_->starts_checked(program.function)) return code;
+            // Loops of the function failed their preflights in earlier runs.
+            // This one has seen no failure: it need not wait for a build.
+            const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+            std::vector<tier3::LoopSite> sites;
+            const auto* checked_code = tier_->checked_start(program, variant, sites);
+            if (checked_code == nullptr) return code;
+            auto& checked = tier3_checked_loops_[program.function];
+            checked.sites = std::move(sites);
+            checked.compiled_sites = checked.sites.size();
+            checked.versions.emplace(&program, checked_code);
+            return checked_code;
+        }
         if (!count) return nullptr;
         const auto arrivals = tier_->count_native(program.program_id);
         if (arrivals < tier_->options().native_after || !tier_->native_ready(program, arrivals)) return nullptr;
@@ -125,7 +138,8 @@
     void tier3_note_preflight_failure(std::uint32_t function, tier3::LoopSite site) {
         // Count failures at the original loop header, including across OSR,
         // direct native entry and Tier 2 program refreshes. Other runs using
-        // the same cache have independent feedback and callee cells.
+        // the same cache count for themselves; those that begin after a run
+        // has reached the limit start with the checked code (tier3_code).
         // One failure is enough for the guards of a loop's inputs: the size a
         // program works on does not change back, and the call that failed goes
         // on in the code of a loop entry.
@@ -133,6 +147,7 @@
         auto& failures = tier3_preflight_failures_[{function, site}];
         if (failures >= failure_limit || ++failures != failure_limit) return;
         tier3_checked_loops_[function].sites.push_back(site);
+        if (tier_) tier_->note_failed_loop(function, site);
         if (function < tier3_cells_.size()) tier3_cells_[function] = {};
         ++native_counts_.loop_preflight_backoffs;
     }
@@ -246,6 +261,20 @@
         context.room = std::min(limit, context.allowance);
     }
 
+    // Task switches and hook operations leave the activation chain. Bind
+    // the running task once per entry, including after a park and resume.
+    // A hook in progress keeps all scheduler operations on the slow path.
+    tier3::Context& tier3_begin() {
+        auto& context = tier3_context_;
+        context.owner = this;
+        context.receipt = task_operations_in_place_ && scheduler_ && frames_.hooks.empty() ? &current_task().receipt : nullptr;
+        context.helpers = &tier3_helpers_;
+        context.C = 0;
+        context.K = 0;
+        context.flushed = 0;
+        return context;
+    }
+
     static State& tier3_self(tier3::Context* context) { return *static_cast<State*>(context->owner); }
 
     static void tier3_frame(tier3::Context* context, std::uint64_t** slots, std::uint8_t** initialized) {
@@ -292,19 +321,26 @@
             *result = static_cast<std::uint64_t>(deadline_of(task.context));
             break;
         case nvr::SchedulerOp::Take:
-            if (count != 1 || !task.stashed ||
-                !types_.assignable(task.stash_type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
-            *result = task.stash;
-            task.stashed = false;
+            if (count != 1 || !task.receipt.ready ||
+                !types_.assignable(task.receipt.type, static_cast<std::uint32_t>(arguments[0]))) return Status::Fault;
+            *result = task.receipt.value;
+            task.receipt.ready = false;
             break;
         case nvr::SchedulerOp::ChannelSend:
         case nvr::SchedulerOp::ChannelReceive: {
             if (limits_.observer || fleet_heap_) return Status::Fault;
             const bool send = exit.scheduler == nvr::SchedulerOp::ChannelSend;
             if (count != (send ? 2U : 1U)) return Status::Fault;
-            auto& queue = channel(arguments[0]);
-            if (queue.closed || nvr::is_reference(type(queue.type).kind)) return Status::Fault;
-            if (send && !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
+            auto& last = send ? scheduler_->last_send : scheduler_->last_receive;
+            if (last.handle != arguments[0] || !last.queue) {
+                auto& opened = channel(arguments[0]);
+                if (nvr::is_reference(type(opened.type).kind)) return Status::Fault;
+                last = {arguments[0], &opened};
+            }
+            auto& queue = *last.queue;
+            if (queue.closed) return Status::Fault;
+            if (send && exit.arguments[1].type != queue.type &&
+                !types_.assignable(exit.arguments[1].type, queue.type)) return Status::Fault;
             const auto& peers = send ? queue.receivers : queue.senders;
             if (!peers.empty()) {
                 // Only a turn already bounded by its quantum can wake a
@@ -1004,14 +1040,18 @@
             return finish(h, cells);
         }
         case tier3::FastOpKind::ConcatText: {
-            if (count < 2 || count > 16) return 0;
-            std::string_view parts[16];
+            if (count < 2 || count > tier3::max_fast_concat) return 0;
+            // Not initialized: most joins that come here have few pieces.
+            const char* data[tier3::max_fast_concat];
+            std::size_t sizes[tier3::max_fast_concat];
             std::uint64_t total = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
                 const auto ref = self.heap_.find(arguments[i]);
                 if (!ref || self.heap_.kind(ref) != EntryKind::Text) return 0;
-                parts[i] = self.heap_.text(ref);
-                total += parts[i].size();
+                const auto part = self.heap_.text(ref);
+                data[i] = part.data();
+                sizes[i] = part.size();
+                total += part.size();
                 if (total > max_text_bytes) return 0;
             }
             const auto len = static_cast<std::size_t>(total);
@@ -1022,9 +1062,9 @@
             if (h == 0) return 0;
             std::size_t at = 0;
             for (std::uint32_t i = 0; i < count; ++i) {
-                if (!parts[i].empty()) {
-                    std::memcpy(out + at, parts[i].data(), parts[i].size());
-                    at += parts[i].size();
+                if (sizes[i] != 0) {
+                    std::memcpy(out + at, data[i], sizes[i]);
+                    at += sizes[i];
                 }
             }
             return finish(h, cells);
@@ -1074,6 +1114,11 @@
             if (h) ++context->fast_allocations; // finish counts the other handle.
             return finish(h, cells);
         }
+        case tier3::FastOpKind::KernelText: {
+            const auto h = self.tier3_text_kernel(*context, static_cast<std::uint32_t>(extra & 0xFFU),
+                                                  static_cast<std::uint32_t>(extra >> 8), result_type, {arguments, count}, room);
+            return h.first == 0 ? 0 : finish(h.first, h.second);
+        }
         case tier3::FastOpKind::ConstructText: {
             if (count != 1) return 0;
             const auto ref = self.heap_.find(arguments[0]);
@@ -1117,6 +1162,123 @@
         }
         }
         return 0;
+    }
+
+    // FastOpKind::KernelText: the whole of run_kernel for a kernel that
+    // reads its arguments and writes one text or byte list, the entries of the
+    // result in at most `cells_left` cells; the handle and the cells, or 0 and
+    // nothing changed.
+    std::pair<std::uint64_t, std::uint64_t> tier3_text_kernel(tier3::Context& context, std::uint32_t index,
+                                                              std::uint32_t bytes_type, std::uint32_t result_type,
+                                                              std::span<const std::uint64_t> args,
+                                                              std::uint64_t cells_left) noexcept {
+        constexpr std::pair<std::uint64_t, std::uint64_t> declined{0, 0};
+        constexpr std::size_t short_text = 2048;
+        // The first call goes to the helper, which makes the plan.
+        if (index >= kernel_plans_.size() || !kernel_plans_[index].binding) return declined;
+        // What charge_kernel_steps does besides adding the steps.
+        if (!frames_.budgets.empty() || limits_.profile || scoped_step_budgets_ || scoped_app_escrow_) return declined;
+#ifndef NEURA_WASM_RUNTIME
+        if (overlapping_escrows_) return declined;
+#endif
+        const auto& plan = kernel_plans_[index];
+        if (!plan.direct || kernel_scratch_.general_only || args.size() != plan.argument_count) return declined;
+        const auto& info = *plan.binding->info;
+        struct alignas(8) Cell {
+            unsigned char bytes[sizeof(neura_bytes)];
+        };
+        Cell cells[detail::max_kernel_params];
+        void* pointers[detail::max_kernel_params];
+        std::uint64_t values[detail::max_kernel_params];
+        std::uint64_t views = 0;
+        for (std::size_t a = 0; a < args.size(); ++a) {
+            const auto [p, width, kind, written] = plan.arguments[a];
+            auto* cell = cells[p].bytes;
+            pointers[p] = cell;
+            if (width == 0) {
+                values[p] = detail::formula_scalar(kind, args[a]);
+                detail::store_scalar(kind, args[a], cell);
+                continue;
+            }
+            const auto ref = heap_.find(args[a]);
+            if (!ref) return declined;
+            if (kind == kernels::Kind::Text ? heap_.kind(ref) != EntryKind::Text : heap_.type(ref) != bytes_type) return declined;
+            const auto view = heap_.elements(ref);
+            if (view.width != ElementWidth::W1) return declined;
+            ::new (static_cast<void*>(cell)) neura_bytes{static_cast<const std::uint8_t*>(view.data), view.length};
+            values[p] = view.length;
+            ++views;
+        }
+        values[plan.value_param] = 0;
+        // Where the longest result does not fit, the helper decides before the
+        // kernel has run. A longer text goes through the buffer that the
+        // helper keeps for this parameter, once a call there made it large
+        // enough.
+        std::uint8_t local[short_text];
+        std::uint8_t* buffer = local;
+        const bool text = plan.binding->value_kind == kernels::Kind::OutText;
+        const bool outcome = plan.field_count != 0;
+        const auto result_cells = [&](std::uint64_t length) {
+            return Heap::collection_cells(length) + (outcome ? Heap::object_cells(plan.field_count) : 0);
+        };
+        const auto capacity = plan.capacity(values);
+        if (capacity >= cells_left || result_cells(capacity) > cells_left) return declined;
+        if (outcome && (context.max_handles - heap_.last_handle() < 2 || capacity > Heap::allocator_largest())) return declined;
+        if (capacity > short_text) {
+            if (plan.value_param >= kernel_scratch_.buffers.size()) return declined;
+            auto& kept = kernel_scratch_.buffers[plan.value_param];
+            if (kept.size() < capacity) return declined;
+            buffer = reinterpret_cast<std::uint8_t*>(kept.data());
+        }
+        const auto cost = info.cost.compute(values);
+        if (tier3_tasks_) {
+            if (cost >= tier3::packed::kernel_steps || !tier3::packed::fits(context.C + cost, context.room)) return declined;
+        } else if (context.C > context.room || cost > context.room - context.C) {
+            return declined;
+        }
+        neura_out_text out{buffer, 0, capacity};
+        void* place = &out;
+        pointers[plan.value_param] = &place;
+        std::uint64_t offset = 0;
+        void* offset_place = &offset;
+        if (plan.error_param != detail::KernelPlan::none) pointers[plan.error_param] = &offset_place;
+        alignas(8) unsigned char returned[8]{};
+        info.thunk(pointers, returned);
+        neura_status status = NEURA_OK;
+        std::memcpy(&status, returned, sizeof status);
+        const bool error = status != NEURA_OK;
+        if (error ? !outcome || !detail::kernel_error(status) : out.len > capacity) return declined;
+        const auto length = error ? 0 : static_cast<std::size_t>(out.len);
+        const auto made = result_cells(length);
+        const std::string_view bytes(reinterpret_cast<const char*>(buffer), length);
+        std::uint64_t handle = 0;
+        if (outcome) {
+            handle = heap_.try_fast_byte_list_outcome(plan.layout, plan.value_type, bytes, static_cast<std::uint64_t>(status),
+                                                      error ? offset : 0);
+            if (handle == 0) return declined;
+            ++context.fast_allocations;  // The caller counts the other handle.
+        } else if (!text) {
+            handle = heap_.try_fast_create_byte_list(result_type, bytes);
+        } else {
+            if (length > max_text_bytes || !nvr::valid_utf8(bytes)) return declined;
+            unsigned char* to = nullptr;
+            handle = heap_.try_fast_create_text(EntryKind::Text, result_type, length, to);
+            if (handle != 0) std::memcpy(to, buffer, length);
+        }
+        if (handle == 0) {
+            try {
+                handle = text ? heap_.create_text(EntryKind::Text, result_type, bytes)
+                              : heap_.create_byte_collection(EntryKind::List, result_type, bytes);
+            } catch (const std::bad_alloc&) {
+                return declined;
+            }
+        }
+        steps_ += cost;
+        context.room -= cost;
+        tier_steps_.kernel += cost;
+        kernel_scratch_.views_in_place += views;
+        ++kernel_scratch_.direct_calls;
+        return {handle, made};
     }
 
     // Context::HeapFunctions::region_op: what state() does for the operation,
@@ -1444,8 +1606,16 @@
                                             std::uint32_t count) {
         std::uint64_t result = 0;
         try {
-            const auto status = tier3_state(context, context->program->ir.exits[exit], arguments, count, &result);
-            tier3_native_status(context, tier3_native_of(status));
+            const auto* op = context->program->ir.exits[exit];
+            const auto status = tier3_state(context, op, arguments, count, &result);
+            // A scheduler operation can make a peer ready, but never runs
+            // it or changes the current stack, whose innermost frame the
+            // context describes already (tier3_native_sync).
+            if (op->kind == nvr::ExitKind::Scheduler) {
+                context->status = static_cast<std::uint32_t>(tier3_native_of(status));
+            } else {
+                tier3_native_status(context, tier3_native_of(status));
+            }
         } catch (...) {
             tier3_native_exception(context);
         }
@@ -1870,6 +2040,8 @@
             } else {
                 selected = initial.entry(image_, entry_index, work);
             }
+            selected.owner = &initial;
+            selected.entry = entry_index;
             if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
@@ -1922,11 +2094,14 @@
         if (published == nullptr) return nullptr;
         entry_index = static_cast<std::uint32_t>(entry - program->entries.data());
         // An entry whose code is not made yet is counted by the plans as any
-        // block is: only one that runs often is worth its code.
+        // block is: only one that runs often is worth its code, or one of a
+        // nest whose other code is due.
         if (tier3_native_) {
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
-                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr) {
+                code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr &&
+                code.lazy_entries[entry_index].outward.load(std::memory_order_relaxed) == nullptr &&
+                !code.nest_due(entry_index)) {
                 return nullptr;
             }
         }
@@ -2020,12 +2195,7 @@
         ++region_counts_.entries;
         ++native_counts_.entered;
         if (selected.osr) ++native_counts_.osr_entries;
-        auto& context = tier3_context_;
-        context.owner = this;
-        context.helpers = &tier3_helpers_;
-        context.C = 0;
-        context.K = 0;
-        context.flushed = 0;
+        auto& context = tier3_begin();
         context.allowance = allowance;
         context.allowance_limit = limit;
         context.native_depth = 0;
@@ -2062,8 +2232,13 @@
                 tier3_native_frame(&context);
                 const auto before = context.C;
                 running.enter(context, selected.address, stack_floor);
-                running.count_lazy(selected.index, tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before);
+                const auto steps = tier3_tasks_ ? tier3::packed::steps(context.C - before) : context.C - before;
+                running.count_lazy(selected.index, steps);
                 result.outcome = static_cast<tier3::Outcome>(context.outcome);
+                if (selected.owner) {
+                    const bool stays = result.outcome == tier3::Outcome::Deopt && context.reason == tier3::Reason::Budget;
+                    selected.owner->count_nest(selected.entry, steps, stays);
+                }
                 if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
                 if (record_exits && (result.outcome == tier3::Outcome::Deopt || result.outcome == tier3::Outcome::Leave) &&
                     frames_.size() > depth) {
@@ -2163,12 +2338,7 @@
         if (!started_) start();
         if (tier3::task_variant(program.ir.variant) != tier3_tasks_)
             throw std::invalid_argument("Tier 3 program and execution count polls differently");
-        auto& context = tier3_context_;
-        context.owner = this;
-        context.helpers = &tier3_helpers_;
-        context.C = 0;
-        context.K = 0;
-        context.flushed = 0;
+        auto& context = tier3_begin();
         context.allowance = std::numeric_limits<std::uint64_t>::max();
         context.native_depth = 0;
         context.region = program.ir.region;

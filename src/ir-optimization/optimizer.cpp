@@ -37,6 +37,8 @@ const std::vector<RegisteredPass>& registry() {
     static const std::vector<RegisteredPass> passes{
         {{"format-fields", "write the fields of a constant format pattern without the general formatter"},
          format_fields, RegisteredPass::When::First},
+        {{"sort-with-kernels", "sort a list of numbers by the standard library's own order without its comparator"},
+         sort_with_kernels, RegisteredPass::When::First},
         {{"fold-constants",
           "fold !, unary -, arithmetic, and comparisons of bool and fixed-width integer literals"},
          fold_constants},

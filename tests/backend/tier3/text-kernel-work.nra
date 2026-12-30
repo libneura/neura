@@ -1,0 +1,125 @@
+// Kernels that make a text out of scalars, texts and byte lists
+// (docs/runtime/NVM.md, "Tier 3's direct kernel calls"), for text-kernels.nra
+// and text-kernels-tasks.nra.
+import Std.Core.Int64 as int64s;
+import Std.Core.UInt64 as uint64s;
+import Std.Encoding.Base64 as base64;
+import Std.Encoding.Hex as hex;
+import Std.Text.Strings as strings;
+
+export let TextKernelWork = module (
+    let mixed = func(total: int, text: string) -> int => (total * 31 + ((text.hash_code() % 1009) as int) + text.byte_length) % 1000003;
+
+    export let number = func(text: string) -> int {
+        let value = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            value = value * 10 + (text.byte_at(i) as int) - 48;
+        }
+        return value;
+    };
+
+    // A text of `length` bytes with letters of both cases and two-byte ones.
+    export let letters = func(length: int) -> string {
+        let text = "";
+        while (text.byte_length < length) {
+            text = text + if (length - text.byte_length > 40) "aBcDeFgHiJkLmNoPqRsTuVwXyZ-ab-AB-\u{e9}\u{fc}-" else "aB-b".substring(0, 1);
+        }
+        return text;
+    };
+
+    export let bytes_of = func(length: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
+        for (let i = 0; i < length; i++) {
+            bytes.append((i * 37 % 251) as uint8);
+        }
+        return bytes;
+    };
+
+    export let cases = func(text: string, rounds: int) -> int {
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            total = mixed(total, strings.to_ascii_lower(text));
+            total = mixed(total, strings.to_ascii_upper(text));
+        }
+        return total;
+    };
+
+    // Results that are longer, shorter and as long, and arguments that are one text.
+    export let replaced = func(text: string, rounds: int) -> int {
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            total = mixed(total, strings.replace(text, "-", "<minus>"));
+            total = mixed(total, strings.replace(text, "ab", ""));
+            total = mixed(total, strings.replace_first(text, "aB", "Ba"));
+            if (text.byte_length > 0) {
+                total = mixed(total, strings.replace(text, "-", text.substring(0, 1)));
+                total = mixed(total, strings.replace(text, text, text));
+            }
+        }
+        return total;
+    };
+
+    // Results that grow past every buffer an earlier call left.
+    export let growing = func(start: string, rounds: int) -> int {
+        let text = start;
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            text = text + strings.to_ascii_upper(text);
+            total = mixed(total, strings.to_ascii_lower(text));
+        }
+        return total;
+    };
+
+    export let encoded = func(bytes: List<uint8>, rounds: int) -> int {
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            total = mixed(total, hex.encode(bytes));
+            total = mixed(total, base64.encode(bytes));
+            total = mixed(total, base64.encode_url(bytes));
+        }
+        return total;
+    };
+
+    export let formatted = func(rounds: int, radix: int) -> int {
+        let total = 0;
+        let value: int64 = -9223372036854775807;
+        let whole: uint64 = 18446744073709551615;
+        for (let i = 0; i < rounds; i++) {
+            total = mixed(total, int64s.to_string_radix(value, radix + i % 30));
+            total = mixed(total, uint64s.to_string_radix(whole, 2 + i % 35));
+            value = value / 3 + (i as int64);
+            whole = whole / 5 + (i as uint64);
+        }
+        return total;
+    };
+
+    // Kernel steps that native code counts itself before a text is made, and more
+    // values live across the call than there are registers.
+    export let searched = func(text: string, rounds: int) -> int {
+        let total = 0;
+        let a = 1;
+        let b = 2;
+        let c = 3;
+        let d = 4;
+        let e = 5;
+        let f = 6;
+        let g = 7;
+        let x = 0.5;
+        let y = 1.5;
+        for (let i = 0; i < rounds; i++) {
+            let at = strings.last_index_of(text, "aB");
+            let low = strings.to_ascii_lower(text);
+            total = (total * 7 + strings.index_of(low, "ab-") + at) % 1000003;
+            a = (a + b) % 10007;
+            b = (b + c + at) % 10007;
+            c = (c + d) % 10007;
+            d = (d + e) % 10007;
+            e = (e + f) % 10007;
+            f = (f + g) % 10007;
+            g = (g + a) % 10007;
+            x = x * 0.75 + (at as float64);
+            y = y * 0.5 + x;
+        }
+        return total + a + b + c + d + e + f + g + ((x + y).hash_code() % 1009) as int;
+    };
+);

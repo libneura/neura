@@ -1,0 +1,89 @@
+// Kernels that make a byte list, alone or as the value of an outcome
+// (docs/runtime/NVM.md, "Tier 3's direct kernel calls"), for byte-kernels.nra
+// and byte-kernels-tasks.nra.
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Digest.Sha256 as sha256;
+import Std.Encoding.Base64 as base64;
+import Std.Encoding.Hex as hex;
+
+export let ByteKernelWork = module (
+    export let number = func(text: string) -> int {
+        let value = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            value = value * 10 + (text.byte_at(i) as int) - 48;
+        }
+        return value;
+    };
+
+    export let bytes_of = func(length: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
+        for (let i = 0; i < length; i++) {
+            bytes.append((i * 37 % 251) as uint8);
+        }
+        return bytes;
+    };
+
+    // Every byte counts, and the list takes one more: it has storage of its own.
+    let mixed = func(total: int, bytes: List<uint8>) -> int {
+        let sum = (total * 31 + bytes.length) % 1000003;
+        for (let i = 0; i < bytes.length; i++) {
+            sum = (sum * 7 + (bytes[i] as int)) % 1000003;
+        }
+        bytes.append((sum % 251) as uint8);
+        return sum + bytes.length;
+    };
+
+    let outcome = func(total: int, value: result.Result<List<uint8>>) -> int => match (value) {
+        result.Result.Ok(bytes) => mixed(total, bytes),
+        result.Result.Err(failure) => (total * 31 + ((error.message(failure).hash_code() % 1009) as int)) % 1000003,
+    };
+
+    export let decoded = func(bytes: List<uint8>, rounds: int) -> int {
+        let digits = hex.encode(bytes);
+        let text = base64.encode(bytes);
+        let url = base64.encode_url_unpadded(bytes);
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            total = outcome(total, hex.decode(digits));
+            total = outcome(total, base64.decode(text));
+            total = outcome(total, base64.decode_url_unpadded(url));
+        }
+        return total;
+    };
+
+    export let decoded_in_task = func(length: int, rounds: int) -> int => decoded(bytes_of(length), rounds);
+
+    // Errors at the first byte, in the middle and at the end, between good texts.
+    export let refused = func(bytes: List<uint8>, rounds: int) -> int {
+        let digits = hex.encode(bytes);
+        let text = base64.encode(bytes);
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            total = outcome(total, hex.decode("x" + digits));
+            total = outcome(total, hex.decode(digits + "0"));
+            total = outcome(total, hex.decode(digits + "0g" + digits));
+            total = outcome(total, hex.decode(digits));
+            total = outcome(total, base64.decode(text + "*"));
+            total = outcome(total, base64.decode(text + "A==="));
+        }
+        return total;
+    };
+
+    export let refused_in_task = func(length: int, rounds: int) -> int => refused(bytes_of(length), rounds);
+
+    // The key is the message in one of the calls.
+    export let digested = func(bytes: List<uint8>, rounds: int) -> int {
+        let key = sha256.of(bytes);
+        let total = 0;
+        for (let i = 0; i < rounds; i++) {
+            total = mixed(total, sha256.of(bytes));
+            total = mixed(total, hmac.mac<sha2.Sha256>(key, bytes));
+            total = mixed(total, hmac.mac<sha2.Sha256>(bytes, bytes));
+            key = sha256.of(key);
+        }
+        return mixed(total, key);
+    };
+);

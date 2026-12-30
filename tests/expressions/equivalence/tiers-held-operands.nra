@@ -1,0 +1,296 @@
+// A value that waits while a later operand is evaluated is the value it had: arguments and operands are
+// evaluated left to right (CoreLanguage.md), and `++` or `--` in a later one changes the variable only
+// after the earlier one was read. Each check names the place that holds the value, and only a wrong
+// result prints. The `if` before a check makes the variable one that the statement itself has not assigned.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+// Loops, so that a call of it is an operation of its own and the block closes.
+const g = func(x: int) -> int { let t = 0; for (let i = 0; i < 3; i++) { t += i; } return x + t - 3; };
+const gf = func(x: float64) -> float64 => x + g(0) as float64;
+const pair = func(a: int, b: int) -> int => a * 1000 + b;
+const three = func(a: int, b: int, c: int) -> int => a * 10000 + b * 100 + c;
+const fpair = func(a: float64, b: float64) -> int => (a * 1000.0 + b) as int;
+const rest = func(items: ...int) -> int { let t = 0; for (let i in items) { t = t * 100 + i; } return t; };
+const defaults = func(a: int, b: int = 7, c: int = 8) -> int => a * 10000 + b * 100 + c;
+const check = func(name: string, got: int, want: int) {
+    if (got != want) { console.print_line($"{name}: got {got}, want {want}"); }
+};
+const text = func(name: string, got: string, want: string) {
+    if (got != want) { console.print_line($"{name}: got {got}, want {want}"); }
+};
+const truth = func(name: string, got: bool, want: bool) {
+    if (got != want) { console.print_line($"{name}: got {got}, want {want}"); }
+};
+
+const Point = record (x: int, y: int);
+const Shape = enum (Dot, Box(int, int));
+let Cell = class (
+    export let a: int = 0;
+    export let b: int = 0;
+    export let init = func(p: int, q: int) { a = p; b = q; };
+    export let add = func(p: int, q: int) -> int => a * 1000000 + p * 1000 + q;
+);
+
+const calls = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    check("call", pair(v, g(v++)), 18018);
+    v = x; if (n == 3) { v = 1; }
+    let copy = v;
+    check("copy", three(copy, g(v++), g(copy++)), 181818);
+    v = x; if (n == 3) { v = 1; }
+    check("call middle", three(1, v, g(v++)), 11818);
+    v = x; if (n == 3) { v = 1; }
+    check("call twice", three(v, g(v++), g(v++)), 181819);
+    v = x; if (n == 3) { v = 1; }
+    // The second operand ends the block, but only the third stores.
+    check("call before the store", three(v, g(1), g(v++)), 180118);
+    // The last operand stores to both, the later declared one first.
+    let first = x; let second = x + 1; if (n == 3) { first = 1; second = 2; }
+    check("call stores two", three(first, second, g(second++) - g(first++)), 181901);
+    v = x; if (n == 3) { v = 1; }
+    check("call named", pair(b: v, a: g(v++)), 18018);
+    v = x; if (n == 3) { v = 1; }
+    check("call variadic", rest(v, g(v++)), 1818);
+    v = x; if (n == 3) { v = 1; }
+    check("call default", defaults(v, g(v++)), 181808);
+    let cell = new Cell(1, 2);
+    v = x; if (n == 3) { v = 1; }
+    check("method", cell.add(v, g(v++)), 1018018);
+    v = x; if (n == 3) { v = 1; }
+    let made = new Cell(v, g(v--));
+    check("construct", made.a * 100 + made.b, 1818);
+    let f = func(a: int, b: int) -> int => a * 1000 + b + n;
+    v = x; if (n == 3) { v = 1; }
+    check("closure", f(v, g(v++)), 18023);
+};
+
+const operators = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    check("plus", v + g(v--), 36);
+    v = x; if (n == 3) { v = 1; }
+    check("minus", v - g(v++), 0);
+    v = x; if (n == 3) { v = 1; }
+    check("times", v * g(v++), 324);
+    v = x; if (n == 3) { v = 1; }
+    check("divide", (v * 1) / g(++v), 0);
+    v = x; if (n == 3) { v = 1; }
+    check("remainder", v % g(++v), 18);
+    v = x; if (n == 3) { v = 1; }
+    check("and", v & g(++v), 18);
+    v = x; if (n == 3) { v = 1; }
+    check("shift", v << (g(v--) - 17), 36);
+    v = x; if (n == 3) { v = 1; }
+    truth("equal", v == g(v++), true);
+    v = x; if (n == 3) { v = 1; }
+    truth("less", v < g(++v), true);
+    v = x; if (n == 3) { v = 1; }
+    check("nested", v + (v + g(v--)), 54);
+    v = x; if (n == 3) { v = 1; }
+    v += g(v++);
+    check("compound", v, 36);
+    v = x; if (n == 3) { v = 1; }
+    check("arms", v + (if (n == 5) v-- else 0), 36);
+    v = x; if (n == 3) { v = 1; }
+    check("prefix", pair(v, g(++v)), 18019);
+    v = x; if (n == 3) { v = 1; }
+    check("nested prefix", pair(1, pair(v, g(--v))), 19017);
+    v = x; if (n == 3) { v = 1; }
+    check("other arm", v + (if (n == 3) 0 else v--), 36);
+    v = x; if (n == 3) { v = 1; }
+    check("other arm", v + (if (n == 6) v-- else 0), 18);
+    v = x; if (n == 3) { v = 1; }
+    truth("short circuit", v == (if (n == 5 && g(v--) == 18) 18 else 0), true);
+    let w = x as float64 + 0.5; if (n == 3) { w = 1.0; }
+    truth("float plus", w + gf(w--) == 37.0, true);
+    w = x as float64 + 0.5; if (n == 3) { w = 1.0; }
+    truth("float equal", w == gf(w--), true);
+    w = x as float64 + 0.5; if (n == 3) { w = 1.0; }
+    check("float call", fpair(w, gf(w--)), 18518);
+    let u = x as uint8; if (n == 3) { u = 1; }
+    check("uint8", (u as int) + g((u--) as int), 36);
+};
+
+const values = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    let (a, b) = (v, g(v++));
+    check("tuple", pair(a, b), 18018);
+    v = x; if (n == 3) { v = 1; }
+    let r = Point(v, g(v++));
+    check("record", pair(r.x, r.y), 18018);
+    v = x; if (n == 3) { v = 1; }
+    let s = Shape.Box(v, g(v++));
+    check("enum", match (s) { Shape.Dot => 0, Shape.Box(c, d) => pair(c, d) }, 18018);
+    v = x; if (n == 3) { v = 1; }
+    let items: int[] = [v, g(v++), v];
+    check("array", three(items[0], items[1], items[2]), 181819);
+    v = x; if (n == 3) { v = 1; }
+    let list = new List<int>([v, g(v++), v]);
+    check("list", three(list[0], list[1], list[2]), 181819);
+    let slots = new List<int>(0 .. 32); for (let i = 0; i < 32; i++) { slots[i] = 0; }
+    v = x; if (n == 3) { v = 1; }
+    slots[v] = g(v++);
+    check("store index", slots[18] * 100 + slots[19], 1800);
+    v = x; if (n == 3) { v = 1; }
+    slots[v] += g(v++);
+    check("compound index", slots[18] * 100 + slots[19], 3600);
+    v = 2; if (n == 3) { v = 1; }
+    let range: int[] = v .. g(++v) + 2;
+    check("range", pair(range[0], range.length), 2003);
+    v = 2; if (n == 3) { v = 1; }
+    let count = 0;
+    for (let i in v .. g(++v) + 2) { count = count * 10 + i; }
+    check("range loop", count, 234);
+    v = x; if (n == 3) { v = 1; }
+    text("interpolation", $"{v} {g(v++)} {v}", "18 18 19");
+    v = x; if (n == 3) { v = 1; }
+    text("format", $"{v:4}{g(v++):4}", "  18  18");
+    v = x; if (n == 3) { v = 1; }
+    text("join", v.to_string() + g(v++).to_string(), "1818");
+    v = x; if (n == 3) { v = 1; }
+    let p = Point(1, 2);
+    v = x; if (n == 3) { v = 1; }
+    let q = with(p) { x: v, y: g(v++) };
+    check("copy with", pair(q.x, q.y), 18018);
+    v = x; if (n == 3) { v = 1; }
+    let (c, d) = (0, 0);
+    c, d = v, g(v++);
+    check("multiple", pair(c, d), 18018);
+    v = x; if (n == 3) { v = 1; }
+    let left, right = v, g(v++);
+    check("multiple declaration", pair(left, right), 18018);
+    v = x; if (n == 3) { v = 1; }
+    text("format call", console.format("{} {} {}", v, g(v++), v), "18 18 19");
+    v = 2; if (n == 3) { v = 1; }
+    text("slice", "abcdef".slice(v, g(++v) + 1), "cd");
+};
+
+const optional = func(x: int, n: int, some: int?, none: int?) {
+    let v = x; if (n == 3) { v = 1; }
+    check("absent", v + (none ?? g(v--)), 36);
+    v = x; if (n == 3) { v = 1; }
+    check("present", v + (some ?? g(v--)), 25);
+    v = x; if (n == 3) { v = 1; }
+    check("conditional", v + (if (none == nil) g(v--) else 0), 36);
+    v = x; if (n == 3) { v = 1; }
+    check("match", v + (match (some) { Optional.Some(k) => k + g(v--), nil => 0 }), 43);
+};
+
+const tasks = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    scope {
+        let task = spawn pair(v, g(v++));
+        check("spawn", task.join() + v, 18018 + 19);
+    }
+};
+
+const loops = func(x: int, n: int) {
+    let total = 0;
+    let v = x;
+    for (let i = 0; i < n; i++) { total += v * g(v--); }
+    check("loop", total, 324 + 289 + 256 + 225 + 196);
+    total = 0; v = 0;
+    while (v < n) { total = total * 100 + pair(v, g(v++)) / 1000; }
+    check("while", total, 1020304);
+};
+
+// A closure keeps the value a variable had; a primitive reference shares the variable's storage.
+const apply = func(use: func(int) -> int, item: int) -> int => use(item);
+const captured = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    let keep = func(add: int) -> int => g(v) + add;
+    check("captured", pair(v, keep(g(v++))), 18036);
+    v = x; if (n == 3) { v = 1; }
+    check("captured argument", apply(new func(add: int) -> int => v * 1000 + add, g(v++)), 18018);
+};
+const raise = func(value: &int) -> int { value++; return g(value); };
+const borrowed = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    check("borrowed", pair(v, raise(&v)), 18019);
+    check("borrowed twice", three(v, raise(&v), raise(&v)), 192021);
+    check("borrowed old", v + g(v--) + raise(&v), 63);
+};
+// The words of a record that a mutable method or a component's `++` changes.
+const Place = record (let count: int, let name: string, let ratio: float64) (
+    export mut const step = func(to: string) -> int { count++; name = to; ratio += 1.0; return g(count); };
+);
+const Span = record (let from: int, let to: int);
+const place = func(p: Place, other: int) -> string => $"{p.count}{p.name}{p.ratio} {other}";
+const words = func(a: string, b: int, c: string) -> string => $"{a}{b}{c}";
+const components = func(x: int, n: int) {
+    let p = Place(x, "a", 1.5); if (n == 3) { p = Place(1, "b", 2.5); }
+    check("component held", pair(p.count, g(p.count++)), 18018);
+    p = Place(x, "a", 1.5); if (n == 3) { p = Place(1, "b", 2.5); }
+    text("record held by itself", place(p, g(p.count++)), "18a1.5 18");
+    p = Place(x, "a", 1.5); if (n == 3) { p = Place(1, "b", 2.5); }
+    text("other component", words(p.name, g(p.count++), p.name), "a18a");
+    let span = Span(1, x); if (n == 3) { span = Span(2, 2); }
+    check("second component", pair(span.to, g(span.to++)), 18018);
+};
+const records = func(x: int, n: int) {
+    let p = Place(x, "a", 1.5); if (n == 3) { p = Place(1, "b", 2.5); }
+    text("record held", place(p, p.step("c")), "18a1.5 19");
+    text("record word", words(p.name, p.step("d"), p.name), "c20d");
+    check("record component", pair(p.count, g(p.count++)), 20020);
+    p = Place(x, "a", 1.5); if (n == 3) { p = Place(1, "b", 2.5); }
+    check("component", pair(p.count, g(p.count++)), 18018);
+    p = Place(x, "a", 1.5); if (n == 3) { p = Place(1, "b", 2.5); }
+    let same = p;
+    text("record copy", place(same, g(p.count++)), "18a1.5 18");
+};
+// Bodies that the optimizer copies into their callers.
+const small = func(value: int) -> int { let own = value; return own + own++; };
+const twice = func(value: int) -> int { let own = value; own++; return own + g(own--); };
+const spent = func(value: int) -> int {
+    let own = value;
+    own--;
+    let result = own;
+    if (g(own++) < 0) { own--; }
+    return result;
+};
+const inlined = func(x: int, n: int) {
+    let v = x; if (n == 3) { v = 1; }
+    check("inlined", pair(twice(v), twice(v + 1)), 38040);
+    check("inlined small", pair(small(v), small(v++)) + v, 36036 + 19);
+    // The later operand is a copied body that stores to a name of its own, a parameter that the copy joined to
+    // `v`, or a name that an earlier copy of the same body left in the held operand.
+    v = x; if (n == 3) { v = 1; }
+    check("inlined later", pair(v, twice(v++)), 18038);
+    v = x; if (n == 3) { v = 1; }
+    check("inlined joined", pair(v, spent(v)) + v, 18017 + 18);
+    v = x; if (n == 3) { v = 1; }
+    check("inlined twice", three(spent(v), spent(v++), spent(v--)), 171718);
+};
+// A parameter, and a variable no branch assigned.
+const parameter = func(v: int) {
+    check("parameter", pair(v, g(v++)), 18018);
+    let w = v;
+    check("fresh", pair(w, g(w++)), 19019);
+    check("again", pair(w, g(w++)), 20020);
+};
+const deferred = func(x: int, n: int) -> int {
+    let v = x; if (n == 3) { v = 1; }
+    defer check("defer", v, 18);
+    return v + g(v--);
+};
+
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        calls(18, 5);
+        operators(18, 5);
+        values(18, 5);
+        optional(18, 5, 7, nil);
+        loops(18, 5);
+        tasks(18, 5);
+        captured(18, 5);
+        borrowed(18, 5);
+        inlined(18, 5);
+        components(18, 5);
+        records(18, 5);
+        parameter(18);
+        check("return", deferred(18, 5), 36);
+        console.print_line("done");
+        return program.ExitCode.Ok;
+    };
+);

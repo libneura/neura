@@ -17,6 +17,8 @@ namespace neura::optimization {
 // Runs once, before the rounds. It replaces calls of the library's formatter
 // and may add nodes.
 std::size_t format_fields(IrProgram& program);
+// Runs once, before the rounds. It replaces calls of the library's sort.
+std::size_t sort_with_kernels(IrProgram& program);
 std::size_t fold_constants(IrProgram& program);
 std::size_t simplify_short_circuits(IrProgram& program);
 std::size_t propagate_copies(IrProgram& program);

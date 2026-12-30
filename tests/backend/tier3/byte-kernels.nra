@@ -1,0 +1,24 @@
+// The first argument chooses the kernels, the second a number of rounds, the
+// third the length of the bytes they take. tests/backend/tier3_kernel_tests.cpp
+// runs it at every tier.
+import Std.Io.Console as console;
+import Std.Program as program;
+import ByteKernelWork as work;
+
+export let ByteKernels = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mode = args[0];
+        let rounds = work.number(args[1]);
+        let bytes = work.bytes_of(work.number(args[2]));
+        let total = 0;
+        if (mode == "decoded") {
+            total = work.decoded(bytes, rounds);
+        } else if (mode == "refused") {
+            total = work.refused(bytes, rounds);
+        } else {
+            total = work.digested(bytes, rounds);
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

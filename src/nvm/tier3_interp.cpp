@@ -697,6 +697,13 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                             }
                         }
                     } else if (context.heap_functions.fast_op != nullptr) {
+                        if (charges_steps(in.imm)) {
+                            context.C = operand(0);
+                            if (const auto k = fn.states[in.state].kernel_steps; k != none) {
+                                context.room -= values[k] - context.K;
+                                context.K = values[k];
+                            }
+                        }
                         result = context.heap_functions.fast_op(&context, in.imm, arguments.data(),
                                                                 static_cast<std::uint32_t>(arguments.size()));
                         fast = result != 0;

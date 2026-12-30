@@ -1,0 +1,49 @@
+// Collect in a task first without scheduler edges, then with a guard and
+// a buffered channel. Only the containing objects keep the strings alive.
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    let collect = func(seed: string) -> int {
+        let text = seed;
+        while (text.byte_length < 65536) {
+            text += text;
+        }
+        return text.byte_length;
+    };
+
+    let save = func(items: List<string>) {
+        items.append("list " + items.length.to_string());
+    };
+
+    let send = func(out: channels.Sender<string>, value: int) {
+        out.send("channel " + value.to_string());
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last items: List<string> = new;
+        save(items);
+        last count = collect("z");
+        console.println("{} {}", items[0], count);
+
+        last guard = guarded.create<string>(new func -> string => "guard " + count.to_string());
+        last more = collect("x");
+        console.println("{} {}", guard.with<string>(func(value: string) -> string => value), more);
+
+        let (out, inbox, closer) = channels.open<string>(1);
+        send(out, more);
+        last size = collect("y");
+        match (inbox.receive()) {
+            channels.Received.Value(text) => {
+                console.println("{} {}", text, size);
+            },
+            _ => {
+                return program.ExitCode.Failure;
+            },
+        }
+        closer.close();
+        return program.ExitCode.Ok;
+    };
+);

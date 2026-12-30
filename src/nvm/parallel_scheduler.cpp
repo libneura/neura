@@ -51,6 +51,17 @@
 #include <unistd.h>
 #endif
 
+#if defined(__SANITIZE_THREAD__)
+#define NEURA_SCHEDULER_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define NEURA_SCHEDULER_TSAN 1
+#endif
+#endif
+#ifdef NEURA_SCHEDULER_TSAN
+#include <sanitizer/tsan_interface.h>
+#endif
+
 namespace neura::nvm {
 
 namespace {
@@ -249,6 +260,14 @@ struct ParallelScheduler::Impl {
     struct ParallelTask {
         explicit ParallelTask(TaskKey k, LogicalTaskId lid, std::uint32_t fn, std::uint64_t created_scope)
             : key(k), logical_id(lid), entry_function(fn), spawned_in_scope(created_scope) {}
+#ifdef NEURA_SCHEDULER_TSAN
+        // The destructor of std::mutex does nothing that ThreadSanitizer sees.
+        // The next task's record takes the same place, and its mutex would
+        // count as this one, with the locks that were taken with this one.
+        ~ParallelTask() { __tsan_mutex_destroy(&mutex, 0); }
+        ParallelTask(const ParallelTask&) = delete;
+        ParallelTask& operator=(const ParallelTask&) = delete;
+#endif
 
         TaskKey key;
         LogicalTaskId logical_id;

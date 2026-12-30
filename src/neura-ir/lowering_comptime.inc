@@ -168,90 +168,66 @@ void Lowering::prepare_evaluation(const IrNode& op, Preparation& ready, bool dir
     }
     for (const auto* region : {&op.operands, &op.body, &op.alternative})
         for (const auto& child : *region) prepare_evaluation(child, ready, direct);
-    if (op.op == IrOp::Allocate && op.type.symbol != no_symbol && symbol(op.type.symbol).kind == SymbolKind::Class) {
-        prepare_construction(op.type.symbol, ready);
-        if (ready.constructed.insert(op.type.symbol).second) {
-            const auto methods = ready.dispatched;
-            for (const auto method : methods) prepare_dispatch(op.type.symbol, method, ready);
-        }
-    }
-    const auto dispatch = [&](SymbolId method) {
-        if (method == no_symbol || !ready.dispatched.insert(method).second) return;
-        const auto classes = ready.constructed;
-        for (const auto cls : classes) prepare_dispatch(cls, method, ready);
-    };
-    if (op.op == IrOp::VirtualCall) dispatch(op.symbol);
-    if (op.op == IrOp::ValueEquals) dispatch(own_member(root_class_, "equals"));
-    if (op.op == IrOp::ValueHash) dispatch(own_member(root_class_, "hash_code"));
-    if (op.op == IrOp::ValueText) dispatch(own_member(root_class_, "to_string"));
 }
 
-// The implementation of `method` that a call on an instance of `cls` runs, by
-// the evaluator's rule (Evaluator::Machine::implementation): the class and its
-// bases first, then the interfaces' default bodies.
-void Lowering::prepare_dispatch(SymbolId cls, SymbolId method, Preparation& ready) {
-    const auto views = nominal_views(program_, symbol(cls).type);
-    if (std::ranges::none_of(views, [&](const IrType& view) { return view.symbol == symbol(method).owner; })) return;
-    for (const auto& view : views) {
-        const auto found = own_member(view.symbol, symbol(method).name);
-        if (found == no_symbol || symbol(found).kind != SymbolKind::Function || !symbol(found).has_body ||
-            !may_select(program_, method, found))
-            continue;
-        auto call = node(IrOp::Call, symbol(found).span);
-        call.symbol = found;
+// Prepares what an evaluation stopped at: a function without a body or an
+// unfinished class, which only the evaluation itself could find. Dynamic
+// dispatch and a construction reach them, and what they could reach but do
+// not must stay unlowered: it may use the very value that is being evaluated.
+// False when `id` was prepared before, so that evaluating again cannot help.
+bool Lowering::prepare_missing(SymbolId id, const Span& site, Preparation& ready) {
+    const bool first = !ready.seen.contains(id);
+    if (symbol(id).kind == SymbolKind::Class) {
+        if (first) prepare_construction(id, ready);
+        return first;
+    }
+    if (first) {
+        auto call = node(IrOp::Call, site);
+        call.symbol = id;
         prepare_evaluation(call, ready, false);
-        return;
     }
+    // Its body is being lowered, and waits for this evaluation.
+    if (lowered_.contains(id) && symbol(id).has_body && !client_stubs_.contains(id) &&
+        std::ranges::find(program_.bodies, id, &IrBody::owner) == program_.bodies.end())
+        throw Diagnostic(symbol(id).span, "cyclic declaration of '" + symbol(id).name + "'").with_code("E0309")
+            .label(site, "called here to compute a value that it uses");
+    return first;
 }
 
-// A construction runs the field initializers of the class and its bases, and
-// the constructor without parameters of a base that the derived class does
-// not name. The initializers of a class that is not lowered yet, or is being
-// lowered, are resolved here one by one: its methods may use the very value
-// that is being evaluated. A field that needs the value itself is a cyclic
-// declaration, which resolve reports.
+// A construction runs the field initializers of the class. Those of a class
+// that is not lowered yet, or is being lowered, are resolved here one by one:
+// its methods may use the very value that is being evaluated. A field that
+// needs the value itself is a cyclic declaration, which resolve reports. The
+// class stays unfinished while this evaluation waits, as lowering finishes
+// classes in the order of the files.
 void Lowering::prepare_construction(SymbolId cls, Preparation& ready) {
-    for (; cls != no_symbol && ready.seen.insert(cls).second; cls = symbol(cls).base) {
-        if (entries_[cls].declaration) resolve(cls);
-        if (const auto init = own_member(cls, "init"); init != no_symbol) {
-            auto constructors = entries_[init].overloads;
-            constructors.push_back(init);
-            for (const auto candidate : constructors) {
-                if (entries_[candidate].declaration) resolve(candidate);
-                if (!symbol(candidate).has_body || !symbol(candidate).parameters.empty()) continue;
-                auto call = node(IrOp::BaseInitialize, symbol(cls).span);
-                call.symbol = candidate;
-                prepare_evaluation(call, ready, false);
-            }
+    ready.seen.insert(cls);
+    resolve(cls);
+    const bool header = header_constructors_.contains(cls);
+    reference::ClassInitializers fields;
+    std::vector<IrNode> absent;
+    for (const auto& member : entries_[cls].declaration->members) {
+        if (member.kind != DeclKind::Binding || member.static_member || accessor_override_syntax(member)) continue;
+        const auto child = own_member(cls, member.name);
+        if (child == no_symbol || symbol(child).kind != SymbolKind::Field) continue;
+        try {
+            resolve(child);
+        } catch (Diagnostic& error) {
+            if (error.code() == "E0309")
+                error.note("the initializer of field '" + symbol(child).name + "' runs when '" + symbol(cls).name +
+                           "' is constructed, and it needs the value that the construction is for");
+            throw;
         }
-        std::vector<IrNode> initializers;
-        if (!entries_[cls].declaration || completed_classes_.contains(cls)) {
-            const auto body = std::ranges::find(program_.bodies, cls, &IrBody::owner);
-            if (body != program_.bodies.end()) initializers = body->instructions;
-        } else {
-            const auto& declaration = *entries_[cls].declaration;
-            const bool header = header_constructors_.contains(cls);
-            auto& fields = ready.classes[cls];
-            std::vector<IrNode> absent;
-            for (const auto& member : declaration.members) {
-                if (member.kind != DeclKind::Binding || member.static_member || accessor_override_syntax(member))
-                    continue;
-                const auto child = own_member(cls, member.name);
-                if (child == no_symbol || symbol(child).kind != SymbolKind::Field) continue;
-                resolve(child);
-                if (!entries_[child].initializer) continue;
-                auto instruction = node(IrOp::Initialize, member.span);
-                instruction.symbol = child;
-                instruction.operands.push_back(*entries_[child].initializer);
-                initializers.push_back(instruction);
-                auto& region = entries_[child].starts_absent ? absent : header ? fields.after : fields.before;
-                region.push_back(std::move(instruction));
-            }
-            fields.before.insert(fields.before.begin(), std::make_move_iterator(absent.begin()),
-                                 std::make_move_iterator(absent.end()));
-        }
-        for (const auto& initializer : initializers) prepare_evaluation(initializer, ready, false);
+        if (!entries_[child].initializer) continue;
+        auto instruction = node(IrOp::Initialize, member.span);
+        instruction.symbol = child;
+        instruction.operands.push_back(*entries_[child].initializer);
+        auto& region = entries_[child].starts_absent ? absent : header ? fields.after : fields.before;
+        region.push_back(std::move(instruction));
     }
+    fields.before.insert(fields.before.begin(), std::make_move_iterator(absent.begin()),
+                         std::make_move_iterator(absent.end()));
+    ready.classes[cls] = std::move(fields);
 }
 
 namespace {
@@ -430,8 +406,19 @@ IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vec
     limits.refuse_step_limited = true;
     std::map<SymbolId, reference::Value> bindings;
     if (arms) limits.bindings = &bindings;
-    reference::Evaluator evaluator(program_, limits);
-    auto outcome = evaluator.evaluate(input);
+    // The evaluator stops at a body or a class that preparation did not reach.
+    // It then starts again, as its heap and frames refer to the program that
+    // lowering changes. A warning reported again is dropped with the other
+    // repeated ones (DiagnosticSink::deduplicate).
+    limits.unfinished = [&](SymbolId cls) {
+        return entries_[cls].declaration && !completed_classes_.contains(cls) && !ready.classes.contains(cls);
+    };
+    std::optional<reference::Evaluator> evaluator;
+    reference::Outcome outcome;
+    do {
+        evaluator.emplace(program_, limits);
+        outcome = evaluator->evaluate(input);
+    } while (outcome.missing != no_symbol && prepare_missing(outcome.missing, outcome.location, ready));
     if (outcome.status != reference::Status::Returned || !outcome.result) {
         const bool binding = outcome.binding != no_symbol;
         if (binding && abstract_inputs_.contains(outcome.binding)) ++dependent_failures_;
@@ -455,6 +442,9 @@ IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vec
             }
         }
         if (!outcome.location.file.empty()) error.label(outcome.location, "evaluation stopped here");
+        if (outcome.field != no_symbol)
+            error.note("the initializer of field '" + symbol(outcome.field).name + "' runs when '" +
+                       symbol(symbol(outcome.field).owner).name + "' is constructed");
         // A deep stack keeps its outermost and innermost frames.
         constexpr std::size_t kept = 4;
         const auto& stack = outcome.stack;
@@ -487,10 +477,10 @@ IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vec
             const auto found = bindings.find(local);
             if (found == bindings.end())
                 throw Diagnostic(at, "missing comptime match binding '" + name + "'").with_code("E1501");
-            constants_[local] = constant_node(found->second, symbol(local).type, evaluator.heap(), at);
+            constants_[local] = constant_node(found->second, symbol(local).type, evaluator->heap(), at);
         }
     }
-    return constant_node(*outcome.result, input.type, evaluator.heap(), at);
+    return constant_node(*outcome.result, input.type, evaluator->heap(), at);
 }
 
 IrNode Lowering::evaluate(const Expr& expr, Context ctx, const IrType* expected, bool discard) {

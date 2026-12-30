@@ -179,6 +179,7 @@ struct Stop {
     std::uint32_t trap_reason = 0;
     std::uint64_t exit_status = 0;
     SymbolId binding = no_symbol;
+    SymbolId missing = no_symbol;
 };
 
 // Unwinds a task's interpretation when the run ended in another task. It is
@@ -399,6 +400,8 @@ private:
     Heap heap_;
     std::map<SymbolId, const IrBody*> bodies_;
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
+    // The field whose initializer runs, kept when the run stops there.
+    SymbolId initializing_ = no_symbol;
     // Field initializers of a class header's body, run after its constructor.
     std::map<SymbolId, std::vector<const IrNode*>> header_initializers_;
     std::map<SymbolId, std::vector<const IrNode*>> reference_fields_;
@@ -699,6 +702,7 @@ private:
         effects_.clear();
         spent_ = 0;
         depth_ = 0;
+        initializing_ = no_symbol;
         reset_scheduler();
         Outcome outcome;
         try {
@@ -721,6 +725,8 @@ private:
             outcome.location = stop_->location;
             outcome.exit_status = stop_->exit_status;
             outcome.binding = stop_->binding;
+            outcome.missing = stop_->missing;
+            outcome.field = initializing_;
         }
         outcome.stack = stack_;
         outcome.steps = spent_;
@@ -747,6 +753,12 @@ private:
 
     [[noreturn]] static void fault(const IrNode& node, std::string description) {
         throw Stop{Status::Faulted, std::move(description), node.span};
+    }
+
+    [[noreturn]] void missing(SymbolId id, const Span& site) const {
+        const auto* what = symbol(id).kind == SymbolKind::Class ? "construction of " : "call to ";
+        throw Stop{Status::Unsupported, what + qualified_name(program_, id) + " without a body", site, 0, 0,
+                   no_symbol, id};
     }
 
     void spend(const Span& where) {
@@ -832,9 +844,11 @@ private:
                 }
             }
         }
+        // An endpoint has a body here, which preparation refuses to run.
+        if (limits_.cells && has_tag(symbol(function), TagId::Endpoint)) missing(function, site);
         const auto body = bodies_.find(function);
         if (body == bodies_.end()) {
-            throw Stop{Status::Unsupported, "call to " + qualified_name(program_, function) + " without a body", site};
+            missing(function, site);
         }
         Frame frame;
         frame.function = function;
@@ -2569,6 +2583,7 @@ private:
         if (depth_ >= limits_.depth) {
             throw Stop{Status::LimitReached, "call depth limit", site};
         }
+        if (limits_.unfinished && limits_.unfinished(cls)) missing(cls, site);
         ++depth_;
         if (init == no_symbol) {
             if (const auto group = functions_by_owner_.find(cls); group != functions_by_owner_.end()) {
@@ -2580,6 +2595,7 @@ private:
                 if (zero_argument != functions.end()) init = *zero_argument;
             }
         }
+        if (init != no_symbol && !bodies_.contains(init)) missing(init, site);
         const auto base = symbol(cls).base;
         const bool has_base_initializer = base != no_symbol && symbol(base).name != "$class";
         Frame frame;
@@ -2634,9 +2650,12 @@ private:
         }
         Frame frame;
         frame.self = self;
+        const auto outer = initializing_;
         for (const auto* initializer : found->second) {
+            initializing_ = initializer->op == IrOp::Initialize ? initializer->symbol : no_symbol;
             run_statement(*initializer, frame);
         }
+        initializing_ = outer;
     }
 
     // Cleanup runs from the most derived class toward its bases.

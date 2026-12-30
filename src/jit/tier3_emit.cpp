@@ -5485,10 +5485,11 @@ private:
                 a_.bind(odd);
             };
             if (features().ssse3) {
-                // Up to four bytes go in pairs, without a jump: there the
-                // vector unit does not pay.
+                // Up to eight bytes go in pairs, without a jump, and longer
+                // texts in wide loads. A load across two parts of a text that
+                // were just stored waits until both are written.
                 const auto more = a_.label();
-                a_.alu(Alu::cmp, S64, t2, Imm32{4});
+                a_.alu(Alu::cmp, S64, t2, Imm32{8});
                 a_.jcc(Cond::a, more);
                 cold_.push_back([this, more, start, pair, e, length, base_off, t1, t2, done] {
                     a_.bind(more);

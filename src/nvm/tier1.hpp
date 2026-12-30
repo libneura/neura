@@ -418,7 +418,8 @@ public:
 #ifndef NEURA_WASM_RUNTIME
     // What the machine code of the cache maps.
     const jit::CodeRoom& code_room() const { return *code_room_; }
-    // As if other code had used the room up.
+    // As if other code had taken `bytes`, or had used the room up.
+    bool take_code_room_for_testing(std::uint64_t bytes) { return code_room_->take(bytes); }
     void close_code_room_for_testing() { code_room_->take(~std::uint64_t{0}); }
 #endif
     bool hinted(std::uint32_t function, std::uint32_t block) const;

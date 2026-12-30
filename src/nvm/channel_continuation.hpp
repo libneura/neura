@@ -113,11 +113,11 @@ public:
                 ops.push_back(op);
             } else if (!block.inputs.empty() || !graph.outputs.empty() || !graph.nodes.empty() ||
                        block.exits.size() != 1) return false;
-            std::vector<unsigned> values;
-            for (const auto& a : e.assignments) values.push_back(read(a.value));
-            for (unsigned i = 0; i < values.size(); ++i) f.slots[e.assignments[i].slot] = values[i];
-            values.clear();
+            // Assignments and arguments all read the state before the exit.
+            std::vector<unsigned> assigned, values;
+            for (const auto& a : e.assignments) assigned.push_back(read(a.value));
             for (const auto& a : e.arguments) values.push_back(read(a));
+            for (unsigned i = 0; i < assigned.size(); ++i) f.slots[e.assignments[i].slot] = assigned[i];
             if (!valid) return false;
             switch (e.kind) {
             case Kind::Continue:

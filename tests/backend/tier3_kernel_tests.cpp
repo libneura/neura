@@ -959,6 +959,18 @@ nvr::Image searches_before_texts(nvr::Image model) {
     return nvr::load(nvr::encode(model));
 }
 
+// The calls that went to the helper in a run of 10 rounds and in one of 28.
+// Machine code calls a kernel directly where the heap has native allocation.
+// Elsewhere, as under AddressSanitizer, every round goes to the helper.
+void check_helper_calls(const std::string& mode, std::uint64_t few, std::uint64_t many) {
+    const auto counts = std::to_string(few) + " and " + std::to_string(many) + " times in the helper";
+    if (nvm::Heap::native_allocation()) {
+        check(few <= 6 && many <= few + 1, mode + ": the kernels are called directly, not " + counts);
+    } else {
+        check(few >= 10 && many >= few + 18, mode + ": every round calls the helper, not " + counts);
+    }
+}
+
 // Kernels that make a text (text-kernels.nra): each mode with texts that are
 // empty, short, up to a block's largest size, and past it.
 NEURA_TEST(tier3, kernels_that_make_a_text_match_tier_0) {
@@ -1000,8 +1012,7 @@ NEURA_TEST(tier3, kernels_that_make_a_text_match_tier_0) {
         const auto few = run("10");
         const auto many = run("28");
         check(cache.statistics().native.steps > 0, std::string(mode) + ": machine code ran");
-        check(few <= 6 && many <= few + 1, std::string(mode) + ": the kernels are called directly, not " + std::to_string(few) + " and " +
-                                               std::to_string(many) + " times in the helper");
+        check_helper_calls(mode, few, many);
     }
 }
 
@@ -1094,8 +1105,7 @@ NEURA_TEST(tier3, kernels_that_make_a_byte_list_match_tier_0) {
         const auto few = run("10");
         const auto many = run("28");
         check(cache.statistics().native.steps > 0, std::string(mode) + ": machine code ran");
-        check(few <= 6 && many <= few + 1, std::string(mode) + ": the kernels are called directly, not " + std::to_string(few) + " and " +
-                                               std::to_string(many) + " times in the helper");
+        check_helper_calls(mode, few, many);
     }
 }
 

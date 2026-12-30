@@ -466,6 +466,10 @@ struct ParallelScheduler::Impl {
         const lift::LoweredBlock* lowered = nullptr;
         std::span<const std::uint64_t> words;
         std::uint32_t selected = 0;
+        // The exit's arguments, filled only when its own assignments
+        // overwrite a slot that one of them reads (commit_assignments).
+        std::vector<std::uint64_t> arguments;
+        bool held = false;
     };
 
     struct CoordinatorCommand {
@@ -1003,6 +1007,48 @@ struct ParallelScheduler::Impl {
         return prepared.steps;
     }
 
+    // Every argument and assignment of an exit reads the state before it.
+    // The action runs after the assignments, so an argument in a slot they
+    // overwrite is read here first, and all are kept together or not at all.
+    //
+    // The kept words are no roots. Another worker cannot collect before this
+    // one polls or leaves the rendezvous, so each action must finish with
+    // them, or make them roots, before it does either or allocates:
+    // - A call, a return, and the read of a tag or a field copy them into
+    //   frame slots or use them at once.
+    // - Every other state operation makes them temporary roots first.
+    // - A host call and a started request copy the values out of the heap
+    //   before they charge, wait or leave.
+    // - A scheduler operation may charge cells, which can collect, before it
+    //   uses them: it holds them as temporary roots until it returns, and
+    //   the continuation of a waiting task holds them while it waits.
+    void commit_assignments(ParallelFrameStack& fs, const nvr::Exit& exit, BlockOutputs& outputs) const {
+        if (outputs.held) [[unlikely]] {
+            outputs.held = false;
+            outputs.arguments.clear();
+        }
+        if (exit.assignments.empty()) return;
+        if (!exit.arguments.empty()) hold_arguments(fs, exit, outputs);
+        apply_assignments(fs, exit.assignments, outputs);
+    }
+
+    void hold_arguments(const ParallelFrameStack& fs, const nvr::Exit& exit, BlockOutputs& outputs) const {
+        if (std::ranges::none_of(exit.arguments, [&](const auto& argument) {
+                return argument.kind == nvr::ValueKind::Slot &&
+                       std::ranges::any_of(exit.assignments,
+                                           [&](const auto& a) { return a.slot == argument.index; });
+            })) return;
+        for (const auto& argument : exit.arguments)
+            outputs.arguments.push_back(read_value_or_lanes(fs, argument, outputs));
+        outputs.held = true;
+    }
+
+    std::uint64_t read_argument(const ParallelFrameStack& fs, const nvr::Exit& exit, std::size_t index,
+                                const BlockOutputs& outputs) const {
+        if (outputs.held) [[unlikely]] return outputs.arguments[index];
+        return read_value_or_lanes(fs, exit.arguments[index], outputs);
+    }
+
     void apply_assignments(ParallelFrameStack& fs,
                            const std::vector<nvr::Assignment>& assignments,
                            const BlockOutputs& outputs) const {
@@ -1374,7 +1420,7 @@ struct ParallelScheduler::Impl {
     // never dereferences a VM handle.
     void read_object(ParallelTask& task, const nvr::Exit& exit, const BlockOutputs& outputs) {
         auto& fs = task.frame_stack;
-        const auto handle = read_value_or_lanes(fs, exit.arguments.front(), outputs);
+        const auto handle = read_argument(fs, exit, 0, outputs);
         const bool tag = exit.operation == nvr::StateOp::ReadTag;
         std::unique_lock lock(heap_mutex_, std::defer_lock);
         if (!serial_commits_) lock.lock();
@@ -1397,8 +1443,9 @@ struct ParallelScheduler::Impl {
 
         auto& args = scratch.arguments;
         args.clear();
-        for (const auto& a : exit.arguments) {
-            const std::uint64_t val = read_value_or_lanes(task.frame_stack, a, outputs);
+        for (std::size_t i = 0; i < exit.arguments.size(); ++i) {
+            const auto& a = exit.arguments[i];
+            const std::uint64_t val = read_argument(task.frame_stack, exit, i, outputs);
             args.push_back(val);
             if (a.type < image_.types.size() && nvr::is_reference(image_.types[a.type].kind)) {
                 temp_guard.push(val);
@@ -2754,7 +2801,15 @@ struct ParallelScheduler::Impl {
         auto& args = task.saved_args;
         if (!task.continuation) {
             args.clear();
-            for (const auto& a : exit.arguments) args.push_back(read_value_or_lanes(task.frame_stack, a, outputs));
+            for (std::size_t i = 0; i < exit.arguments.size(); ++i)
+                args.push_back(read_argument(task.frame_stack, exit, i, outputs));
+        }
+        // An operation can collect before it uses an argument, and the exit
+        // may have overwritten the slot that kept it. While the task waits,
+        // the continuation makes the arguments roots.
+        ScopedTempRoots roots(worker_scratches_[worker_id]);
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (nvr::is_reference(image_.types[exit.arguments[i].type].kind)) roots.push(args[i]);
         }
         task.continuation = nullptr;
         const auto save_wait = [&] { task.continuation = &exit; };
@@ -4227,16 +4282,14 @@ struct ParallelScheduler::Impl {
         return bindings_.services[import_index]->cancellable();
     }
 
-    HostRequest marshal_host_request(ParallelTask& task, std::uint32_t import_index,
-                                     const std::vector<nvr::Value>& arg_specs,
-                                     const BlockOutputs& outputs) {
+    HostRequest marshal_host_request(ParallelTask& task, const nvr::Exit& exit, const BlockOutputs& outputs) {
         HostRequest req;
-        req.import = import_index;
-        const auto& imp = image_.imports[import_index];
-        req.arguments.reserve(arg_specs.size());
+        req.import = exit.target;
+        const auto& imp = image_.imports[exit.target];
+        req.arguments.reserve(exit.arguments.size());
         std::lock_guard<std::mutex> hlock(heap_mutex_);
-        for (std::size_t i = 0; i < arg_specs.size(); ++i) {
-            const std::uint64_t val = read_value_or_lanes(task.frame_stack, arg_specs[i], outputs);
+        for (std::size_t i = 0; i < exit.arguments.size(); ++i) {
+            const std::uint64_t val = read_argument(task.frame_stack, exit, i, outputs);
             req.arguments.push_back(value_to_host_locked(val, imp.parameter_types[i], 0));
         }
         return req;
@@ -4317,7 +4370,7 @@ struct ParallelScheduler::Impl {
             const auto& blk = image_.functions[cur_f.function].blocks[cur_f.current_block];
             const std::uint32_t eidx = evaluate_block(worker_id, task, blk, outs);
             const auto& ex = blk.exits[eidx];
-            apply_assignments(task.frame_stack, ex.assignments, outs);
+            commit_assignments(task.frame_stack, ex, outs);
             switch (ex.kind) {
             case nvr::ExitKind::Continue:
                 task.frame_stack.current().current_block = ex.resume;
@@ -4329,7 +4382,7 @@ struct ParallelScheduler::Impl {
                 const auto& cfn = image_.functions[ex.target];
                 std::vector<std::uint64_t> cargs(ex.arguments.size());
                 for (std::size_t i = 0; i < ex.arguments.size(); ++i) {
-                    cargs[i] = read_value_or_lanes(task.frame_stack, ex.arguments[i], outs);
+                    cargs[i] = read_argument(task.frame_stack, ex, i, outs);
                 }
                 task.frame_stack.push_frame(
                     ex.target, 0, static_cast<std::uint32_t>(cfn.frame_types.size()),
@@ -4341,7 +4394,7 @@ struct ParallelScheduler::Impl {
             }
             case nvr::ExitKind::Return: {
                 const std::uint64_t rval = ex.arguments.empty()
-                    ? 0 : read_value_or_lanes(task.frame_stack, ex.arguments[0], outs);
+                    ? 0 : read_argument(task.frame_stack, ex, 0, outs);
                 const std::uint32_t rslot = task.frame_stack.current().return_slot;
                 const std::uint32_t rblk = task.frame_stack.current().caller_resume_block;
                 const std::uint32_t rtype = fn.result_type;
@@ -4363,7 +4416,7 @@ struct ParallelScheduler::Impl {
                 task.frame_stack.current().current_block = ex.resume;
                 break;
             case nvr::ExitKind::Host: {
-                HostRequest nested = marshal_host_request(task, ex.target, ex.arguments, outs);
+                HostRequest nested = marshal_host_request(task, ex, outs);
                 HostCompletion comp = run_synchronous_host_call(worker_id, task, nested);
                 if (comp.exit_status && valid_process_exit(image_.imports[ex.target], comp)) {
                     trigger_process_exit(*comp.exit_status);
@@ -4424,7 +4477,7 @@ struct ParallelScheduler::Impl {
     bool execute_host_exit(std::size_t worker_id, ParallelTask& task,
                            const nvr::Exit& exit, const BlockOutputs& outputs) {
         const std::uint32_t import_index = exit.target;
-        HostRequest req = marshal_host_request(task, import_index, exit.arguments, outputs);
+        HostRequest req = marshal_host_request(task, exit, outputs);
         const HostContinuation cont{import_index, exit.result_slot, exit.resume,
                                     exit.error_slot, exit.error_resume};
         const std::uint64_t seq = next_host_sequence_.fetch_add(1, std::memory_order_relaxed);
@@ -4497,7 +4550,7 @@ struct ParallelScheduler::Impl {
 
     bool execute_request_start(std::size_t worker_id, ParallelTask& task,
                                const nvr::Exit& exit, const BlockOutputs& outputs) {
-        HostRequest req = marshal_host_request(task, exit.target, exit.arguments, outputs);
+        HostRequest req = marshal_host_request(task, exit, outputs);
         charge_meta_heap_cells_checked(worker_id, kStartedRequestHeapCells, "started request");
 
         const std::uint64_t seq = next_host_sequence_.fetch_add(1, std::memory_order_relaxed);
@@ -4906,7 +4959,7 @@ struct ParallelScheduler::Impl {
                                exit.kind == nvr::ExitKind::Host) sampling = nullptr;
                     else scratch.sample.push_back({&exit, outputs.lowered});
                 }
-                if (!exit.assignments.empty()) apply_assignments(task.frame_stack, exit.assignments, outputs);
+                commit_assignments(task.frame_stack, exit, outputs);
 
                 // A poll checks for rendezvous without forcing a context switch.
                 const bool should_yield = slice_steps >= max_slice;
@@ -4929,7 +4982,7 @@ struct ParallelScheduler::Impl {
                     auto& cargs = scratch.arguments;
                     if (cargs.size() < count) cargs.resize(count);
                     for (std::size_t i = 0; i < count; ++i)
-                        cargs[i] = read_value_or_lanes(task.frame_stack, exit.arguments[i], outputs);
+                        cargs[i] = read_argument(task.frame_stack, exit, i, outputs);
                     task.frame_stack.push_frame(
                         exit.target, 0, static_cast<std::uint32_t>(callee.frame_types.size()),
                         exit.resume, exit.result_slot, callee.max_steps);
@@ -4951,7 +5004,7 @@ struct ParallelScheduler::Impl {
                     // is needed, even for consecutive multi-word results.
                     std::uint64_t ret_val = 0;
                     for (std::uint32_t i = 0; i < exit.arguments.size(); ++i) {
-                        const auto word = read_value_or_lanes(task.frame_stack, exit.arguments[i], outputs);
+                        const auto word = read_argument(task.frame_stack, exit, i, outputs);
                         if (i == 0) ret_val = word;
                         if (cur_f.return_slot != nvr::absent)
                             task.frame_stack.write_caller_slot(cur_f.return_slot + i, word);
@@ -5008,7 +5061,7 @@ struct ParallelScheduler::Impl {
                 case nvr::ExitKind::MessageTrap: {
                     std::string msg = "program trap";
                     if (!exit.arguments.empty()) {
-                        const std::uint64_t th = read_value_or_lanes(task.frame_stack, exit.arguments[0], outputs);
+                        const std::uint64_t th = read_argument(task.frame_stack, exit, 0, outputs);
                         std::lock_guard<std::mutex> hlock(heap_mutex_);
                         if (const auto ref = heap_.find(th)) msg.assign(heap_.text(ref));
                     }

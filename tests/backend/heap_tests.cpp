@@ -1580,6 +1580,9 @@ bool is_old(Heap& heap, std::uint64_t handle) {
 // leaves, and a refusal changes nothing. A concurrent mark that has copied the
 // list before (which clears its flag) finds it written to after a growth alone.
 NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
+    // Without native allocation, as under AddressSanitizer, no machine code
+    // asks for this growth, and there is no flat table to find the entry in.
+    if (!Heap::native_allocation()) return;
     const auto entry_of = [](Heap& heap, std::uint64_t handle) {
         void* entry = nullptr;
         std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
@@ -1624,7 +1627,7 @@ NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
                 const auto capacity = capacity_of(heaps[0], lists[0]);
                 const bool grown = heaps[0].try_grow_list_entry(entry_of(heaps[0], lists[0]));
                 const auto next = std::max(2 * capacity, Heap::initial_list_capacity(w));
-                check(grown == (Heap::native_allocation() && next * w <= 2048), what + ": when it grows");
+                check(grown == (next * w <= 2048), what + ": when it grows");
                 if (!grown) {
                     check(heaps[0].snapshot() == before && is_old(heaps[0], lists[0]) && !heaps[0].old_gen_dirty() &&
                               !heaps[0].gc_dirty(live(heaps[0], lists[0])),

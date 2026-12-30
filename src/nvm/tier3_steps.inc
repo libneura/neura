@@ -1365,6 +1365,9 @@
         context.float_default = float_default;
         context.callee_cells = tier3_cells_.data();
         heap_.prepare_native_handles();
+#ifdef NEURA_TEST_FRAME_HOOKS
+        if (const auto from = tier3::handles_from().load(); heap_.native_allocator()->last < from) heap_.native_allocator()->last = from;
+#endif
         context.handle_table = heap_.handle_table();
         context.flat_handles = heap_.handle_table()->flat;
         context.flat_capacity = heap_.mapped_handles();

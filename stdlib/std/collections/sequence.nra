@@ -1584,10 +1584,11 @@ export let Sequence = module (
 
         export let drive = func(visitor: Visitor<T>) {
             load();
-            let i = 0;
-            while (i < buffer.length) {
-                return unless (visitor.visit(buffer[i]));
-                i += 1;
+            // The position moves as in `pull`: a stage may ask for more after the last element.
+            while (position < buffer.length) {
+                last value = buffer[position];
+                position += 1;
+                return unless (visitor.visit(value));
             }
         };
 
@@ -1654,10 +1655,11 @@ export let Sequence = module (
 
         export let drive = func(visitor: Visitor<T>) {
             load();
-            let i = 0;
-            while (i < buffer.length) {
-                return unless (visitor.visit(buffer[i]));
-                i += 1;
+            // The position moves as in `pull`: a stage may ask for more after the last element.
+            while (position < buffer.length) {
+                last value = buffer[position];
+                position += 1;
+                return unless (visitor.visit(value));
             }
         };
 

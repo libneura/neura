@@ -21,6 +21,7 @@
 #include "tooling/json.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -47,7 +48,6 @@
 #include "platform/socket.hpp"
 #include "platform/windows.hpp"
 
-#include <atomic>
 #include <thread>
 #endif
 
@@ -139,8 +139,11 @@ void watch_input() {
     });
 }
 #else
-volatile std::sig_atomic_t stop_requested = 0;
-void on_signal(int) { stop_requested = 1; }
+// A signal handler sets this on whichever thread takes the signal, and
+// another thread reads it. An atomic without a lock is safe in a handler.
+std::atomic<int> stop_requested{0};
+static_assert(std::atomic<int>::is_always_lock_free);
+void on_signal(int) { stop_requested.store(1, std::memory_order_relaxed); }
 #endif
 
 // --- Children, each the leader of its own process group ----------------------------------------------------
@@ -663,7 +666,7 @@ int develop(const Options& options) {
         host_arguments.insert(host_arguments.begin(), {"--listen", "127.0.0.1:" + std::to_string(port)});
     }
     const auto start_host = [&] {
-        if (stop_requested) return;
+        if (stop_requested.load(std::memory_order_relaxed)) return;
         try {
             const auto command = app::host_command(result->directory, host_arguments, std::cerr, true);
             if (command) {
@@ -695,7 +698,7 @@ int develop(const Options& options) {
 #endif
     auto next_poll = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
     int status = 0;
-    while (!stop_requested) {
+    while (!stop_requested.load(std::memory_order_relaxed)) {
 #ifdef _WIN32
         const auto wait = std::max<long long>(0, std::chrono::duration_cast<std::chrono::milliseconds>(
                                                      next_poll - std::chrono::steady_clock::now()).count());
@@ -734,7 +737,7 @@ int develop(const Options& options) {
             } else if (entry.fd == STDIN_FILENO) {
                 char buffer[256];
                 const auto count = ::read(STDIN_FILENO, buffer, sizeof buffer);
-                if (count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN)) stop_requested = 1;
+                if (count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN)) stop_requested.store(1, std::memory_order_relaxed);
             }
         }
 #endif

@@ -3199,12 +3199,15 @@ int request_reload(std::string_view text) {
     return 0;
 }
 #else
-volatile std::sig_atomic_t stop_requested = 0;
-volatile std::sig_atomic_t reload_requested = 0;
+// A signal handler sets these on whichever thread takes the signal, and
+// another thread reads them. An atomic without a lock is safe in a handler.
+std::atomic<int> stop_requested{0};
+std::atomic<int> reload_requested{0};
+static_assert(std::atomic<int>::is_always_lock_free);
 
 extern "C" void on_signal(int signal) {
-    if (signal == SIGHUP) reload_requested = 1;
-    else stop_requested = 1;
+    if (signal == SIGHUP) reload_requested.store(1, std::memory_order_relaxed);
+    else stop_requested.store(1, std::memory_order_relaxed);
 }
 
 void install_signals() {
@@ -3481,7 +3484,7 @@ int serve_prepared_app(PreparedAppOptions options) {
     print_endpoint("listening on", endpoint);
     std::cout << "neura-server-host: experimental prepared App ready" << std::endl;
 
-    while (!stop_requested && runtime.status().accepting) {
+    while (!stop_requested.load(std::memory_order_relaxed) && runtime.status().accepting) {
         std::erase_if(active, [](const Active& entry) { return entry.finished->load(); });
         auto result = listeners->accept_until(Clock::now() + 50ms);
         if (result.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
@@ -3715,12 +3718,12 @@ int serve(HostOptions options, const char* argv0) {
 
     std::vector<Active> active;
     RepeatedProblem accept_problems;
-    while (!stop_requested) {
+    while (!stop_requested.load(std::memory_order_relaxed)) {
 #ifdef _WIN32
         if (reload_event != nullptr && ::WaitForSingleObject(reload_event, 0) == WAIT_OBJECT_0) reload_requested = true;
 #endif
-        if (reload_requested) {
-            reload_requested = 0;
+        if (reload_requested.load(std::memory_order_relaxed)) {
+            reload_requested.store(0, std::memory_order_relaxed);
             try {
                 listeners->reload_tls();
                 host->log(2, {}, "reloaded the TLS certificate and key");

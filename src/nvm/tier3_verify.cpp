@@ -1456,10 +1456,11 @@ private:
                 !available(leaf.tag, block_of_[id], position_[id]) || f_.insts[leaf.tag].type.type != Type::Int) {
                 fail("V3", at(id) + " has a frame state whose dispatch tag is not a number that dominates it");
             }
-            if (!leaf.outlined_target || leaf.program >= f_.programs.size() || f_.programs[leaf.program] == nullptr ||
-                leaf.table >= f_.programs[leaf.program]->dispatch_tables.size()) {
-                fail("V3", at(id) + " has a frame state with a tag of no dispatch");
-            }
+        }
+        if ((leaf.outlined_target || leaf.tag != none) &&
+            (!leaf.outlined_target || leaf.program >= f_.programs.size() || f_.programs[leaf.program] == nullptr ||
+             leaf.table >= f_.programs[leaf.program]->dispatch_tables.size())) {
+            fail("V3", at(id) + " has a frame state with a target of no dispatch");
         }
     }
 

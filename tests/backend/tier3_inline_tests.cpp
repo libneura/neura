@@ -771,6 +771,33 @@ NEURA_TEST(tier3, code_is_built_again_for_a_late_class_when_its_method_can_be_in
     }
 }
 
+// The wait for the method has an end: as many exits as turn a program native
+// have the code built again without it. The usual method stays inlined, also in
+// code that is built after the interpreter has recorded the class.
+NEURA_TEST(tier3, code_left_often_is_built_again_also_where_the_method_has_no_program) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work"), first = function_named(image, "First.add");
+    auto options = inline_options(64);
+    options.region_after = 2'000;
+    nvm::TierCache cache(image, options);
+    if (!cache.machine_code()) return;
+    for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, "one class", {"second", "8000", "8000"});
+    const auto leaves = [&] {
+        const auto* ir = native_ir(cache, work);
+        return ir && std::ranges::any_of(ir->states, [](const auto& state) { return state.outlined_target; });
+    };
+    check(leaves(), "the first code leaves targets out");
+    compare_with_tier_0(image, cache, "fewer exits than that", {"second", "8000", "7920"});
+    check(leaves(), "the code stays");
+    compare_with_tier_0(image, cache, "more", {"second", "8000", "7800"});
+    check(!leaves(), "the code is built again");
+    const auto* ir = native_ir(cache, work);
+    check(ir && inlines(*ir, first), "and has the usual method inlined");
+    const auto* record = cache.dispatch_record(*cache.program(work, 0).region, 0);
+    check(record && record->late.load(), "and the dispatch is marked: any code built later takes each class by itself");
+}
+
 // A late class whose method cannot be inlined does not keep the method of the
 // usual one from being, whether it comes seldom or often: the new code tests
 // for the usual class and calls the others.

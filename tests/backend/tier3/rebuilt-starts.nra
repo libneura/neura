@@ -1,0 +1,108 @@
+// Two functions that call themselves and turn native while another callee of
+// theirs has never run. It runs from the middle of the run on: each of the two
+// is then built again with it. The run that is in their code stays in the code
+// before that, and the next run enters the start of the new one.
+// The argument is the number of rounds.
+// tests/backend/tier3_native_tests.cpp runs it.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let RebuiltStarts = module:program.Entry (
+    // It has more blocks than the inliner takes of a function that has hardly
+    // run, and few enough for one that is warm.
+    .NoInline
+    let step = func(value: int) -> int {
+        let sum = value + 2;
+        if (sum == -1) {
+            sum += 1;
+        }
+        if (sum == -2) {
+            sum += 2;
+        }
+        if (sum == -3) {
+            sum += 3;
+        }
+        if (sum == -4) {
+            sum += 4;
+        }
+        if (sum == -5) {
+            sum += 5;
+        }
+        if (sum == -6) {
+            sum += 6;
+        }
+        if (sum == -7) {
+            sum += 7;
+        }
+        if (sum == -8) {
+            sum += 8;
+        }
+        if (sum == -9) {
+            sum += 9;
+        }
+        if (sum == -10) {
+            sum += 10;
+        }
+        if (sum == -11) {
+            sum += 11;
+        }
+        if (sum == -12) {
+            sum += 12;
+        }
+        if (sum == -13) {
+            sum += 13;
+        }
+        if (sum == -14) {
+            sum += 14;
+        }
+        return sum;
+    };
+
+    .NoInline
+    let accumulate = func(depth: int, seed: int, warm: bool) -> int {
+        let total = seed;
+        for (let index = 0; index < 6; index += 1) {
+            if (warm) {
+                total = step(total) & 65535;
+            } else {
+                total += 1;
+            }
+        }
+        if (depth == 0) {
+            return total;
+        }
+        return (accumulate(depth - 1, total, warm) + depth) & 65535;
+    };
+
+    .NoInline
+    let alternate = func(depth: int, seed: int, warm: bool) -> int {
+        let total = seed;
+        for (let index = 0; index < 4; index += 1) {
+            total = (total * 3 + index) & 65535;
+            if (warm) {
+                total = step(total);
+            }
+        }
+        if (depth == 0) {
+            return total;
+        }
+        return (alternate(depth - 1, total, warm) + depth) & 65535;
+    };
+
+    let turns = func(rounds: int) -> int {
+        let total = 0;
+        for (let round = 0; round < rounds; round += 1) {
+            last warm = round * 2 >= rounds;
+            total = (accumulate(round % 4, total, warm) + alternate(round % 3, round, warm)) & 65535;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last rounds = result.value_or<int32>(int32s.parse(args[0]), 0);
+        console.println("{}", turns(rounds));
+        return program.ExitCode.Ok;
+    };
+);

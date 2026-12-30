@@ -402,6 +402,12 @@ with tempfile.TemporaryDirectory() as directory:
                 if rooms != {b"f4"}:  # The list that `numbers` makes.
                     raise AssertionError((args, gc, "append room of two lists", sorted(rooms)))
 
+        # A loop that appends to two lists may move the elements of either.
+        image = build("append-targets")
+        for gc in ("--gc=serial", "--gc=concurrent"):
+            for size in ("60", "257"):
+                compare(image, [size], [gc])
+
         # Nothing in front of the loop, and element reads, writes and guards
         # around the append. All of its loops keep the room but the one that
         # allocates, whose objects take cells the bound does not know of.

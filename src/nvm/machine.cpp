@@ -4711,6 +4711,17 @@ private:
         }
     };
 
+    // Traces the worklist by marks in the pages; `frontier` as in PageMark.
+    std::size_t trace_in_pages(std::uint64_t frontier) {
+        const PageMark mark_child{*this, frontier};
+        return heap_.trace_in_pages(
+            mark_work_, trace_stack_, frontier,
+            [&](std::uint32_t layout) -> std::span<const std::size_t> {
+                return trace_plan(layout_traces_, layout, image_.layouts.size(), image_.layouts[layout].fields);
+            },
+            [&](Heap::Ref item) { visit_heap_edges(item, mark_child); });
+    }
+
 #endif
     // A serial, unaliased heap needs only the entry's own mark bit. Keep
     // nil, stale handles and already marked children out of the worklist
@@ -4762,14 +4773,7 @@ private:
         // visitor once, after the common root scan; all use the same edges.
 #ifndef NEURA_WASM_RUNTIME
         if (in_pages) {
-            const PageMark mark_child{*this};
-            while (!mark_work_.empty()) {
-                const auto item = mark_work_.back();
-                mark_work_.pop_back();
-                if constexpr (CountRows) ++rows;
-                visit_heap_edges(item, mark_child);
-            }
-            return rows;
+            return trace_in_pages(0);
         }
 #endif
         // The root scan still visits every task. Only channels and guards
@@ -6109,12 +6113,7 @@ private:
             if (all_old_roots_present) {
                 for (const auto handle : minor_old_roots_seen_) heap_.unmark_in_page(handle, heap_.find(handle));
                 minor_old_roots_seen_.clear();
-                const PageMark mark_young{*this, frontier};
-                while (!mark_work_.empty()) {
-                    const auto item = mark_work_.back();
-                    mark_work_.pop_back();
-                    visit_heap_edges(item, mark_young);
-                }
+                trace_in_pages(frontier);
 #ifdef NEURA_TEST_HEAP_TRACE
                 trace_before_sweep(temporary_roots, allocation, nullptr, true, frontier);
                 ++heap_trace().minor;
@@ -6151,12 +6150,7 @@ private:
                 if (const auto ref = heap_.find(handle); !heap_.leaf(ref)) mark_work_.push_back(ref);
             }
             minor_old_roots_seen_.clear();
-            const PageMark mark_child{*this};
-            while (!mark_work_.empty()) {
-                const auto item = mark_work_.back();
-                mark_work_.pop_back();
-                visit_heap_edges(item, mark_child);
-            }
+            trace_in_pages(0);
             full_marked_from_minor = true;
             old_gen_armed_ = false;
             prev_gc_frontier_ = heap_.last_handle();
@@ -23394,6 +23388,7 @@ private:
     TracePlans layout_traces_;
     TracePlans frame_traces_;
     std::vector<Heap::Ref> mark_work_;
+    std::vector<Heap::Ref> trace_stack_;
     std::vector<std::uint64_t> channel_work_;
     std::uint64_t live_cells_ = 0;
     // Storage regions (NVR 1.7): the cells of region entries, which are stack

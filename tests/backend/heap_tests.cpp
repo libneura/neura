@@ -2373,6 +2373,53 @@ NEURA_TEST(heap, a_sweep_in_rows_frees_what_a_sweep_by_entry_does) {
     }
 }
 
+// The same where live and dead entries, lists, other classes and slots freed
+// before lie between one another without a pattern, from one in sixteen that
+// lives to fifteen, over several collections.
+NEURA_TEST(heap, a_sweep_of_mixed_groups_frees_what_a_sweep_by_entry_does) {
+    if (!Heap::native_allocation()) return;
+    for (std::uint64_t seed = 1; seed <= 60; ++seed) {
+        const auto text = "seed " + std::to_string(seed) + ": ";
+        std::uint64_t state = seed;
+        const auto draw = [&] { return (state = state * 6364136223846793005U + 1442695040888963407U) >> 60; };
+        const auto living = 1 + seed % 15;
+        Heap pages, entries;
+        for (int round = 0; round < 4; ++round) {
+            for (int i = 0; i < 1500; ++i) {
+                const auto what = draw();
+                for (auto* heap : {&pages, &entries}) {
+                    if (what == 0) {
+                        const auto list = heap->create_collection(EntryKind::List, 3, ElementWidth::W8, {});
+                        heap->append(heap->find(list), 7);
+                    } else {
+                        heap->create_object(1, what < 3 ? 9 : 2);
+                    }
+                }
+            }
+            std::uint64_t expected = 0;
+            for (auto h = pages.next_live(0), next = h; h != 0; h = next) {
+                next = pages.next_live(h);
+                if (draw() == 0) {
+                    pages.free(h);
+                    entries.free(h);
+                } else if (draw() < living) {
+                    pages.mark_in_page(h, live(pages, h));
+                    entries.mark(live(entries, h));
+                } else {
+                    expected += pages.cells(live(pages, h));
+                }
+            }
+            std::uint64_t by_page = 0, by_entry = 0;
+            pages.sweep_marked_pages(0, 0, [&](std::uint64_t cells) { by_page += cells; });
+            entries.sweep([&](std::uint64_t, std::uint64_t cells) { by_entry += cells; });
+            check_equal(by_page, expected, text + "the cells of the dead entries");
+            check_equal(by_entry, expected, text + "the cells of the dead entries, read");
+            check_equal(pages.check(), std::string(), text + "consistent");
+            check(pages.snapshot() == entries.snapshot(), text + "the heaps end alike");
+        }
+    }
+}
+
 // A mark in a page that is taken back leaves no trace, and marks in the
 // pages can go to the entries before the sweep.
 NEURA_TEST(heap, page_marks_are_taken_back_or_moved_to_the_entries) {

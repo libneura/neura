@@ -1974,30 +1974,53 @@ private:
         }
         auto cells = (page.counts - marked) >> 16;
         page.counts = marked;
+        const auto free_at = [&](Entry*& slot) {
+            auto* item = std::exchange(slot, nullptr);
+            if (freed.add_entry(item)) return;
+            cells += 1 + item->count;
+            dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+        };
+        // Entries made one after another lie one after another: a row of
+        // dead ones that goes on from the last block freed needs its
+        // addresses compared and its slots cleared.
+        const auto free_row = [&](Entry** row) {
+            if (!freed.add_row(row)) return false;
+            std::memset(row, 0, dead_row * sizeof(*row));
+            return true;
+        };
         for (std::size_t w = 0; w < page.marks.size(); ++w) {
             const auto mask = std::exchange(page.marks[w], 0);
             auto* const group = page.entries + 64 * w;
+            if (mask != 0) {
+                // Where entries live between dead ones a processor cannot
+                // foresee which slot is which: find the dead without a
+                // branch, then visit those alone.
+                std::uint64_t dead = 0;
+                for (std::size_t index = 0; index < 64; ++index) dead |= std::uint64_t{group[index] != nullptr} << index;
+                dead &= ~mask;
+                while (dead != 0) {
+                    const auto index = static_cast<std::size_t>(std::countr_zero(dead));
+                    if (((dead >> index) & dead_row_mask) == dead_row_mask && free_row(group + index)) {
+                        dead &= ~(dead_row_mask << index);
+                    } else {
+                        dead &= dead - 1;
+                        free_at(group[index]);
+                    }
+                }
+                continue;
+            }
             // Where to look for a row again after one that was not.
             std::size_t next_row = 0;
             for (std::size_t index = 0; index < 64; ++index) {
-                // Entries made one after another lie one after another: a
-                // row of dead ones that goes on from the last block freed
-                // needs its addresses compared and its slots cleared.
                 while (index >= next_row && index + dead_row <= 64) {
-                    if (((mask >> index) & dead_row_mask) != 0 || !freed.add_row(group + index)) {
+                    if (!free_row(group + index)) {
                         next_row = index + dead_row;
                         break;
                     }
-                    std::memset(group + index, 0, dead_row * sizeof(*group));
                     index += dead_row;
                 }
                 if (index == 64) break;
-                auto* item = group[index];
-                if (!item || ((mask >> index) & 1U) != 0) continue;
-                group[index] = nullptr;
-                if (freed.add_entry(item)) continue;
-                cells += 1 + item->count;
-                dispose(item, [&](void* block, std::size_t bytes) { freed.add(block, bytes); });
+                if (group[index]) free_at(group[index]);
             }
         }
         return cells;

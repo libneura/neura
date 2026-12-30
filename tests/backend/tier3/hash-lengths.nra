@@ -1,0 +1,69 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+// The hash of texts of every length up to 300 bytes, and around the length
+// from which on the kernel computes it, against the hash made byte by byte.
+let HashLengths = module:program.Entry (
+    .NoInline
+    let slow_hash = func(text: string) -> uint32 {
+        let hash: uint64 = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            hash = (hash * 31 + (text.byte_at(i) as uint64)) % 4294967296;
+        }
+        return hash as uint32;
+    };
+
+    .NoInline
+    let mix_hashes = func(texts: List<string>) -> uint64 {
+        let mixed: uint64 = 0;
+        for (let i = 0; i < texts.length; i++) {
+            mixed = (mixed * 33 + (texts[i].hash_code() as uint64)) % 1000000007;
+        }
+        return mixed;
+    };
+
+    .NoInline
+    let append_texts = func(texts: List<string>, whole: string, length: int) {
+        for (let start = 0; start < 9; start++) {
+            texts.append(whole.slice(start, start + length));
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        // Bytes below 128 of every residue, and bytes from 128 on.
+        let low = "";
+        for (let i = 0; low.byte_length < 4200; i++) {
+            low += (i * i + 7).to_string() + "aZ~ ".slice(i % 4, 4);
+        }
+        last high = "\u{10FFFF}".repeat(40);
+        last zeros = "\0".repeat(300);
+        last texts: List<string> = new;
+        for (let length = 0; length <= 300; length++) {
+            append_texts(texts, low, length);
+            texts.append(zeros.slice(0, length));
+        }
+        for (let length = 0; length <= 160; length += 4) {
+            texts.append(high.slice(0, length));
+        }
+        for (let length = 4088; length <= 4104; length++) {
+            append_texts(texts, low, length);
+        }
+        let expected: uint64 = 0;
+        for (let i = 0; i < texts.length; i++) {
+            last hash = slow_hash(texts[i]);
+            if (texts[i].hash_code() != hash) {
+                console.println("different at {} of {} bytes", i, texts[i].byte_length);
+            }
+            expected = (expected * 33 + (hash as uint64)) % 1000000007;
+        }
+        let equal = 0;
+        for (let turn = 0; turn < 40; turn++) {
+            if (mix_hashes(texts) == expected) {
+                equal++;
+            }
+        }
+        console.println("{} texts, {} turns equal", texts.length, equal);
+        return program.ExitCode.Ok;
+    };
+);

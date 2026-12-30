@@ -352,6 +352,10 @@ public:
             // A forward edge is skipped when no step has to be added on it.
             if (empty_[b] && !flushes_[blocks[b].preds[0]] && pending_in[b] != 0) empty_[b] = false;
         }
+        // Before the labels: a loop that keeps a bound needs the block in
+        // front of it.
+        find_append_runs(entry);
+        find_append_loops();
         next_block_.assign(blocks.size(), 0);
         place_.assign(blocks.size(), 0);
         auto next = static_cast<std::uint32_t>(blocks.size());
@@ -362,9 +366,6 @@ public:
             if (empty_[b]) block_labels_[b] = block_labels_[blocks[b].succs[0]];
             else next = b;
         }
-
-        find_append_runs(entry);
-        find_append_loops();
 
         for (const auto b : l_.code_order) {
             const auto& block = blocks[b];
@@ -951,8 +952,8 @@ private:
     }
 
     // Allow one append or one whole run, to the same invariant entry,
-    // and otherwise just reads, control, arithmetic and scalar field
-    // writes. None can change list storage, spend the cell allowance
+    // and otherwise just reads, control, arithmetic and scalar field and
+    // element writes. None can change list storage, spend the cell allowance
     // or collect. A single append still logs its reference write.
     std::uint32_t append_site(std::uint32_t head, std::uint32_t back) const {
         const auto& blocks = l_.function.blocks;
@@ -972,8 +973,12 @@ private:
                 case Kind::CompareBranch: case Kind::Branch: case Kind::Dispatch: case Kind::Lookup:
                 case Kind::CheckKind: case Kind::CheckInit: case Kind::CheckIndex: case Kind::CheckNotNil:
                 case Kind::LoadLength: case Kind::LoadElement: case Kind::LoadData: case Kind::LoadField:
-                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather: break;
-                case Kind::StoreField:
+                case Kind::LoadVersion: case Kind::LoadTag: case Kind::Mask: case Kind::Gather:
+                case Kind::GuardCompare: case Kind::SwitchCheck: case Kind::Switch: case Kind::Select:
+                case Kind::LoadStorage: case Kind::LoadGlobal: case Kind::CheckGlobalInit: case Kind::TestKind:
+                case Kind::Convert: case Kind::Sqrt: case Kind::Abs: case Kind::RotateRight: case Kind::AndNot:
+                case Kind::TextEqual: break;
+                case Kind::StoreField: case Kind::StoreElement:
                     if (step.ref_write) return t3::none;
                     break;
                 case Kind::Append: {
@@ -1014,7 +1019,7 @@ private:
             const auto pre = std::ranges::min(preds);
             const auto back = std::ranges::max(preds);
             if (back <= h || back - h > 64 || std::ranges::count_if(preds, [h](auto p) { return p < h; }) != 1 ||
-                empty_[pre] || blocks[pre].succs.size() != 1) continue;
+                blocks[pre].succs.size() != 1) continue;
             const auto first = append_site(h, back);
             if (first == t3::none) continue;
             if (append_loops_.empty()) {
@@ -1023,6 +1028,8 @@ private:
                 if (frame_bytes_ < saved_program_ + 16) frame_bytes_ += 16;
             }
             append_loops_[first] = append_preheaders_[pre] = true;
+            // The bound starts there, also when nothing else does.
+            empty_[pre] = false;
             if (std::getenv("NEURA_TIER_DUMP"))
                 std::fprintf(stderr, "append room f%u head %u back %u\n", f_.function, h, back);
         }
@@ -1076,9 +1083,7 @@ private:
             // been written over.
             const auto grown = a_.label();
             first_list_buffer(e, count, storage, width, grown);
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::ne, exception_exit_);
+            grow_entry(e, grown, exception_exit_);
             a_.bind(grown);
             a_.mov(S64, count, Mem::at(e, displacement(H::count_offset())));
             a_.jmp(refresh);
@@ -3362,11 +3367,13 @@ private:
         // native frames written before the push). The fast-op helper reads
         // no frame and leaves the context's frame fields, collects nothing,
         // and fails only by returning 0: native frames stay as they are.
-        // So does the one for storage regions, which only reads the links.
-        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op);
+        // So does the one for storage regions, which only reads the links,
+        // and the one that grows a list into a block at hand.
+        const bool frameless = native_frames_ && (offset == off::fast_op || offset == off::region_op ||
+                                                  offset == off::try_grow_list);
         if (offset != off::enter && !frameless) sync_frames();
         if (offset != off::check_reference && offset != off::set_element && offset != off::check_heap &&
-            offset != off::grow_list && offset != off::fast_op) {
+            offset != off::grow_list && offset != off::fast_op && offset != off::try_grow_list) {
             store_program(scratch, pushed);
         }
         a_.call(Mem::at(context, offset));
@@ -4644,6 +4651,20 @@ private:
         for (auto i = std::size(saved); i > 0; --i) a_.pop(saved[i - 1]);
     }
 
+    // Gives the full list whose entry `list` holds room for another element:
+    // into a block at hand without leaving, or by the heap's helper. Then on
+    // to `grown`; to `failed` when that helper fails. Keeps the registers of
+    // call_saving.
+    void grow_entry(Gpr list, Label grown, Label failed) {
+        call_saving(off::try_grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        a_.test(S64, scratch, scratch);
+        a_.jcc(Cond::ne, grown);
+        call_saving(off::grow_list, [&] { a_.mov(S64, x64::rsi, list); });
+        a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+        a_.jcc(Cond::e, grown);
+        a_.jmp(failed);
+    }
+
     // NEURA_TIER3_VERIFY=1: the heap's consistency after an inline
     // allocation or append.
     void check_heap() {
@@ -5283,6 +5304,51 @@ private:
         }
     }
 
+    // The rest of a text's hash from the byte at `index` on, 0 or 1, so that
+    // an even number is left: the odd pair, the odd four bytes, then eight at
+    // a time. No load reaches past the text. pmaddubsw makes 31 * a + b of
+    // each two bytes, at most 8,160, and pmaddwd 961 * p + q of each two of
+    // those, the hash of four bytes. The hash of eight is 31^4 * x + y, the
+    // high half of the 64-bit product of y:x and 31^4:1.
+    template <typename Pair>
+    void hash_blocks(Gpr e, const Mem& length, std::int32_t base_off, Gpr hash, Gpr index, const Pair& pair,
+                     Label done) {
+        constexpr std::uint32_t power4 = 923521;      // 31^4
+        constexpr std::uint32_t power8 = 2487512833;  // 31^8 modulo 2^32
+        const Xmm x = x64::xmm15;
+        const auto fours = a_.label(), eights = a_.label(), loop = a_.label();
+        const auto fold = [&] {
+            a_.pmaddubsw(x, constant(0x011F011F011F011F, 0x011F011F011F011F));
+            a_.pmaddwd(x, constant(0x000103C1000103C1, 0x000103C1000103C1));
+        };
+        a_.test(S32, length, Imm32{2});
+        a_.jcc(Cond::e, fours);
+        pair();
+        a_.bind(fours);
+        a_.test(S32, length, Imm32{4});
+        a_.jcc(Cond::e, eights);
+        a_.movs(Prec::single, x, Mem::at(e, index, 1, base_off));
+        fold();
+        a_.imul(S32, hash, hash, imm32(power4));
+        a_.movd(scratch, x);
+        a_.alu(Alu::add, S32, hash, scratch);
+        a_.alu(Alu::add, S64, index, Imm32{4});
+        a_.bind(eights);
+        a_.alu(Alu::cmp, S64, index, length);
+        a_.jcc(Cond::ae, done);
+        a_.bind(loop);
+        a_.movs(Prec::dbl, x, Mem::at(e, index, 1, base_off));
+        fold();
+        a_.movq(scratch, x);
+        a_.imul(S64, scratch, constant(std::uint64_t{power4} << 32 | 1));
+        a_.shift(Shift::shr, S64, scratch, Imm8{32});
+        a_.imul(S32, hash, hash, Imm32{static_cast<std::int32_t>(power8)});
+        a_.alu(Alu::add, S32, hash, scratch);
+        a_.alu(Alu::add, S64, index, Imm32{8});
+        a_.alu(Alu::cmp, S64, index, length);
+        a_.jcc(Cond::b, loop);
+    }
+
     void text_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         const auto e = gpr(ia.uses[0]);
         const auto k_next = gpr(ia.uses[1]);
@@ -5399,19 +5465,41 @@ private:
 
             // At odd lengths the first byte is already in t1. Fold the
             // remaining pairs as (31 * 31) * h + 31 * a + b modulo 2^32.
-            a_.test(S32, t2, Imm32{1});
-            a_.mov(S32, t2, Imm32{1});
-            a_.jcc(Cond::ne, loop);
-            a_.alu(Alu::xor_, S32, t1, t1);
-            a_.alu(Alu::xor_, S32, t2, t2);
+            const auto pair = [this, e, base_off, t1, t2] {
+                a_.imul(S32, t1, t1, Imm32{961});
+                a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off));
+                a_.imul(S32, scratch, scratch, Imm32{31});
+                a_.alu(Alu::add, S32, t1, scratch);
+                a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off + 1));
+                a_.alu(Alu::add, S32, t1, scratch);
+                a_.alu(Alu::add, S64, t2, Imm32{2});
+            };
+            // The first byte of an odd length is in t1, an even one starts at zero.
+            const auto start = [this, t1, t2] {
+                const auto odd = a_.label();
+                a_.test(S32, t2, Imm32{1});
+                a_.mov(S32, t2, Imm32{1});
+                a_.jcc(Cond::ne, odd);
+                a_.alu(Alu::xor_, S32, t1, t1);
+                a_.alu(Alu::xor_, S32, t2, t2);
+                a_.bind(odd);
+            };
+            if (features().ssse3) {
+                // Up to four bytes go in pairs, without a jump: there the
+                // vector unit does not pay.
+                const auto more = a_.label();
+                a_.alu(Alu::cmp, S64, t2, Imm32{4});
+                a_.jcc(Cond::a, more);
+                cold_.push_back([this, more, start, pair, e, length, base_off, t1, t2, done] {
+                    a_.bind(more);
+                    start();
+                    hash_blocks(e, length, base_off, t1, t2, pair, done);
+                    a_.jmp(done);
+                });
+            }
+            start();
             a_.bind(loop);
-            a_.imul(S32, t1, t1, Imm32{961});
-            a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off));
-            a_.imul(S32, scratch, scratch, Imm32{31});
-            a_.alu(Alu::add, S32, t1, scratch);
-            a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off + 1));
-            a_.alu(Alu::add, S32, t1, scratch);
-            a_.alu(Alu::add, S64, t2, Imm32{2});
+            pair();
             a_.alu(Alu::cmp, S64, t2, length);
             a_.jcc(Cond::b, loop);
             a_.bind(done);
@@ -6393,10 +6481,7 @@ private:
             cold_.push_back([this, grow, retry, e, count, storage, declared] {
                 a_.bind(grow);
                 first_list_buffer(e, count, storage, declared, retry);
-                call_saving(nvm::tier3::offsets::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
-                a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-                a_.jcc(Cond::e, retry);
-                a_.jmp(exception_exit_);
+                grow_entry(e, retry, exception_exit_);
             });
         }
         a_.mov(S64, scratch, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
@@ -6601,18 +6686,23 @@ private:
                 }
             }
             const auto room = static_cast<std::int32_t>((8 * kept.size() + 15) / 16 * 16);
-            if (room != 0) a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
+            if (room == 0) return grow_entry(e, retry, exception_exit_);
+            a_.alu(Alu::sub, S64, x64::rsp, Imm32{room});
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)), kept[k]);
             }
-            call_saving(o3::grow_list, [&] { a_.mov(S64, x64::rsi, e); });
+            const auto grown = a_.label();
+            const auto failed = a_.label();
+            grow_entry(e, grown, failed);
+            a_.bind(failed);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(exception_exit_);
+            a_.bind(grown);
             for (std::size_t k = 0; k < kept.size(); ++k) {
                 a_.movs(Prec::dbl, kept[k], Mem::at(x64::rsp, static_cast<std::int32_t>(8 * k)));
             }
-            if (room != 0) a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
-            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
-            a_.jcc(Cond::e, retry);
-            a_.jmp(exception_exit_);
+            a_.alu(Alu::add, S64, x64::rsp, Imm32{room});
+            a_.jmp(retry);
         });
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), scratch);
         a_.mov(S64, data, Mem::at(e, static_cast<std::int32_t>(H::data_offset())));
@@ -7993,6 +8083,7 @@ const Features& features() {
         const char* text = std::getenv("NEURA_TIER3_CPU");
         if (text != nullptr && std::string_view(text) == "baseline") return f;
         __builtin_cpu_init();
+        f.ssse3 = __builtin_cpu_supports("ssse3");
         f.bmi = __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2");
         // Also asks the system (XGETBV) whether it saves the registers.
         f.avx = __builtin_cpu_supports("avx");

@@ -27,6 +27,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace neura::testing {
@@ -230,8 +231,9 @@ struct KernelImage {
 // The cases are divided into parts, and each is in one of them. A kernel with an
 // outcome has a part of its own, since its cases use each other's functions. The
 // cases of the other kernels are dealt out in turn over the parts after those.
+// Without a part it is the whole.
 constexpr std::size_t kernel_parts = 6;
-KernelImage every_kernel(std::size_t part) {
+KernelImage every_kernel(std::optional<std::size_t> part = std::nullopt) {
     using Kind = nvr::TypeKind;
     KernelImage built;
     auto& image = built.image;
@@ -263,7 +265,7 @@ KernelImage every_kernel(std::size_t part) {
     std::size_t outcomes = 0, dealt = 0;
     for (const auto& info : kernels::kKernels) {
         if (!t3::detail::pure_kernel(info)) continue;
-        if (t3::detail::kernel_outcome(info) && outcomes++ != part) continue;
+        if (part && t3::detail::kernel_outcome(info) && outcomes++ != *part) continue;
         const auto parameters = t3::detail::pure_kernel_arguments(info);
         const bool outcome = t3::detail::kernel_outcome(info);
         const auto status = type_of(t3::detail::pure_kernel_result(info));
@@ -290,7 +292,7 @@ KernelImage every_kernel(std::size_t part) {
         // left behind would show.
         std::map<std::size_t, std::uint32_t> others;
         for (std::size_t c = 0; c < combinations; c += step) for (std::size_t field = 0; field < std::max<std::size_t>(fields.size(), 1); ++field) {
-            if (!outcome && with_outcome + dealt++ % (kernel_parts - with_outcome) != part) continue;
+            if (part && !outcome && with_outcome + dealt++ % (kernel_parts - with_outcome) != *part) continue;
             const auto result = outcome ? fields[field] : returned;
             nvr::Exit call;
             call.kind = nvr::ExitKind::State;
@@ -550,6 +552,25 @@ NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_4) { check_kernels_gi
 NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_5) { check_kernels_give_what_their_helper_does(4); }
 NEURA_TEST(tier3, kernels_give_what_their_helper_does_part_6) { check_kernels_give_what_their_helper_does(5); }
 static_assert(kernel_parts == 6, "each part has its test");
+
+NEURA_TEST(tier3, the_kernel_parts_hold_every_case_once) {
+    const auto labels = [](const KernelImage& built) {
+        std::vector<std::string> all;
+        for (const auto& c : built.cases) all.push_back(c.label);
+        return all;
+    };
+    auto whole = labels(every_kernel());
+    std::vector<std::string> parts;
+    for (std::size_t part = 0; part < kernel_parts; ++part) {
+        const auto some = labels(every_kernel(part));
+        check(!some.empty(), "part " + std::to_string(part + 1) + " has cases");
+        parts.insert(parts.end(), some.begin(), some.end());
+    }
+    std::ranges::sort(whole);
+    std::ranges::sort(parts);
+    check(std::ranges::adjacent_find(whole) == whole.end(), "every case has a label of its own");
+    check(parts == whole, "the parts together are the whole");
+}
 
 // Code with float operations of its own is refused when the host has set
 // another rounding mode; code that only calls a float kernel is not, and
@@ -1005,6 +1026,18 @@ nvr::Image searches_before_texts(nvr::Image model) {
     return nvr::load(nvr::encode(model));
 }
 
+// The calls that went to the helper in a run of 10 rounds and in one of 28.
+// Machine code calls a kernel directly where the heap has native allocation.
+// Elsewhere, as under AddressSanitizer, every round goes to the helper.
+void check_helper_calls(const std::string& mode, std::uint64_t few, std::uint64_t many) {
+    const auto counts = std::to_string(few) + " and " + std::to_string(many) + " times in the helper";
+    if (nvm::Heap::native_allocation()) {
+        check(few <= 6 && many <= few + 1, mode + ": the kernels are called directly, not " + counts);
+    } else {
+        check(few >= 10 && many >= few + 18, mode + ": every round calls the helper, not " + counts);
+    }
+}
+
 // Kernels that make a text (text-kernels.nra): each mode with texts that are
 // empty, short, up to a block's largest size, and past it.
 NEURA_TEST(tier3, kernels_that_make_a_text_match_tier_0) {
@@ -1046,8 +1079,7 @@ NEURA_TEST(tier3, kernels_that_make_a_text_match_tier_0) {
         const auto few = run("10");
         const auto many = run("28");
         check(cache.statistics().native.steps > 0, std::string(mode) + ": machine code ran");
-        check(few <= 6 && many <= few + 1, std::string(mode) + ": the kernels are called directly, not " + std::to_string(few) + " and " +
-                                               std::to_string(many) + " times in the helper");
+        check_helper_calls(mode, few, many);
     }
 }
 
@@ -1140,8 +1172,7 @@ NEURA_TEST(tier3, kernels_that_make_a_byte_list_match_tier_0) {
         const auto few = run("10");
         const auto many = run("28");
         check(cache.statistics().native.steps > 0, std::string(mode) + ": machine code ran");
-        check(few <= 6 && many <= few + 1, std::string(mode) + ": the kernels are called directly, not " + std::to_string(few) + " and " +
-                                               std::to_string(many) + " times in the helper");
+        check_helper_calls(mode, few, many);
     }
 }
 

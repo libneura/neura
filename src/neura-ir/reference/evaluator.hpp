@@ -126,6 +126,11 @@ struct Outcome {
     std::vector<std::pair<SymbolId, Span>> stack{};
     std::size_t steps{};
     SymbolId binding = no_symbol;
+    // The function without a body, or the unfinished class, that an
+    // Unsupported outcome stopped at (Limits::unfinished).
+    SymbolId missing = no_symbol;
+    // The field whose initializer a failed evaluation stopped in.
+    SymbolId field = no_symbol;
 };
 
 // Empty when `left` and `right` agree on status, result, stop reason and
@@ -133,6 +138,14 @@ struct Outcome {
 // first difference.
 std::string difference(const Outcome& left, const Outcome& right);
 std::string describe(const Outcome& outcome);
+
+// The instance field initializers of a class that lowering has not completed,
+// in the order they run. Those of a class header's body read the components,
+// so they follow the constructor's stores of them.
+struct ClassInitializers {
+    std::vector<IrNode> before;
+    std::vector<IrNode> after;
+};
 
 struct Limits {
     std::size_t budget = 100'000;
@@ -153,6 +166,10 @@ struct Limits {
     std::function<IrNode(SymbolId, const std::string&, const Span&)> embed{};
     // Optional outputs from a closed expression, used by match lowering.
     std::map<SymbolId, Value>* bindings = nullptr;
+    // Supplied by lowering only: the classes that have no body yet, and
+    // whether a class is neither complete nor among them.
+    const std::map<SymbolId, ClassInitializers>* classes = nullptr;
+    std::function<bool(SymbolId)> unfinished{};
     // Compile-time evaluation refuses a call of a function under .MaxSteps
     // (Comptime.md, What runs at compile time): its per-call limit counts
     // machine steps of the optimized image, which this evaluator does not.

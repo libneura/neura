@@ -281,34 +281,41 @@ NEURA_TEST(tier3, an_early_second_build_without_gain_leaves_the_one_for_all_call
 }
 
 // A call on a path that never ran, two callees down, is opened where it is.
-// The large callee above it stays inlinable.
+// The callee above it stays inlinable up to a size of its own.
 NEURA_TEST(tier3, a_call_that_never_ran_deep_in_a_callee_does_not_keep_it_out) {
     if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
-    const auto image = build_text(
-        "neura-deep-open",
-        ".NoInline\nconst rare = func(value: int) -> int {\n    return value + 3;\n};\n\n"
-        ".NoInline\nconst middle = func(value: int) -> int {\n    if (value == -1000) {\n        return rare(value);\n    }\n"
-        "    return value + 1;\n};\n\n" +
-            branching("large", 24, "    sum = middle(sum);\n") +
-            ".NoInline\nconst accumulate = func(count: int, start: int, use_large: bool) -> int {\n    let total = start;\n"
-            "    for (let index = 0; index < count; index += 1) {\n        if (use_large) {\n            total = large(total);\n"
-            "        } else {\n            total = middle(total);\n        }\n    }\n    return total;\n};\n\n",
-        "        console.print_line(accumulate(300, 0, false).to_string());\n"
-        "        console.print_line(accumulate(300, 0, true).to_string());\n"
-        "        if (args.length != 0) {\n            console.print_line(accumulate(300, -1002, true).to_string());\n        }\n");
-    const auto caller = function_named(image, "accumulate");
-    const auto large = function_named(image, "large"), middle = function_named(image, "middle"), rare = function_named(image, "rare");
-    auto options = inline_options(64);
-    options.region_after = 64;
-    nvm::TierCache cache(image, options);
-    for (int i = 0; i < 6; ++i) compare_with_tier_0(image, cache, "the path never runs", {});
-    const auto* code = native_ir(cache, caller);
-    check(code && inlines(*code, large) && inlines(*code, middle) && inlines(*code, rare), "all three are inlined");
-    compare_with_tier_0(image, cache, "the path runs", {"rare"});
-    const auto steps = run_captured(image, limits_at(0), std::nullopt, {"rare"}).result.steps;
-    for (std::uint64_t limit = 1; limit <= steps + 1; limit += 97) {
-        compare_with_tier_0(image, cache, "the path with " + std::to_string(limit) + " steps", {"rare"},
-                            [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    for (const auto& [branches, inlined] : {std::pair{24, true}, std::pair{50, false}}) {
+        const auto label = std::to_string(branches) + " branches: ";
+        const auto image = build_text(
+            "neura-deep-open",
+            ".NoInline\nconst rare = func(value: int) -> int {\n    return value + 3;\n};\n\n"
+            ".NoInline\nconst middle = func(value: int) -> int {\n    if (value == -1000) {\n        return rare(value);\n    }\n"
+            "    return value + 1;\n};\n\n" +
+                branching("large", branches, "    sum = middle(sum);\n") +
+                ".NoInline\nconst accumulate = func(count: int, start: int, use_large: bool) -> int {\n    let total = start;\n"
+                "    for (let index = 0; index < count; index += 1) {\n        if (use_large) {\n            total = large(total);\n"
+                "        } else {\n            total = middle(total);\n        }\n    }\n    return total;\n};\n\n",
+            "        console.print_line(accumulate(300, 0, false).to_string());\n"
+            "        console.print_line(accumulate(300, 0, true).to_string());\n"
+            "        if (args.length != 0) {\n            console.print_line(accumulate(300, -1002, true).to_string());\n        }\n");
+        const auto caller = function_named(image, "accumulate");
+        const auto large = function_named(image, "large"), middle = function_named(image, "middle"), rare = function_named(image, "rare");
+        auto options = inline_options(64);
+        options.region_after = 64;
+        nvm::TierCache cache(image, options);
+        for (int i = 0; i < 6; ++i) compare_with_tier_0(image, cache, "the path never runs", {});
+        const auto* code = native_ir(cache, caller);
+        check(code != nullptr, label + "the caller is compiled");
+        check_equal(inlines(*code, large), inlined, label + "whether the large callee is inlined");
+        check(inlines(*code, middle) && inlines(*code, rare), label + "the small ones are");
+        const auto refusals = cache.statistics().native_inline_refusals;
+        check_equal(refusals.contains("open callees make the callee large"), !inlined, label + "why it is not");
+        compare_with_tier_0(image, cache, "the path runs", {"rare"});
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, {"rare"}).result.steps;
+        for (std::uint64_t limit = 1; limit <= steps + 1; limit += 97) {
+            compare_with_tier_0(image, cache, "the path with " + std::to_string(limit) + " steps", {"rare"},
+                                [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+        }
     }
 }
 

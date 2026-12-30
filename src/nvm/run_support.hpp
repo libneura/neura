@@ -32,6 +32,15 @@ public:
         bindings_.services.at(request.import)->answer(request, completion);
     }
 
+    // HostService::answer_views. A request the service declines is not counted:
+    // the caller asks serve_into().
+    bool serve_views(std::uint32_t import, std::span<const HostView> arguments, HostViewAnswer& answer) {
+        ++requests_;
+        const bool answered = bindings_.services.at(import)->answer_views(arguments, answer);
+        if (!answered) --requests_;
+        return answered;
+    }
+
     std::optional<HostValue> call(std::string_view name, std::uint32_t version,
                                   const std::vector<HostValue>& arguments) override {
         return executor_.invoke_callback(name, version, arguments,

@@ -246,6 +246,9 @@ struct NativeCounts {
     // the reference state operation (a helper).
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists that machine code grew into a block at hand
+    // (tier3::Context::HeapFunctions::try_grow_list).
+    std::uint64_t fast_growths = 0;
     std::uint64_t slow_allocations = 0;
     std::uint64_t slow_appends = 0;
     // Storage region operations made without the frames
@@ -261,6 +264,8 @@ struct NativeCounts {
     std::uint64_t native_calls = 0;
     // Host requests served from inside native code.
     std::uint64_t host_calls = 0;
+    // Those of them whose request and answer were views (HostService::in_views).
+    std::uint64_t host_views = 0;
     // Activations that went on in native code where one before them left,
     // without the dispatcher (State::tier3_go_on). `entered` and `left` do
     // not count them.

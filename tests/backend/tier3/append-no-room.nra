@@ -1,0 +1,78 @@
+// Loops that must not keep the room of the list they append to: two lists
+// grow side by side, or the name the loop appends through changes from one
+// list to another. Room found for one list says nothing of the other.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let AppendNoRoom = module:program.Entry (
+    .NoInline
+    let both = func(first: List<int64>, second: List<int64>, n: int) {
+        for (let i = 0; i < n; i += 1) {
+            first.append(i as int64);
+            if (i % 3 != 0) {
+                second.append((i * 2) as int64);
+            }
+        }
+    };
+
+    .NoInline
+    let change = func(first: List<int64>, second: List<int64>, n: int) {
+        let to = first;
+        for (let i = 0; i < n; i += 1) {
+            to.append(i as int64);
+            if (i % 50 == 49) {
+                to = second;
+            }
+        }
+    };
+
+    .NoInline
+    let swapped = func(first: List<int64>, second: List<int64>, n: int) {
+        let to = first;
+        let other = second;
+        for (let i = 0; i < n; i += 1) {
+            to.append(i as int64);
+            last next = other;
+            other = to;
+            to = next;
+        }
+    };
+
+    let numbers = func(n: int) -> List<int64> {
+        last xs: List<int64> = new;
+        for (let i = 0; i < n; i += 1) {
+            xs.append((i * 3) as int64);
+        }
+        return xs;
+    };
+
+    let digest = func(xs: List<int64>) -> int64 {
+        let sum = xs.length as int64;
+        for (let x in xs) {
+            sum = (sum * 5 + x) % 1000003;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let total: int64 = 0;
+        for (let round = 0; round < 40; round += 1) {
+            last a = numbers(0);
+            last b = numbers(0);
+            both(a, b, n + round);
+            last c = numbers(0);
+            last d = numbers(37);
+            change(c, d, n * 2 + round);
+            last e = numbers(0);
+            last f = numbers(70);
+            swapped(e, f, n * 3 / 2 + round);
+            total = (total * 7 + digest(a) + digest(b) * 2 + digest(c) * 3) % 1000000007;
+            total = (total * 7 + digest(d) + digest(e) * 2 + digest(f) * 3) % 1000000007;
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

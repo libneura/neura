@@ -59,7 +59,7 @@ section "NAME" 0300000000...
 | `import I "NAME" version V parameters [ T... ] success T error T` | |
 | `function I parameters N result T [more [ T... ]] frame [ T... ]` | Followed by its blocks. `more` lists the result words after the first (NVR 1.7) and appears only for a function that has them. |
 | `block I graph G selector S inputs [ VALUE... ]` | Followed by its exits. |
-| `exit KIND FIELDS assign [ SLOT = VALUE... ]` | Kinds `continue call return state host trap`, with the fields of [NVR](NVR#graphs-functions-and-exits). State operations are named, such as `read-field` and `read-version`. |
+| `exit KIND FIELDS assign [ SLOT = VALUE... ]` | Kinds `continue call return state host trap`, with the fields of [NVR](NVR#graphs-functions-and-exits). State operations are named, such as `read-field` and `read-version`. Every value of the exit, its arguments and those after `assign`, is read before any slot is assigned. |
 | `source-map`, then `location F B "PATH" LINE COLUMN` | The optional source map. |
 | `section "TAG" HEX` | An optional section the loader does not interpret, such as `NAME`. |
 

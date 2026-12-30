@@ -70,6 +70,23 @@ def verify(work):
                     else:
                         assert expected[0] in result.stderr
 
+    # A step that passes on a variable's value and changes the variable.
+    # The channel loop also runs whole steps between two transfers at once.
+    order = work / "exit-order.nvr"
+    for opt in ([], ["--no-optimize"]):
+        invoke("build", *opt, source / "parallel-exit-order.nra", "-o", order)
+        expected = (source / "parallel-exit-order.expected").read_bytes()
+        assert invoke("run", "--scheduler=reference", order).stdout == expected
+        for mode in (parallel, [], ["--scheduler=auto"]):
+            for workers in ("1", "4"):
+                for tier in ([], ["--tier=0"]):
+                    opts = [*mode, *tier, "--scheduler-workers", workers, "--stats"]
+                    live = invoke("run", *opts, order)
+                    assert (b"scheduler: auto, parallel" in live.stderr) == (mode != parallel and workers == "4")
+                    for result in (live, invoke("run", *opts, "--record", trace, order),
+                                   invoke("run", *opts, "--replay", trace, order)):
+                        assert result.stdout == expected, (opts, result.stdout)
+
     scope = work / "scope.nvr"
     invoke("build", source / "parallel-scope.nra", "-o", scope)
     for workers in (1, 2, 8):

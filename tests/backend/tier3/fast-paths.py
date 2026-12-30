@@ -423,11 +423,20 @@ with tempfile.TemporaryDirectory() as directory:
                 if compare(image, args, [gc, "--max-heap-cells", cells]) != steps:
                     raise AssertionError((args, gc, cells, "kept room changed steps"))
             if "--check-paths" in sys.argv:
-                dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline")[2]
-                rooms = set(re.findall(rb"append room (f\d+) head \d+", dump))
-                heads = set(re.findall(rb"append room f\d+ head \d+", dump))
-                if len(rooms) < 5 or len(heads) < 11 or b"f8" in rooms:
-                    raise AssertionError((args, gc, "kept append room", sorted(heads)))
+                # A line comes with the code that a run enters. Code made at
+                # the usual time is entered at other loops than code made at
+                # once, so all loops show in the two runs together. The usual
+                # run always makes code for the loops named here. Each has to
+                # keep its room, and where it makes code for more, most do.
+                usual = {b"f1 30", b"f1 45", b"f1 63", b"f4 5", b"f6 5", b"f7 5", b"f7 7", b"f7 18"}
+                heads = set()
+                for after in ({}, {"NEURA_TIER3_AFTER": "1"}):
+                    dump = run(image, args, 2, [gc], NEURA_TIER_DUMP="1", NEURA_TIER_PROOFS="inline", **after)[2]
+                    heads |= {b" ".join(found) for found in re.findall(rb"append room (f\d+) head (\d+)", dump)}
+                    rooms = {head.split()[0] for head in heads}
+                    enough = len(rooms) >= 5 and len(heads) >= 11
+                    if not usual <= heads or not (enough or (not after and heads == usual)) or b"f8" in rooms:
+                        raise AssertionError((args, gc, after, "kept append room", sorted(heads)))
         sys.exit()
 
     if PART == "--constructions":

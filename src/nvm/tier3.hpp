@@ -941,6 +941,14 @@ struct Program {
                lazy_entries[nest_of[index]].nest_ran.load(std::memory_order_relaxed) >= nest_steps;
     }
     bool in_nest(std::uint32_t index) const { return lazy_entries && index < nest_of.size() && nest_of[index] != index_none; }
+    // Most programs have none, and are entered without a look at the rest.
+    bool has_nests() const { return !nest_of.empty(); }
+    // Whether the entry at `index` has the nest's other code, or is to get it
+    // when it is entered next.
+    bool nest_ready(std::uint32_t index) const {
+        return has_nests() &&
+               (lazy_entries[index].outward.load(std::memory_order_relaxed) != nullptr || nest_due(index));
+    }
     // Counts steps run in code entered at `index`. `stays`: a budget ended
     // the code, so the activation is still in the nest and comes back. It is
     // not to pay for other code then, perhaps for its last steps.
@@ -965,7 +973,6 @@ struct Program {
         const auto& code = for_entry(index);
         return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
                code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr ||
-               code.lazy_entries[index].outward.load(std::memory_order_relaxed) != nullptr || code.nest_due(index) ||
                code.count_arrival(index, run);
     }
     bool count_arrival(std::uint32_t index, std::uint64_t run) const;

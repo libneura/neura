@@ -2040,8 +2040,10 @@
             } else {
                 selected = initial.entry(image_, entry_index, work);
             }
-            selected.owner = &initial;
-            selected.entry = entry_index;
+            if (initial.has_nests()) {
+                selected.owner = &initial;
+                selected.entry = entry_index;
+            }
             if (work.bytes != 0 || !work.failure.empty()) tier_->note_native_entry(work, selected.osr);
         }
         const auto& code = *selected.program;
@@ -2100,8 +2102,7 @@
             const auto& code = published->for_entry(entry_index);
             if (code.machine && code.entry_code.at(entry_index) == jit::native::lazy &&
                 code.lazy_entries[entry_index].address.load(std::memory_order_relaxed) == nullptr &&
-                code.lazy_entries[entry_index].outward.load(std::memory_order_relaxed) == nullptr &&
-                !code.nest_due(entry_index)) {
+                !code.nest_ready(entry_index)) {
                 return nullptr;
             }
         }

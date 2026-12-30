@@ -1739,9 +1739,11 @@ bool add_linear(const Function& f, const Cfg& cfg, const Places& places, const L
     }
 }
 
-// What the head's variable `phi` grows by on every turn, a constant below 0
-// when it falls, and the one furthest from 0 when the ways round differ; 0
-// when it is no such variable. The sum may wrap: the bound sees to that.
+// 1 when the head's variable `phi` grows by one on every turn, -1 when it
+// falls by one, 0 when it is no such variable. A larger step is left out: its
+// last value can lie well before the limit, and in a list that ends with the
+// last record a guard on the limit fails. The sum may wrap: the bound sees to
+// that.
 std::int64_t step_of(const Function& f, const Loop& loop, std::uint32_t phi) {
     std::int64_t step = 0;
     const auto& preds = f.blocks[loop.header].preds;
@@ -1754,8 +1756,8 @@ std::int64_t step_of(const Function& f, const Loop& loop, std::uint32_t phi) {
         const auto& constant = f.insts[in.operands[1]];
         if (constant.op != Op::Const) return 0;
         const auto by = static_cast<std::int64_t>(lift::sign_extend(constant.imm, 32)) * (minus ? -1 : 1);
-        if (by == 0 || (step != 0 && (by > 0) != (step > 0))) return 0;
-        step = by > 0 ? std::max(step, by) : std::min(step, by);
+        if ((by != 1 && by != -1) || (step != 0 && by != step)) return 0;
+        step = by;
     }
     return step;
 }
@@ -1929,8 +1931,8 @@ void insert_linear_bound(Function& f, const Loop& loop, const LinearBound& bound
         e.last = course.reach.inclusive ? limit
                                         : lifted(up ? lift::Opcode::SubtractWrapping : lift::Opcode::AddWrapping, limit, literal(1));
         // One step on from the last value fits in 32 bits, as it does from
-        // the last before a limit by one: the loop's sum does not wrap.
-        if (course.reach.inclusive || (up ? course.step : -course.step) != 1) {
+        // the last before a limit: the loop's sum does not wrap.
+        if (course.reach.inclusive) {
             guard(up ? lift::Opcode::LessEqual : lift::Opcode::GreaterEqual, e.last, literal((up ? smax(32) : smin(32)) - course.step));
         }
         ends[value] = e;
@@ -1963,27 +1965,34 @@ void insert_linear_bound(Function& f, const Loop& loop, const LinearBound& bound
 // Whether the guards of a plan can hold, as far as constants tell. One that
 // cannot would cost every sum of the loop.
 bool can_hold(const Function& f, const Loop& loop, const LinearBound& bound, std::int64_t least, std::int64_t most) {
-    const auto known = [&](std::uint32_t v) -> std::optional<std::int64_t> {
-        if (f.insts[v].op != Op::Const) return std::nullopt;
-        return static_cast<std::int64_t>(lift::sign_extend(f.insts[v].imm, 32));
+    struct End {
+        std::int64_t constant = 0;
+        std::map<std::uint32_t, std::int64_t> terms;
     };
-    std::optional<std::int64_t> low = least, high = most;
+    const auto add = [&](End& end, std::uint32_t v, std::int64_t factor, std::int64_t beside = 0) {
+        end.constant += factor * beside;
+        if (f.insts[v].op == Op::Const) end.constant += factor * static_cast<std::int64_t>(lift::sign_extend(f.insts[v].imm, 32));
+        else if ((end.terms[v] += factor) == 0) end.terms.erase(v);
+    };
+    End low{least, {}}, high{most, {}};
     for (const auto& [value, factor] : bound.terms) {
-        auto first = known(value), last = first;
-        if (const auto found = bound.courses.find(value); found != bound.courses.end()) {
-            const auto& course = found->second;
-            const bool up = course.step > 0;
-            first = known(entry_operand(f, loop, value));
-            last = known(course.reach.value);
-            if (last && !course.reach.inclusive) *last += up ? -1 : 1;
-            if (last && (up ? *last > smax(32) - course.step : *last < smin(32) - course.step)) return false;
-            if (!up) std::swap(first, last);
+        const auto found = bound.courses.find(value);
+        if (found == bound.courses.end()) {
+            add(low, value, factor);
+            add(high, value, factor);
+            continue;
         }
-        if (factor < 0) std::swap(first, last);
-        low = low && first ? std::optional(*low + factor * *first) : std::nullopt;
-        high = high && last ? std::optional(*high + factor * *last) : std::nullopt;
+        const auto& course = found->second;
+        const bool up = course.step > 0;
+        const auto beside = course.reach.inclusive ? 0 : up ? -1 : 1;
+        End last;
+        add(last, course.reach.value, 1, beside);
+        if (last.terms.empty() && (up ? last.constant > smax(32) - course.step : last.constant < smin(32) - course.step)) return false;
+        const bool rising = up == (factor > 0);
+        add(rising ? low : high, entry_operand(f, loop, value), factor);
+        add(rising ? high : low, course.reach.value, factor, beside);
     }
-    return !(low && *low < 0) && !(high && *high > smax(32));
+    return !(low.terms.empty() && low.constant < 0) && !(high.terms.empty() && high.constant > smax(32));
 }
 
 // `limit_state` is the state of the guard on `factor_limit`, and none without
@@ -2552,6 +2561,13 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
     return true;
 }
 
+// Whether a guard on a sum of `loop` has failed, which says nothing about its
+// other preflights.
+bool sums_backed_off(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops) {
+    const auto& header = f.states[head_state(f, loop)];
+    return std::ranges::find(checked_loops, LoopSite{header.function, header.block, false, false, true}) != checked_loops.end();
+}
+
 bool guard_heap_bounds(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
     if (std::none_of(f.insts.begin(), f.insts.end(), [](const Inst& in) { return in.op == Op::CheckIndex; })) return false;
     const Cfg cfg(f);
@@ -2599,7 +2615,7 @@ bool guard_heap_bounds(const nvr::Image& image, Function& f, Counts& counts, std
                     plans[loop.header][*affine].checks.push_back(id);
                     break;
                 }
-                if (loop_preflight_disabled(f, loop, checked_loops, true)) continue;
+                if (sums_backed_off(f, loop, checked_loops)) continue;
                 const auto linear = linear_bound(f, cfg, places, loop, index, block);
                 if (!linear) continue;
                 const auto& [bound, constant] = *linear;
@@ -2695,9 +2711,9 @@ bool guard_heap_bounds(const nvr::Image& image, Function& f, Counts& counts, std
         const auto preheader = make_preheader(f, *loop);
         const auto state = preheader_state(f, *loop, preheader);
         // Like a limit on a product, a subscript's sum can lie behind a way
-        // out: these guards too are backed off without those on lengths.
+        // out: these guards are backed off without any of the others.
         f.states[state].loop_preflight = true;
-        f.states[state].input_preflight = true;
+        f.states[state].sum_preflight = true;
         for (auto& [bound, plan] : group) {
             insert_linear_bound(f, *loop, bound, plan, preheader, state);
             for (const auto& [length, list] : plan.lists) {

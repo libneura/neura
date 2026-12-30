@@ -488,6 +488,9 @@ struct FrameState {
     // limit of a product in guard_heap_bounds). It is backed off by itself:
     // the loop keeps its other preflights.
     bool input_preflight = false;
+    // The preflight bounds sums of the loop's variables (guard_heap_bounds).
+    // It is backed off by itself as well.
+    bool sum_preflight = false;
     // A guard of the value a loop's variable starts with. It is no heap
     // preflight, and is backed off by itself as well.
     bool start_guard = false;
@@ -518,6 +521,8 @@ struct LoopSite {
     bool inputs = false;
     // Or its guards of start values: FrameState::start_guard.
     bool starts = false;
+    // Or its guards on sums: FrameState::sum_preflight.
+    bool sums = false;
     auto operator<=>(const LoopSite&) const = default;
 };
 // Stands for every loop and every kind of preflight.

@@ -39,7 +39,8 @@ const falling = func(x: List<int>, y: List<int>, from: int, to: int) {
     }
 };
 
-// A step from the last value can pass the largest int.
+// The last value lies before `to` by more than one: a guard on it could fail
+// where every subscript is in the list.
 .NoInline
 const striding = func(x: List<int>, y: List<int>, from: int, to: int) {
     for (let i = from; i <= to; i += 3) {
@@ -65,11 +66,11 @@ const ending = func(x: List<int>, from: int, to: int) {
 // The test that is nearest to the subscripts bounds the wrong side of them.
 .NoInline
 const skipping = func(x: List<int>, from: int, to: int) {
-    for (let i = from; i < to; i += 2) {
+    for (let i = from; i <= to; i += 1) {
         if (i < 2) {
             return;
         }
-        x[to - i] = (x[to - i - 1] + x[to - i + 1] * 3 + x[to - i + 2] * 5) % 1009;
+        x[to - i] = (x[to - i + 3] + x[to - i + 1] * 3 + x[to - i + 2] * 5) % 1009;
     }
 };
 
@@ -87,7 +88,8 @@ const hopping = func(x: List<int>, from: int, to: int) {
     }
 };
 
-// The same with the test at the top of a turn, and a sum that falls.
+// Two ways round by the same step, the test at the top of a turn, and a sum
+// that falls.
 .NoInline
 const turning = func(x: List<int>, y: List<int>, from: int, to: int) {
     let i = from;
@@ -97,10 +99,11 @@ const turning = func(x: List<int>, y: List<int>, from: int, to: int) {
         }
         y[to - i + 1] = (x[to - i] + x[to - i + 1] * 3 + x[to - i + 2]) % 1009;
         if (i % 4 == 2) {
+            y[i] = 7;
             i += 1;
             continue;
         }
-        i += 2;
+        i += 1;
     }
 };
 
@@ -114,11 +117,13 @@ const again = func(x: List<int>, y: List<int>, from: int, to: int) {
         if (i % 2 == 1) {
             y[i - 1] = (x[i + 1] + x[i - 2]) % 1009;
         }
-        i -= 3;
+        i -= 1;
     }
 };
 
-// The second loop returns in front of a subscript below 0.
+// The second loop returns in front of a subscript below 0. Those behind it
+// have guards that cannot hold: the third ends below 0 wherever it starts,
+// the fourth above every int, and the last could step past the largest one.
 .NoInline
 const hopeless = func(x: List<int>, y: List<int>, from: int, to: int) {
     for (let i = from; i < to; i += 1) {
@@ -129,6 +134,60 @@ const hopeless = func(x: List<int>, y: List<int>, from: int, to: int) {
             return;
         }
         y[i] = (x[i - 2] + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+    for (let i = from; i <= to; i += 1) {
+        y[to - i] = (x[to - i] + x[to - i - 1] * 3 + x[to - i - 2]) % 1009;
+    }
+    for (let i = from; i < 200000000; i += 1) {
+        y[i + 2000000000] = x[i + 2000000001] + x[i + 2000000002] + x[i + 2000000003];
+    }
+    for (let i = from; i <= 2147483647; i += 1) {
+        y[i - 2147483640] = x[i - 2147483641] + x[i - 2147483642] + x[i - 2147483643];
+    }
+};
+
+// The loop ends before its limit: where the list ends with the last element,
+// the guard fails and every subscript is in the list.
+.NoInline
+const cutting = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = 0; i < to; i += 1) {
+        if (i + 2 >= to) {
+            break;
+        }
+        y[from + i] = (x[from + i] + x[from + i + 1] * 3 + x[from + i + 2]) % 1009;
+    }
+};
+
+// Not every turn accesses an element.
+.NoInline
+const seldom = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 1) {
+        if (i % 3 == 1) {
+            y[i] = (x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2]) % 1009;
+        }
+    }
+};
+
+// Each variable has two tests that stop it, and an access behind the last of
+// them shares a check in front of it.
+.NoInline
+const nearer = func(x: List<int>, y: List<int>, from: int, to: int) {
+    last far = from / 2 + 30;
+    last low = from / 2 - 60;
+    let j = 9;
+    for (let i = from; i < to; i += 1) {
+        if (j < low) {
+            break;
+        }
+        if (j < 1) {
+            break;
+        }
+        y[i + j] = (x[i + j - 1] + x[i + j] * 3 + x[i + j + 1]) % 1009;
+        if (i >= far) {
+            break;
+        }
+        y[i + j] = y[i + j] + x[i + j + 1];
+        j -= 1;
     }
 };
 
@@ -291,6 +350,12 @@ let SumSubscripts = module:program.Entry (
             again(x, y, from, to);
         } else if (name == "hopeless") {
             hopeless(x, y, from, to);
+        } else if (name == "cutting") {
+            cutting(x, y, from, to);
+        } else if (name == "seldom") {
+            seldom(x, y, from, to);
+        } else if (name == "nearer") {
+            nearer(x, y, from, to);
         } else if (name == "paired") {
             paired(x, from, to);
         } else if (name == "uneven") {

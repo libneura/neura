@@ -2688,7 +2688,7 @@ private:
             for (unsigned side = 0; side < 2; ++side) {
                 Sum scale;
                 if (in.operands[side] >= f_.insts.size() || f_.insts[in.operands[side]].op != Op::Const) continue;
-                if (!add_to_sum(scale, in.operands[side], 1, width, whole) || scale.constant > (1 << 20) || scale.constant < -(1 << 20)) return false;
+                if (!add_to_sum(scale, in.operands[side], 1, width, whole) || scale.constant > (1 << 20) || scale.constant < -(1 << 20)) continue;
                 return next(1 - side, factor * scale.constant);
             }
             return false;

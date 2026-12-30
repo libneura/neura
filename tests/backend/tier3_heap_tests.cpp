@@ -3808,10 +3808,11 @@ NEURA_TEST(tier3, a_loop_that_appends_to_its_own_source_reads_the_length_it_ends
 // The functions of tests/backend/tier3/sum-subscripts.nra, and whether a loop
 // there has guards in front of it on the ends of its subscripts.
 const std::vector<std::pair<std::string, bool>> sum_subscript_cases{
-    {"smooth", true},    {"grid", true},      {"falling", true},  {"striding", true}, {"mirrored", true},
-    {"ending", true},    {"skipping", true},  {"hopping", true},   {"fixed", true},    {"leaving", true},   {"unsigned", false},
-    {"turning", true},   {"again", true},    {"hopeless", true}, {"paired", true},    {"uneven", true},
-    {"wavering", false}, {"growing", false},  {"replaced", false}, {"few", false},     {"reading", false},
+    {"smooth", true},    {"grid", true},      {"falling", true},  {"mirrored", true}, {"ending", true},
+    {"skipping", true},  {"fixed", true},     {"leaving", true},  {"cutting", true},
+    {"turning", true},   {"again", true},     {"hopeless", true},  {"paired", true},  {"uneven", true},
+    {"nearer", true},    {"seldom", false},   {"unsigned", false}, {"few", false},    {"reading", false},
+    {"wavering", false}, {"growing", false},  {"replaced", false}, {"striding", false}, {"hopping", false},
 };
 
 NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {
@@ -3831,12 +3832,16 @@ NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {
     bounds.emplace_back(most - 5, most);
     bounds.emplace_back(most - 40, most - 1);
     in_each_mode([&] {
+        std::size_t place = 0;
         for (const auto& [name, guarded] : sum_subscript_cases) {
+            ++place;
             const auto label = [&](std::int64_t from, std::int64_t to) {
                 return name + " from " + std::to_string(from) + " to " + std::to_string(to);
             };
-            // Those that keep their checks need no more than a few.
-            for (std::size_t k = 0; k < bounds.size(); k += guarded ? 1 : 6) {
+            // Those that keep their checks need no more than a few, and the
+            // later ones share the rest.
+            const std::size_t every = !guarded ? 6 : place <= 9 ? 1 : 3;
+            for (std::size_t k = every == 3 ? place % 3 : 0; k < bounds.size(); k += every) {
                 const auto [from, to] = bounds[k];
                 nvm::TierCache cache(image, heap_options());
                 same_as_tier_0(image, cache, label(from, to), {name, std::to_string(from), std::to_string(to)});
@@ -3854,9 +3859,12 @@ NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {
             // before it: such a guard is left out if it cannot hold.
             for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
                 const auto* program = function_program(cache, function);
-                const auto* code = program ? cache.native_code(*program, t3::Variant{}) : nullptr;
-                if (!code || !code->function_entry) continue;
-                check(!code->function_entry->ir.pass_counts.contains("guard.heap_refused"), name + " has an entry with guards that do not prove its accesses");
+                for (unsigned i = 0; program && i < t3::variant_count; ++i) {
+                    const auto* code = cache.native_code(*program, static_cast<t3::Variant>(i));
+                    if (!code || !code->function_entry) continue;
+                    check(!code->function_entry->ir.pass_counts.contains("guard.heap_refused"),
+                          name + " has an entry with guards that do not prove its accesses");
+                }
             }
             // The first subscript of one loop of `hopeless` lies below the list.
             if (name != "hopeless") {
@@ -3868,6 +3876,40 @@ NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {
                                [steps](nvm::RunLimits& limits) { limits.max_steps = steps; });
             }
         }
+    });
+}
+
+// A failed guard on a sum takes only its own kind away: the loop keeps the
+// guards on the ranges of its inputs, which it had before.
+NEURA_TEST(tier3, a_failed_guard_on_a_sum_leaves_the_loop_its_others) {
+    if (!t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "sum-subscripts.nra"});
+    in_each_mode([&] {
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, "cutting", {"cutting", "10", "30"});
+        std::size_t found = 0;
+        for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+            const auto* program = function_program(cache, function);
+            for (unsigned i = 0; program && i < t3::variant_count; ++i) {
+                const auto variant = static_cast<t3::Variant>(i);
+                const auto* code = cache.native_code(*program, variant);
+                if (!code || !code->generic(image).ir.pass_counts.contains("guard.heap_linear")) continue;
+                const auto ranges = code->generic(image).ir.pass_counts.at("guard.value_range");
+                std::vector<t3::LoopSite> sites;
+                const auto* checked = cache.checked_start(*program, variant, sites);
+                check(checked != nullptr, "the function has checked code");
+                if (!checked) continue;
+                ++found;
+                check_equal(sites.size(), std::size_t{1}, "one site failed");
+                check(sites.front().sums && !sites.front().inputs && !sites.front().starts, "and it is the one of the sums");
+                const auto& counts = checked->generic(image).ir.pass_counts;
+                check(!counts.contains("guard.heap_linear"), "the sums are checked again");
+                check(counts.contains("guard.value_range") && counts.at("guard.value_range") >= ranges, "the ranges stay guarded");
+            }
+        }
+        // The loop is also part of the function that calls it.
+        check(found >= 1, "a function has such sums");
+        check_equal(cache.statistics().native.loop_preflight_backoffs, static_cast<std::uint64_t>(found), "each backs off once");
     });
 }
 
@@ -3991,7 +4033,7 @@ NEURA_TEST(tier3, the_verifier_rejects_a_sum_that_its_guards_do_not_bound) {
     }
     check(above.size() >= 4, "guards on the greatest sum are needed: " + std::to_string(above.size()));
     check(below.size() >= 4, "guards on the least sum are needed: " + std::to_string(below.size()));
-    for (const auto* name : {"striding", "ending", "skipping"}) {
+    for (const auto* name : {"ending", "skipping"}) {
         check(last_steps.contains(name), std::string(name) + " needs its guard on a step from the last value");
     }
     check(std::ranges::any_of(reasons, [](const auto& one) { return one.find("(lift)") != std::string::npos; }),

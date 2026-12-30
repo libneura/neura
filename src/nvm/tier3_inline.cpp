@@ -537,6 +537,7 @@ private:
         std::vector<std::uint32_t> exits;
         std::vector<std::pair<std::uint64_t, std::uint32_t>> tests;
         const bool monomorphic = table.exits.size() == 1;
+        bool each = false;
         if (monomorphic) {
             exits.push_back(table.exits.front().second);
         } else {
@@ -545,6 +546,7 @@ private:
             std::vector<std::uint64_t> tags;
             if (record == nullptr) return refuse("no dispatch profile");
             if (!record->read(tags)) return refuse("too many receiver classes");
+            each = record->late.load(std::memory_order_relaxed);
             for (const auto tag : tags) {
                 const auto found = std::lower_bound(table.exits.begin(), table.exits.end(), tag,
                                                     [](const auto& entry, std::uint64_t key) { return entry.first < key; });
@@ -555,45 +557,79 @@ private:
             if (exits.size() > max_class_exits) return refuse("too many dispatch exits");
         }
         if (exits.empty()) return refuse("no profiled dispatch target");
-        // Every exit's callee must pass, or nothing is inlined here.
+        // Every exit's callee must pass, or nothing is inlined here. After a
+        // late target (DispatchRecord::late) one that does not pass is left to
+        // the original dispatch, behind the class tests of the others.
         std::vector<std::pair<CallSite, Callee>> chosen;
-        Size added;
-        bool extends_caller = false;
-        bool extends_program = false;
         const auto block_limit = monomorphic ? max_callee_blocks : max_dispatch_blocks;
-        for (const auto exit : exits) {
+        const auto choose = [&](std::uint32_t exit) {
             if (exit == table.fallback || exit >= f.blocks[d].succs.size()) {
-                return refuse("unsupported dispatch exit");
+                refuse("unsupported dispatch exit");
+                return false;
             }
             const auto block = f.blocks[d].succs[exit];
             const auto site = call_site(f, block);
             if (!site || f.blocks[block].preds.size() != 1 || f.insts[f.blocks[block].insts.front()].op == Op::Phi) {
-                return refuse("unsupported dispatch exit");
+                refuse("unsupported dispatch exit");
+                return false;
             }
             const auto callee =
                 prepare(static_cast<std::uint32_t>(f.insts[site->call].imm), chain, level + 1, block_limit, wanted);
-            if (!callee) return;
-            if (!compatible(f, *site, *callee->ir)) return refuse("arguments or results do not fit");
-            added.ops += callee->size.ops;
-            added.blocks += callee->size.blocks;
-            added.open += callee->size.open;
-            extends_caller |= callee->outlines_helper || (!monomorphic && callee->size.blocks > max_dispatch_blocks);
-            extends_program |= callee->size.extended != 0;
+            if (!callee) return false;
+            if (!compatible(f, *site, *callee->ir)) {
+                refuse("arguments or results do not fit");
+                return false;
+            }
             chosen.emplace_back(*site, *callee);
+            return true;
+        };
+        const auto leave_to_dispatch = [&](std::uint32_t exit) {
+            std::erase_if(tests, [&](const auto& test) { return test.second == exit; });
+        };
+        std::vector<std::uint32_t> passed;
+        for (const auto exit : exits) {
+            if (choose(exit)) passed.push_back(exit);
+            else if (each) leave_to_dispatch(exit);
+            else return;
         }
+        if (passed.empty()) return;
         // When every listed tag has been seen, the dispatch itself is
         // the whole set of tests, including the original fallback. Keeping
         // one edge per arm also lets a later dispatch use the selected tag.
         if (tests.size() == table.exits.size()) tests.clear();
         // A dispatch is accepted as a group. If an extension enables one
         // arm, charge the whole group and its additional class tests.
+        Size added;
         Growth growth;
-        if (extends_caller || extends_program) {
-            growth.program = 4 + 4 * tests.size();
-            for (const auto& [site, callee] : chosen) growth.program += clone_cost(f, site, *callee.ir);
-            if (extends_caller) growth.caller = growth.program;
+        const auto fits = [&] {
+            added = {};
+            growth = {};
+            bool extends_caller = false;
+            bool extends_program = false;
+            for (const auto& [site, callee] : chosen) {
+                added.ops += callee.size.ops;
+                added.blocks += callee.size.blocks;
+                added.open += callee.size.open;
+                extends_caller |= callee.outlines_helper || (!monomorphic && callee.size.blocks > max_dispatch_blocks);
+                extends_program |= callee.size.extended != 0;
+            }
+            if (extends_caller || extends_program) {
+                growth.program = 4 + 4 * tests.size();
+                for (const auto& [site, callee] : chosen) growth.program += clone_cost(f, site, *callee.ir);
+                if (extends_caller) growth.caller = growth.program;
+            }
+            return room(added, growth);
+        };
+        while (!fits()) {
+            // The targets are in the order in which they came first.
+            if (!each || chosen.size() == 1) return;
+            if (tests.empty()) {
+                for (const auto& [tag, exit] : table.exits) tests.emplace_back(tag, exit);
+            }
+            leave_to_dispatch(passed.back());
+            passed.pop_back();
+            chosen.pop_back();
         }
-        if (!room(added, growth)) return;
         for (const auto& [site, callee] : chosen) plan.calls.emplace_back(site.block, callee.ir);
         grow(added, growth);
         // A dispatch that keeps only the targets it has seen tests the class

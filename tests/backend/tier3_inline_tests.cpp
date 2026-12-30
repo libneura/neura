@@ -467,7 +467,7 @@ NEURA_TEST(tier3, a_class_new_to_compiled_code_is_called_as_at_tier_0_at_every_s
         compare_with_tier_0(image, cache, kind + " before", only_first);
         const auto* code = native_ir(cache, work);
         if (thresholds_kept() && !nvm::tier_check_enabled()) {
-            check(code != nullptr && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; }),
+            check(code != nullptr && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_target; }),
                   kind + ": work leaves at a class it has not seen");
             check_equal(code->class_tested_dispatches, std::uint64_t{1}, kind + ": its dispatch has class tests");
         }
@@ -502,7 +502,7 @@ NEURA_TEST(tier3, a_dispatch_that_has_seen_three_classes_does_not_leave_at_a_new
         for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label + "the first class", {"second", "300", "300"});
         const auto* code = native_ir(cache, work);
         check(code != nullptr, label + "work is compiled");
-        const bool leaves = std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+        const bool leaves = std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_target; });
         check_equal(leaves, seen <= 2, label + "whether work leaves at a new one");
         compare_with_tier_0(image, cache, label + "a new class", {"failing", "300", "290"});
     }
@@ -520,7 +520,7 @@ NEURA_TEST(tier3, a_dispatch_that_keeps_two_classes_calls_the_method_of_each) {
         for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label + ", two classes", both);
         const auto* code = native_ir(cache, function_named(image, "work"));
         if (counts) {
-            check(code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; }),
+            check(code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_target; }),
                   label + ": work leaves at a third class");
         }
         const auto before = deoptimizations(cache.statistics().native);
@@ -550,7 +550,7 @@ NEURA_TEST(tier3, code_that_leaves_targets_out_is_replaced_without_room_for_othe
     const auto leaves = [&](nvm::TierCache& cache, const std::string& function) {
         const auto* code = native_ir(cache, function_named(image, function));
         check(code != nullptr, function + " is compiled");
-        return code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+        return code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_target; });
     };
     for (const std::string kind : {"second", "nested"}) {
         const std::string function = kind == "nested" ? "nested" : "work";
@@ -604,7 +604,7 @@ NEURA_TEST(tier3, code_keeps_every_target_where_other_code_holds_the_room) {
         compare_with_tier_0(image, cache, "one class", {"second", "400", "400"});
         const auto* code = native_ir(cache, function_named(image, "work"));
         check(code != nullptr, "the function is compiled");
-        const bool leaves = code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_call; });
+        const bool leaves = code && std::ranges::any_of(code->states, [](const auto& state) { return state.outlined_target; });
         check(leaves != filled, filled ? "every target stays" : "a class not seen is left out");
         check(!cache.code_room().closed(), "other code still gets room");
         compare_with_tier_0(image, cache, "the other function", {"nested", "400", "400"});
@@ -632,7 +632,7 @@ NEURA_TEST(tier3, a_large_function_keeps_every_target_and_is_not_built_again_for
         const auto* first = published(cache, id);
         check(first != nullptr, function + " is compiled");
         if (!first) return;
-        const bool leaves = std::ranges::any_of(first->ir.states, [](const auto& state) { return state.outlined_call; });
+        const bool leaves = std::ranges::any_of(first->ir.states, [](const auto& state) { return state.outlined_target; });
         check(leaves != large, function + (large ? " keeps every target" : " leaves targets out"));
         for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, function + ", other classes", {function, "400", "late"});
         check((published(cache, id) == first) == large, function + (large ? " is not built again" : " is built again"));
@@ -655,7 +655,7 @@ NEURA_TEST(tier3, only_so_much_code_leaves_targets_out) {
         const auto* native = published(cache, function_named(image, function));
         check(native != nullptr, function + " is compiled");
         if (!native) return;
-        if (std::ranges::any_of(native->ir.states, [](const auto& state) { return state.outlined_call; })) {
+        if (std::ranges::any_of(native->ir.states, [](const auto& state) { return state.outlined_target; })) {
             check_equal(whole, std::size_t{0}, function + " leaves targets out after one that may not");
             narrowed.push_back(native->machine->size() * native->ir.entries.size());
         } else {
@@ -671,7 +671,8 @@ NEURA_TEST(tier3, only_so_much_code_leaves_targets_out) {
     check(before_last + narrowed.back() > options.native_code_bytes / 32, "and the next is past it");
 }
 
-// The exit records the class, so the code built next inlines its method: where
+// The exit that has the code built again records the class, so that the new code
+// inlines its method, and the few before it do not: where
 // the dispatch is in the function itself, and in one that was inlined there. That
 // one is called afterwards, as it keeps calls of classes that never came.
 NEURA_TEST(tier3, code_built_again_inlines_the_method_of_a_late_class) {
@@ -692,7 +693,7 @@ NEURA_TEST(tier3, code_built_again_inlines_the_method_of_a_late_class) {
         compare_with_tier_0(image, cache, caller + ", a first late call", {kind, "400", "390"});
         const auto* seen = cache.dispatch_record(*cache.program(function_named(image, dispatches), std::uint64_t{1} << 40).region, 0);
         std::vector<std::uint64_t> tags;
-        check(seen && seen->read(tags) && tags.size() == 2, dispatches + " has the late class in its record");
+        check(seen && seen->read(tags) && tags.size() == 1, dispatches + " has no class in its record that came a few times");
         // The interpreter records what it dispatches on.
         nvm::TierCache interpreted(image, inline_options(1'000'000));
         compare_with_tier_0(image, interpreted, caller + ", interpreted", {kind, "400", "200"});
@@ -700,13 +701,106 @@ NEURA_TEST(tier3, code_built_again_inlines_the_method_of_a_late_class) {
             *interpreted.program(function_named(image, dispatches), std::uint64_t{1} << 40).region, 0);
         std::vector<std::uint64_t> right;
         check(meant && meant->read(right) && right.size() == 2, dispatches + " sees both classes interpreted");
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, caller + ", a late class", {kind, "4000", "40"});
+        check(seen->read(tags), dispatches + " has a record");
         std::ranges::sort(tags);
         std::ranges::sort(right);
-        check(tags == right, dispatches + " has recorded the class that left it");
-        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, caller + ", a late class", {kind, "4000", "40"});
+        check(tags == right, dispatches + " has recorded the class that left it often");
         const auto* after = native_ir(cache, function_named(image, dispatches));
         check(after && inlines(*after, first), dispatches + " inlines the first class");
         check(after && inlines(*after, second), dispatches + " inlines the late class");
+    }
+}
+
+// Code that is left at a late class is built again when the method of that
+// class has a program, not before: its calls would stay calls in a loop that
+// goes on in the new code. A class that hardly ever comes is not recorded, and
+// the method of the usual one stays inlined.
+NEURA_TEST(tier3, code_is_built_again_for_a_late_class_when_its_method_can_be_inlined) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    const auto first = function_named(image, "First.add"), second = function_named(image, "Second.add");
+    struct Builds final : nvm::CompileObserver {
+        std::uint32_t function = 0;
+        std::atomic<int> replaced = 0;
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function && event.kind == "call_exit_rebuild") ++replaced;
+        }
+    };
+    auto options = inline_options(512);
+    options.region_after = 256;
+    {
+        Builds builds;
+        builds.function = work;
+        nvm::TierCache cache(image, options);
+        if (!cache.machine_code()) return;
+        cache.observe_compilation(&builds);
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, "one class", {"second", "4000", "4000"});
+        const auto* ir = native_ir(cache, work);
+        check(ir && inlines(*ir, first) && !inlines(*ir, second), "the first code knows one class");
+        // Fifty exits, more than would do for a method with a program.
+        const auto before = cache.statistics().native.exits;
+        compare_with_tier_0(image, cache, "a class whose method is new", {"second", "4000", "3900"});
+        check(cache.statistics().native.exits - before >= 50, "its calls leave the code");
+        check_equal(builds.replaced.load(), 0, "the code stays until it has");
+        const auto* record = cache.dispatch_record(*cache.program(work, 0).region, 0);
+        std::vector<std::uint64_t> tags;
+        check(record && record->read(tags) && tags.size() == 1, "the class is not recorded");
+        compare_with_tier_0(image, cache, "the class comes often", {"second", "4000", "1000"});
+        check_equal(builds.replaced.load(), 1, "then the code is replaced, once");
+        ir = native_ir(cache, work);
+        check(ir && inlines(*ir, first) && inlines(*ir, second), "and inlines both methods");
+        compare_with_tier_0(image, cache, "both classes", {"second", "4000", "40"});
+        check_equal(builds.replaced.load(), 1, "it stays");
+    }
+    {
+        // Other code has called the method before.
+        Builds builds;
+        builds.function = work;
+        nvm::TierCache cache(image, options);
+        cache.observe_compilation(&builds);
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, "one class here", {"second", "4000", "4000"});
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, "both elsewhere", {"nested", "4000", "0"});
+        const auto* region = cache.program(second, 0).region;
+        check(region != nullptr, "the method has a program");
+        compare_with_tier_0(image, cache, "a class whose method is known", {"second", "4000", "3900"});
+        check_equal(builds.replaced.load(), 1, "a few exits are enough");
+        const auto* ir = native_ir(cache, work);
+        check(ir && inlines(*ir, first) && inlines(*ir, second), "both methods are inlined");
+    }
+}
+
+// A late class whose method cannot be inlined does not keep the method of the
+// usual one from being, whether it comes seldom or often: the new code tests
+// for the usual class and calls the others.
+NEURA_TEST(tier3, a_late_class_that_cannot_be_inlined_leaves_the_usual_one_inlined) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work"), first = function_named(image, "First.add");
+    for (const auto& [kind, method] : {std::pair{"counting", "Counting.add"}, std::pair{"building", "Building.add"}}) {
+        for (const char* turn : {"40", "3900"}) {
+            const std::string label = std::string(kind) + (turn[0] == '4' ? ", often" : ", seldom");
+            // The method has a program early, so few exits have the code built again.
+            nvm::TierCache cache(image, inline_options(64));
+            if (!cache.machine_code()) return;
+            for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, label + ": one class", {kind, "4000", "4000"});
+            const auto* before = native_ir(cache, work);
+            check(before && inlines(*before, first), label + ": the usual method is inlined at first");
+            for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, label + ": late", {kind, "4000", turn});
+            const auto* after = native_ir(cache, work);
+            check(after && after != before, label + ": the code is built again");
+            check(after && std::ranges::none_of(after->states, [](const auto& state) { return state.outlined_target; }),
+                  label + ": it leaves no target out");
+            check(after && inlines(*after, first), label + ": the usual method is still inlined");
+            if (std::string_view(kind) == "counting") {
+                check(after && !inlines(*after, function_named(image, method)), label + ": the late one is called");
+            }
+            const auto exits = cache.statistics().native.exits;
+            for (int run = 0; run < 4; ++run) compare_with_tier_0(image, cache, label + ": again", {kind, "4000", turn});
+            const auto left = cache.statistics().native.exits - exits;
+            check(left <= 4 * 8, label + ": it is no longer left at the class: " + std::to_string(left));
+        }
     }
 }
 
@@ -802,8 +896,9 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_leaves_nat
             for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, "dispatch of more", more);
             const auto* next = native_ir(cache, weigh);
             check(next != nullptr && next != ir, "weigh is built again");
-            check(next != nullptr && std::ranges::none_of(next->states, [](const auto& state) { return state.outlined_call; }),
+            check(next != nullptr && std::ranges::none_of(next->states, [](const auto& state) { return state.outlined_target; }),
                   "and keeps every receiver in native code");
+            check(next != nullptr && inlines(*next, function_named(image, "Square.weight")), "Square.weight is still inlined");
             const auto before = cache.statistics().native.exits;
             for (int run = 0; run < 4; ++run) compare_with_tier_0(image, cache, "dispatch after that", more);
             // The caller that has weigh inlined leaves at the first of them and
@@ -923,6 +1018,59 @@ NEURA_TEST(tier3, a_rare_inlined_call_resumes_before_the_call_and_backs_off_if_i
     for (unsigned frames = 1; frames <= 7; ++frames) {
         compare_with_tier_0(image, cache, "stack limit through the cold call", {"hot"},
                             [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+    }
+}
+
+// Code leaves out targets of a dispatch and rare calls. Where it is left at one
+// kind often, the code that replaces it keeps that kind alone, also when other
+// code has called the target of the rare call often meanwhile.
+NEURA_TEST(tier3, code_left_at_a_late_class_goes_on_leaving_out_a_rare_call) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-class-beside-call.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    struct Builds final : nvm::CompileObserver {
+        explicit Builds(std::uint32_t function) : function(function) {}
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function == function && event.kind == "call_exit_rebuild") ++replaced;
+        }
+        const std::uint32_t function;
+        std::atomic<int> replaced = 0;
+    };
+    const std::vector<std::string> usual{"3000", "3000", "3000", "0"};
+    const std::vector<std::string> late{"3000", "2000", "3000", "0"};
+    const std::vector<std::string> extras{"3000", "3000", "2000", "0"};
+    for (const bool class_first : {true, false}) {
+        const std::string label = class_first ? "the class first" : "the call first";
+        auto options = inline_options(1024);
+        options.region_after = 512;
+        Builds builds(work);
+        nvm::TierCache cache(image, options);
+        if (!cache.machine_code()) return;
+        cache.observe_compilation(&builds);
+        const auto left_out = [&] {
+            const auto* ir = native_ir(cache, work);
+            std::string kinds;
+            if (!ir) return std::string("no code");
+            if (std::ranges::any_of(ir->states, [](const auto& state) { return state.outlined_target; })) kinds += "targets ";
+            if (std::ranges::any_of(ir->states, [](const auto& state) { return state.outlined_call; })) kinds += "call";
+            return kinds;
+        };
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, label + ": as usual", usual);
+        check_equal(left_out(), std::string("targets call"), label + ": what the first code leaves out");
+        compare_with_tier_0(image, cache, label + ": other code calls its target more often than a rare one", {"0", "0", "0", "100"});
+        compare_with_tier_0(image, cache, label + ": one becomes frequent", class_first ? late : extras);
+        check_equal(left_out(), std::string(class_first ? "call" : "targets "), label + ": what the next code leaves out");
+        check_equal(builds.replaced.load(), 1, label + ": built again once");
+        const auto before = cache.statistics().native.exits;
+        for (int run = 0; run < 4; ++run) compare_with_tier_0(image, cache, label + ": again", class_first ? late : extras);
+        const auto exits = cache.statistics().native.exits - before;
+        check(exits <= 4 * 4, label + ": it is no longer left often: " + std::to_string(exits));
+        check_equal(builds.replaced.load(), 1, label + ": and stays");
+        compare_with_tier_0(image, cache, label + ": then the other", class_first ? extras : late);
+        check_equal(left_out(), std::string(), label + ": nothing is left out in the end");
+        check_equal(builds.replaced.load(), 2, label + ": built again twice");
+        for (int run = 0; run < 2; ++run) compare_with_tier_0(image, cache, label + ": both", {"3000", "1000", "1500", "0"});
+        check_equal(builds.replaced.load(), 2, label + ": and not again");
     }
 }
 

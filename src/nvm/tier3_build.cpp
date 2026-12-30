@@ -24,6 +24,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -2284,7 +2285,7 @@ private:
                 // The mark counts every exit with this state, so it is not
                 // the one that other checks of the block use.
                 auto state = f_->states[in.state];
-                state.outlined_call = true;
+                state.outlined_target = true;
                 if (f_->blocks[cur_].preds.size() == 1) {
                     state.tag = value(left->second->a);
                     state.table = left->second->index;
@@ -3585,11 +3586,54 @@ namespace {
 const tier3::Program* const native_forming = reinterpret_cast<const tier3::Program*>(std::uintptr_t{1});
 const tier3::Program* const native_failed = reinterpret_cast<const tier3::Program*>(std::uintptr_t{2});
 
-bool leaves_out_calls(const tier3::Program& program) {
-    const auto any = [](const tier3::Function& f) {
-        return std::ranges::any_of(f.states, [](const tier3::FrameState& state) { return state.outlined_call; });
-    };
-    return any(program.ir) || (program.function_entry && any(program.function_entry->ir));
+bool leaves_out(const tier3::Program& program, tier3::LeftOut kind) {
+    return std::ranges::any_of(program.ir.states, [&](const tier3::FrameState& state) {
+        return kind == tier3::LeftOut::Call ? state.outlined_call : state.outlined_target;
+    });
+}
+
+// The function that a dispatch of `program` calls at `tag`, where its arm goes
+// straight to the call.
+std::optional<std::uint32_t> dispatched_callee(const tier2::Region& program, std::uint32_t table, std::uint64_t tag) {
+    const auto& exits = program.dispatch_tables.at(table).exits;
+    const auto found = std::ranges::lower_bound(exits, tag, {}, [](const auto& entry) { return entry.first; });
+    if (found == exits.end() || found->first != tag) return std::nullopt;
+    const auto dispatch = std::ranges::find_if(program.code, [&](const tier2::Op& op) {
+        return op.code == tier2::Code::Dispatch && op.index == table;
+    });
+    if (dispatch == program.code.end()) return std::nullopt;
+    auto pc = program.operands.at(dispatch->other + found->second);
+    for (std::size_t steps = 0; steps < program.code.size() && pc < program.code.size(); ++steps) {
+        const auto& op = program.code[pc];
+        switch (op.code) {
+        case tier2::Code::Call: return op.a;
+        case tier2::Code::Jump: pc = op.target; break;
+        case tier2::Code::Branch:
+        case tier2::Code::Switch:
+        case tier2::Code::Dispatch:
+        case tier2::Code::Helper:
+        case tier2::Code::Leave:
+        case tier2::Code::Return:
+        case tier2::Code::Deopt:
+        case tier2::Code::HostReady:
+        case tier2::Code::Host: return std::nullopt;
+        default: ++pc;
+        }
+    }
+    return std::nullopt;
+}
+
+// The rare calls that `program` leaves out, as pairs of the callee and the
+// function that calls it.
+std::set<std::pair<std::uint32_t, std::uint32_t>> calls_left_out(const nvr::Image& image, const tier3::Program& program) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> calls;
+    for (const auto& state : program.ir.states) {
+        if (!state.outlined_call) continue;
+        for (const auto& exit : image.functions.at(state.function).blocks.at(state.block).exits) {
+            if (exit.kind == nvr::ExitKind::Call) calls.emplace(exit.target, state.function);
+        }
+    }
+    return calls;
 }
 
 } // namespace
@@ -3741,10 +3785,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     return compile_native(program, variant, {}, nullptr);
 }
 
-const tier3::Program* TierCache::retire_call_exits(const tier2::Region& program, tier3::Variant variant) {
+const tier3::Program* TierCache::retire_call_exits(const tier2::Region& program, tier3::Variant variant,
+                                                    tier3::LeftOut kind) {
     {
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-        programs_[program.function].keeps_rare_calls = true;
+        auto& entry = programs_[program.function];
+        (kind == tier3::LeftOut::Call ? entry.keeps_rare_calls : entry.keeps_targets) = true;
     }
     return native_code(program, variant) ? compile_native(program, variant) : nullptr;
 }
@@ -3760,14 +3806,26 @@ bool TierCache::may_leave_targets_out() {
     return replaceable_bytes_ <= options_.native_code_bytes / 32;
 }
 
-bool TierCache::note_call_exit(std::uint32_t function) {
-    auto& exits = call_exits_[function];
+bool TierCache::note_call_exit(std::uint32_t function, tier3::LeftOut kind) {
+    auto& exits = call_exits_[2 * std::size_t{function} + static_cast<std::size_t>(kind)];
     const auto count = exits.count.fetch_add(1, std::memory_order_relaxed) % call_exits_for_rebuild;
     const auto steps = ended_run_steps_.load(std::memory_order_relaxed);
     if (count == 0) exits.steps_before.store(steps, std::memory_order_relaxed);
     if (count + 1 != call_exits_for_rebuild) return false;
     const auto before = exits.steps_before.load(std::memory_order_relaxed);
     return steps - std::min(before, steps) <= call_exits_for_rebuild * steps_per_call_exit;
+}
+
+bool TierCache::target_ready(const tier2::Region& program, std::uint32_t table, std::uint64_t tag) const {
+    const auto callee = dispatched_callee(program, table, tag);
+    if (!callee) return false;
+    const std::lock_guard lock(mutex_);
+    return programs_.at(*callee).state == RegionEntry::State::Settled;
+}
+
+bool TierCache::many_target_exits(std::uint32_t function) const {
+    const auto& exits = call_exits_[2 * std::size_t{function} + static_cast<std::size_t>(tier3::LeftOut::Targets)];
+    return exits.count.load(std::memory_order_relaxed) >= options_.native_after;
 }
 
 void TierCache::note_failed_loop(std::uint32_t function, tier3::LoopSite site) {
@@ -3862,9 +3920,9 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     // Whether this build replaces code whose left-out calls run often. It
     // waits for callees as a first build does.
     // It is tried once. Where it is refused, the code before it stays, and
-    // each such call goes on leaving native code, which costs time alone. The
-    // limit on machine code does not refuse it where a dispatch leaves targets
-    // out (may_leave_targets_out).
+    // each such call goes on leaving native code, which costs time alone. As
+    // a rule the limit on machine code does not refuse it where a dispatch
+    // leaves targets out (may_leave_targets_out).
     bool retires = false;
     // Whether it is a second build that does not wait for all callees.
     bool early = false;
@@ -3875,8 +3933,10 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         if (!previous || !tier3::fast_calls(variant)) return previous;
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
         const auto& waits_for = previous->pending_callees;
-        retires = programs_[program.function].keeps_rare_calls && !previous->call_exits_retired &&
-                  leaves_out_calls(*previous);
+        const auto& entry = programs_[program.function];
+        retires = !previous->call_exits_retired &&
+                  ((entry.keeps_rare_calls && leaves_out(*previous, tier3::LeftOut::Call)) ||
+                   (entry.keeps_targets && leaves_out(*previous, tier3::LeftOut::Targets)));
         if (retires) {
             previous->call_exits_retired = true;
             // Never refused, as leaving native code each time costs more. The
@@ -3930,15 +3990,25 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         bool leaves_targets_out = inlines && !replacement && program.code.size() <= most_ops_leaving_targets_out;
         if (leaves_targets_out) {
             const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-            leaves_targets_out = !programs_[program.function].keeps_rare_calls;
+            leaves_targets_out = !programs_[program.function].keeps_targets;
         }
         // Asked once a dispatch could leave targets out.
         std::optional<bool> replaceable;
+        // Code that keeps every target now goes on leaving out the calls that
+        // the code before it did. Other code may have called these callees
+        // often meanwhile, which says nothing about the calls here.
+        std::set<std::pair<std::uint32_t, std::uint32_t>> rare_calls;
+        if (previous) {
+            const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+            const auto& caller = programs_[program.function];
+            if (caller.keeps_targets && !caller.keeps_rare_calls) rare_calls = calls_left_out(image_, *previous);
+        }
         const tier3::InlineSource source{
-            [this, &program, variant, replacement](std::uint32_t function, std::uint32_t within)
+            [this, &program, variant, replacement, &rare_calls](std::uint32_t function, std::uint32_t within)
                 -> tier3::InlineSource::CalleeProgram {
                 const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
                 const auto& found = programs_[function];
+                if (rare_calls.contains({function, within})) return {nullptr, false, true};
                 if (found.state == RegionEntry::State::Settled) {
                     return {found.region.get(), settled_for(function, within, program.function)};
                 }

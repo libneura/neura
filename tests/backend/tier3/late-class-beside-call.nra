@@ -1,0 +1,126 @@
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A loop with a call through an interface, of a class that can change late,
+// beside a call of a function that seldom makes a call of its own.
+.NoInline
+const bonus = func(value: int) -> int {
+    // More blocks than the inliner takes of a function that has hardly run,
+    // and few enough for one that is warm: until then the calls stay calls.
+    let sum = value + 7;
+    if (sum == -1) {
+        sum += 1;
+    }
+    if (sum == -2) {
+        sum += 2;
+    }
+    if (sum == -3) {
+        sum += 3;
+    }
+    if (sum == -4) {
+        sum += 4;
+    }
+    if (sum == -5) {
+        sum += 5;
+    }
+    if (sum == -6) {
+        sum += 6;
+    }
+    if (sum == -7) {
+        sum += 7;
+    }
+    if (sum == -8) {
+        sum += 8;
+    }
+    if (sum == -9) {
+        sum += 9;
+    }
+    if (sum == -10) {
+        sum += 10;
+    }
+    if (sum == -11) {
+        sum += 11;
+    }
+    if (sum == -12) {
+        sum += 12;
+    }
+    if (sum == -13) {
+        sum += 13;
+    }
+    if (sum == -14) {
+        sum += 14;
+    }
+    return sum;
+};
+
+const update = func(value: int, extra: bool) -> int {
+    if (extra) {
+        return bonus(value);
+    }
+    return value + 1;
+};
+
+let Beside = module:program.Entry (
+    let Meter = interface (
+        let add = func(value: int) -> int;
+    );
+    let First = class implements Meter (
+        export let calls: int = 0;
+        export let init = func() {};
+        export let add = func(value: int) -> int {
+            calls += 1;
+            return value + calls % 7;
+        };
+    );
+    let Second = class implements Meter (
+        export let calls: int = 0;
+        export let init = func() {};
+        export let add = func(value: int) -> int {
+            calls += 1;
+            return value ^ calls;
+        };
+    );
+
+    .NoInline
+    let work = func(first: Meter, later: Meter, count: int, turn: int, extras_from: int) -> int {
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) {
+            let meter = first;
+            if (i >= turn) {
+                meter = later;
+            }
+            sum = meter.add(sum) & 65535;
+            sum = update(sum, i == 0 || i >= extras_from);
+        }
+        return sum;
+    };
+
+    .NoInline
+    let elsewhere = func(count: int) -> int {
+        let sum = 0;
+        for (let i = 0; i < count; i += 1) {
+            sum = bonus(sum) & 65535;
+        }
+        return sum;
+    };
+
+    // The turns, the turn from which the late class is called, the one from
+    // which the rare call is made, and calls of its target by other code.
+    export let main = func(args: string[]) -> program.ExitCode {
+        last count = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last turn = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last extras_from = result.value_or<int32>(int32s.parse(args[2]), 0);
+        last others = result.value_or<int32>(int32s.parse(args[3]), 0);
+        let sum = 0;
+        if (count > 0) {
+            sum = work(new First(), new Second(), count, turn, extras_from);
+        }
+        if (others > 0) {
+            sum += elsewhere(others);
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

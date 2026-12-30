@@ -2438,7 +2438,7 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
     enum class Shape {
         Tested, Skipped, Inverted, EntryUntested, WayUntested, From11To12, From12To12, NoTurn, Terms64, Terms65,
         Joined1And1, Joined1And2, Joined2And1, Joined1And2Guarded, Joined2And1Guarded, Joined1AndBack, JoinedBackAnd1, Joined1And0,
-        InRow, InnerLoop
+        InRow, InnerLoop, Product
     };
     using enum Shape;
     // The steps on the two ways that such a shape joins behind its body.
@@ -2448,7 +2448,7 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
     };
     for (const auto shape : {Tested, Skipped, Inverted, EntryUntested, WayUntested, From11To12, From12To12, NoTurn, Terms64, Terms65,
                              Joined1And1, Joined1And2, Joined2And1, Joined1And2Guarded, Joined2And1Guarded, Joined1AndBack,
-                             JoinedBackAnd1, Joined1And0, InRow, InnerLoop}) {
+                             JoinedBackAnd1, Joined1And0, InRow, InnerLoop, Product}) {
         const auto label = "shape " + std::to_string(static_cast<int>(shape));
         const unsigned others = shape == Terms64 ? 63 : shape == Terms65 ? 64 : 0;
         Ir ir(3 + others, 32);
@@ -2460,8 +2460,8 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
         const auto other = ir.block(2, false);
         const auto exit = ir.block(3);
         const auto entry = ir.entry(0, pre);
-        const bool constants = shape == From11To12 || shape == From12To12 || shape == NoTurn;
-        const std::uint64_t from = shape == From11To12 ? 11 : 12;
+        const bool constants = shape == Product || shape == From11To12 || shape == From12To12 || shape == NoTurn;
+        const std::uint64_t from = shape == Product || shape == From11To12 ? 11 : 12;
         const auto start = constants ? ir.konst(pre, from) : entry.slot[2];
         const auto limit = constants ? ir.konst(pre, 12) : entry.slot[1];
         const auto state = ir.state(0, entry.counter);
@@ -2505,7 +2505,11 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
             pasts.push_back(firsts.back());
         }
         const auto first = total(pre, firsts, 64);
-        const auto past = total(pre, pasts, 64);
+        // The end as a product of two constants, of which one is no factor.
+        const auto past = shape != Product ? total(pre, pasts, 64)
+                                           : ir.lift(pre, Opcode::AddWrapping, true,
+                                                     ir.lift(pre, Opcode::Multiply, true, ir.konst(pre, 1 << 21, 64), ir.konst(pre, 2, 64), false, t3::none, 64),
+                                                     ir.konst(pre, 12 - (std::uint64_t{1} << 22), 64), false, t3::none, 64);
         const auto last = ir.lift(pre, Opcode::SubtractWrapping, true, past, ir.konst(pre, 1, 64), false, t3::none, 64);
         guard(Opcode::GreaterEqual, first, ir.konst(pre, 0, 64));
         guard(Opcode::LessEqual, last, ir.konst(pre, 0x7fffffff, 64));
@@ -2595,7 +2599,7 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
 
         const auto violations = ir.violations();
         const bool bounded = shape == Tested || shape == Inverted || shape == From11To12 ||
-                             shape == NoTurn || shape == Terms64 || shape == Joined1And1 ||
+                             shape == NoTurn || shape == Terms64 || shape == Product || shape == Joined1And1 ||
                              shape == Joined1And2Guarded || shape == Joined2And1Guarded;
         const bool refused = std::ranges::any_of(violations, [](const auto& one) { return one.starts_with("V19:"); });
         check_equal(refused, !bounded, label + " is refused by V19" + (violations.empty() ? "" : ": " + violations.front()));

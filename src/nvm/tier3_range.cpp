@@ -1963,27 +1963,34 @@ void insert_linear_bound(Function& f, const Loop& loop, const LinearBound& bound
 // Whether the guards of a plan can hold, as far as constants tell. One that
 // cannot would cost every sum of the loop.
 bool can_hold(const Function& f, const Loop& loop, const LinearBound& bound, std::int64_t least, std::int64_t most) {
-    const auto known = [&](std::uint32_t v) -> std::optional<std::int64_t> {
-        if (f.insts[v].op != Op::Const) return std::nullopt;
-        return static_cast<std::int64_t>(lift::sign_extend(f.insts[v].imm, 32));
+    struct End {
+        std::int64_t constant = 0;
+        std::map<std::uint32_t, std::int64_t> terms;
     };
-    std::optional<std::int64_t> low = least, high = most;
+    const auto add = [&](End& end, std::uint32_t v, std::int64_t factor, std::int64_t beside = 0) {
+        end.constant += factor * beside;
+        if (f.insts[v].op == Op::Const) end.constant += factor * static_cast<std::int64_t>(lift::sign_extend(f.insts[v].imm, 32));
+        else if ((end.terms[v] += factor) == 0) end.terms.erase(v);
+    };
+    End low{least, {}}, high{most, {}};
     for (const auto& [value, factor] : bound.terms) {
-        auto first = known(value), last = first;
-        if (const auto found = bound.courses.find(value); found != bound.courses.end()) {
-            const auto& course = found->second;
-            const bool up = course.step > 0;
-            first = known(entry_operand(f, loop, value));
-            last = known(course.reach.value);
-            if (last && !course.reach.inclusive) *last += up ? -1 : 1;
-            if (last && (up ? *last > smax(32) - course.step : *last < smin(32) - course.step)) return false;
-            if (!up) std::swap(first, last);
+        const auto found = bound.courses.find(value);
+        if (found == bound.courses.end()) {
+            add(low, value, factor);
+            add(high, value, factor);
+            continue;
         }
-        if (factor < 0) std::swap(first, last);
-        low = low && first ? std::optional(*low + factor * *first) : std::nullopt;
-        high = high && last ? std::optional(*high + factor * *last) : std::nullopt;
+        const auto& course = found->second;
+        const bool up = course.step > 0;
+        const auto beside = course.reach.inclusive ? 0 : up ? -1 : 1;
+        End last;
+        add(last, course.reach.value, 1, beside);
+        if (last.terms.empty() && (up ? last.constant > smax(32) - course.step : last.constant < smin(32) - course.step)) return false;
+        const bool rising = up == (factor > 0);
+        add(rising ? low : high, entry_operand(f, loop, value), factor);
+        add(rising ? high : low, course.reach.value, factor, beside);
     }
-    return !(low && *low < 0) && !(high && *high > smax(32));
+    return !(low.terms.empty() && low.constant < 0) && !(high.terms.empty() && high.constant > smax(32));
 }
 
 // `limit_state` is the state of the guard on `factor_limit`, and none without

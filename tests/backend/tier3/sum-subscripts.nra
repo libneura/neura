@@ -118,7 +118,8 @@ const again = func(x: List<int>, y: List<int>, from: int, to: int) {
     }
 };
 
-// The second loop returns in front of a subscript below 0.
+// The second loop returns in front of a subscript below 0. That of the third
+// ends below 0 wherever it starts.
 .NoInline
 const hopeless = func(x: List<int>, y: List<int>, from: int, to: int) {
     for (let i = from; i < to; i += 1) {
@@ -129,6 +130,9 @@ const hopeless = func(x: List<int>, y: List<int>, from: int, to: int) {
             return;
         }
         y[i] = (x[i - 2] + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+    for (let i = from; i <= to; i += 1) {
+        y[to - i] = (x[to - i] + x[to - i - 1] * 3 + x[to - i - 2]) % 1009;
     }
 };
 

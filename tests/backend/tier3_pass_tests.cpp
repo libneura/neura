@@ -2433,12 +2433,14 @@ void check_heap_bound(Arithmetic arithmetic, bool bounded, BackOff backed_off) {
 // sum of 64 and of 65 values, of which the second is one too many. Where two
 // ways round are joined, both have to go on the same way, and a guard has to
 // exclude that the longer step wraps. Steps behind each other or in a loop
-// inside this one are none that the rule adds up.
+// inside this one are none that the rule adds up. The guards have to be on
+// this sum with its constant, stand in front of the access, and be on what
+// every way into the loop brings.
 NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
     enum class Shape {
         Tested, Skipped, Inverted, EntryUntested, WayUntested, From11To12, From12To12, NoTurn, Terms64, Terms65,
         Joined1And1, Joined1And2, Joined2And1, Joined1And2Guarded, Joined2And1Guarded, Joined1AndBack, JoinedBackAnd1, Joined1And0,
-        InRow, InnerLoop, Product
+        InRow, InnerLoop, Product, OneMore, OtherSum, GuardBehind, AroundTest, TwoEntries
     };
     using enum Shape;
     // The steps on the two ways that such a shape joins behind its body.
@@ -2448,7 +2450,8 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
     };
     for (const auto shape : {Tested, Skipped, Inverted, EntryUntested, WayUntested, From11To12, From12To12, NoTurn, Terms64, Terms65,
                              Joined1And1, Joined1And2, Joined2And1, Joined1And2Guarded, Joined2And1Guarded, Joined1AndBack,
-                             JoinedBackAnd1, Joined1And0, InRow, InnerLoop, Product}) {
+                             JoinedBackAnd1, Joined1And0, InRow, InnerLoop, Product,
+                             OneMore, OtherSum, GuardBehind, AroundTest, TwoEntries}) {
         const auto label = "shape " + std::to_string(static_cast<int>(shape));
         const unsigned others = shape == Terms64 ? 63 : shape == Terms65 ? 64 : 0;
         Ir ir(3 + others, 32);
@@ -2476,13 +2479,13 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
         const auto length = add(t3::Op::LoadLength, {t3::Type::Int, 64}, list);
         const auto pointer = add(t3::Op::LoadData, {t3::Type::Ptr, 0}, list);
         const auto width = add(t3::Op::LoadStorage, {t3::Type::Int, 8}, list);
-        const auto guard = [&](Opcode op, std::uint32_t a, std::uint32_t b) {
+        const auto guard = [&](Opcode op, std::uint32_t a, std::uint32_t b, std::uint32_t in_block = 0) {
             t3::Inst in;
             in.op = t3::Op::Guard;
-            in.operands[0] = ir.lift(pre, op, true, a, b, false, t3::none, 64);
+            in.operands[0] = ir.lift(in_block, op, true, a, b, false, t3::none, 64);
             in.state = state;
             in.flags = t3::Checked | t3::SumBound;
-            return ir.add(pre, in);
+            return ir.add(in_block, in);
         };
         const auto wide = [&](std::uint32_t v, std::uint64_t value) {
             return constants ? ir.konst(pre, value, 64) : ir.convert(pre, 32, true, 64, true, v, false, t3::none);
@@ -2511,30 +2514,37 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
                                                      ir.lift(pre, Opcode::Multiply, true, ir.konst(pre, 1 << 21, 64), ir.konst(pre, 2, 64), false, t3::none, 64),
                                                      ir.konst(pre, 12 - (std::uint64_t{1} << 22), 64), false, t3::none, 64);
         const auto last = ir.lift(pre, Opcode::SubtractWrapping, true, past, ir.konst(pre, 1, 64), false, t3::none, 64);
-        guard(Opcode::GreaterEqual, first, ir.konst(pre, 0, 64));
-        guard(Opcode::LessEqual, last, ir.konst(pre, 0x7fffffff, 64));
+        guard(Opcode::GreaterEqual, first, ir.konst(pre, 0, 64), shape == GuardBehind ? exit : pre);
+        guard(Opcode::LessEqual, last, ir.konst(pre, shape == OneMore ? 0x7ffffffe : 0x7fffffff, 64));
         if (shape == Joined1And2Guarded || shape == Joined2And1Guarded) {
             guard(Opcode::LessEqual, last, ir.konst(pre, 0x7fffffff - 2, 64));
         }
-        const auto covers = guard(Opcode::Less, last, length);
+        const auto covers = guard(Opcode::Less, shape == OtherSum ? first : last, length);
         const auto way = ir.lift(pre, Opcode::Less, true, entry.slot[0], limit, false);
 
-        const bool inverted = shape != Tested && shape != Skipped && others == 0;
-        const auto i = ir.phi(head, 32, shape == WayUntested ? 3 : 2);
+        const bool inverted = shape != Tested && shape != Skipped && shape < OneMore && others == 0;
+        const auto i = ir.phi(head, 32, shape == WayUntested || shape == TwoEntries ? 3 : 2);
         const auto step = [&](std::uint32_t b, std::int64_t by = 1) {
             return ir.lift(b, Opcode::Add, true, i, ir.konst(b, static_cast<std::uint32_t>(by)), true, state);
         };
         const auto below = [&](std::uint32_t b, std::uint32_t v) { return ir.lift(b, Opcode::Less, true, v, limit, false); };
-        ir.set_phi(i, 0, start);
-        if (inverted && shape != EntryUntested && (!constants || shape == NoTurn)) ir.branch(pre, below(pre, start), head, exit);
+        // The first way in brings a value that no guard is on.
+        ir.set_phi(i, 0, shape == TwoEntries ? entry.slot[0] : start);
+        if (shape == TwoEntries) {
+            ir.branch(pre, way, head, other);
+            ir.jump(other, head);
+            ir.set_phi(i, 1, start);
+        } else if (inverted && shape != EntryUntested && (!constants || shape == NoTurn)) ir.branch(pre, below(pre, start), head, exit);
         else ir.jump(pre, head);
         if (inverted) ir.jump(head, body);
         else if (shape == Skipped) ir.branch(head, way, test, latch);
-        else ir.jump(head, test);
+        else if (shape != AroundTest) ir.jump(head, test);
         if (!inverted) ir.branch(test, below(test, i), body, exit);
+        if (shape == AroundTest) ir.branch(head, way, test, body);
         // An Index op without its check has the same proof.
         std::vector<std::uint32_t> terms{i};
         for (unsigned k = 0; k < others; ++k) terms.push_back(entry.slot[3 + k]);
+        if (shape == OneMore) terms.push_back(ir.konst(body, 1));
         const auto sum = total(body, terms, 32);
         lift::Instruction extend;
         extend.op = Opcode::Index;
@@ -2585,13 +2595,13 @@ NEURA_TEST(tier3, a_subscript_is_bounded_by_a_test_on_every_way_only) {
             else ir.jump(body, latch);
             next = step(latch);
         }
-        ir.set_phi(i, 1, next);
+        ir.set_phi(i, shape == TwoEntries ? 2 : 1, next);
         if (inverted) ir.branch(latch, below(latch, next), head, exit);
         else ir.jump(latch, head);
         if (shape == WayUntested) {
             ir.set_phi(i, 2, step(other));
             ir.jump(other, head);
-        } else if (ways == joined.end() && shape != InRow && shape != InnerLoop) {
+        } else if (ways == joined.end() && shape != InRow && shape != InnerLoop && shape != TwoEntries) {
             ir.deopt(other, entry.counter, state);
         }
         if (inverted) ir.deopt(test, entry.counter, state);

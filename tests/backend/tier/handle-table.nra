@@ -1,0 +1,33 @@
+// Objects of which few stay, one after the other, so that a run goes through
+// many handles and several collections. tests/backend/tier3_task_tests.cpp
+// lets it start near the end of the heap's handle table.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Item = class (export number: int);
+
+const work = func(count: int) -> int {
+    let kept: List<Item> = new;
+    for (let i: int = 0; i < 64; i++) { kept.append(new Item(i)); }
+    let total = 0;
+    for (let i: int = 0; i < count; i++) {
+        let a = new Item(i);
+        let b = new Item(i + 1);
+        let c = new Item(i + 2);
+        let d = new Item(i + 3);
+        let at = 4 * (i % 16);
+        total = (total + kept[at].number + kept[at + 3].number) % 1000003;
+        kept[at] = a;
+        kept[at + 1] = b;
+        kept[at + 2] = c;
+        kept[at + 3] = d;
+    }
+    return total;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(work(4000).to_string());
+        return program.ExitCode.Ok;
+    };
+);

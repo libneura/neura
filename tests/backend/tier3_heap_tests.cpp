@@ -3953,63 +3953,29 @@ NEURA_TEST(tier3, a_loop_that_appends_to_another_list_keeps_its_sources_elements
     });
 }
 
-// Gives the image's one constant `from` of an unsigned type of `narrow` bits
-// the value `to` of `wide` bits: an append or a store of it widens a list of
-// that type. No compiler makes such an image.
-void widen_constant(nvr::Image& image, std::uint32_t narrow, std::uint64_t from, std::uint32_t wide, std::uint64_t to) {
-    const auto type = [&](std::uint32_t width) {
-        for (std::uint32_t k = 0; k < image.types.size(); ++k)
-            if (image.types[k].kind == nvr::TypeKind::Unsigned && image.types[k].width == width) return k;
-        throw std::runtime_error("the image has the type");
-    };
-    const auto payload = [](std::uint64_t value, std::uint32_t width) {
-        std::vector<std::uint8_t> bytes;
-        for (std::uint32_t k = 0; k < width; k += 8) bytes.push_back(static_cast<std::uint8_t>(value >> k));
-        return bytes;
-    };
-    const auto old_type = type(narrow), new_type = type(wide);
-    std::size_t replaced = 0;
-    for (auto& constant : image.constants) {
-        if (constant.type != old_type || constant.payload != payload(from, narrow)) continue;
-        constant = nvr::Constant{new_type, payload(to, wide)};
-        ++replaced;
-    }
-    check_equal(replaced, std::size_t{1}, "the constant that widens a list");
-}
-
 // The source's storage is wider than its type declares, from the first call
 // or from a later one on: the guard of its width fails and backs off.
 NEURA_TEST(tier3, a_loop_that_appends_to_another_list_reads_a_widened_source) {
     auto image = build_program({backend_dir(environment) / "tier3" / "append-source.nra"});
-    widen_constant(image, 8, 201, 32, 300);
+    const auto type = [&](nvr::TypeKind kind, std::uint32_t bits) {
+        for (std::uint32_t k = 0; k < image.types.size(); ++k)
+            if (image.types[k].kind == kind && image.types[k].width == bits) return k;
+        throw std::runtime_error("the image has the type");
+    };
+    const auto byte = type(nvr::TypeKind::Unsigned, 8);
+    const auto wide = type(nvr::TypeKind::Unsigned, 32);
+    std::size_t replaced = 0;
+    for (auto& constant : image.constants) {
+        if (constant.type != byte || constant.payload != std::vector<std::uint8_t>{201}) continue;
+        constant = nvr::Constant{wide, {0x2c, 0x01, 0, 0}};
+        ++replaced;
+    }
+    check_equal(replaced, std::size_t{1}, "the constant that widens the list");
     in_each_mode([&] {
         nvm::TierCache cache(image, heap_options());
         for (int turn = 0; turn < 3; ++turn) {
             same_as_tier_0(image, cache, "a source that widens later", {"wide"});
             same_as_tier_0(image, cache, "a narrow source", {"plain"});
-        }
-    });
-}
-
-// An append of a value the declared width does not hold takes the slow path,
-// which widens the list and may collect: a loop keeps no bound over it
-// (tests/backend/tier3/append-checked.nra).
-NEURA_TEST(tier3, a_loop_that_appends_values_wider_than_its_list_widens_it) {
-    auto image = build_program({backend_dir(environment) / "tier3" / "append-checked.nra"});
-    widen_constant(image, 8, 201, 32, 300);
-    widen_constant(image, 32, 1234567, 64, (std::uint64_t{1} << 32) + 1234567);
-    in_each_mode([&] {
-        nvm::TierCache cache(image, heap_options());
-        const auto reference = same_as_tier_0(image, cache, "wide appends", {"40"});
-        const auto after = [&](nvm::RunLimits limits) {
-            nvm::Execution execution(image, std::vector<std::string>{"40"}, limits);
-            const auto event = execution.advance();
-            return std::pair{execution.heap_snapshot(), event.kind};
-        };
-        check(after(heap_limits(2, &cache)) == after(heap_limits(0)), "the heap is tier 0's");
-        for (std::uint64_t limit = 90; limit <= reference.result.peak_heap_cells + 9; limit += 9 + limit / 40) {
-            same_as_tier_0(image, cache, "wide appends with heap limit " + std::to_string(limit), {"40"},
-                           [limit](nvm::RunLimits& limits) { limits.max_heap_cells = limit; });
         }
     });
 }

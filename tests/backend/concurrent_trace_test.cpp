@@ -318,6 +318,56 @@ void budgets() {
     require(!forest.compatible(g.heap), "transient alias did not revoke capture");
 }
 
+// A trace that nobody will take ends within one slice of steps, wherever it is
+// asked to; until then it goes on as if it had not been asked. In a chain no
+// row is finished before the trace has reached the end, in a fan every row at
+// once.
+void stopped_trace(bool chain) {
+    Graph g;
+    constexpr unsigned rows = 10 * TraceForest::slice_rows;
+    for (unsigned i = 0; i < rows; ++i) g.add();
+    if (chain) {
+        for (Id i = 1; i < rows; ++i) g.write(i, i % 2, i + 1);
+        g.roots = {1};
+    } else {
+        for (Id i = 1; i <= rows; ++i) g.roots.push_back(i);
+    }
+    TraceForest whole;
+    g.capture(whole);
+    unsigned asks = 0;
+    require(whole.trace([&] { return ++asks == 0; }), "a trace stopped on its own");
+    require(whole.size() == rows && asks >= rows / TraceForest::slice_rows, "a trace that is rarely asked");
+    g.compare(whole);
+    for (unsigned at = 1; at <= asks; ++at) {
+        TraceForest forest;
+        g.capture(forest);
+        unsigned asked = 0;
+        require(!forest.trace([&] { return ++asked == at; }), "a stopped trace passed for a whole one");
+        require(asked == at, "a stopped trace went on");
+        require(forest.size() <= at * TraceForest::slice_rows, "a stopped trace went further than its slices");
+    }
+}
+
+// The end of an execution can meet its helper before, in and after a trace.
+void close_while_tracing() {
+    Graph g;
+    for (unsigned i = 0; i < 20'000; ++i) g.add();
+    for (Id i = 1; i < 20'000; ++i) g.write(i, 0, i + 1);
+    for (int i = 0; i < 40; ++i) {
+        detail::ConcurrentGC gc;
+        while (!gc.stats.started)
+            gc.advance(g.heap, [](auto offer) { offer(1); }, [&](auto ref, auto offer) { g.edges(ref, offer); });
+        std::this_thread::sleep_for(std::chrono::microseconds(20 * (i % 20)));
+        const auto bytes = detail::RetiredBlocks::minimum_block;
+        require(gc.staging().add(detail::allocate_unpooled(bytes), bytes), "staging failed");
+        gc.flush();
+        gc.close();
+        require(!gc.tracing(), "a closed helper still traces");
+        require(gc.stats.released == gc.stats.submitted, "release drain at the end");
+    }
+    require(g.heap.check().empty(), "a closed helper changed the heap");
+}
+
 void wide_row() {
     Graph g;
     for (int i = 0; i < 3; ++i) g.add();
@@ -373,6 +423,9 @@ int main() {
     cache();
     fallback_merges_completed_sweep();
     budgets();
+    stopped_trace(true);
+    stopped_trace(false);
+    close_while_tracing();
     wide_row();
     handoff();
 }

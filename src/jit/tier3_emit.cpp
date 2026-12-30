@@ -988,7 +988,7 @@ private:
                         const auto [opening, at] = members.front();
                         if (opening < head || members.back().first > back) return t3::none;
                         start = blocks[opening].insts[at].opcode;
-                    } else if (step.words != 0) {
+                    } else if (step.words != 0 || step.checked) {
                         return t3::none;
                     }
                     if (first != t3::none && first != start) return t3::none;
@@ -5304,6 +5304,51 @@ private:
         }
     }
 
+    // The rest of a text's hash from the byte at `index` on, 0 or 1, so that
+    // an even number is left: the odd pair, the odd four bytes, then eight at
+    // a time. No load reaches past the text. pmaddubsw makes 31 * a + b of
+    // each two bytes, at most 8,160, and pmaddwd 961 * p + q of each two of
+    // those, the hash of four bytes. The hash of eight is 31^4 * x + y, the
+    // high half of the 64-bit product of y:x and 31^4:1.
+    template <typename Pair>
+    void hash_blocks(Gpr e, const Mem& length, std::int32_t base_off, Gpr hash, Gpr index, const Pair& pair,
+                     Label done) {
+        constexpr std::uint32_t power4 = 923521;      // 31^4
+        constexpr std::uint32_t power8 = 2487512833;  // 31^8 modulo 2^32
+        const Xmm x = x64::xmm15;
+        const auto fours = a_.label(), eights = a_.label(), loop = a_.label();
+        const auto fold = [&] {
+            a_.pmaddubsw(x, constant(0x011F011F011F011F, 0x011F011F011F011F));
+            a_.pmaddwd(x, constant(0x000103C1000103C1, 0x000103C1000103C1));
+        };
+        a_.test(S32, length, Imm32{2});
+        a_.jcc(Cond::e, fours);
+        pair();
+        a_.bind(fours);
+        a_.test(S32, length, Imm32{4});
+        a_.jcc(Cond::e, eights);
+        a_.movs(Prec::single, x, Mem::at(e, index, 1, base_off));
+        fold();
+        a_.imul(S32, hash, hash, imm32(power4));
+        a_.movd(scratch, x);
+        a_.alu(Alu::add, S32, hash, scratch);
+        a_.alu(Alu::add, S64, index, Imm32{4});
+        a_.bind(eights);
+        a_.alu(Alu::cmp, S64, index, length);
+        a_.jcc(Cond::ae, done);
+        a_.bind(loop);
+        a_.movs(Prec::dbl, x, Mem::at(e, index, 1, base_off));
+        fold();
+        a_.movq(scratch, x);
+        a_.imul(S64, scratch, constant(std::uint64_t{power4} << 32 | 1));
+        a_.shift(Shift::shr, S64, scratch, Imm8{32});
+        a_.imul(S32, hash, hash, Imm32{static_cast<std::int32_t>(power8)});
+        a_.alu(Alu::add, S32, hash, scratch);
+        a_.alu(Alu::add, S64, index, Imm32{8});
+        a_.alu(Alu::cmp, S64, index, length);
+        a_.jcc(Cond::b, loop);
+    }
+
     void text_kernel(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step) {
         const auto e = gpr(ia.uses[0]);
         const auto k_next = gpr(ia.uses[1]);
@@ -5420,19 +5465,41 @@ private:
 
             // At odd lengths the first byte is already in t1. Fold the
             // remaining pairs as (31 * 31) * h + 31 * a + b modulo 2^32.
-            a_.test(S32, t2, Imm32{1});
-            a_.mov(S32, t2, Imm32{1});
-            a_.jcc(Cond::ne, loop);
-            a_.alu(Alu::xor_, S32, t1, t1);
-            a_.alu(Alu::xor_, S32, t2, t2);
+            const auto pair = [this, e, base_off, t1, t2] {
+                a_.imul(S32, t1, t1, Imm32{961});
+                a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off));
+                a_.imul(S32, scratch, scratch, Imm32{31});
+                a_.alu(Alu::add, S32, t1, scratch);
+                a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off + 1));
+                a_.alu(Alu::add, S32, t1, scratch);
+                a_.alu(Alu::add, S64, t2, Imm32{2});
+            };
+            // The first byte of an odd length is in t1, an even one starts at zero.
+            const auto start = [this, t1, t2] {
+                const auto odd = a_.label();
+                a_.test(S32, t2, Imm32{1});
+                a_.mov(S32, t2, Imm32{1});
+                a_.jcc(Cond::ne, odd);
+                a_.alu(Alu::xor_, S32, t1, t1);
+                a_.alu(Alu::xor_, S32, t2, t2);
+                a_.bind(odd);
+            };
+            if (features().ssse3) {
+                // Up to four bytes go in pairs, without a jump: there the
+                // vector unit does not pay.
+                const auto more = a_.label();
+                a_.alu(Alu::cmp, S64, t2, Imm32{4});
+                a_.jcc(Cond::a, more);
+                cold_.push_back([this, more, start, pair, e, length, base_off, t1, t2, done] {
+                    a_.bind(more);
+                    start();
+                    hash_blocks(e, length, base_off, t1, t2, pair, done);
+                    a_.jmp(done);
+                });
+            }
+            start();
             a_.bind(loop);
-            a_.imul(S32, t1, t1, Imm32{961});
-            a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off));
-            a_.imul(S32, scratch, scratch, Imm32{31});
-            a_.alu(Alu::add, S32, t1, scratch);
-            a_.movzx(S32, scratch, S8, Mem::at(e, t2, 1, base_off + 1));
-            a_.alu(Alu::add, S32, t1, scratch);
-            a_.alu(Alu::add, S64, t2, Imm32{2});
+            pair();
             a_.alu(Alu::cmp, S64, t2, length);
             a_.jcc(Cond::b, loop);
             a_.bind(done);
@@ -6373,27 +6440,7 @@ private:
         const auto done = a_.label();
         slow_path(inst, ia, step, 2, slow, done, nullptr, live);
         const bool keep_live_ptr = !step.checked;
-        const bool held = uses_append_end(inst);
-        if (held) {
-            // A value above the declared width widens the list, or is the
-            // slow path's to store. That path can collect, so no bound may
-            // outlive it.
-            if (step.checked) {
-                const auto wide = a_.label();
-                if (declared == 4) {
-                    a_.mov(S32, scratch, v);
-                    a_.alu(Alu::cmp, S64, scratch, v);
-                    a_.jcc(Cond::ne, wide);
-                } else {
-                    a_.alu(Alu::cmp, S64, v, imm32((std::uint64_t{1} << (8 * declared)) - 1));
-                    a_.jcc(Cond::a, wide);
-                }
-                cold_.push_back([this, wide, slow] {
-                    a_.bind(wide);
-                    a_.mov(S64, append_end(), Imm32{0});
-                    a_.jmp(slow);
-                });
-            }
+        if (uses_append_end(inst)) {
             loop_append_room(e, live, storage, count, slow, declared, 1);
         } else {
             a_.alu(Alu::cmp, S64, Mem::at(context, o3::fast_allocation), Imm32{0});
@@ -6449,7 +6496,7 @@ private:
             // A value proved to fit can use either the declared width or
             // a buffer widened by an earlier write. In this case storage
             // is free for cell accounting, even on a loop bound hit.
-            if (step.checked && !held) a_.alu(Alu::cmp, S32, storage, imm32(declared));
+            if (step.checked) a_.alu(Alu::cmp, S32, storage, imm32(declared));
             else a_.alu(Alu::cmp, S8, Mem::at(e, displacement(H::storage_width_offset())), imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
@@ -6466,7 +6513,7 @@ private:
         a_.alu(Alu::add, S64, Mem::at(e, static_cast<std::int32_t>(H::list_version_offset())), Imm32{1});
         dirty_row(e);
         if (step.ref_write) mark_old_dirty(e);
-        if (held) charge_appended(1, live);
+        if (uses_append_end(inst)) charge_appended(1, live);
         else count_cells(1, live, keep_live_ptr ? storage : scratch);
         if (counting()) a_.alu(Alu::add, S64, Mem::at(context, o3::fast_appends), Imm32{1});
         check_heap();
@@ -8036,6 +8083,7 @@ const Features& features() {
         const char* text = std::getenv("NEURA_TIER3_CPU");
         if (text != nullptr && std::string_view(text) == "baseline") return f;
         __builtin_cpu_init();
+        f.ssse3 = __builtin_cpu_supports("ssse3");
         f.bmi = __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2");
         // Also asks the system (XGETBV) whether it saves the registers.
         f.avx = __builtin_cpu_supports("avx");

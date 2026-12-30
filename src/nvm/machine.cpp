@@ -1816,18 +1816,24 @@ public:
     // answer the requests of the imports whose services are in_place() now.
     // Only for a plain run (plain_run, plain_task_run), before it starts or
     // between its events. A request that parks its task still leaves.
-    void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks) {
+    // With `views`, those that are in_views() too are asked in views.
+    void serve_in_place(const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks, bool views) {
         host_ready_.assign(image_.imports.size(), 0);
+        host_views_.assign(image_.imports.size(), 0);
         if (!tier3_ready() || gc_journal_) return;
         for (std::size_t i = 0; i < host_ready_.size() && i < bindings.services.size(); ++i) {
             const auto* service = bindings.services[i];
             host_ready_[i] = service && service->in_place() && host_mode(static_cast<std::uint32_t>(i)) == 0 ? 1 : 0;
+            // The concurrent collector's thread frees blocks beside the run,
+            // so a run with it keeps to copies.
+            host_views_[i] = views && host_ready_[i] && !concurrent_gc_ && !concurrent_object_probe_ && service->in_views() ? 1 : 0;
         }
         in_place_ = &callbacks;
     }
     void stop_serving_in_place() {
         in_place_ = nullptr;
         std::ranges::fill(host_ready_, std::uint8_t{0});
+        std::ranges::fill(host_views_, std::uint8_t{0});
     }
 
     // Only the serial driver owns the whole Execution. An externally
@@ -6008,6 +6014,16 @@ private:
 #endif
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
+        // No clock is read while the table moves: a run that has a time to keep
+        // stays with the table it has.
+        if (limits_.request_deadline == PendingOperation::no_deadline &&
+            (!scheduler_ || scheduler_->deadlines.empty()) && heap_.extend_flat_table()) {
+            tier3_context_.flat_handles = heap_.handle_table()->flat;
+            tier3_context_.flat_capacity = heap_.mapped_handles();
+#ifdef NEURA_TEST_FRAME_HOOKS
+            ++tier3::extended_tables();
+#endif
+        }
         if (resident_scope_ && resident_scope_->stats.resident_field_pair_waves)
             ++resident_scope_->stats.resident_field_collections_after_pair;
 #endif
@@ -22055,11 +22071,186 @@ private:
         host_passed_ = 0;
 #ifndef NEURA_WASM_RUNTIME
         for (auto& kept : host_kept_) kept = {};
+        host_answer_ = {};
+        host_texts_ = std::vector<std::string_view>();
 #endif
         // Not `= {}`, which assigns an empty list and keeps the storage.
         host_cells_ = std::vector<std::uint64_t>();
         host_roots_ = std::vector<std::uint64_t>();
     }
+
+#ifndef NEURA_WASM_RUNTIME
+    void clear_host_views() {
+        host_answer_.clear();
+        host_arguments_.clear();
+        host_texts_.clear();
+    }
+
+    // The arguments of a request where they lie in the heap, which does not
+    // change while the run waits: as value_to_host() copies them, with its
+    // checks in its order. False, and nothing done, when one has another
+    // shape; value_to_host() then starts from the first again.
+    bool view_arguments(const nvr::Import& import, std::span<const std::uint64_t> arguments) {
+        auto remaining = limits_.max_heap_cells;
+        host_arguments_.resize(arguments.size());
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            auto& view = host_arguments_[i];
+            const auto type_index = import.parameter_types[i];
+            const auto& t = type(type_index);
+            switch (t.kind) {
+            case nvr::TypeKind::Text:
+            case nvr::TypeKind::Bytes:
+                view.bytes = heap_.text(typed_entry(arguments[i], type_index));
+                consume_host_cells(view.bytes.size(), remaining);
+                break;
+            case nvr::TypeKind::Array:
+            case nvr::TypeKind::List: {
+                const auto item = typed_entry(arguments[i], type_index);
+                const auto count = heap_.length(item);
+                if (byte_element(t.reference)) {
+                    const auto elements = heap_.elements(item);
+                    if (elements.width != ElementWidth::W1) return false;
+                    consume_host_cells(count, remaining);
+                    view.bytes = {static_cast<const char*>(static_cast<const void*>(elements.data)), count};
+                    break;
+                }
+                // One list of texts: another would move the first one's views.
+                if (type(t.reference).kind != nvr::TypeKind::Text || !host_texts_.empty()) return false;
+                consume_host_cells(count, remaining);
+                host_passed_ += count * sizeof(std::string_view);
+                host_texts_.reserve(count);
+                for (std::size_t at = 0; at < count; ++at) {
+                    const auto text = heap_.text(typed_entry(heap_.element(item, at), t.reference));
+                    consume_host_cells(text.size(), remaining);
+                    host_texts_.push_back(text);
+                }
+                view.texts = host_texts_;
+                break;
+            }
+            case nvr::TypeKind::Object:
+                return false;
+            default:
+                view.bits = arguments[i];
+                break;
+            }
+        }
+        return true;
+    }
+
+    // As completion_word() of the same answer in a HostCompletion. An answer
+    // of the expected shape that fits without a collection and within every
+    // limit goes straight into the heap: the same entries in the same order,
+    // and none of the checks it skips could fail. Any other is copied into a
+    // HostCompletion, so that whatever it does is what it always did.
+    std::optional<std::uint64_t> view_word(std::uint32_t import_index, const HostViewAnswer& answer) {
+        const auto& import = image_.imports[import_index];
+        const auto type_index = answer.success ? import.success_type : import.error_type;
+        host_passed_ += answer.bytes.size() + answer.texts.size() * sizeof(std::string_view);
+        if (answer.count == 0 && type(type_index).kind == nvr::TypeKind::Void) return std::nullopt;
+        if (const auto cells = view_cells(answer, type_index)) return view_to_value(answer, type_index, *cells);
+        const auto copy = [](const HostView& view) {
+            HostValue value{view.bits, std::string(view.bytes), {}};
+            value.elements.reserve(view.texts.size());
+            for (const auto text : view.texts) value.elements.push_back({0, std::string(text), {}});
+            return value;
+        };
+        HostCompletion completion;
+        completion.success = answer.success;
+        if (answer.tuple) {
+            for (std::size_t i = 0; i < answer.count; ++i) completion.value.elements.push_back(copy(answer.parts[i]));
+        } else if (answer.count != 0) {
+            completion.value = copy(answer.parts[0]);
+        }
+        return completion_word(import_index, completion);
+    }
+
+    // The cells of the entries that hold the answer, when it has the shape of
+    // its type and all of them fit without a collection; else nothing.
+    std::optional<std::uint64_t> view_cells(const HostViewAnswer& answer, std::uint32_t type_index) const {
+        std::uint64_t cells = 0, entries = 0;
+        const auto text_fits = [&](std::string_view text) {
+            cells += Heap::text_cells(text.size());
+            ++entries;
+            return text.size() <= max_text_bytes && (answer.utf8 || nvr::valid_utf8(text));
+        };
+        const auto fits = [&](const HostView& view, std::uint32_t part_type) {
+            const auto& t = type(part_type);
+            switch (t.kind) {
+            case nvr::TypeKind::Bool:
+                return view.bits <= 1 && view.bytes.empty() && view.texts.empty();
+            case nvr::TypeKind::Unsigned:
+            case nvr::TypeKind::Signed:
+                return (view.bits & ~mask(t.width)) == 0 && view.bytes.empty() && view.texts.empty();
+            case nvr::TypeKind::Text:
+                return view.bits == 0 && view.texts.empty() && text_fits(view.bytes);
+            case nvr::TypeKind::Array:
+            case nvr::TypeKind::List:
+                if (view.bits != 0) return false;
+                ++entries;
+                if (byte_element(t.reference)) {
+                    cells += 1 + std::uint64_t{view.bytes.size()};
+                    return view.texts.empty() && collection_width(part_type) == ElementWidth::W1;
+                }
+                cells += 1 + std::uint64_t{view.texts.size()};
+                return type(t.reference).kind == nvr::TypeKind::Text && view.bytes.empty() &&
+                       std::ranges::all_of(view.texts, text_fits);
+            default:
+                return false;
+            }
+        };
+        if (answer.tuple) {
+            const auto& t = type(type_index);
+            if (t.kind != nvr::TypeKind::Object) return std::nullopt;
+            const auto& fields = image_.layouts[t.reference].fields;
+            if (fields.size() != answer.count) return std::nullopt;
+            for (std::size_t i = 0; i < answer.count; ++i) {
+                if (!fits(answer.parts[i], fields[i])) return std::nullopt;
+            }
+            cells += 1 + std::uint64_t{answer.count};
+            ++entries;
+        } else if (answer.count != 1 || !fits(answer.parts[0], type_index)) {
+            return std::nullopt;
+        }
+        if (entries != 0 && (!allocates_quietly(cells) || entries > limits_.max_handles - heap_.last_handle()))
+            return std::nullopt;
+        return cells;
+    }
+
+    // The value of an answer whose entries fit and take `cells` cells. They
+    // are counted at once: none leaves the heap meanwhile, so the peak is the
+    // same as when each is counted as it is made.
+    std::uint64_t view_to_value(const HostViewAnswer& answer, std::uint32_t type_index, std::uint64_t cells) {
+        const auto text = [&](std::string_view bytes, std::uint32_t text_type) {
+            unsigned char* data = nullptr;
+            const auto handle = heap_.try_fast_create_text(EntryKind::Text, text_type, bytes.size(), data);
+            if (!handle) return heap_.create_text(EntryKind::Text, text_type, bytes);
+            if (!bytes.empty()) std::memcpy(data, bytes.data(), bytes.size());
+            return handle;
+        };
+        const auto value = [&](const HostView& view, std::uint32_t part_type) -> std::uint64_t {
+            const auto& t = type(part_type);
+            if (t.kind == nvr::TypeKind::Text) return text(view.bytes, part_type);
+            if (t.kind != nvr::TypeKind::Array && t.kind != nvr::TypeKind::List) return view.bits;
+            const auto kind = t.kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
+            if (byte_element(t.reference)) return heap_.create_byte_collection(kind, part_type, view.bytes);
+            host_cells_.resize(view.texts.size());
+            for (std::size_t i = 0; i < view.texts.size(); ++i) host_cells_[i] = text(view.texts[i], t.reference);
+            return heap_.create_collection(kind, part_type, collection_width(part_type), host_cells_);
+        };
+        std::uint64_t result = 0;
+        if (answer.tuple) {
+            const auto layout = type(type_index).reference;
+            const auto& fields = image_.layouts[layout].fields;
+            std::array<std::uint64_t, HostViewAnswer::max_parts> words;
+            for (std::size_t i = 0; i < answer.count; ++i) words[i] = value(answer.parts[i], fields[i]);
+            result = heap_.create_object(layout, std::span<const std::uint64_t>(words.data(), answer.count));
+        } else {
+            result = value(answer.parts[0], type_index);
+        }
+        if (cells != 0) add_live_cells(cells);
+        return result;
+    }
+#endif
 
     // What a host value holds besides the empty value: "a number", "text"
     // (bytes) or "a list" (elements), the first that is present; empty for
@@ -23476,6 +23667,13 @@ private:
         HostCompletion completion;
     };
     std::vector<KeptHost> host_kept_;
+    // For the imports whose byte here is 1, requests and answers in views
+    // (HostService::in_views) instead. The views are cleared after each call;
+    // their storage stays.
+    std::vector<std::uint8_t> host_views_;
+    std::vector<HostView> host_arguments_;
+    std::vector<std::string_view> host_texts_;
+    HostViewAnswer host_answer_;
 #endif
     // Scratch of host_to_value: the cells of the entries being built and, for
     // completion_word, the references among them.
@@ -24603,6 +24801,16 @@ bool host_calls_enabled() {
     return enabled;
 }
 
+// NEURA_TIER3_HOST_VIEWS=0: requests served in place are copied into
+// HostValue and back, to compare.
+bool host_views_enabled() {
+    static const bool enabled = [] {
+        const auto* value = std::getenv("NEURA_TIER3_HOST_VIEWS");
+        return value == nullptr || std::string_view(value) != "0";
+    }();
+    return enabled;
+}
+
 } // namespace
 
 // While it lives, a plain run's native code has the requests of the imports
@@ -24612,7 +24820,7 @@ class InPlaceRequests {
 public:
     InPlaceRequests(Execution& execution, const Bindings& bindings, detail::ServiceCallbacks<Execution>& callbacks)
         : state_(*execution.state_) {
-        if (host_calls_enabled()) state_.serve_in_place(bindings, callbacks);
+        if (host_calls_enabled()) state_.serve_in_place(bindings, callbacks, host_views_enabled());
     }
     ~InPlaceRequests() { state_.stop_serving_in_place(); }
     InPlaceRequests(const InPlaceRequests&) = delete;

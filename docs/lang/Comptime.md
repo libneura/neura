@@ -130,6 +130,8 @@ A compile-time context may call a function tagged `.Pure` and a compile-time-onl
 
 A compile-time-only function is a function bound with `comptime`. Its body is checked by the rules of `.Pure`, and it may also call `Std.Build` and `Std.Comptime`, which only compile-time code may call. It is called only from compile-time contexts. It may take and give compile-time-only values, such as `type`, and it is never emitted into the image.
 
+An evaluation may call a function and construct a class that is declared later or in another module, and a construction runs the same field initializers and constructors, and a call the same override, as at run time. A class may use a compile-time value that its own construction gives. The declaration is cyclic ([E0309](../diagnostics/E0309.md)) only where the value needs itself: in a field initializer of a class that the evaluated code constructs, or in a method that the evaluation runs. An override that dynamic dispatch could choose but does not run may use the value, whatever the order of the declarations. A function that the evaluated code names in a call is prepared even where the call does not run, so it should not use the value: whether that is reported as a cycle depends on the order.
+
 `.Pure` is not enough by itself. These gaps between what it checks today and what the evaluator needs are rules of the evaluator:
 
 | `.Pure` allows | At compile time |

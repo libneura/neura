@@ -123,7 +123,12 @@ backend-tier3-frame-recovery-clean
 backend-tier3-guarded-preheader
 backend-tier3-hash-walk
 backend-tier3-kept-checks
-backend-tier3-kernel-results
+backend-tier3-kernel-results-1
+backend-tier3-kernel-results-2
+backend-tier3-kernel-results-3
+backend-tier3-kernel-results-4
+backend-tier3-kernel-results-5
+backend-tier3-kernel-results-6
 backend-tier3-native-profile
 backend-tier3-nests
 backend-tier3-nil-result
@@ -163,6 +168,7 @@ comptime
 comptime-differential
 comptime-modules
 concurrency-collector
+concurrency-exit-order
 concurrency-frontend
 concurrency-io
 concurrency-legacy-traces

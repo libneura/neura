@@ -665,6 +665,12 @@ KeepChecks keep_checks();
 // NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
 // have overwritten around host requests (State::tier3_poison_request).
 std::atomic<std::uint64_t>& poisoned_slots();
+
+// When it is not 0, the runs of this process assign only handles past this one
+// from their first native entry on: a test reaches the end of the heap's flat
+// table with few entries. And how many tables such runs have extended.
+std::atomic<std::uint64_t>& handles_from();
+std::atomic<std::uint64_t>& extended_tables();
 #endif
 
 struct Function {

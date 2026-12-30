@@ -2544,7 +2544,8 @@ NEURA_TEST(heap, a_trace_in_pages_marks_what_is_reachable_in_the_order_of_a_plai
     // one fewer and one more, and with several times that: held by an object
     // and by a list, with a second holder found first and left waiting. The
     // storage has room for one entry more, which stays as it was. A child has
-    // one reference, so what follows the holder does not grow the storage.
+    // fields but no reference, so what follows the holder does not grow the
+    // storage.
     const auto first = Heap::trace_stack_entries;
     for (const auto children : {first - 2, first - 1, first, first + 1, 2 * first, 2 * first + 1, 5 * first + 3}) {
         std::vector<std::size_t> every(children);
@@ -2570,13 +2571,14 @@ NEURA_TEST(heap, a_trace_in_pages_marks_what_is_reachable_in_the_order_of_a_plai
                         heap.create_object(1, 2);
                         return holders;
                     },
-                    {{}, {0}, every}, 0);
+                    {{}, {}, every}, 0);
             check(kept_stack.size() > first || !*past, "the trace stays within its storage");
         }
     }
 
     // A chain deeper than any stack of calls would take, and one whose every
-    // link leaves an entry waiting, so that the worklist grows with it.
+    // link leaves an entry waiting, so that the worklist grows with it. Here
+    // the first layout has references, and the first entry traced is of it.
     for (const bool waiting : {false, true}) {
         kept_stack = {};
         compare(waiting ? "a chain that leaves entries: " : "a chain: ",
@@ -2584,12 +2586,12 @@ NEURA_TEST(heap, a_trace_in_pages_marks_what_is_reachable_in_the_order_of_a_plai
                     std::uint64_t next = 0;
                     for (int i = 0; i < 300000; ++i) {
                         const std::array<std::uint64_t, 2> side{0, 0};
-                        const std::array<std::uint64_t, 2> link{next, waiting ? heap.create_object(1, side) : 0};
-                        next = heap.create_object(1, link);
+                        const std::array<std::uint64_t, 2> link{next, waiting ? heap.create_object(0, side) : 0};
+                        next = heap.create_object(0, link);
                     }
                     return std::vector<std::uint64_t>{next};
                 },
-                plans, 0);
+                {{0, 1}}, 0);
     }
 }
 

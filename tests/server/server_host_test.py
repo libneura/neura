@@ -474,7 +474,8 @@ def copied_heap_pages(zygote, worker):
 
     A block of memory whose size word is the last word of a page lies on the next one, so a write to that block
     alone copies both. Whether a block falls so is chance: the length of a path moves it. Such a pair counts once.
-    A page in which anything else was written, or whose next page was not copied, counts by itself."""
+    A page in which anything else was written, or whose next page was not copied, counts by itself. That the two
+    pages belong to one block is not checked, so two writes that happen to look like this count once as well."""
     def heap(pid):
         for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
             if line.endswith("[heap]"):

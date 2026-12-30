@@ -4793,9 +4793,11 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}" a_refused_function_entry_leaves_the_specializations_as_they_are)
         set_tests_properties(backend-tier3-refused-entry PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # Under the check the bits that a kernel leaves open above its result are set.
-        add_test(NAME backend-tier3-kernel-results COMMAND neura_backend_tests tier3
-            "${CMAKE_CURRENT_SOURCE_DIR}" every_kernel_native_code_calls_directly_gives_what_its_helper_does)
-        set_tests_properties(backend-tier3-kernel-results PROPERTIES TIMEOUT 240 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        foreach(part RANGE 1 6)
+            add_test(NAME backend-tier3-kernel-results-${part} COMMAND neura_backend_tests tier3
+                "${CMAKE_CURRENT_SOURCE_DIR}" kernels_give_what_their_helper_does_part_${part})
+            set_tests_properties(backend-tier3-kernel-results-${part} PROPERTIES TIMEOUT 240 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        endforeach()
         # Without native frames a return to native code pops its frame in
         # place. Native frames hide some errors of that pop, so two of the
         # return tests run again without them.

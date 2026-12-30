@@ -605,6 +605,33 @@ NEURA_TEST(tier3, code_keeps_every_target_where_other_code_holds_the_room) {
     }
 }
 
+// A large function takes long to build again, so its code keeps every target,
+// and a class that comes late does not have it built a second time.
+NEURA_TEST(tier3, a_large_function_keeps_every_target_and_is_not_built_again_for_a_late_class) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "wide-classes.nra"}, {}, false);
+    for (const std::string function : {"below", "above"}) {
+        const bool large = function == "above";
+        // So much room that the bound on all such code does not decide.
+        auto options = inline_options(4);
+        options.native_code_bytes = std::uint64_t{1} << 30;
+        nvm::TierCache cache(image, options);
+        if (!cache.machine_code()) return;
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, function + ", one class", {function, "400", "no"});
+        const auto id = function_named(image, function);
+        const auto operations = cache.program(id, std::uint64_t{1} << 40).region->code.size();
+        check(large ? operations > 512 && operations < 768 : operations > 384 && operations <= 512,
+              function + " is just " + (large ? "above" : "below") + " the bound: " + std::to_string(operations));
+        const auto* first = published(cache, id);
+        check(first != nullptr, function + " is compiled");
+        if (!first) return;
+        const bool leaves = std::ranges::any_of(first->ir.states, [](const auto& state) { return state.outlined_call; });
+        check(leaves != large, function + (large ? " keeps every target" : " leaves targets out"));
+        for (int run = 0; run < 3; ++run) compare_with_tier_0(image, cache, function + ", other classes", {function, "400", "late"});
+        check((published(cache, id) == first) == large, function + (large ? " is not built again" : " is built again"));
+    }
+}
+
 // The code that leaves targets out is bounded, each entry counted: past the
 // bound code keeps every target, so that the room set aside replaces it all.
 NEURA_TEST(tier3, only_so_much_code_leaves_targets_out) {

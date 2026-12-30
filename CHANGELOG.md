@@ -348,7 +348,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `DnsCache` with a TTL clamp above 2^32 - 1 seconds now traps when it is made.
 - `WebSocket.close_within` takes, in a four-argument form, how many discarded data messages end the closing handshake's wait (`CloseDrainLimit`, 64, in the other forms).
 - `FlatTable` and `FlatVector` are made only with the `ReadBudget` they share, so reading the same bytes under a new budget takes an explicit `root`, `root_within` or `ReadBudget`; the forms that started a default budget of their own are removed.
-- Lookups in maps and sets with text keys of five bytes or more are faster in native code on x86-64 processors with SSSE3. Every `hash_code`, step count and iteration order is unchanged.
+- Most lookups in maps and sets with text keys are faster in native code on x86-64 processors with SSSE3. Every `hash_code`, step count and iteration order is unchanged.
 
 ### Removed
 - The anonymous class: `class (...)` in a type position and `new class (...)()` are E0298, whose fix writes an anonymous record for a body of exported `let` fields. E0530 to E0534 are retired with it. [E0298](docs/diagnostics/E0298.md)
@@ -362,6 +362,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- A hand-assembled image whose `return` also assigns the slot it returns gives the slot's old value, as the [NVR specification](docs/runtime/NVR.md) says; it could give the new one. The compiler builds no such image.
 - On the parallel scheduler, `show(v++)` with `v` at 7 passed 8 to `show` instead of 7, and `a[1] = v++` stored 8. This needed a program with tasks that ran under `--scheduler=parallel`, or under the default `auto` where that chose the parallel scheduler; the reference scheduler was right. A new runtime is enough: programs need not be built again. A recording that such a program made on the parallel scheduler does not replay with the new runtime and must be made again. [NVR](docs/runtime/NVR.md#graphs-functions-and-exits)
 - An argument, operand, element, component or index that reads a variable keeps the value it had when a later one of the same expression changes the variable with `++` or `--` and also calls, loops or branches. Programs built with an earlier compiler keep the fault until they are built again. In some places, for example after an `if` or in a loop, `f(v, g(v++))` with `v` at 18 passed 19 to `f`, `v + g(v--)` added 17, and `a[v] = g(v++)` stored in element 19. [Functions](docs/lang/CoreLanguage.md#functions-and-control-flow)
 - `neura fmt` writes the trailing comma that it adds to a class or record header, a record value or copy, a table or an import list directly after the last item. With a comment or a blank line before the closing delimiter, the comma went on a line of its own, and formatting the file again moved it, so `neura fmt --check` failed after `neura fmt --write`. [Coding style](docs/style/CodingStyle.md)

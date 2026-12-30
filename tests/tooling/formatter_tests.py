@@ -766,6 +766,47 @@ const total = record(first);
         # still takes the file, and adds no comma.
         self.assertNotIn(",", self.formatted(f"const P = record () {body}"))
 
+    def test_trailing_comma_of_a_header_stands_before_the_comments(self):
+        # docs/lang/Tooling.md: formatting a formatted source changes
+        # nothing. The comma goes after the last component, whatever stands
+        # between it and the ')'.
+        for header, bodies in (("record", ("", " (\n    export const one = func => 1;\n)")), ("record<T>", ("",)),
+                               ("class", (" ()",))):
+            for body in bodies:
+                # A member after a function gets a blank line before it, so the
+                # function is a last component only where no body follows.
+                function = "let y: func() -> int = func() -> int {\n        return 1;\n    }"
+                lasts = ["let y: int", 'let y: string = "a, b // c"', "let y: Map<int, string>"]
+                for last in lasts + ([] if "\n" in body else [function]):
+                    for rest, expected in (
+                            ("\n", "\n"),
+                            (" // note\n", " // note\n"),
+                            (" // a, b)\n    // more\n", " // a, b)\n    // more\n"),
+                            ("\n    // é, own\n", "\n    // é, own\n"),
+                            ("\n    /// doc\n", "\n    /// doc\n"),
+                            ("\n\n", "\n\n"),
+                            ("\n\n    // after a blank line\n\n", "\n\n    // after a blank line\n\n")):
+                        start = f"const P = {header} (\n    let x: int, // first\n    {last}"
+                        source = f"{start},{expected}){body};\n"
+                        with self.subTest(source=source):
+                            self.assertEqual(self.formatted(f"{start}{rest}){body};\n"), source)
+                            self.assertEqual(self.formatted(source), source)
+                            self.assertEqual(self.formatted(f"{start}{rest}){body};\n".replace("\n", "\r\n")), source)
+
+    def test_trailing_comma_of_other_lists_stands_before_the_comments(self):
+        # The other lists that get a trailing comma over several lines.
+        for start, end in (("const p = with(q) {\n    a: 1,\n    b: 2", "};\n"),
+                           ("const p = record {\n    a: 1,\n    b: 2", "};\n"),
+                           ("const f = func(p: record (\n    a: int,\n    b: int", ")) => p.a;\n"),
+                           ("const t = table<bool, int> (\n    false => 1,\n    true => 2", ");\n"),
+                           ("import {\n    first,\n    second", "} from Std.Core.Int32;\n")):
+            for rest in ("\n", " // note\n", "\n    // own\n    // more\n", "\n\n"):
+                with self.subTest(start=start, rest=rest):
+                    self.assertEqual(self.formatted(f"{start}{rest}{end}"), f"{start},{rest}{end}")
+                    self.assertEqual(self.formatted(f"{start},{rest}{end}"), f"{start},{rest}{end}")
+        # An empty list gets no comma.
+        self.assertNotIn(",", self.formatted("const p = with(q) {\n};\n"))
+
     def test_class_headers(self):
         # docs/lang/Types.md, Class headers: a header is laid out as a
         # record's components are, one component per line with a trailing

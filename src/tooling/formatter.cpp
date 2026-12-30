@@ -1131,7 +1131,18 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         eol = first_eol + 1 < source.size() && source[first_eol + 1] == '\n' ? "\r\n" : "\r";
     const auto line_end = eol;
     Writer out(options, std::move(eol), source.starts_with("\xEF\xBB\xBF"));
-    const auto items = with_trivia(source, tokens);
+    auto items = with_trivia(source, tokens);
+    // A trailing ',' the source leaves out goes directly after the last
+    // component, before the comments and blank lines that follow it, where a
+    // written one stays. No token begins at its offset, so no hint is for it.
+    for (std::size_t i = 1; i < items.size(); ++i) {
+        if (items[i].comment || !hints.trailing_commas.contains(items[i].offset)) continue;
+        auto last = i - 1;
+        while (last > 0 && items[last].comment) --last;
+        items.insert(items.begin() + static_cast<std::ptrdiff_t>(last) + 1,
+                     Item{",", source.size() + 1, items[last].line, 0, false, TokenKind::Symbol});
+        ++i;
+    }
 
     // The blank line before a member goes before the comments written
     // directly above it, so that they stay attached to it.
@@ -1385,7 +1396,6 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
                 saved_anchor = delimiters.back().anchor;
                 delimiters.pop_back();
             }
-            if (multiline && hints.trailing_commas.contains(item.offset)) out.text(",", indent(), false);
             if (multiline) {
                 out.line();
                 statement_indent = outer;
@@ -1556,7 +1566,7 @@ std::string format_source(std::string_view source, const std::string& file, Form
     auto formatted = render(source, kept, hints, options);
     const auto result = lex(formatted, file);
     // The only token the formatter adds is the trailing ',' of a multiline
-    // record or class header, directly before its ')', and the only one it
+    // record or class header, before its ')', and the only one it
     // removes is that of a class header on one line.
     if (kept.size() + hints.trailing_commas.size() != result.size())
         throw std::runtime_error("formatter refused a change to source tokenization");

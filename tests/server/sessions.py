@@ -223,6 +223,8 @@ def check(args, image, openssl):
         assert send("anonymous")[1] == ""
         assert send("anonymous", headers=[("X-Auth-Token", "api-private-value"),
                                           ("X-CSRF-Token", "csrf-private-value")])[1] == ""
+        assert send("anonymous", cookie="app=cookie-private-value",
+                    headers=[("Proxy-Authorization", "Basic proxy-private-value")])[1] == ""
         rejected, result = send("login")
         assert result is False and not rejected.getheader("Set-Cookie")
         assert rejected.getheader("Neura-Sensitive") == "1"
@@ -307,6 +309,7 @@ def check(args, image, openssl):
         data = trace.read_bytes()
         for forbidden in [b"credential-from-environment", b"error-credential", b"Test assertion-",
                           b"api-private-value", b"csrf-private-value",
+                          b"cookie-private-value", b"proxy-private-value",
                           alice.split("=")[1].encode(), bob.split("=")[1].encode()]:
             assert forbidden not in data
     return bob

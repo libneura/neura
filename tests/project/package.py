@@ -237,8 +237,10 @@ def standalone_package(project, env):
         clean_env.pop(key, None)
     port = free_port()
     creation = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
-    service = subprocess.Popen([str(executable), '--listen', f'127.0.0.1:{port}'], cwd=clean, env=clean_env, **creation,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    log = SCRATCH / 'standalone.log'
+    with log.open('wb') as output:
+        service = subprocess.Popen([str(executable), '--listen', f'127.0.0.1:{port}'], cwd=clean, env=clean_env,
+                                   **creation, stdout=output, stderr=subprocess.STDOUT)
     served = False
     try:
         for _ in range(600):
@@ -253,12 +255,21 @@ def standalone_package(project, env):
             except OSError:
                 time.sleep(0.1)
         check(served, 'one executable serves page and API with an empty PATH')
+        if served and not WINDOWS:
+            # The launcher looks at its flag ten times a second and must clear it.
+            line = b'reloaded the TLS certificate and key'
+            service.send_signal(signal.SIGHUP)
+            deadline = time.monotonic() + 15
+            while line not in log.read_bytes() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(1.5)
+            check(log.read_bytes().count(line) == 1, 'one SIGHUP to the standalone server reloads once')
     finally:
         if service.poll() is None:
             service.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
         check(service.wait(timeout=30) == 0, 'the standalone server drains and exits successfully')
         if not served:
-            print('standalone exit', service.returncode, service.stdout.read().decode(errors='replace'))
+            print('standalone exit', service.returncode, log.read_text(errors='replace'))
     check(list(clean.iterdir()) == [executable], 'stopping a standalone server removes its private files')
     # The executable contains a hash of its complete payload, including
     # binaries and library files outside the application bundle itself.

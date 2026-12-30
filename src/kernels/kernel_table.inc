@@ -491,6 +491,28 @@ inline constexpr Step buffer_sort_f64_0[] = {{Op::Arg, 0u}};
 inline std::uint64_t compute_buffer_sort_f64_0(const std::uint64_t* args) { return args[0]; }
 inline constexpr BufferSize buffers_sort_f64[] = {{1u, {"items", buffer_sort_f64_0, 1u, compute_buffer_sort_f64_0}}};
 
+inline void thunk_sort_i32(void* const* args, void* result) {
+    *static_cast<neura_status*>(result) = neura_k_sort_i32(*static_cast<neura_mut_i32 const*>(args[0]), *static_cast<neura_mut_i32 const*>(args[1]));
+}
+inline constexpr Step cost_sort_i32[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 1u}, {Op::Arg, 0u}, {Op::Log2, 0u}, {Op::Add, 0u}, {Op::Mul, 0u}, {Op::Const, 8u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_sort_i32(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_mul(args[0], formula_add(1u, formula_log2(args[0]))), 8u)); }
+inline constexpr Kind params_sort_i32[] = {Kind::MutI32, Kind::MutI32};
+inline constexpr const char* param_names_sort_i32[] = {"items", "scratch"};
+inline constexpr Step buffer_sort_i32_0[] = {{Op::Arg, 0u}};
+inline std::uint64_t compute_buffer_sort_i32_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_sort_i32[] = {{1u, {"items", buffer_sort_i32_0, 1u, compute_buffer_sort_i32_0}}};
+
+inline void thunk_sort_u32(void* const* args, void* result) {
+    *static_cast<neura_status*>(result) = neura_k_sort_u32(*static_cast<neura_mut_u32 const*>(args[0]), *static_cast<neura_mut_u32 const*>(args[1]));
+}
+inline constexpr Step cost_sort_u32[] = {{Op::Const, 1u}, {Op::Arg, 0u}, {Op::Const, 1u}, {Op::Arg, 0u}, {Op::Log2, 0u}, {Op::Add, 0u}, {Op::Mul, 0u}, {Op::Const, 8u}, {Op::Div, 0u}, {Op::Add, 0u}};
+inline std::uint64_t compute_cost_sort_u32(const std::uint64_t* args) { return formula_add(1u, formula_div(formula_mul(args[0], formula_add(1u, formula_log2(args[0]))), 8u)); }
+inline constexpr Kind params_sort_u32[] = {Kind::MutU32, Kind::MutU32};
+inline constexpr const char* param_names_sort_u32[] = {"items", "scratch"};
+inline constexpr Step buffer_sort_u32_0[] = {{Op::Arg, 0u}};
+inline std::uint64_t compute_buffer_sort_u32_0(const std::uint64_t* args) { return args[0]; }
+inline constexpr BufferSize buffers_sort_u32[] = {{1u, {"items", buffer_sort_u32_0, 1u, compute_buffer_sort_u32_0}}};
+
 inline void thunk_text_index_of(void* const* args, void* result) {
     *static_cast<neura_status*>(result) = neura_k_text_index_of(*static_cast<neura_text const*>(args[0]), *static_cast<neura_text const*>(args[1]), *static_cast<neura_i64 const*>(args[2]), *static_cast<neura_i64 const*>(args[3]), *static_cast<neura_i64* const*>(args[4]));
 }
@@ -733,6 +755,10 @@ inline constexpr KernelInfo kKernels[] = {
      generated::params_sort_u64, generated::param_names_sort_u64, 2u, Kind::Status, generated::buffers_sort_u64, 1u, generated::thunk_sort_u64},
     {"neura.sort.f64", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_f64, 10u, generated::compute_cost_sort_f64},
      generated::params_sort_f64, generated::param_names_sort_f64, 2u, Kind::Status, generated::buffers_sort_f64, 1u, generated::thunk_sort_f64},
+    {"neura.sort.i32", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_i32, 10u, generated::compute_cost_sort_i32},
+     generated::params_sort_i32, generated::param_names_sort_i32, 2u, Kind::Status, generated::buffers_sort_i32, 1u, generated::thunk_sort_i32},
+    {"neura.sort.u32", 1u, {"1 + items * (1 + log2(items)) / 8", generated::cost_sort_u32, 10u, generated::compute_cost_sort_u32},
+     generated::params_sort_u32, generated::param_names_sort_u32, 2u, Kind::Status, generated::buffers_sort_u32, 1u, generated::thunk_sort_u32},
     {"neura.text.index_of", 1u, {"1 + min(s - from, limit + needle) / 16", generated::cost_text_index_of, 11u, generated::compute_cost_text_index_of},
      generated::params_text_index_of, generated::param_names_text_index_of, 5u, Kind::Status, nullptr, 0u, generated::thunk_text_index_of},
     {"neura.text.last_index_of", 1u, {"1 + s / 16", generated::cost_text_last_index_of, 5u, generated::compute_cost_text_last_index_of},
@@ -765,7 +791,7 @@ inline constexpr KernelInfo kKernels[] = {
      generated::params_text_split, generated::param_names_text_split, 5u, Kind::Status, nullptr, 0u, generated::thunk_text_split},
 };
 
-inline constexpr std::size_t kKernelCount = 69;
+inline constexpr std::size_t kKernelCount = 71;
 
 // The kernels themselves, in the order of kKernels, for generated code that
 // calls one as its header declares it.
@@ -824,6 +850,8 @@ inline const Function kKernelFunctions[] = {
     reinterpret_cast<Function>(&neura_k_sort_i64),
     reinterpret_cast<Function>(&neura_k_sort_u64),
     reinterpret_cast<Function>(&neura_k_sort_f64),
+    reinterpret_cast<Function>(&neura_k_sort_i32),
+    reinterpret_cast<Function>(&neura_k_sort_u32),
     reinterpret_cast<Function>(&neura_k_text_index_of),
     reinterpret_cast<Function>(&neura_k_text_last_index_of),
     reinterpret_cast<Function>(&neura_k_text_contains),

@@ -330,10 +330,14 @@ buffer sizes. The notes under each table come from the comments in the header.
 | `neura.sort.i64` | 1 | `items` (writable i64 view), `scratch` (writable i64 view) | status | `1 + items * (1 + log2(items)) / 8` | `scratch`: `items` |
 | `neura.sort.u64` | 1 | `items` (writable u64 view), `scratch` (writable u64 view) | status | `1 + items * (1 + log2(items)) / 8` | `scratch`: `items` |
 | `neura.sort.f64` | 1 | `items` (writable f64 view), `scratch` (writable f64 view) | status | `1 + items * (1 + log2(items)) / 8` | `scratch`: `items` |
+| `neura.sort.i32` | 1 | `items` (writable i32 view), `scratch` (writable i32 view) | status | `1 + items * (1 + log2(items)) / 8` | `scratch`: `items` |
+| `neura.sort.u32` | 1 | `items` (writable u32 view), `scratch` (writable u32 view) | status | `1 + items * (1 + log2(items)) / 8` | `scratch`: `items` |
 
 - `neura.sort.i64`: Sorting.sort of an int64 list with Int64.compare.
 - `neura.sort.u64`: Sorting.sort of a uint64 list with UInt64.compare.
 - `neura.sort.f64`: Sorting.sort of a float64 list with Float64.total_compare.
+- `neura.sort.i32`: Sorting.sort of an int32 list with Int32.compare.
+- `neura.sort.u32`: Sorting.sort of a uint32 list with UInt32.compare.
 
 ### [`neura_text.h`](../../src/kernels/neura_text.h)
 

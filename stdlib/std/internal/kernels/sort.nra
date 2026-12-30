@@ -15,4 +15,12 @@ export let Sort = module (
     /// @brief Sorting.sort of a float64 list with Float64.total_compare.
     /// Step charge: `1 + items * (1 + log2(items)) / 8`.
     export let f64 = func(items: List<float64>) kernel("neura.sort.f64", 1);
+
+    /// @brief Sorting.sort of an int32 list with Int32.compare.
+    /// Step charge: `1 + items * (1 + log2(items)) / 8`.
+    export let i32 = func(items: List<int32>) kernel("neura.sort.i32", 1);
+
+    /// @brief Sorting.sort of a uint32 list with UInt32.compare.
+    /// Step charge: `1 + items * (1 + log2(items)) / 8`.
+    export let u32 = func(items: List<uint32>) kernel("neura.sort.u32", 1);
 );

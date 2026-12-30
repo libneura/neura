@@ -186,9 +186,9 @@ export let Sorting = module (
 
     /// @brief Sorts a list of numbers in ascending order, with the result of `sort` and the type's `compare`
     /// (`Float64.total_compare` for float64: -0.0 before 0.0, and every NaN last, in its original order with
-    /// its bits unchanged). The built-in kernels neura.sort.i64, u64, and f64 sort the list for about one step
-    /// per eight element comparisons; an int32 or uint32 list is widened into a new list for the kernel and
-    /// written back by index. Element writes leave the list's version unchanged, as in `sort`.
+    /// its bits unchanged). The built-in kernel of the element type (neura.sort.i64, u64, f64, i32, or u32) sorts
+    /// the list in place for about one step per eight element comparisons. Element writes leave the list's
+    /// version unchanged, as in `sort`.
     .Since("0.2.0")
     export let sort_ascending = func(items: List<int64>) {
         sort_kernels.i64(items);
@@ -197,23 +197,9 @@ export let Sorting = module (
     } or func(items: List<float64>) {
         sort_kernels.f64(items);
     } or func(items: List<int32>) {
-        last wide: List<int64> = new;
-        for (let item in items) {
-            wide.append(item as int64);
-        }
-        sort_kernels.i64(wide);
-        for (let i = 0; i < wide.length; i++) {
-            items[i] = wide[i] as int32;
-        }
+        sort_kernels.i32(items);
     } or func(items: List<uint32>) {
-        last wide: List<uint64> = new;
-        for (let item in items) {
-            wide.append(item as uint64);
-        }
-        sort_kernels.u64(wide);
-        for (let i = 0; i < wide.length; i++) {
-            items[i] = wide[i] as uint32;
-        }
+        sort_kernels.u32(items);
     };
 
     /// @brief Makes the buffer of `merge_blocks` for the whole list, for a sort that has no use for it. The heap

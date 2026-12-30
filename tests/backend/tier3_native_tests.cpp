@@ -1992,7 +1992,7 @@ NEURA_TEST(tier3, a_refused_start_refuses_the_other_entries_of_its_program) {
 // run of the cache.
 NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "function-starts.nra"});
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rebuilt-starts.nra"});
     const auto serial = [](nvm::RunLimits& limits) {
         limits.profile = false;
         limits.jit = neura::jit::Mode::On;
@@ -2034,7 +2034,8 @@ NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced)
             Rebuilds rebuilds(end.failure, end.mapping);
             nvm::TierCache cache(image, options);
             cache.observe_compilation(&rebuilds);
-            check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": the run whose rebuilds are refused");
+            check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": the run that builds again");
+            check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": the run that is refused");
             check(!rebuilds.refused.empty(), label + ": a rebuilt program's start");
             std::size_t kept = 0;
             for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
@@ -2051,11 +2052,14 @@ NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced)
             check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": and the next run in it");
         }
         // Several runs hold the programs, are in their loops, build them again
-        // and are refused at once.
+        // and are refused at once. In every second round the programs are
+        // built again before, so that all runs come upon the refused starts.
         for (int round = 0; round < 8; ++round) {
             Rebuilds rebuilds(end.failure, end.mapping);
             nvm::TierCache cache(image, options);
             cache.observe_compilation(&rebuilds);
+            const bool built = round % 2 != 0;
+            if (built) check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": the run before them");
             std::vector<Captured> results(4);
             {
                 std::vector<std::jthread> threads;
@@ -2064,6 +2068,7 @@ NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced)
                 }
             }
             for (const auto& result : results) check_same(result, reference, label + ": a thread's run");
+            check(!built || !rebuilds.refused.empty(), label + ": a rebuilt program's start, on several threads");
             check_same(run_at(image, 2, &cache, {"3000"}, serial), reference, label + ": the run after them");
             for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
                 const auto* region = cache.program(f, 0).region;
@@ -2081,7 +2086,7 @@ NEURA_TEST(tier3, code_whose_start_is_refused_gives_way_to_the_code_it_replaced)
 // later, that program is published once more, until a run asks it for code.
 NEURA_TEST(tier3, a_refused_program_leaves_newer_code_published) {
     if (!machine_code_runs() || !t3::passes_enabled()) return;
-    const auto image = build_program({backend_dir(environment) / "tier3" / "function-starts.nra"});
+    const auto image = build_program({backend_dir(environment) / "tier3" / "rebuilt-starts.nra"});
     auto options = machine_options();
     options.native_after = 1;
     nvm::TierCache cache(image, options);
@@ -2312,6 +2317,7 @@ NEURA_TEST(tier3, a_start_ends_in_one_way_however_it_is_asked_for) {
             check_equal(now != nullptr, stays, label + ": a program");
             check_equal(cache.statistics().native_failed - failed, std::uint64_t{stays ? 0U : 1U}, label + ": counted as failed");
             if (now) check(now->start.load() == (end.made ? Start::Made : Start::Failed), label + ": the start");
+            if (now) check_equal(now->wants_entry(0, 1), end.made, label + ": whether a run enters there");
             if (end.made) {
                 const auto& start = *now->function_entry;
                 check_equal(start.ir.entries.size() == 1, end.failure == t3::EntryFailure::None, label + ": which graph");

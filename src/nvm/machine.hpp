@@ -1372,6 +1372,9 @@ public:
     // Test-only: the spawned tasks of the run that were not kept from starting
     // with a small frame stack.
     std::uint64_t small_children() const;
+    // Test-only: how often the run searched its tasks for the record of the
+    // current one, instead of using the record it had kept.
+    std::uint64_t task_record_searches() const;
     // Test-only (RunResult::text_allocations): text entries created and
     // payload bytes copied since the constants were loaded.
     std::uint64_t text_allocations() const;

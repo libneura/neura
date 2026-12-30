@@ -74,7 +74,8 @@ TaskRun run_tasks(const nvr::Image& image, nvm::TierCache* cache, const std::vec
 // What the heap and the scheduler came to at the end of a run.
 std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const std::vector<std::string>& arguments,
                         const Adjust& adjust, std::uint64_t* collections = nullptr,
-                        std::uint64_t* small_children = nullptr) {
+                        std::uint64_t* small_children = nullptr, std::uint64_t* searches = nullptr,
+                        std::uint64_t* ticks = nullptr) {
     CapturingConsole console;
     nvm::RunLimits limits;
     limits.max_steps = 20'000'000;
@@ -92,6 +93,8 @@ std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const st
     }
     if (collections) *collections = execution.collections();
     if (small_children) *small_children = execution.small_children();
+    if (searches) *searches = execution.task_record_searches();
+    if (ticks) *ticks = execution.tick();
     return "collections " + std::to_string(execution.collections()) + " live " +
            std::to_string(execution.live_heap_cells()) + " peak " + std::to_string(execution.peak_heap_cells()) +
            " next " + std::to_string(execution.next_collection()) + " tick " + std::to_string(execution.tick());
@@ -365,6 +368,54 @@ NEURA_TEST(tier3_tasks, children_whose_calls_need_more_than_the_small_stack_neve
                 check_equal(started, std::uint64_t{chain == 64 ? 4U : 0U},
                             std::to_string(chain) + " slots, " + run + " run: children that start small");
             }
+        }
+    }
+}
+
+// The record of the current task is kept from one use to the next. Here tasks
+// end, some without leaving a record, while others start or go on: the kept
+// one is never that of the task before. Several workers give the same answer.
+NEURA_TEST(tier3_tasks, the_kept_record_is_the_current_tasks_while_others_end_and_start) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "passing-tasks.nra"});
+    Subject subject{image, {}, "passing tasks"};
+    std::string output;
+    for (const std::uint64_t quantum : {1ULL, 2ULL, 7ULL, 1'024ULL}) {
+        const auto name = "with quantum " + std::to_string(quantum);
+        const auto whole = subject.compare(name, quantum_of(quantum)).captured;
+        check(whole.result.completed && whole.result.status == 0, name + ": the tasks complete");
+        check(output.empty() || whole.output == output, name + ": the answer does not depend on the order");
+        output = whole.output;
+        subject.compare_heap(name, quantum_of(quantum));
+        // One search for each turn at most. Every operation of a task, and
+        // every way into native code, uses the record.
+        for (auto* cache : {static_cast<nvm::TierCache*>(nullptr), &subject.machine, &subject.interpreter}) {
+            std::uint64_t searches = 0, ticks = 0;
+            heap_ending(image, cache, {}, quantum_of(quantum), nullptr, nullptr, &searches, &ticks);
+            check(searches != 0 && searches <= ticks + 1,
+                  name + (cache ? " in programs: " : " in tier 0: ") + std::to_string(searches) + " searches in " +
+                      std::to_string(ticks) + " turns");
+        }
+    }
+    // A task that is alone and leaves everything to native code: each way into
+    // it takes the record, and one search serves them all.
+    const auto tasks = native_tasks(environment);
+    Subject alone{tasks, {"alone"}, "a task alone"};
+    for (auto* cache : {&alone.machine, &alone.interpreter}) {
+        std::uint64_t searches = 0;
+        heap_ending(tasks, cache, {"alone"}, [](nvm::RunLimits&) {}, nullptr, nullptr, &searches);
+        const auto entered = cache->statistics().native.entered;
+        check(entered > 1, "a task alone goes into native programs: " + std::to_string(entered));
+        check_equal(searches, std::uint64_t{1}, "searches for a task that is alone");
+    }
+    for (const std::uint32_t workers : {1U, 2U, 4U}) {
+        for (int round = 0; round < 10; ++round) {
+            const auto parallel = run_tasks(image, &subject.machine, {}, [&](nvm::RunLimits& limits) {
+                limits.observer = nullptr;
+                limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+                limits.parallel_config.workers = workers;
+            });
+            check(parallel.captured.result.completed, "the tasks complete with " + std::to_string(workers) + " workers");
+            check_equal(parallel.captured.output, output, "the answer with " + std::to_string(workers) + " workers");
         }
     }
 }

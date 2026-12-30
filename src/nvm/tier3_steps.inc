@@ -490,34 +490,72 @@
             self.check_request(true);
             self.reject_gc_journal_epoch();
             const auto& import = self.image_.imports[exit.target];
-            if (self.host_kept_.empty()) self.host_kept_.resize(self.image_.imports.size());
-            auto& [request, completion] = self.host_kept_[exit.target];
-            request.sequence = self.sequence_++;
-            request.import = exit.target;
-            auto remaining = self.limits_.max_heap_cells;
-            request.arguments.resize(count);
-            for (std::uint32_t i = 0; i < count; ++i) {
-                self.value_to_host(request.arguments[i], arguments[i], import.parameter_types[i], remaining, 0);
-            }
+            const auto sequence = self.sequence_++;
             // The run waits for its host, as it does between events.
-            {
-                self.pending_ = Pending{exit.target, exit.result_slot, exit.resume, exit.error_slot, exit.error_resume};
-                self.serving_in_place_ = true;
-                struct Served {
+            struct Waiting {
+                State& state;
+                Waiting(State& state, const nvr::Exit& exit) : state(state) {
+                    state.pending_ = Pending{exit.target, exit.result_slot, exit.resume, exit.error_slot, exit.error_resume};
+                    state.serving_in_place_ = true;
+                }
+                Waiting(const Waiting&) = delete;
+                Waiting& operator=(const Waiting&) = delete;
+                ~Waiting() {
+                    state.serving_in_place_ = false;
+                    state.pending_.reset();
+                }
+            };
+            std::optional<std::uint64_t> word;
+            bool success = false, answered = false;
+            const bool views = self.host_views_[exit.target] != 0;
+            if (views) {
+                // What the views refer to is the program's or the service's
+                // only until this block ends, however it ends.
+                struct Views {
                     State& state;
-                    HostRequest& request;
-                    ~Served() {
-                        request.callbacks = nullptr;
-                        state.serving_in_place_ = false;
-                        state.pending_.reset();
+                    ~Views() { state.clear_host_views(); }
+                } const clear{self};
+                if (self.view_arguments(import, {arguments, count})) {
+                    {
+                        const Waiting waiting(self, exit);
+                        answered = self.in_place_->serve_views(exit.target, self.host_arguments_, self.host_answer_);
                     }
-                } const served{self, request};
-                self.in_place_->serve_into(request, completion);
+                    if (answered) {
+                        ++self.native_counts_.host_calls;
+                        ++self.native_counts_.host_views;
+                        success = self.host_answer_.success;
+                        word = self.view_word(exit.target, self.host_answer_);
+                    }
+                }
             }
-            ++self.native_counts_.host_calls;
-            // complete()
-            const auto word = self.completion_word(exit.target, completion);
-            const bool success = completion.success;
+            if (!answered) {
+                if (self.host_kept_.empty()) self.host_kept_.resize(self.image_.imports.size());
+                // Nothing would write over what an import with views left here.
+                struct Release {
+                    KeptHost* kept;
+                    ~Release() { if (kept) *kept = {}; }
+                } const release{views ? &self.host_kept_[exit.target] : nullptr};
+                auto& [request, completion] = self.host_kept_[exit.target];
+                request.sequence = sequence;
+                request.import = exit.target;
+                auto remaining = self.limits_.max_heap_cells;
+                request.arguments.resize(count);
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    self.value_to_host(request.arguments[i], arguments[i], import.parameter_types[i], remaining, 0);
+                }
+                {
+                    struct Callbacks {
+                        HostRequest& request;
+                        ~Callbacks() { request.callbacks = nullptr; }
+                    } const callbacks{request};
+                    const Waiting waiting(self, exit);
+                    self.in_place_->serve_into(request, completion);
+                }
+                ++self.native_counts_.host_calls;
+                // complete()
+                word = self.completion_word(exit.target, completion);
+                success = completion.success;
+            }
             self.release_host_scratch();
             if (self.finished_) return tier3::Status::Trapped;  // a process exit: the event is ready
             // Ends native code: the frame goes on where the answer sends it,
@@ -922,6 +960,12 @@
             tier3_native_exception(context);
         }
         return 0;
+    }
+
+    static std::uint64_t tier3_native_try_grow_list(tier3::Context* context, void* entry) noexcept {
+        if (!tier3_self(context).heap_.try_grow_list_entry(entry)) return 0;
+        ++context->fast_growths;
+        return 1;
     }
 
     static std::uint64_t tier3_native_grow_run(tier3::Context* context, void* entry, std::uint64_t bytes,
@@ -1365,6 +1409,9 @@
         context.float_default = float_default;
         context.callee_cells = tier3_cells_.data();
         heap_.prepare_native_handles();
+#ifdef NEURA_TEST_FRAME_HOOKS
+        if (const auto from = tier3::handles_from().load(); heap_.native_allocator()->last < from) heap_.native_allocator()->last = from;
+#endif
         context.handle_table = heap_.handle_table();
         context.flat_handles = heap_.handle_table()->flat;
         context.flat_capacity = heap_.mapped_handles();
@@ -1382,6 +1429,7 @@
         context.fast_allocations = 0;
         context.text_counters = heap_.native_text_counters();
         context.fast_appends = 0;
+        context.fast_growths = 0;
         if (host_ready_.size() != image_.imports.size()) host_ready_.assign(image_.imports.size(), 0);
         context.host_ready = host_ready_.data();
         context.cell_entries = 0;
@@ -1390,13 +1438,14 @@
                                   &State::tier3_native_inlined_helper, &State::tier3_native_grow_list,
                                   &State::tier3_native_grow_run, &State::tier3_native_fast_op,
                                   &State::tier3_native_renew_room, &State::tier3_native_check_peak,
-                                  &State::tier3_native_region_op};
+                                  &State::tier3_native_region_op, &State::tier3_native_try_grow_list};
     }
 
     // The statistics of the inline allocations and appends of an activation.
     void tier3_count_fast(const tier3::Context& context) {
         native_counts_.fast_allocations += context.fast_allocations;
         native_counts_.fast_appends += context.fast_appends;
+        native_counts_.fast_growths += context.fast_growths;
         native_counts_.cell_entries += context.cell_entries;
         native_counts_.native_calls += context.native_calls;
     }

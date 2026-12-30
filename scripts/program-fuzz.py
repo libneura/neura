@@ -67,6 +67,12 @@ block, so that a deoptimization or a trap in place is exercised at each of them:
     --max-frames        from 1 to the run's deepest call depth + 2
     --task-quantum      1..4, for programs that run tasks
 
+Every mode runs the same image, so what the compiler does wrong is wrong in each of them. Two more comparisons
+look at the compiler: the image built with --no-optimize must print the same and end with the same status, and a
+program `No` (section_operands) compares what its image computes with the same calls computed at compile time.
+A program `Nl` compares chains of the library's sequences, texts as keys of maps and sets, and appends to lists of
+narrow types with plain loops that compute the same.
+
 A difference is written to the report directory with the seed, the mode, the
 limit, both outputs, and a shell command that reproduces it; the run goes on and
 exits with status 1 at the end. A run that exceeds the time limit is a failure.
@@ -106,7 +112,8 @@ FEATURES = [
     "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
-    "sqrt-special", "tuples", "enums", "any", "expressions", "counters",
+    "sqrt-special", "tuples", "enums", "any", "expressions", "counters", "operands",
+    "chains", "text-keys", "narrow-lists",
 ]
 
 
@@ -173,6 +180,11 @@ IMPORTS = {
     "float64s": "Std.Core.Float64",
     "float32s": "Std.Core.Float32",
     "optional": "Std.Core.Optional",
+    "sequences": "Std.Collections.Sequence",
+    "maps": "Std.Collections.Map",
+    "sets": "Std.Collections.Set",
+    "ordering": "Std.Core.Ordering",
+    "int64s": "Std.Core.Int64",
 }
 
 
@@ -1332,13 +1344,455 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     return bit
 
 
+class Operands:
+    """Expressions and statements whose operands change the variables that other operands of the same expression read:
+    `++` and `--` on locals, a record's component and an array's element, beside calls that loop, branches and
+    absent values, straight after a branch, in loops and in branches. Every value stays small, so nothing traps."""
+
+    PLACES = ["a", "b", "c", "q.x", "q.y", "items[1]"]
+
+    def __init__(self, p, k, name):
+        self.p, self.k, self.name = p, k, name
+        self.next_id = 1
+        # The place that most operands of the current statement read or change.
+        self.focus = self.PLACES[0]
+
+    def place(self):
+        return self.focus if self.p.chance(70) else self.p.pick(self.PLACES)
+
+    def change(self):
+        place = self.place()
+        return self.p.pick([f"{place}++", f"{place}--", f"++{place}", f"--{place}"])
+
+    def expression(self, depth):
+        p = self.p
+        if depth <= 0 or p.chance(15):
+            # A literal takes its type from what surrounds it, which is not always this one.
+            others = ["n", "start"] + ([str(p.between(0, 9))] if self.name == "int32" else [])
+            return self.place() if p.chance(80) else p.pick(others)
+        k, deeper = self.k, depth - 1
+        if p.chance(20):
+            # A variable read beside a call that is given its change.
+            read, change = self.focus, f"s{k}_turn({self.change()})"
+            return p.pick([f"s{k}_pair({read}, {change})", f"(({read} {p.pick(['+', '-', '*'])} {change}) & 63)"])
+        kind = p.between(0, 9)
+        if kind <= 2:
+            return self.change()
+        if kind <= 4:
+            return f"s{k}_turn({self.expression(deeper)})"
+        if kind == 5:
+            return f"s{k}_pair({self.expression(deeper)}, {self.expression(deeper)})"
+        if kind == 6:
+            return (f"(if ({self.expression(deeper)} {p.pick(['<', '==', '>='])} {self.expression(deeper)}) "
+                    f"{self.expression(deeper)} else {self.expression(deeper)})")
+        if kind == 7:
+            return f"(s{k}_maybe({self.expression(deeper)}) ?? {self.expression(deeper)})"
+        return (f"(({self.expression(deeper)} {p.pick(['+', '-', '*', '^', '|'])} {self.expression(deeper)})"
+                f" & 63)")
+
+    def result(self, value):
+        wide = value if self.name == "int64" else f"({value}) as int64"
+        return f"r = (r * 31 + {wide}) & 1073741823;"
+
+    def statement(self, nesting):
+        p = self.p
+        self.focus = p.pick(self.PLACES)
+        # After a branch the open block has assigned no variable yet.
+        branch = [f"if (n == 99) {{ {self.focus} = n; }}"] if p.chance(50) else []
+        return branch + self.work(nesting)
+
+    def work(self, nesting):
+        p, k = self.p, self.k
+        first, second, third = (self.expression(2) for _ in range(3))
+        # `&` keeps a stored value small, whatever the expression counted.
+        place = p.pick(self.PLACES)
+        kind = p.between(0, 11 if nesting else 9)
+        if kind == 0:
+            return [f"{place} = {first} & 63;"]
+        if kind == 1:
+            return [f"{place} += {first};", f"{place} = {place} & 63;"]
+        if kind == 2:
+            return [f"items[({first}) & 3] {p.pick(['=', '+='])} {second};"]
+        if kind == 3:
+            one, two = self.fresh(), self.fresh()
+            return [f"let ({one}, {two}) = ({first}, {second});", self.result(f"s{k}_pair({one}, {two})")]
+        if kind == 4:
+            return [f"r += ($\"{{{first}}} {{{second}}} {{{third}}}\".byte_length) as int64;"]
+        if kind == 5:
+            made = self.fresh()
+            return [f"let {made}: {self.name}[] = [{first}, {second}, {third}];",
+                    self.result(f"s{k}_pair({made}[0], s{k}_pair({made}[1], {made}[2]))")]
+        if kind == 6:
+            made = self.fresh()
+            return [f"let {made} = S{k}Pair({first}, {second});", self.result(f"s{k}_pair({made}.x, {made}.y)")]
+        if kind <= 9:
+            return [self.result(self.expression(3))]
+        inner = [line for _ in range(p.between(1, 3)) for line in self.statement(nesting - 1)]
+        if kind == 10:
+            head = f"if ({first} {p.pick(['<', '==', '>='])} {second}) {{"
+        else:
+            index = self.fresh()
+            head = f"for (let {index} = 0; {index} < {p.between(2, 4)}; {index}++) {{"
+        return [head] + ["    " + line for line in inner] + ["}"]
+
+    def fresh(self):
+        self.next_id += 1
+        return f"v{self.next_id}"
+
+    def function(self, index):
+        body = []
+        for _ in range(self.p.between(3, 7)):
+            body += self.statement(2)
+        lines = "\n    ".join(body)
+        return f"""
+.Pure const s{self.k}_operands{index} = func(n: {self.name}, start: {self.name}) -> int64 {{
+    let a: {self.name} = start;
+    let b: {self.name} = n;
+    let c: {self.name} = 1;
+    let q = S{self.k}Pair(start, 2);
+    let items: {self.name}[] = [n, start, 3, 4];
+    let r: int64 = 0;
+    if (n == 99) {{
+        a = 1;
+        q = S{self.k}Pair(1, 1);
+    }}
+    {lines}
+    return s{self.k}_sum(r, a, b, c + q.x + q.y + items[0] + items[1] + items[2] + items[3]);
+}};
+"""
+
+
+def section_operands(p, k, size):
+    """Functions of Operands, each computed by the compiler (`comptime`, which runs the reference evaluator over typed
+    NeuraIR) and by the image. The two must agree: every mode runs the one image, so a wrong conversion looks alike in
+    all of them, and only a value that the converter did not make shows it."""
+    p.feature("operands")
+    name = p.pick(["int16", "int32", "int32", "int64"])
+    wide = "" if name == "int64" else " as int64"
+    make = Operands(p, k, name)
+    count = 4
+    p.declarations.append(f"""const S{k}Pair = record (let x: {name}, let y: {name});
+
+// Loops, so that a call of it ends the block it is made in.
+.Pure const s{k}_turn = func(value: {name}) -> {name} {{
+    let sum = value;
+    for (let i = 0; i < 2; i++) {{
+        sum = (sum ^ 5) & 63;
+    }}
+    return sum;
+}};
+
+.Pure const s{k}_pair = func(left: {name}, right: {name}) -> {name} => ((left & 63) * 3 + right) & 63;
+
+.Pure const s{k}_maybe = func(value: {name}) -> {name}? => if ((value & 1) == 0) value else nil;
+
+.Pure const s{k}_sum = func(r: int64, a: {name}, b: {name}, c: {name}) -> int64 =>
+    ((r * 7 + a{wide}) * 7 + b{wide}) * 7 + c{wide};
+""" + "".join(make.function(index) for index in range(count)))
+    cases = [(index, start) for index in range(count) for start in p.random.sample(range(0, 60), 2)]
+    wanted = "\n".join(f"comptime S{k}Want{number} = s{k}_operands{index}({size}, {start});"
+                       for number, (index, start) in enumerate(cases))
+    given = "size" if name == "int32" else f"size as {name}"
+    calls = [f"s{k}_operands{index}({given}, {start})" for index, start in cases]
+    checks = "\n".join(f"    check = mix(check, s{k}_same({number}, {call}, S{k}Want{number}));"
+                       for number, call in enumerate(calls))
+    p.declarations.append(f"""{wanted}
+
+const s{k}_same = func(number: int32, value: int64, wanted: int64) -> int64 {{
+    if (value != wanted) {{
+        console.println("s{k} operands {{}}: {{}}, {{}} {COMPILE_TIME}", number, value, wanted);
+    }}
+    return value;
+}};
+
+const s{k}_run = func(size: int32, faults: int32) -> int64 {{
+    let check: int64 = faults as int64;
+{checks}
+    console.println("s{k} operands {{}}", check);
+    return check;
+}};
+""")
+    p.calls.append(k)
+
+
+def section_chains(p, k):
+    """Chains of `Sequence` over a list: two to five lazy stages and several ends, each beside plain loops over lists
+    that compute the same. A stage traps on the fault path, after it has given some elements."""
+    p.feature("chains")
+    bit = p.fault("chain-stage")
+    p.use("sequences", "int64s")
+
+    def stage(number, source, target, grown):
+        """One stage on the chain and as statements that fill the list `target` from `source`."""
+        n, m, r = p.between(0, 9), p.between(2, 7), p.between(0, 6)
+        each = f"for (let v in {source}) {{ $ }}"
+        kinds = [
+            (f".map<int64>(new func(v: int64) -> int64 => (v * {n + 3} + {m}) % 1009)",
+             each.replace("$", f"{target}.append((v * {n + 3} + {m}) % 1009);")),
+            (f".filter(new func(v: int64) -> bool => v % {m} != {r % m})",
+             each.replace("$", f"if (v % {m} != {r % m}) {{ {target}.append(v); }}")),
+            (f".take({n})", f"for (let i = 0; i < {source}.length && i < {n}; i++) {{ {target}.append({source}[i]); }}"),
+            (f".skip({r})", f"for (let i = {r}; i < {source}.length; i++) {{ {target}.append({source}[i]); }}"),
+            (f".take_while(new func(v: int64) -> bool => v % {m + 6} != {r})",
+             each.replace("$", f"if (v % {m + 6} == {r}) {{ break; }} {target}.append(v);")),
+            (f".skip_while(new func(v: int64) -> bool => v % {m} != {r % m})",
+             f"let open{number} = false; " +
+             each.replace("$", f"if (v % {m} == {r % m}) {{ open{number} = true; }} "
+                               f"if (open{number}) {{ {target}.append(v); }}")),
+            (".enumerate().map<int64>(new func(v: (int, int64)) -> int64 => (v[0] as int64) * 3 + v[1])",
+             f"for (let i = 0; i < {source}.length; i++) {{ {target}.append((i as int64) * 3 + {source}[i]); }}"),
+            (".peek(new func(v: int64) { seen.append(v); })", each.replace("$", f"{target}.append(v);")),
+            (".distinct()", each.replace("$", f"let found = false; for (let w in {target}) {{ if (w == v) {{ "
+                                              f"found = true; }} }} if (!found) {{ {target}.append(v); }}")),
+            (f".chain(sequences.from_list<int64>(values).take({r}))",
+             each.replace("$", f"{target}.append(v);") +
+             f" for (let i = 0; i < values.length && i < {r}; i++) {{ {target}.append(values[i]); }}"),
+            (".reversed()", f"for (let i = {source}.length - 1; i >= 0; i--) {{ {target}.append({source}[i]); }}"),
+            (f".chunked({m}).map<int64>(new func(v: List<int64>) -> int64 => v[0] * 5 + (v.length as int64))",
+             f"for (let i = 0; i < {source}.length; i += {m}) {{ last rest = {source}.length - i; "
+             f"{target}.append({source}[i] * 5 + ((if (rest < {m}) rest else {m}) as int64)); }}"),
+        ]
+        if not grown:
+            kinds.append((".flat_map<int64>(new func(v: int64) -> List<int64> => new([v, v + 1]))",
+                          each.replace("$", f"{target}.append(v); {target}.append(v + 1);")))
+        chosen = p.pick(kinds)
+        return chosen, "flat_map" in chosen[0]
+
+    ends = [
+        (".fold<int64>(7, func(a: int64, v: int64) -> int64 => mix(a, v))",
+         "let end: int64 = 7; for (let v in $) { end = mix(end, v); }"),
+        (".count() as int64", "last end = $.length as int64;"),
+        (".any(func(v: int64) -> bool => v % 5 == 2)",
+         "let end = false; for (let v in $) { if (v % 5 == 2) { end = true; } }"),
+        (".all(func(v: int64) -> bool => v % 11 != 2)",
+         "let end = true; for (let v in $) { if (v % 11 == 2) { end = false; } }"),
+        (".first() ?? -1", "last end = if ($.length > 0) $[0] else -1;"),
+        (".last() ?? -1", "last end = if ($.length > 0) $[$.length - 1] else -1;"),
+        (".min(int64s.compare) ?? -1",
+         "let end: int64 = -1; for (let i = 0; i < $.length; i++) { if (i == 0 || $[i] < end) { end = $[i]; } }"),
+        (".reduce(func(a: int64, v: int64) -> int64 => (a * 3 + v) % 1000003) ?? -1",
+         "let end: int64 = -1; for (let i = 0; i < $.length; i++) { "
+         "end = if (i == 0) $[i] else (end * 3 + $[i]) % 1000003; }"),
+        (".to_list().to_string()", "last end = $.to_string();"),
+    ]
+    functions = []
+    for index in range(3):
+        chain, plain, source, grown = "", [], "values", False
+        count = p.between(2, 5)
+        fails = p.between(0, count - 1) if index == 2 else -1
+        for number in range(count):
+            (on_chain, loops), flat = stage(number, source, f"kept{number}", grown)
+            grown = grown or flat
+            chain += "\n        " + on_chain
+            if number == fails:
+                chain += (f"\n        .map<int64>(new func(v: int64) -> int64 => "
+                          f"if ({fault_test(bit)} && v % 3 == 0) v / ((size - size) as int64) else v)")
+            plain += [f"let kept{number}: List<int64> = new;", loops]
+            source = f"kept{number}"
+        end, expected = p.pick(ends)
+        functions.append(f"""const s{k}_chain{index} = func(values: List<int64>, size: int32, faults: int32) -> int64 {{
+    last seen: List<int64> = new;
+    last given = sequences.from_list<int64>(values){chain}{end};
+    {(chr(10) + "    ").join(plain)}
+    {expected.replace("$", source)}
+    if (given != end) {{
+        console.println("s{k} chain {index}: {{}}, {{}} {PLAIN_LOOPS}", given, end);
+    }}
+    let check: int64 = seen.length as int64;
+    for (let v in seen) {{
+        check = mix(check, v);
+    }}
+    last text = $"{{given}}";
+    for (let i = 0; i < text.byte_length; i++) {{
+        check = mix(check, text.byte_at(i) as int64);
+    }}
+    return check;
+}};
+""")
+    a, b = p.between(3, 60), p.between(1, 50)
+    p.declarations.append("\n".join(functions) + f"""
+const s{k}_run = func(size: int32, faults: int32) -> int64 {{
+    let check: int64 = 0;
+    for (let turn = 0; turn < 4; turn++) {{
+        last values: List<int64> = new;
+        for (let i = 0; i < (size * turn) % 23; i++) {{
+            values.append(((i * {a} + turn * {b}) % 97) as int64);
+        }}
+        check = mix(check, s{k}_chain0(values, size, faults));
+        check = mix(check, s{k}_chain1(values, size, faults));
+        check = mix(check, s{k}_chain2(values, size, faults));
+    }}
+    console.println("s{k} chains {{}}", check);
+    return check;
+}};
+""")
+    p.calls.append(k)
+
+
+def section_text_keys(p, k):
+    """Texts of 8 to 64 bytes as keys of a map and a set, with a common start and one place that differs: `==` on
+    texts that are equal and not the same, beside a comparison byte by byte and a search in a list. On the fault path
+    a missing key is required."""
+    p.feature("text-keys")
+    bit = p.fault("missing-key")
+    p.use("maps", "sets", "strings", "ordering")
+    lengths = sorted(p.random.sample([8, 9, 12, 15, 16, 17, 23, 24, 31, 32, 33, 40, 47, 48, 49, 63, 64], 4))
+    # Characters of one to four bytes; a key is cut only where its filler is of one byte.
+    start = p.pick(["", "k", "key-", "é", "日本", "😀", "ñandú-", "0123456789abcdef"])
+    p.declarations.append(f"""const s{k}_key = func(length: int32, place: int32, mark: int32) -> string {{
+    let made = "{start}";
+    while (made.byte_length < length) {{
+        made += if (made.byte_length == place) (mark % 10).to_string() else "x";
+    }}
+    return made;
+}};
+
+const s{k}_same = func(a: string, b: string) -> bool {{
+    if (a.byte_length != b.byte_length) {{
+        return false;
+    }}
+    for (let i = 0; i < a.byte_length; i++) {{
+        if (a.byte_at(i) != b.byte_at(i)) {{
+            return false;
+        }}
+    }}
+    return true;
+}};
+
+const s{k}_run = func(size: int32, faults: int32) -> int64 {{
+    last lengths: int32[] = [{", ".join(map(str, lengths))}];
+    last places: int32[] = [{", ".join(str(p.between(0, 63)) for _ in range(5))}, {lengths[0] - 1}, {lengths[-1] - 1}];
+    last counts = maps.create<string, int32>();
+    last seen = sets.create<string>();
+    last keys: List<string> = new;
+    let check: int64 = 0;
+    for (let i = 0; i < size * {p.between(3, 6)}; i++) {{
+        last key = s{k}_key(lengths[i % 4], places[i % 7], i % {p.between(2, 9)});
+        let known = 0 - 1;
+        for (let at = 0; at < keys.length; at++) {{
+            last equal = keys[at] == key;
+            if (equal != s{k}_same(keys[at], key) || equal != (strings.compare(keys[at], key) == ordering.Ordering.Equal)) {{
+                console.println("s{k} keys {{}} and {{}}: {{}}, not {PLAIN_LOOPS}", keys[at], key, equal);
+            }}
+            if (equal) {{
+                known = at;
+            }}
+        }}
+        if (counts.contains_key(key) != (known >= 0) || seen.add(key) != (known < 0)) {{
+            console.println("s{k} key {{}}: not {PLAIN_LOOPS}", key);
+        }}
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        if (known < 0) {{
+            keys.append(key);
+        }}
+        if (i % {p.between(3, 7)} == 2) {{
+            check = mix(check, if (counts.delete(keys[i % keys.length])) 1 else 0);
+            seen.remove(keys[i % keys.length]);
+            keys.remove_at(i % keys.length);
+        }}
+    }}
+    for (let key in keys) {{
+        check = mix(check, (counts.get(key) ?? 0) as int64);
+    }}
+    if (keys.length != counts.size() || keys.length != seen.size()) {{
+        console.println("s{k} keys {{}}, {{}}, {{}}: not {PLAIN_LOOPS}", keys.length, counts.size(), seen.size());
+    }}
+    console.println("s{k} keys {{}} {{}}", keys.length, check);
+    if ({fault_test(bit)}) {{
+        check = mix(check, counts.require(s{k}_key({lengths[0]}, 0, 3) + "?") as int64);
+    }}
+    return check;
+}};
+""")
+    p.calls.append(k)
+
+
+def section_narrow_lists(p, k):
+    """Appends to lists of narrow types in loops: one a turn, several a turn, two lists in turn, and appends that a
+    branch leaves out, read back against the formula. On the fault path a value does not fit the element's type, so
+    the conversion traps between two appends."""
+    p.feature("narrow-lists")
+    bit = p.fault("narrow-append")
+    kinds = [("int8", -128, 127), ("uint8", 0, 255), ("int16", -32768, 32767), ("uint16", 0, 65535),
+             ("int32", -2147483648, 2147483647), ("uint32", 0, 4294967295)]
+    functions, calls = [], []
+    for index, (name, low, high) in enumerate(p.random.sample(kinds, 3)):
+        # Values from one end of the type's range to the other.
+        span, factor = high - low + 1, p.between(1, 1 << 20) | 1
+        value = f"(((($i as int64) * {factor} + {p.between(0, 1 << 20)}) % {span}) + ({low}))"
+        many, skip = p.between(1, 5), p.between(2, 5)
+        shape = p.pick(["run", "branch", "turns"])
+        at = lambda turn: value.replace("$i", f"(i * {many} + {turn})")
+        if shape == "run":
+            body = [f"items.append({at(turn)} as {name});" for turn in range(many)]
+        elif shape == "branch":
+            many = 1
+            body = [f"if (i % {skip} != 0) {{ items.append({at(0)} as {name}); }} else {{ skipped++; }}"]
+        else:
+            body = [f"items.append({at(turn)} as {name});\n        other.append((i + {turn}) % 3 == 0);"
+                    for turn in range(many)]
+        body.insert(p.between(0, len(body)), f"if (wide && i == n / 2) {{ items.append(({high} + (i as int64) + 1) as {name}); }}")
+        lines = "\n        ".join(body)
+        read = "read + 1 + read / " + str(skip - 1) if shape == "branch" and skip > 1 else "read"
+        functions.append(f"""const s{k}_append{index} = func(n: int32, wide: bool) -> int64 {{
+    last items: List<{name}> = new;
+    last other: List<bool> = new;
+    let skipped = 0;
+    for (let i = 0; i < n; i++) {{
+        {lines}
+    }}
+    let check: int64 = (other.length + skipped) as int64;
+    for (let read = 0; read < items.length; read++) {{
+        last at = {read};
+        if ((items[read] as int64) != {value.replace("$i", "at")}) {{
+            console.println("s{k} append {index} at {{}}: {{}}, not {PLAIN_LOOPS}", read, items[read]);
+        }}
+        check = mix(check, (items[read] as int64) - ({low}));
+    }}
+    return check;
+}};
+""")
+        calls.append(f"check = mix(check, s{k}_append{index}(n, false));")
+    p.declarations.append("\n".join(functions) + f"""
+const s{k}_run = func(size: int32, faults: int32) -> int64 {{
+    let check: int64 = 0;
+    for (let n = 0; n <= size * {p.between(2, 5)}; n += {p.between(3, 7)}) {{
+        {(chr(10) + "        ").join(calls)}
+    }}
+    console.println("s{k} narrow lists {{}}", check);
+    return mix(check, s{k}_append{p.between(0, 2)}(size, {fault_test(bit)}));
+}};
+""")
+    p.calls.append(k)
+
+
+# What a program prints after a value that its image computed otherwise than the compiler did, or that a library call
+# gave and loops over the same elements did not.
+COMPILE_TIME = "at compile time"
+PLAIN_LOOPS = "as plain loops give"
+
+
 def is_float_seed(seed):
     return isinstance(seed, str) and seed.endswith("f")
 
 
+def is_operand_seed(seed):
+    return isinstance(seed, str) and seed.endswith("o")
+
+
+def is_library_seed(seed):
+    return isinstance(seed, str) and seed.endswith("l")
+
+
+def is_small_seed(seed):
+    return is_float_seed(seed) or is_operand_seed(seed) or is_library_seed(seed)
+
+
 def build_program(seed, *, any_values=True):
     """The program for a seed: its source text and the argument list to run it with. A seed `Nf` is the small
-    program of floats' texts that goes with seed N (section_float_texts)."""
+    program of floats' texts that goes with seed N (section_float_texts), `No` the one of operands that change
+    variables (section_operands), and `Nl` the one of the library's sequences, texts as keys and lists of narrow
+    types (section_chains, section_text_keys, section_narrow_lists)."""
     if is_float_seed(seed):
         # A program of its own: with tuples or enums, for example, a program may get the concurrent collector's
         # variant of native code, which calls a helper for every text.
@@ -1346,6 +1800,22 @@ def build_program(seed, *, any_values=True):
         p.use("console", "program", "int32s", "result")
         section_float_texts(p, 1)
         return program_source(p, seed, p.between(3, 14), 0)
+    if is_operand_seed(seed):
+        p = Program(f"operands {seed}")
+        p.use("console", "program", "int32s", "result")
+        size = p.between(3, 14)
+        section_operands(p, 1, size)
+        return program_source(p, seed, size, 0)
+    if is_library_seed(seed):
+        p = Program(f"library {seed}")
+        p.use("console", "program", "int32s", "result")
+        for k, make in enumerate(p.random.sample([section_chains, section_text_keys, section_narrow_lists], 3), 1):
+            make(p, k)
+        faults = 0
+        if p.chance(40):
+            faults = 1 << p.between(0, len(p.fault_bits) - 1)
+            p.feature("fault-path")
+        return program_source(p, seed, p.between(3, 14), faults)
     p = Program(seed)
     p.use("console", "program", "int32s", "result")
     chosen = [make for make, percent in SECTIONS if p.chance(percent)]
@@ -1474,13 +1944,11 @@ def generate(args):
 def parse_seeds(text):
     seeds = []
     for part in str(text).split(","):
-        if ".." in part:
-            low, high = part.split("..")
-            seeds.extend(range(int(low), int(high) + 1))
-        elif part.endswith("f"):
-            seeds.append(f"{int(part[:-1])}f")
-        else:
-            seeds.append(int(part))
+        # `7f`, `7l` and `1..9o` name the small programs that go with the seeds (build_program).
+        kind = part[-1:] if part[-1:] in ("f", "o", "l") else ""
+        low, _, high = part.removesuffix(kind).partition("..")
+        numbers = range(int(low), int(high or low) + 1)
+        seeds.extend(f"{number}{kind}" if kind else number for number in numbers)
     return seeds
 
 
@@ -1775,6 +2243,25 @@ def check_seed(seed, coarse, runner, work, modes, any_values=True):
         return reference
 
     base = compare("base", None, [])
+    if COMPILE_TIME.encode() in base.stdout:
+        result.failures.append(Failure(seed, "reference", "base", None, base, base,
+                                       "a value differs from the one computed at compile time"))
+    if PLAIN_LOOPS.encode() in base.stdout:
+        result.failures.append(Failure(seed, "reference", "base", None, base, base,
+                                       "a value differs from the one that plain loops give"))
+    # The optimizer changes the steps and the cells, and nothing that the program does.
+    plain = work / f"program-{seed}-unoptimized.nvr"
+    build = subprocess.run([runner.neura, "build", "--no-optimize", str(program_path), "-o", str(plain)],
+                           capture_output=True, stdin=subprocess.DEVNULL)
+    if build.returncode != 0:
+        result.failures.append(Failure(seed, "build", "unoptimized", None, Outcome(0, b"", b""),
+                                       Outcome(build.returncode, build.stdout, build.stderr),
+                                       "the generated program does not build unoptimized"))
+    else:
+        unoptimized = runner.run(plain, arguments, REFERENCE_OPTIONS, {})
+        if (unoptimized.status, unoptimized.stdout) != (base.status, base.stdout):
+            result.failures.append(Failure(seed, "unoptimized", "base", None, base, unoptimized,
+                                           "the unoptimized image differs"))
     stats = STATS.search(base.stderr)
     if not stats:
         result.failures.append(Failure(seed, "reference", "base", None, base, base, "no --stats line"))
@@ -1867,7 +2354,20 @@ def write_failure(report, failure, neura, script, any_values=True):
         + ("" if any_values else " --without-any-values"),
         f"\"$NEURA\" build \"$WORK/program-{failure.seed}.nra\" -o \"$WORK/program.nvr\" || exit 2",
     ]
-    if failure.mode != "build":
+    if failure.mode == "unoptimized":
+        lines += [
+            f"\"$NEURA\" build --no-optimize \"$WORK/program-{failure.seed}.nra\" -o \"$WORK/plain.nvr\" || exit 2",
+            "cd \"$WORK\"",
+            "for image in program plain; do",
+            f"    \"$NEURA\" run {' '.join(REFERENCE_OPTIONS)} $image.nvr -- {given} > $image.out 2> $image.err",
+            "    echo $? > $image.status",
+            "done",
+            "diff program.status plain.status && diff program.out plain.out",
+        ]
+    elif failure.mode == "reference":
+        lines.append(f"! \"$NEURA\" run {' '.join(REFERENCE_OPTIONS)} \"$WORK/program.nvr\" -- {given}"
+                     f" | grep '{COMPILE_TIME}'")
+    elif failure.mode != "build":
         profile = "" if NO_PROFILE in options else "--profile"
         options = [option for option in options if option != NO_PROFILE]
         reference = f"\"$NEURA\" run --stats {profile} {' '.join(REFERENCE_OPTIONS)} {extra} \"$WORK/program.nvr\" -- {given}"
@@ -1925,15 +2425,16 @@ def run_command(args):
         print("this binary cannot run native code here (--jit=on fails): the jit-on modes are skipped")
         modes = [mode for mode in modes if "--jit=on" not in mode[1]]
     report = Path(args.report).resolve() if args.report else None
-    # Each seed's small program of floats' texts, without the sweeps in a quick run.
-    seeds = seeds + [f"{seed}f" for seed in seeds if not is_float_seed(seed)]
+    # Each seed's small programs of floats' texts, of operands and of the library, without the sweeps in a quick run.
+    whole = [seed for seed in seeds if not is_small_seed(seed)]
+    seeds = seeds + [f"{seed}{kind}" for kind in "fol" for seed in whole]
     failures = []
     started = time.monotonic()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
 
         def one(seed):
-            points = 0 if args.quick and is_float_seed(seed) else coarse
+            points = 0 if args.quick and is_small_seed(seed) else coarse
             return check_seed(seed, points, Runner(neura, args.timeout), work, modes,
                               any_values=not args.without_any_values)
 

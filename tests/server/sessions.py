@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from threading import Thread
 from types import SimpleNamespace
 
 from sql_host_test import Host, run_host
@@ -28,13 +29,15 @@ def free_port():
 
 
 @contextmanager
-def serve(args, image, *, port=None, openssl=None, settings=(), persistent=False, options=()):
+def serve(args, image, *, port=None, openssl=None, settings=(), persistent=False, options=(),
+          record=True):
     port = port or free_port()
     address = f"127.0.0.1:{port}"
     origin = ("https://" if openssl else "http://") + address
     options = [*options, "--worker-requests", "100", "--ready-workers", "2", "--max-workers", "4",
-               "--config", "sessions.origin=" + origin, "--config-env-prefix", "SESSION_TEST_",
-               "--record-dir", args.work / "records"]
+               "--config", "sessions.origin=" + origin, "--config-env-prefix", "SESSION_TEST_"]
+    if record:
+        options.extend(["--record-dir", args.work / "records"])
     if persistent:
         options.extend(["--config", "sessions.directory=" + str(args.work / "private ü")])
     if openssl:
@@ -156,6 +159,42 @@ def large_logs(args, image):
                 assert big[:2000] in message, message[:300]
 
 
+def bodies(args, image, options):
+    """Requests sent at once on one connection, whose bodies and trailers pass through the buffer their heads
+    came in. The host judges the session and blanks the credentials of each by that request's own fields, also
+    after its body, and the client may leave within one."""
+    with serve(args, image, settings=["log.credential_cookies=listed"], options=options, record=False) as send:
+        cookies = {"alice": login(send, "a"), "bob": login(send, "b")}
+
+        def message(n, name, size):
+            note = json.dumps({"note": "n" * size}).encode()
+            head = (f"POST /api/note HTTP/1.1\r\nHost: {send.address}\r\nOrigin: http://{send.address}\r\n"
+                    f"Neura-Version: 1\r\nContent-Type: application/json\r\n"
+                    f"Cookie: {cookies[name]}; listed=error-credential-{name}-{n}; round={n}\r\n"
+                    "Transfer-Encoding: chunked\r\n\r\n").encode()
+            chunks = b"".join(b"%x\r\n%s\r\n" % (len(part), part)
+                              for part in (note[i:i + 5000] for i in range(0, len(note), 5000)))
+            other = cookies["bob" if name == "alice" else "alice"]
+            return head + chunks + f"0\r\nCookie: {other}\r\nAuthorization: {'t' * 200}\r\n\r\n".encode()
+
+        order = [(n, ("alice", "bob")[n * n // 3 % 2], (0, 40000, 7, 9000)[n % 4]) for n in range(24)]
+        with socket.create_connection(send.address.split(":"), timeout=30) as client, client.makefile("rb") as replies:
+            sender = Thread(target=client.sendall, args=(b"".join(message(*each) for each in order),), daemon=True)
+            sender.start()
+            for n, name, size in order:
+                status = int(replies.readline().split()[1])
+                fields = dict(line.decode().rstrip().lower().split(": ", 1) for line in iter(replies.readline, b"\r\n"))
+                body = replies.read(int(fields["content-length"]))
+                assert (status, body) == (200, json.dumps(f"{name} {'n' * size}").encode()), (n, name, status, body[:200], send.server.stderr())
+            sender.join()
+        for n in range(8):
+            with socket.create_connection(send.address.split(":"), timeout=30) as leaving:
+                leaving.sendall(message(100 + n, "alice", 40000)[:-(1000 + 4000 * n)])
+        for n, name, _ in order:
+            text = logged(send, f"round={n} end-marker")
+            assert text == f"note-marker {name} authorization= cookie=listed=[redacted]; round={n} end-marker", text
+
+
 def token(response):
     header = response.getheader("Set-Cookie")
     assert header and "HttpOnly" in header and "SameSite=Strict" in header and "Path=/" in header
@@ -184,6 +223,8 @@ def check(args, image, openssl):
         assert send("anonymous")[1] == ""
         assert send("anonymous", headers=[("X-Auth-Token", "api-private-value"),
                                           ("X-CSRF-Token", "csrf-private-value")])[1] == ""
+        assert send("anonymous", cookie="app=cookie-private-value",
+                    headers=[("Proxy-Authorization", "Basic proxy-private-value")])[1] == ""
         rejected, result = send("login")
         assert result is False and not rejected.getheader("Set-Cookie")
         assert rejected.getheader("Neura-Sensitive") == "1"
@@ -199,6 +240,9 @@ def check(args, image, openssl):
         assert user == "alice" and "no-store" in who.getheader("Cache-Control")
         assert send("anonymous", cookie=alice)[1] == ""
         assert send("leaked", cookie=bob)[1] is False
+        # Neither name of the host's cookie, whichever this origin uses.
+        for name in ("__Host-neura_session", "neura_session_dev"):
+            assert send("leaked", cookie=f"{name}={'0' * 64}")[1] is False
         # A static token authenticates in the host and never reaches the
         # application, as a Bearer header or as the legacy cookie.
         assert send("leaked", headers=[("Authorization", "Bearer credential-from-environment")])[1] is False
@@ -265,6 +309,7 @@ def check(args, image, openssl):
         data = trace.read_bytes()
         for forbidden in [b"credential-from-environment", b"error-credential", b"Test assertion-",
                           b"api-private-value", b"csrf-private-value",
+                          b"cookie-private-value", b"proxy-private-value",
                           alice.split("=")[1].encode(), bob.split("=")[1].encode()]:
             assert forbidden not in data
     return bob
@@ -410,6 +455,8 @@ def main(neura, host, openssl):
                 alice = login(send, "a")
                 assert send("who", cookie=alice)[1] == "alice"
                 send("who", 401)
+            bodies(args, image, ["--isolation=in-process", "--max-workers", "1"])
+        bodies(args, image, [])
         storage(args, image)
         hosts(args, image)
         large_logs(args, image)

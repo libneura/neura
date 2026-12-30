@@ -666,6 +666,12 @@ KeepChecks keep_checks();
 // NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
 // have overwritten around host requests (State::tier3_poison_request).
 std::atomic<std::uint64_t>& poisoned_slots();
+
+// When it is not 0, the runs of this process assign only handles past this one
+// from their first native entry on: a test reaches the end of the heap's flat
+// table with few entries. And how many tables such runs have extended.
+std::atomic<std::uint64_t>& handles_from();
+std::atomic<std::uint64_t>& extended_tables();
 #endif
 
 struct Function {
@@ -1480,6 +1486,8 @@ struct Context {
     // Inline allocations and appends made, for the statistics.
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists try_grow_list has grown.
+    std::uint64_t fast_growths = 0;
     // The heap's test-only text counters (Heap::TextCounters: entries made,
     // then payload bytes copied), which inline text allocation adds to.
     std::uint64_t* text_counters = nullptr;
@@ -1529,6 +1537,10 @@ struct Context {
         // are not in the frame stack yet stay as they are.
         std::uint64_t (*region_op)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count,
                                    const std::uint64_t* frame);
+        // As grow_list, when a block is at hand (Heap::try_grow_list_entry): 1,
+        // or 0 and nothing has changed. It touches neither a frame nor
+        // `status`, and cannot fail.
+        std::uint64_t (*try_grow_list)(Context*, void* entry) = [](Context*, void*) -> std::uint64_t { return 0; };
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1737,6 +1749,8 @@ inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, region_op));
+inline constexpr std::int32_t try_grow_list =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, try_grow_list));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

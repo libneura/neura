@@ -123,6 +123,16 @@ std::atomic<std::uint64_t>& poisoned_slots() {
     static std::atomic<std::uint64_t> slots{0};
     return slots;
 }
+
+std::atomic<std::uint64_t>& handles_from() {
+    static std::atomic<std::uint64_t> handle{0};
+    return handle;
+}
+
+std::atomic<std::uint64_t>& extended_tables() {
+    static std::atomic<std::uint64_t> tables{0};
+    return tables;
+}
 #endif
 
 namespace {
@@ -4142,6 +4152,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.kernel_helpers += counts.kernel_helpers;
     total.fast_allocations += counts.fast_allocations;
     total.fast_appends += counts.fast_appends;
+    total.fast_growths += counts.fast_growths;
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
     total.fast_regions += counts.fast_regions;
@@ -4150,6 +4161,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.cell_entries += counts.cell_entries;
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;
+    total.host_views += counts.host_views;
     total.continued += counts.continued;
     total.finished += counts.finished;
     total.clock_reads += counts.clock_reads;

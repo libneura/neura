@@ -850,7 +850,7 @@ let Tier3ObjectFlags = module:program.Entry (
     };
 
     export let main = func(args: string[]) -> program.ExitCode {
-        if (rows(400) + sizes(90) + links(60) + reals(60) + holes(60) < 0) {
+        if (rows(20) + rows(400) + sizes(90) + links(60) + reals(60) + holes(60) < 0) {
             return program.ExitCode.Failure;
         }
         return program.ExitCode.Ok;

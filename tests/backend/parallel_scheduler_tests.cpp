@@ -1962,8 +1962,9 @@ enum class Passed { Call, Return, Store, Load, Spawn, Send, Select, Host, Callba
 
 // Slot 1 holds 7 and slot 3 the first of two objects, whose fields hold 7
 // and 9. The exit under test passes one of these slots on and assigns 9, or
-// the second object, to it. The program returns what was passed on.
-nvr::Image passed_value_image(Passed passed) {
+// the second object, to it. The program returns what was passed on. With
+// `second`, the exit assigns to a slot it does not pass on before that.
+nvr::Image passed_value_image(Passed passed, bool second) {
     auto image = base_concurrent_image();
     image.types.push_back({nvr::TypeKind::Object, 0, 1});
     image.layouts.push_back(nvr::Layout{nvr::absent, {2}, {}});
@@ -1977,8 +1978,10 @@ nvr::Image passed_value_image(Passed passed) {
     image.imports.push_back({"neura.test.outer", 1, {2}, 2, 5});
     if (!tasks) image.callbacks = {{"neura.test.callback", 1, 2}};
 
-    const auto assigning = [](nvr::Block block, std::uint32_t slot_index, nvr::Value value) {
-        block.exits[0].assignments = {{slot_index, value}};
+    const auto assigning = [&](nvr::Block block, std::uint32_t slot_index, nvr::Value value, std::uint32_t other) {
+        auto& assignments = block.exits[0].assignments;
+        if (second) assignments.push_back({other, constant(2, 1)});
+        assignments.push_back({slot_index, value});
         return block;
     };
     const auto call_block = [](std::uint32_t target, nvr::Value argument, std::uint32_t result, std::uint32_t resume) {
@@ -1995,30 +1998,31 @@ nvr::Image passed_value_image(Passed passed) {
     nvr::Function same;
     same.parameter_count = 1;
     same.result_type = 2;
-    same.frame_types = {2};
+    same.frame_types = {2, 2};
     same.blocks = {return_block(slot(2, 0))};
-    if (passed == Passed::Return) same.blocks[0] = assigning(std::move(same.blocks[0]), 0, constant(2, 1));
+    if (passed == Passed::Return) same.blocks[0] = assigning(std::move(same.blocks[0]), 0, constant(2, 1), 1);
 
     // The callback passes its argument through a call, a field and its return.
     nvr::Function callback;
     callback.parameter_count = 1;
     callback.result_type = 2;
-    callback.frame_types = {2, 2, 9, 2};
+    callback.frame_types = {2, 2, 9, 2, 2};
     callback.blocks = {
         state_block(nvr::StateOp::AllocateObject, 1, {}, 2, 1),
-        assigning(call_block(1, slot(2, 0), 1, 2), 0, constant(2, 1)),
-        assigning(state_block(nvr::StateOp::WriteField, 0, {slot(9, 2), slot(2, 1)}, nvr::absent, 3), 1, constant(2, 1)),
+        assigning(call_block(1, slot(2, 0), 1, 2), 0, constant(2, 1), 4),
+        assigning(state_block(nvr::StateOp::WriteField, 0, {slot(9, 2), slot(2, 1)}, nvr::absent, 3), 1,
+                  constant(2, 1), 4),
         state_block(nvr::StateOp::ReadField, 0, {slot(9, 2)}, 3, 4),
-        assigning(return_block(slot(2, 3)), 3, constant(2, 1)),
+        assigning(return_block(slot(2, 3)), 3, constant(2, 1), 4),
     };
 
     nvr::Function root;
     root.parameter_count = 1;
     root.result_type = 2;
-    root.frame_types = {4, 2, 2, 9, 9, 8, 6, 5, 5, 6};
+    root.frame_types = {4, 2, 2, 9, 9, 8, 6, 5, 5, 6, 2};
     auto& blocks = root.blocks;
     const auto next = [&] { return static_cast<std::uint32_t>(blocks.size() + 1); };
-    blocks.push_back(assigning(state_block(nvr::StateOp::AllocateObject, 1, {}, 3, next()), 1, constant(2, 0)));
+    blocks.push_back(assigning(state_block(nvr::StateOp::AllocateObject, 1, {}, 3, next()), 1, constant(2, 0), 10));
     blocks.push_back(state_block(nvr::StateOp::AllocateObject, 1, {}, 4, next()));
     blocks.push_back(state_block(nvr::StateOp::WriteField, 0, {slot(9, 3), constant(2, 0)}, nvr::absent, next()));
     blocks.push_back(state_block(nvr::StateOp::WriteField, 0, {slot(9, 4), constant(2, 1)}, nvr::absent, next()));
@@ -2028,7 +2032,7 @@ nvr::Image passed_value_image(Passed passed) {
             sched_block(nvr::SchedulerOp::ChannelOpen, 2, {slot(8, 5), constant(7, 2)}, nvr::absent, next()));
         blocks.push_back(sched_block(nvr::SchedulerOp::ScopeEnter, 0, {}, nvr::absent, next()));
     }
-    const auto test = [&](nvr::Block block) { blocks.push_back(assigning(std::move(block), 1, constant(2, 1))); };
+    const auto test = [&](nvr::Block block) { blocks.push_back(assigning(std::move(block), 1, constant(2, 1), 10)); };
     switch (passed) {
     case Passed::Call: test(call_block(1, slot(2, 1), 2, next())); break;
     case Passed::Return: blocks.push_back(call_block(1, slot(2, 1), 2, next())); break;
@@ -2037,7 +2041,7 @@ nvr::Image passed_value_image(Passed passed) {
         blocks.push_back(state_block(nvr::StateOp::ReadField, 0, {slot(9, 4)}, 2, next()));
         break;
     case Passed::Load:
-        blocks.push_back(assigning(state_block(nvr::StateOp::ReadField, 0, {slot(9, 3)}, 2, next()), 3, slot(9, 4)));
+        blocks.push_back(assigning(state_block(nvr::StateOp::ReadField, 0, {slot(9, 3)}, 2, next()), 3, slot(9, 4), 10));
         break;
     case Passed::Spawn:
         test(sched_block(nvr::SchedulerOp::Spawn, 1, {slot(2, 1)}, 6, next()));
@@ -2073,8 +2077,9 @@ void test_scheduler_exit_reads_before_assignments() {
         {Passed::Select, "a select send"}, {Passed::Host, "a host call"}, {Passed::Callback, "a callback"}}};
     std::string wrong;
     for (const auto& [passed, name] : cases) {
-        const auto image = passed_value_image(passed);
-        for (const std::size_t workers : {std::size_t{0}, std::size_t{1}, std::size_t{4}}) {
+        for (const auto& [workers, second] : {std::pair{std::size_t{0}, false}, {1, false}, {4, false},
+                                              {0, true}, {1, true}, {4, true}}) {
+            const auto image = passed_value_image(passed, second);
             StandardHostFixture host;
             BlockingStubService overlapping("neura.test.begin", false);
             CallbackStubService outer;
@@ -2088,7 +2093,8 @@ void test_scheduler_exit_reads_before_assignments() {
             // The overlapping service answers ten times its argument and seven.
             const auto expected = passed == Passed::Host ? 77 : 7;
             if (!result.completed || result.status != expected)
-                wrong += "\n  " + std::string(name) + " with " + std::to_string(workers) + " workers: " +
+                wrong += "\n  " + std::string(name) + (second ? " in the second assignment" : "") + " with " +
+                         std::to_string(workers) + " workers: " +
                          std::to_string(result.status) + " " + result.trap.detail;
         }
     }

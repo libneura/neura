@@ -3823,6 +3823,10 @@ std::uint64_t TierCache::entry_activity(std::uint32_t function) const {
 
 // The most targets of a dispatch that its native code keeps alone.
 constexpr std::size_t most_kept_targets = 2;
+// The operations of the largest function whose code leaves targets out. A
+// target that comes after all has the function built again, and that takes the
+// longer the larger it is.
+constexpr std::size_t most_ops_leaving_targets_out = 512;
 
 bool TierCache::settled_in_part(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& pending,
                                 std::uint32_t root) {
@@ -4058,7 +4062,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
         const bool inlines = tier3::fast_calls(variant) && options_.native_inlining;
         // Other runs record targets meanwhile: one answer for the whole build.
         std::map<const tier2::Region*, tier3::KeptTags> kept_tags;
-        bool leaves_targets_out = inlines && !replacement;
+        bool leaves_targets_out = inlines && !replacement && program.code.size() <= most_ops_leaving_targets_out;
         if (leaves_targets_out) {
             const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
             leaves_targets_out = !programs_[program.function].keeps_rare_calls;

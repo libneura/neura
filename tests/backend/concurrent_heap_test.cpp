@@ -2,9 +2,11 @@
 #include "nvm/heap.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
@@ -81,6 +83,60 @@ void merge_leaves_the_bump_range() {
     check(pool->next[c] == next && pool->end[c] == end, "a detached sweep moved the owner's bump range");
     check(pool->free[c] != nullptr, "a detached sweep's blocks are on the free list");
     check(heap.check().empty(), "invariants after a sweep up to the bump range");
+}
+
+// The owner sweeps and joins free runs while a helper sweeps a batch whose dead
+// blocks lie in the same chunks. Nothing orders the two but the helper's end:
+// ThreadSanitizer reports what both would touch.
+void joining_beside_a_helper() {
+    if (!Heap::native_allocation()) return;
+    const auto c = Heap::allocator_class_of(Heap::object_block_bytes(1));
+    for (int round = 0; round < 40; ++round) {
+        Heap heap;
+        heap.track_gc_writes();
+        const auto* pool = heap.native_allocator();
+        std::vector<std::uint64_t> own;
+        std::vector<std::uint64_t> live;
+        // Few of these live, so that their pages go to the helper.
+        for (int i = 0; i < 6400; ++i) {
+            const auto h = heap.create_object(1, 1);
+            if (i % 64 == 0) live.push_back(h);
+        }
+        for (int i = 0; i < 256; ++i) own.push_back(heap.create_object(1, 1));
+        while (pool->next[c] != pool->end[c]) live.push_back(heap.create_object(1, 1));
+        for (const auto* handles : {&own, &live})
+            for (const auto h : *handles) heap.mark_page(h);
+        Heap::SweepBatch batch;
+        heap.sweep_pages(batch);
+        check(batch.handles() > 3000, "the helper has entries to sweep");
+        // Taken again from the last block to the first, and dead at once.
+        const auto* before = pool->free[c];
+        for (const auto h : own) heap.free(h);
+        for (std::size_t i = 0; i < own.size(); ++i) heap.create_object(1, 1);
+        check(pool->free[c] == before, "the freed blocks are taken");
+        for (const auto h : live) heap.mark_in_page(h, heap.find(h));
+        std::atomic<int> turn{0};
+        std::thread helper([&] {
+            turn.store(1, std::memory_order_relaxed);
+            while (turn.load(std::memory_order_relaxed) != 2) std::this_thread::yield();
+            batch.sweep();
+        });
+        while (turn.load(std::memory_order_relaxed) != 1) std::this_thread::yield();
+        turn.store(2, std::memory_order_relaxed);
+        heap.sweep_marked_pages(0, 0, [](std::uint64_t) {});
+        std::size_t runs = 0;
+        for (auto run = reinterpret_cast<std::uintptr_t>(pool->free[c]); run != reinterpret_cast<std::uintptr_t>(before); ++runs) {
+            check(run != 0, "the owner's runs are ahead of the older ones");
+            std::uintptr_t next = 0;
+            std::memcpy(&next, reinterpret_cast<const void*>(run & ~std::uintptr_t{1}), sizeof next);
+            run = next;
+        }
+        helper.join();
+        batch.merge(heap);
+        check(runs != 0 && runs <= 2, "the owner joined its runs");
+        for (const auto h : live) check(!!heap.find(h), "a live entry");
+        check(heap.check().empty(), "invariants after both sweeps of one heap");
+    }
 }
 
 void mutations() {
@@ -394,6 +450,7 @@ void page_boundaries() {
 
 int main() {
     merge_leaves_the_bump_range();
+    joining_beside_a_helper();
     mutations();
     reserve();
     detached_old_generation();

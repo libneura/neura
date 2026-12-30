@@ -4307,9 +4307,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                 // A cache that serves a second run will serve more, and one of
                 // them would only wait for this code in the middle of its work.
                 // The code without preflights is for runs that start with it.
-                // Code that replaces one with targets left out is built once:
-                // were its start refused later, that one would come back.
-                if (native.starts_apart() && (replacement || set_aside || runs_.load(std::memory_order_relaxed) > 1)) {
+                if (native.starts_apart() && (replacement || runs_.load(std::memory_order_relaxed) > 1)) {
                     tier3::EntryWork work;
                     native.make_start(image_, work);
                     if (work.refused) {

@@ -4,6 +4,8 @@
 import Std.Program as program;
 import Std.Io.Console as console;
 import Std.Concurrent.Channel as channels;
+import Std.Time.SystemClock as system_clock;
+import Std.Time.Duration as duration;
 
 let Node = class (export id: int) (
     export let next: Node? = nil;
@@ -70,11 +72,23 @@ const divide = func(steps: int, by: int) -> int {
     return end.id / by;
 };
 
+// Gives up the processor, so that the helper gets one on a busy machine too.
+// Only while every other task is parked: the clock then changes no order.
+const rest = func -> void {
+    system_clock.create().sleep(duration.of_millis(3));
+};
+
 export let Main = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         let (out, incoming, closer) = channels.open<int>(0);
         scope {
             spawn wait(incoming);
+            last own = ring(400);
+            let cursor = turn(own, 1000);
+            for (let i = 0; i < 120; i += 1) {
+                rest();
+                cursor = turn(cursor, 25);
+            }
             let other = spawn divide(20000, 1);
             console.print_line("before");
             let task = spawn divide(6000, 0);

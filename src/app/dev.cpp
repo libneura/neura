@@ -139,8 +139,7 @@ void watch_input() {
     });
 }
 #else
-// A signal handler sets this on whichever thread takes the signal, and
-// another thread reads it. An atomic without a lock is safe in a handler.
+// The signal handler sets this. An atomic without a lock is safe there.
 std::atomic<int> stop_requested{0};
 static_assert(std::atomic<int>::is_always_lock_free);
 void on_signal(int) { stop_requested.store(1, std::memory_order_relaxed); }

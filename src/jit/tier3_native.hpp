@@ -46,6 +46,7 @@ namespace neura::jit::native {
 // processor has them. NEURA_TIER3_CPU=baseline uses none.
 struct Features {
     bool bmi = false;  // BMI1 and BMI2: andn, rorx
+    bool ssse3 = false;  // SSSE3: pmaddubsw, in the hash of a text
     bool avx = false;  // AVX, enabled by the system: scalar floats with three operands
 };
 const Features& features();
@@ -69,6 +70,8 @@ struct Code {
     // The branches with no way on to the next block whose conditional jump is
     // the one that goes back, into a loop.
     std::uint32_t back_branches = 0;
+    // The texts of the joins of more than four texts made inline.
+    std::uint32_t long_join_texts = 0;
 };
 
 // Optional Linux perf map and jitdump for a successfully loaded unit.

@@ -171,6 +171,7 @@ const format_log = func(log_message: string, log_level: int) -> string {
   export let prefix: string = "stdout";
   ```
 - Leave a blank line between members of a module or class that span more than one line.
+- Write the header of a class or record on one line without a trailing comma, or with one component per line and a trailing comma. `neura fmt` keeps the form in which the header itself is written, whatever the length of the body.
 - Write a label as `name: value`, with no space before the colon, like an annotation. Name the arguments of a call that passes several arguments of one type, or a Boolean or a number whose meaning the call does not show, and keep them in parameter order:
   <!-- example: fragment: formatting illustration: a call of a function declared elsewhere -->
   ```neura

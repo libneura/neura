@@ -1,0 +1,97 @@
+// Loops that keep the room of the list they append to although little stands
+// around the append: nothing in front of the loop, the element of another
+// list read and compared, an element of a third one written, or a global
+// read. One loop writes to the list it appends to, one stands where only a
+// jump leads, and one allocates beside its append, which keeps no room.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Cell = class (
+    export let value: int64;
+
+    export let init = func(start: int64) {
+        value = start;
+    };
+);
+
+let AppendKeptRoom = module:program.Entry (
+    let limit: int = 200;
+
+    .NoInline
+    let count = func(n: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
+        for (let i = 0; i < n; i += 1) {
+            bytes.append((i % 251) as uint8);
+        }
+        return bytes;
+    };
+
+    .NoInline
+    let filter = func(from: List<uint8>, to: List<int32>, seen: List<int64>) {
+        for (let i = 0; i < from.length; i += 1) {
+            last value = from[i] as int32;
+            if (value >= limit) {
+                continue;
+            }
+            seen[value % seen.length] = i as int64;
+            to.append(value * 3);
+        }
+    };
+
+    .NoInline
+    let rewrite = func(xs: List<int64>, n: int) {
+        for (let i = 0; i < n; i += 1) {
+            xs[i] = xs[i] + 7;
+            xs.append(i as int64);
+        }
+    };
+
+    .NoInline
+    let either = func(xs: List<int32>, n: int, up: bool) {
+        if (up) {
+            for (let i = 0; i < n; i += 1) {
+                xs.append(i % 13);
+            }
+        } else {
+            for (let i = 0; i < n; i += 1) {
+                xs.append(i % 17);
+            }
+        }
+    };
+
+    .NoInline
+    let cells = func(kept: List<Cell>, n: int) {
+        for (let i = 0; i < n; i += 1) {
+            kept.append(new Cell(i as int64));
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        let total: int64 = 0;
+        for (let round = 0; round < 36; round += 1) {
+            last bytes = count(n + round);
+            last wide: List<int32> = new;
+            last seen: List<int64> = new;
+            seen.append(1);
+            seen.append(2);
+            seen.append(3);
+            filter(bytes, wide, seen);
+            rewrite(seen, n);
+            either(wide, n + round, round % 3 == 0);
+            last kept: List<Cell> = new;
+            cells(kept, n);
+            total += kept[n / 2].value;
+            for (let w in wide) {
+                total += w as int64;
+            }
+            for (let s in seen) {
+                total = (total * 3 + s) % 1000000007;
+            }
+        }
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    };
+);

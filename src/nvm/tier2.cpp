@@ -2048,7 +2048,11 @@ private:
         for (auto& argument : arguments) {
             if (transfer) protect(argument);
         }
-        for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
+        // A return's assignments go to a frame that ends. One that the program
+        // leaves to tier 1 is taken from the start of its block, which must
+        // still find the slots as they were, so a return stores nothing.
+        const auto stores = exit.kind == nvr::ExitKind::Return ? 0 : exit.assignments.size();
+        for (std::size_t i = 0; i < stores; ++i) {
             Op op;
             op.code = Code::Store;
             op.dst = slot_registers_.at(exit.assignments[i].slot);
@@ -2869,7 +2873,7 @@ const jit::Program* TierCache::native(const tier2::Region& region) {
     // Compiled once, synchronously, by the first run that enters the region
     // with native code enabled; every other run waits for the lock and
     // shares the result.
-    auto compiled = jit::compile(region);
+    auto compiled = jit::compile(region, code_room_);
     if (compiled.program) {
         ++statistics_.jit_compiled;
         statistics_.jit_bytes += compiled.program->size();

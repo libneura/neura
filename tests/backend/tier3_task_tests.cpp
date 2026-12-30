@@ -6,7 +6,7 @@
 // requests and every scheduler event with its tick, under many quanta, at
 // every step limit, every heap limit and every frame limit; under heap limits
 // also in the collections, the live cells and the ticks at the end.
-// The `tier3_tasks` suite (backend-tier3-tasks).
+// The `tier3_tasks` suite (backend-tier3-tasks-1 and backend-tier3-tasks-2).
 #include "graph_test_support.hpp"
 
 #include "jit/tier3_native.hpp"
@@ -72,7 +72,8 @@ TaskRun run_tasks(const nvr::Image& image, nvm::TierCache* cache, const std::vec
 
 // What the heap and the scheduler came to at the end of a run.
 std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const std::vector<std::string>& arguments,
-                        const Adjust& adjust) {
+                        const Adjust& adjust, std::uint64_t* collections = nullptr,
+                        std::uint64_t* small_children = nullptr) {
     CapturingConsole console;
     nvm::RunLimits limits;
     limits.max_steps = 20'000'000;
@@ -88,6 +89,8 @@ std::string heap_ending(const nvr::Image& image, nvm::TierCache* cache, const st
             break;
         }
     }
+    if (collections) *collections = execution.collections();
+    if (small_children) *small_children = execution.small_children();
     return "collections " + std::to_string(execution.collections()) + " live " +
            std::to_string(execution.live_heap_cells()) + " peak " + std::to_string(execution.peak_heap_cells()) +
            " next " + std::to_string(execution.next_collection()) + " tick " + std::to_string(execution.tick());
@@ -253,6 +256,60 @@ NEURA_TEST(tier3_tasks, a_return_with_a_scope_open_traps_in_native_code) {
     }
 }
 
+// The recursive children outgrow the first few headers. Pad their entry
+// frames so that the slot arenas grow first, or start out wider than the
+// small stack. Keep the same observable work while forcing relocation.
+NEURA_TEST(tier3_tasks, a_spawned_frame_survives_growth_of_each_part_of_its_stack) {
+    const auto original = native_tasks(environment);
+    const auto expected = run_tasks(original, nullptr, {"recursion"}, {}).captured;
+    check(expected.result.completed && expected.result.status == 0, "recursive tasks completed");
+    for (const unsigned width : {64U, 65U}) {
+        auto image = original;
+        for (const auto& function : image.functions) {
+            for (const auto& block : function.blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Spawn) continue;
+                    auto& slots = image.functions.at(exit.target).frame_types;
+                    if (!slots.empty() && slots.size() < width) slots.resize(width, slots.front());
+                }
+            }
+        }
+        const auto edited = nvr::load(nvr::encode(image));
+        Subject subject{edited, {"recursion"}, "child with " + std::to_string(width) + " slots"};
+        const auto whole = subject.compare("recursion", quantum_of(2)).captured;
+        check(whole.result.completed && whole.result.status == 0, "wide tasks completed");
+        check_equal(whole.output, expected.output, "values across child stack growth");
+        check(whole.result.peak_heap_cells > expected.result.peak_heap_cells, "the larger frames count as live cells");
+        subject.compare("bounded recursion", [](nvm::RunLimits& limits) { limits.max_frames = 4; });
+    }
+}
+
+// A child that outgrew its small stack makes the next children of its entry
+// function start with the ordinary one, and of no other function. After some
+// of them one starts small again. Nothing else of the run depends on it.
+NEURA_TEST(tier3_tasks, children_start_small_unless_one_of_their_entry_outgrew_its_stack) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "deep-children.nra"});
+    struct Case {
+        const char* kind;
+        std::uint64_t small;
+    };
+    // Of 64 deep children every sixteenth starts small. The changing ones are
+    // deep up to the tenth: the first and, after fifteen more, all the rest.
+    for (const auto& [kind, small] : {Case{"deep", 4}, {"shallow", 64}, {"both", 68}, {"changing", 49}}) {
+        Subject subject{image, {kind}, std::string("children ") + kind};
+        for (const std::uint64_t quantum : {7ULL, 1'024ULL}) {
+            const auto name = "with quantum " + std::to_string(quantum);
+            subject.compare(name, quantum_of(quantum));
+            subject.compare_heap(name, quantum_of(quantum));
+        }
+        for (auto* cache : {static_cast<nvm::TierCache*>(nullptr), &subject.machine, &subject.interpreter}) {
+            std::uint64_t started = 0;
+            heap_ending(image, cache, {kind}, [](nvm::RunLimits&) {}, nullptr, &started);
+            check_equal(started, small, std::string(kind) + (cache ? " in programs" : " in tier 0") + ": children that start small");
+        }
+    }
+}
+
 // The loader accepts a Take with any destination type. A receipt is typed
 // dynamically, including in the inlined body of a channel operation.
 NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
@@ -298,6 +355,138 @@ NEURA_TEST(tier3_tasks, a_task_cannot_take_an_integer_as_a_boolean) {
         const auto reason = describe_trap(run.captured.result, edited);
         check(reason.find("no received value of the slot's type to take") != std::string::npos,
               "the receipt type is checked: " + reason);
+    }
+}
+
+// Even with the right type and the last value still in the task record,
+// a second Take must trap until the task receives another value.
+NEURA_TEST(tier3_tasks, a_scalar_receipt_can_be_taken_only_once) {
+    auto image = native_tasks(environment);
+    bool changed = false;
+    for (auto& function : image.functions) {
+        const auto count = function.blocks.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& block = function.blocks[i];
+            if (block.exits.size() != 1) continue;
+            const auto& exit = block.exits.front();
+            if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::Take ||
+                image.types[function.frame_types.at(exit.result_slot)].kind != nvr::TypeKind::Signed) continue;
+            auto again = block;
+            function.blocks[i].exits.front().resume = static_cast<std::uint32_t>(function.blocks.size());
+            function.blocks.push_back(std::move(again));
+            changed = true;
+        }
+    }
+    check(changed, "the channel has an integer receipt");
+    const auto edited = nvr::load(nvr::encode(image));
+    Subject subject{edited, {"buffered"}, "taking a receipt twice"};
+    for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+        const auto run = subject.compare("with quantum " + std::to_string(quantum), [quantum](nvm::RunLimits& limits) {
+            limits.observer = nullptr;
+            limits.task_quantum = quantum;
+        });
+        const auto reason = describe_trap(run.captured.result, edited);
+        check(reason.find("no received value of the slot's type to take") != std::string::npos,
+              "only the first Take succeeds: " + reason);
+    }
+}
+
+NEURA_TEST(tier3_tasks, a_closed_channel_and_a_guard_keep_their_values_across_collections) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "message-roots.nra"});
+    Subject subject{image, {}, "messages and guarded data"};
+    const auto limited = [](nvm::RunLimits& limits) {
+        limits.max_heap_cells = 2'048;
+        limits.observer = nullptr;
+    };
+    const auto run = subject.compare("collecting discarded channels", limited).captured.result;
+    check(run.completed && run.status == 0 && run.peak_heap_cells <= 2'048,
+          "the live guard and messages survive while the discarded channels are reclaimed");
+    std::uint64_t collections = 0;
+    heap_ending(image, &subject.machine, {}, limited, &collections);
+    check(collections > 1, "the fixture collects repeatedly with the messages buffered");
+}
+
+// Marking asks a word of the scheduler before its tables, so every collector
+// must find the buffered messages and the guarded value through it, also where
+// a helper marks beside the program.
+NEURA_TEST(tier3_tasks, every_collector_keeps_the_values_that_only_a_channel_or_a_guard_owns) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "message-roots.nra"});
+    for (const auto mode : {nvm::GCMode::Serial, nvm::GCMode::Concurrent, nvm::GCMode::Auto}) {
+        const auto name = "collector " + std::to_string(static_cast<int>(mode));
+        // The small window starts collections early; the limit forces them.
+        for (const std::uint64_t cells : {2'048ULL, 65'536ULL}) {
+            for (const unsigned tier : {0U, 2U}) {
+                nvm::TierCache cache(image, native_options(Tier3::Native));
+                const auto adjust = [&](nvm::RunLimits& limits) {
+                    limits.gc = mode;
+                    limits.soft_heap_window = 256;
+                    limits.max_heap_cells = cells;
+                };
+                const auto label = name + " tier " + std::to_string(tier) + " with " + std::to_string(cells) + " cells";
+                const auto run = run_tasks(image, tier ? &cache : nullptr, {}, adjust).captured.result;
+                check(run.completed && run.status == 0, label + ": the messages and the guarded value survive");
+                std::uint64_t collections = 0;
+                heap_ending(image, tier ? &cache : nullptr, {}, adjust, &collections);
+                check(collections > 1, label + ": the heap is collected while they are owned");
+            }
+        }
+    }
+}
+
+NEURA_TEST(tier3_tasks, scalar_channels_survive_table_growth_and_observe_closure_and_collection) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "scalar-channels.nra"});
+    Subject subject{image, {}, "repeated sends and receives while the channel table changes"};
+    const auto limited = [](nvm::RunLimits& limits) {
+        limits.max_heap_cells = 2'048;
+        limits.observer = nullptr;
+    };
+    const auto run = subject.compare("discarding closed channels", limited).captured.result;
+    check(run.completed && run.status == 0 && run.peak_queued_messages == 2,
+          "each channel fills, closes and drains in order");
+    subject.compare_heap("discarding closed channels", limited);
+    std::uint64_t collections = 0;
+    heap_ending(image, &subject.machine, {}, limited, &collections);
+    check(collections > 1, "the discarded channels are collected during the exchanges");
+}
+
+// The scheduler's record of a channel goes with an object that the program
+// frees. The next operation there has to trap as the first one after opening
+// would, even when the task made the last send or receive on that channel.
+NEURA_TEST(tier3_tasks, a_freed_channel_refuses_the_operation_that_used_it_last) {
+    for (const auto operation : {nvr::SchedulerOp::ChannelSend, nvr::SchedulerOp::ChannelReceive}) {
+        auto image = native_tasks(environment);
+        bool changed = false;
+        for (auto& function : image.functions) {
+            const auto count = function.blocks.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                if (function.blocks[i].exits.size() != 1) continue;
+                const auto exit = function.blocks[i].exits.front();
+                if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != operation) continue;
+                // The operation, the release of its channel, and the operation again.
+                auto again = function.blocks[i];
+                auto release = again;
+                release.exits.front() = {};
+                release.exits.front().kind = nvr::ExitKind::State;
+                release.exits.front().operation = nvr::StateOp::FreeObject;
+                release.exits.front().arguments = {exit.arguments.front()};
+                function.blocks[i].exits.front().resume = static_cast<std::uint32_t>(function.blocks.size());
+                release.exits.front().resume = static_cast<std::uint32_t>(function.blocks.size() + 1);
+                function.blocks.push_back(std::move(release));
+                function.blocks.push_back(std::move(again));
+                changed = true;
+            }
+        }
+        check(changed, "the program has the operation");
+        const auto edited = nvr::load(nvr::encode(image));
+        Subject subject{edited, {"buffered"}, "an operation on a freed channel"};
+        for (const auto quantum : {1ULL, 7ULL, 1'024ULL}) {
+            const auto run = subject.compare("with quantum " + std::to_string(quantum), [quantum](nvm::RunLimits& limits) {
+                limits.observer = nullptr;
+                limits.task_quantum = quantum;
+            });
+            const auto reason = describe_trap(run.captured.result, edited);
+            check(reason.find("the object is not an open channel") != std::string::npos, "the freed channel is refused: " + reason);
+        }
     }
 }
 
@@ -487,6 +676,33 @@ NEURA_TEST(tier3_tasks, recorded_channel_commits_are_those_of_tier_0) {
     for (const auto kind : {Kind::BufferedSend, Kind::BufferedReceive, Kind::HandOffSend, Kind::HandOffReceive,
                             Kind::CancelledSend, Kind::CancelledReceive}) {
         check(kinds.contains(kind), "a mode makes commits of kind " + std::to_string(static_cast<int>(kind)));
+    }
+}
+
+NEURA_TEST(tier3_tasks, buffered_transfers_in_nested_calls_preserve_frames_and_limits) {
+    const auto image = native_tasks(environment);
+    Subject nested{image, {"nested-transfer"}, "channel operations at different call depths"};
+    for (const auto quantum : {7ULL, 1'024ULL}) {
+        const auto name = "with quantum " + std::to_string(quantum);
+        const auto unobserved = [quantum](nvm::RunLimits& limits) {
+            limits.observer = nullptr;
+            limits.task_quantum = quantum;
+        };
+        const auto whole = nested.compare(name, unobserved).captured.result;
+        check(whole.completed && whole.peak_queued_messages == 12, "the innermost call sees a full channel");
+        nested.compare_heap(name, unobserved);
+        for (const auto frames : {4U, 8U, 12U, 16U, 20U, 32U}) {
+            nested.compare(name + " and " + std::to_string(frames) + " frames", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_frames = frames;
+            });
+        }
+        for (const auto steps : sample(1, whole.steps + 1, 32)) {
+            nested.compare(name + " and " + std::to_string(steps) + " steps", [&](auto& limits) {
+                unobserved(limits);
+                limits.max_steps = steps;
+            });
+        }
     }
 }
 
@@ -1365,6 +1581,74 @@ NEURA_TEST(tier3_tasks, a_cancellation_is_seen_in_native_code_where_tier_0_sees_
         }
     }
 }
+
+#ifdef NEURA_TEST_FRAME_HOOKS
+// A run that starts near the end of its heap's handle table gets a larger one
+// at a collection and goes on in native code, alone or beside tasks. While a
+// request deadline or a scope's is set it stays with the table it has.
+// The run starts near the end, not at its first handle: a program that uses up
+// all of them on its own takes too long here and is a check to make by hand.
+NEURA_TEST(tier3_tasks, a_run_at_the_end_of_its_handle_table_extends_it_when_no_deadline_waits) {
+    nvm::Heap heap;
+    heap.prepare_native_handles();
+    const auto end = heap.mapped_handles();
+    // A check of the whole heap after every change would walk every handle up to
+    // the table's end: NEURA_TIER3_VERIFY=code has the other checks.
+    if (end == 0 || nvm::tier_ceiling() < 2 || nvm::tier_shadow_enabled() || nvm::tier3::verify_heap_enabled()) return;
+    const auto alone = build_program({backend_dir(environment) / "tier" / "handle-table.nra"});
+    const auto tasks = build_program({backend_dir(environment) / "tier" / "handle-table-tasks.nra"});
+    const Adjust request = [](nvm::RunLimits& limits) {
+        limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      (std::chrono::steady_clock::now() + std::chrono::hours(1)).time_since_epoch()).count();
+    };
+    const struct {
+        const nvr::Image& image;
+        std::string mode;
+        Adjust adjust;
+        std::uint64_t extended;
+        std::string label;
+    } cases[] = {
+        {alone, "", {}, 1, "alone"},
+        {alone, "", request, 0, "a request deadline"},
+        {tasks, "tasks", {}, 1, "tasks"},
+        {tasks, "tasks", request, 0, "tasks and a request deadline"},
+        {tasks, "deadline", {}, 0, "a scope deadline"},
+        {tasks, "after", {}, 1, "after a scope deadline"},
+    };
+    struct Restore {
+        ~Restore() { nvm::tier3::handles_from() = 0; }
+    } restore;
+    for (const auto& c : cases) {
+        const Adjust adjust = [&c](nvm::RunLimits& limits) {
+            limits.max_heap_cells = 8'000;  // several collections in a short run
+            if (c.adjust) c.adjust(limits);
+        };
+        const auto expected = run_polls(c.image, nullptr, c.mode, 0, adjust);
+        check(expected.completed, c.label + ": the run completes");
+        for (const auto mode : {Tier3::Native, Tier3::Interp}) {
+            if (mode == Tier3::Native && !jit::native::supported()) continue;
+            const auto name = c.label + (mode == Tier3::Native ? ", machine code" : ", IR interpreter");
+            nvm::TierCache far(c.image, native_options(mode));
+            run_polls(c.image, &far, c.mode, 0, adjust);
+            nvm::TierCache cache(c.image, native_options(mode));
+            nvm::tier3::handles_from() = end - 500;
+            nvm::tier3::extended_tables() = 0;
+            const auto actual = run_polls(c.image, &cache, c.mode, 0, adjust);
+            nvm::tier3::handles_from() = 0;
+            check_equal(nvm::tier3::extended_tables().load(), c.extended, name + ": tables extended");
+            check_equal(actual.text, expected.text, name + ": the ending");
+            check_equal(actual.output, expected.output, name + ": output");
+            check_equal(actual.steps, expected.steps, name + ": steps");
+            check_equal(actual.peak_cells, expected.peak_cells, name + ": peak cells");
+            check_equal(actual.events, expected.events, name + ": scheduler events");
+            check(cache.statistics().native.steps > expected.steps / 2, name + ": blocks ran in native code");
+            // Code that still used the old table's address would find no
+            // entry there and deoptimize: the results would be the same.
+            check(cache.statistics().native_deopts == far.statistics().native_deopts, name + ": native code leaves at the same blocks");
+        }
+    }
+}
+#endif
 
 NEURA_TEST(tier3_tasks, asking_tasks_stop_where_tier_0_does_at_every_limit) {
     const auto image = task_polls(environment);

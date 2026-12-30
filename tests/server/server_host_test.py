@@ -1866,6 +1866,26 @@ def test_failed_start_while_spawner_goes_to_sleep(args, image):
         host.stop(KILL)
 
 
+def test_one_reload(args, image):
+    # One request to reload makes one: the main loop, which looks at the flag
+    # several times a second, clears it.
+    line = "reloaded the TLS certificate and key"
+    host = Host(args, image)
+    try:
+        for expected in (1, 2):
+            reload(args, host)
+            deadline = time.time() + 15
+            while host.stderr().count(line) < expected and time.time() < deadline:
+                time.sleep(0.05)
+            time.sleep(1.5)
+            found = host.stderr().count(line)
+            check(found == expected, f"{expected} requests to reload: {found} reloads")
+        status, _, _ = request(host.port, "GET", "/hello")
+        check(status == 200, f"after the reloads: {status}")
+    finally:
+        host.stop()
+
+
 def test_windows_commands(args, image):
     # Windows has no SIGHUP: `neura-server-host --reload <pid>` sets the
     # host's reload event (W27). A worker needs the --channel its host gives
@@ -3024,7 +3044,7 @@ def main():
              test_in_process_admission, test_in_process_executors,
              test_in_process_waits_in_native_code, test_parallel_isolation, test_record_replay,
              test_in_process_config, test_host_settings_hidden, test_without_host, test_tls,
-             test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
+             test_http2_curl, test_http2_streams, test_http2_reload, test_one_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement, test_worker_arena]
     # These read /proc or need the worker zygote, which exists on Linux only

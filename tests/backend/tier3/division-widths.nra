@@ -1,0 +1,219 @@
+// A quotient and a remainder of the same operands in every width, in either
+// order, with a store and a check between them (tests/backend/
+// tier3_native_tests.cpp). The arguments are the operands' type, the number of
+// rounds, and the dividend and the divisor of the last round.
+import Std.Collections.Lists as lists;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let DivisionWidths = module:program.Entry (
+    let int8_both = func(seen: List<int64>, rounds: int32, of: int8, by: int8) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as int8;
+            last divisor = if (end) by else (i % 9 + 2) as int8;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let int16_both = func(seen: List<int64>, rounds: int32, of: int16, by: int16) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as int16;
+            last divisor = if (end) by else (i % 9 + 2) as int16;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let int32_both = func(seen: List<int64>, rounds: int32, of: int32, by: int32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as int32;
+            last divisor = if (end) by else (i % 9 + 2) as int32;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let int64_both = func(seen: List<int64>, rounds: int32, of: int64, by: int64) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as int64;
+            last divisor = if (end) by else (i % 9 + 2) as int64;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let uint8_both = func(seen: List<int64>, rounds: int32, of: uint8, by: uint8) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as uint8;
+            last divisor = if (end) by else (i % 9 + 2) as uint8;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let uint16_both = func(seen: List<int64>, rounds: int32, of: uint16, by: uint16) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as uint16;
+            last divisor = if (end) by else (i % 9 + 2) as uint16;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let uint32_both = func(seen: List<int64>, rounds: int32, of: uint32, by: uint32) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as uint32;
+            last divisor = if (end) by else (i % 9 + 2) as uint32;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    let uint64_both = func(seen: List<int64>, rounds: int32, of: uint64, by: uint64) -> int64 {
+        let total: int64 = 0;
+        for (let i = 0; i < rounds; i += 1) {
+            last end = i + 1 == rounds;
+            last value = if (end) of else (i * 5 % 120 + 3) as uint64;
+            last divisor = if (end) by else (i % 9 + 2) as uint64;
+            // The store and the sum's check lie between the two.
+            last quotient = value / divisor;
+            seen[i % 8] = seen[i % 8] + (quotient as int64) % 1000;
+            total = total + seen[(i + 3) % 8];
+            last rest = value % divisor;
+            total = (total * 31 + rest as int64) % 1000003;
+            // The other order, of other operands.
+            last second = value % 7;
+            seen[(i + 1) % 8] = total;
+            total = total + seen[(i + 5) % 8];
+            last third = value / 7;
+            total = (total * 31 + second as int64 + (third as int64) % 1000) % 1000003;
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last rounds = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last of = result.value_or<int64>(int64s.parse(args[2]), 0);
+        last by = result.value_or<int64>(int64s.parse(args[3]), 0);
+        last seen = lists.filled<int64>(8, 1);
+        let total: int64 = 0;
+        if (kind == "int8") {
+            total = int8_both(seen, rounds, of as int8, by as int8);
+        } else if (kind == "int16") {
+            total = int16_both(seen, rounds, of as int16, by as int16);
+        } else if (kind == "int32") {
+            total = int32_both(seen, rounds, of as int32, by as int32);
+        } else if (kind == "int64") {
+            total = int64_both(seen, rounds, of as int64, by as int64);
+        } else if (kind == "uint8") {
+            total = uint8_both(seen, rounds, of as uint8, by as uint8);
+        } else if (kind == "uint16") {
+            total = uint16_both(seen, rounds, of as uint16, by as uint16);
+        } else if (kind == "uint32") {
+            total = uint32_both(seen, rounds, of as uint32, by as uint32);
+        } else if (kind == "uint64") {
+            total = uint64_both(seen, rounds, of as uint64, by as uint64);
+        }
+        for (let i = 0; i < 8; i += 1) {
+            total = (total * 31 + seen[i]) % 1000003;
+        }
+        console.println("{}", total);
+        return program.ExitCode.Ok;
+    };
+);

@@ -138,6 +138,16 @@ let Tier3Floats = module:program.Entry (
         }
     };
 
+    // A loop with no calls or writes can keep the four-byte storage
+    // check outside the loop and read each operand in its numeric lane.
+    let accumulate_single = func(values: List<float32>, start: float32) -> float32 {
+        let total = start;
+        for (let i = 0; i < values.length; i = i + 1) {
+            total = total + values[i];
+        }
+        return total;
+    };
+
     // Every binary32 operation on every pair of values, and the conversions
     // both ways.
     let narrow = func(rounds: int32) {
@@ -177,6 +187,228 @@ let Tier3Floats = module:program.Entry (
                     if (product == product && product < (1.0e9 as float32) && product > (-1.0e9 as float32)) {
                         console.println("{} {} integer {}", i, j, product as int32);
                     }
+                }
+            }
+        }
+    };
+
+    // The result of an operation on an element that waits in the frame through two
+    // loops with more floats than registers: it is stored once, right behind the
+    // operation.
+    let waiting_elements = func(rounds: int32) {
+        let values = lists.filled<float64>(16, 0.0);
+        for (let k = 0; k < values.length; k = k + 1) {
+            values[k] = 1.0 + (k as float64) / 8.0;
+        }
+        let s0 = 0.5;
+        let s1 = 1.5;
+        let s2 = 2.5;
+        let s3 = 3.5;
+        let s4 = 4.5;
+        let s5 = 5.5;
+        let s6 = 6.5;
+        let s7 = 7.5;
+        let s8 = 8.5;
+        let s9 = 9.5;
+        let s10 = 10.5;
+        let s11 = 11.5;
+        let s12 = 12.5;
+        let s13 = 13.5;
+        let s14 = 14.5;
+        let s15 = 15.5;
+        let s16 = 16.5;
+        let s17 = 17.5;
+        let total = 0.0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            last waiting = total - values[round & 15];
+            for (let k = 0; k < 4; k = k + 1) {
+                s0 = s0 + values[(k + 0) & 15];
+                s1 = s1 - values[(k + 1) & 15];
+                s2 = s2 * values[(k + 2) & 15];
+                s3 = s3 / values[(k + 3) & 15];
+                s4 = s4 + values[(k + 4) & 15];
+                s5 = s5 - values[(k + 5) & 15];
+                s6 = s6 * values[(k + 6) & 15];
+                s7 = s7 / values[(k + 7) & 15];
+                s8 = s8 + values[(k + 8) & 15];
+                s9 = s9 - values[(k + 9) & 15];
+                s10 = s10 * values[(k + 10) & 15];
+                s11 = s11 / values[(k + 11) & 15];
+                s12 = s12 + values[(k + 12) & 15];
+                s13 = s13 - values[(k + 13) & 15];
+                s14 = s14 * values[(k + 14) & 15];
+                s15 = s15 / values[(k + 15) & 15];
+                s16 = s16 + values[(k + 16) & 15];
+                s17 = s17 - values[(k + 17) & 15];
+            }
+            total = total * 0.5 + waiting;
+            for (let k = 0; k < 4; k = k + 1) {
+                s0 = s0 - values[(k + 0) & 15];
+                s1 = s1 * values[(k + 1) & 15];
+                s2 = s2 / values[(k + 2) & 15];
+                s3 = s3 + values[(k + 3) & 15];
+                s4 = s4 - values[(k + 4) & 15];
+                s5 = s5 * values[(k + 5) & 15];
+                s6 = s6 / values[(k + 6) & 15];
+                s7 = s7 + values[(k + 7) & 15];
+                s8 = s8 - values[(k + 8) & 15];
+                s9 = s9 * values[(k + 9) & 15];
+                s10 = s10 / values[(k + 10) & 15];
+                s11 = s11 + values[(k + 11) & 15];
+                s12 = s12 - values[(k + 12) & 15];
+                s13 = s13 * values[(k + 13) & 15];
+                s14 = s14 / values[(k + 14) & 15];
+                s15 = s15 + values[(k + 15) & 15];
+                s16 = s16 - values[(k + 16) & 15];
+                s17 = s17 * values[(k + 17) & 15];
+            }
+            total = total / 3.0 - waiting;
+        }
+        console.println("{:x}", total.to_bits());
+        console.println("{:x} {:x} {:x}", s0.to_bits(), s1.to_bits(), s2.to_bits());
+        console.println("{:x} {:x} {:x}", s3.to_bits(), s4.to_bits(), s5.to_bits());
+        console.println("{:x} {:x} {:x}", s6.to_bits(), s7.to_bits(), s8.to_bits());
+        console.println("{:x} {:x} {:x}", s9.to_bits(), s10.to_bits(), s11.to_bits());
+        console.println("{:x} {:x} {:x}", s12.to_bits(), s13.to_bits(), s14.to_bits());
+        console.println("{:x} {:x} {:x}", s15.to_bits(), s16.to_bits(), s17.to_bits());
+    };
+
+    // More floats alive than there are vector registers: the left operand of an
+    // operation on an element comes from the frame between the two.
+    let crowded_elements = func(rounds: int32) {
+        let values = lists.filled<float64>(16, 0.0);
+        for (let k = 0; k < values.length; k = k + 1) {
+            values[k] = 1.0 + (k as float64) / 8.0;
+        }
+        let s0 = 0.5;
+        let s1 = 1.5;
+        let s2 = 2.5;
+        let s3 = 3.5;
+        let s4 = 4.5;
+        let s5 = 5.5;
+        let s6 = 6.5;
+        let s7 = 7.5;
+        let s8 = 8.5;
+        let s9 = 9.5;
+        let s10 = 10.5;
+        let s11 = 11.5;
+        let s12 = 12.5;
+        let s13 = 13.5;
+        let s14 = 14.5;
+        let s15 = 15.5;
+        let s16 = 16.5;
+        let s17 = 17.5;
+        let s18 = 18.5;
+        let s19 = 19.5;
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let k = 0; k < values.length; k = k + 1) {
+                s0 = s0 + values[(k + 0) & 15];
+                s1 = s1 - values[(k + 1) & 15];
+                s2 = s2 * values[(k + 2) & 15];
+                s3 = s3 / values[(k + 3) & 15];
+                s4 = s4 + values[(k + 4) & 15];
+                s5 = s5 - values[(k + 5) & 15];
+                s6 = s6 * values[(k + 6) & 15];
+                s7 = s7 / values[(k + 7) & 15];
+                s8 = s8 + values[(k + 8) & 15];
+                s9 = s9 - values[(k + 9) & 15];
+                s10 = s10 * values[(k + 10) & 15];
+                s11 = s11 / values[(k + 11) & 15];
+                s12 = s12 + values[(k + 12) & 15];
+                s13 = s13 - values[(k + 13) & 15];
+                s14 = s14 * values[(k + 14) & 15];
+                s15 = s15 / values[(k + 15) & 15];
+                s16 = s16 + values[(k + 16) & 15];
+                s17 = s17 - values[(k + 17) & 15];
+                s18 = s18 * values[(k + 18) & 15];
+                s19 = s19 / values[(k + 19) & 15];
+            }
+        }
+        console.println("{:x} {:x} {:x} {:x}", s0.to_bits(), s1.to_bits(), s2.to_bits(), s3.to_bits());
+        console.println("{:x} {:x} {:x} {:x}", s4.to_bits(), s5.to_bits(), s6.to_bits(), s7.to_bits());
+        console.println("{:x} {:x} {:x} {:x}", s8.to_bits(), s9.to_bits(), s10.to_bits(), s11.to_bits());
+        console.println("{:x} {:x} {:x} {:x}", s12.to_bits(), s13.to_bits(), s14.to_bits(), s15.to_bits());
+        console.println("{:x} {:x} {:x} {:x}", s16.to_bits(), s17.to_bits(), s18.to_bits(), s19.to_bits());
+    };
+
+    // Arithmetic on an element that is read for it alone, on both sides of
+    // each operation; one list element on both sides; and an element that the
+    // text behind the operation needs, too.
+    let wide_elements = func(rounds: int32) {
+        let values = lists.filled<float64>(wide_bits.length, 0.0);
+        for (let k = 0; k < wide_bits.length; k = k + 1) {
+            values[k] = float64.from_bits(wide_bits[k]);
+        }
+        last two = 2.0;
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let i = 0; i < values.length; i = i + 1) {
+                last x = values[i];
+                console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
+                for (let k = 0; k + 3 < values.length; k = k + 1) {
+                    let sum = x + values[k];
+                    let difference = x - values[k + 1];
+                    let product = x * values[k + 2];
+                    let quotient = x / values[k + 3];
+                    console.println("right {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + x;
+                    difference = values[k + 1] - x;
+                    product = values[k + 2] * x;
+                    quotient = values[k + 3] / x;
+                    console.println("left {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + values[k];
+                    difference = values[k] - values[k + 1];
+                    product = values[k + 1] * values[k];
+                    quotient = values[k + 3] / values[k + 3];
+                    console.println("both {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    last kept = values[k + 2];
+                    sum = x - kept;
+                    console.println("kept {:x}", sum.to_bits());
+                    console.println("with {:x}", kept.to_bits());
+                }
+            }
+        }
+    };
+
+    // Arithmetic on an element that is read for it alone, on both sides of
+    // each operation; one list element on both sides; and an element that the
+    // text behind the operation needs, too.
+    let narrow_elements = func(rounds: int32) {
+        let values = lists.filled<float32>(narrow_bits.length, 0.0 as float32);
+        for (let k = 0; k < narrow_bits.length; k = k + 1) {
+            values[k] = float32.from_bits(narrow_bits[k]);
+        }
+        last two = 2.0 as float32;
+        for (let round = 0; round < rounds; round = round + 1) {
+            for (let i = 0; i < values.length; i = i + 1) {
+                last x = values[i];
+                console.println("sum {:x}", accumulate_single(values, x).to_bits());
+                console.println("twice {:x} {:x}", (two * x).to_bits(), (x * two).to_bits());
+                for (let k = 0; k + 3 < values.length; k = k + 1) {
+                    let sum = x + values[k];
+                    let difference = x - values[k + 1];
+                    let product = x * values[k + 2];
+                    let quotient = x / values[k + 3];
+                    console.println("right {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + x;
+                    difference = values[k + 1] - x;
+                    product = values[k + 2] * x;
+                    quotient = values[k + 3] / x;
+                    console.println("left {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    sum = values[k] + values[k];
+                    difference = values[k] - values[k + 1];
+                    product = values[k + 1] * values[k];
+                    quotient = values[k + 3] / values[k + 3];
+                    console.println("both {:x} {:x} {:x} {:x}", sum.to_bits(), difference.to_bits(),
+                                    product.to_bits(), quotient.to_bits());
+                    last kept = values[k + 2];
+                    sum = x - kept;
+                    console.println("kept {:x}", sum.to_bits());
+                    console.println("with {:x}", kept.to_bits());
                 }
             }
         }
@@ -442,6 +674,14 @@ let Tier3Floats = module:program.Entry (
             wide(size);
         } else if (kind == "narrow") {
             narrow(size);
+        } else if (kind == "wide-elements") {
+            wide_elements(size);
+        } else if (kind == "narrow-elements") {
+            narrow_elements(size);
+        } else if (kind == "crowded-elements") {
+            crowded_elements(size);
+        } else if (kind == "waiting-elements") {
+            waiting_elements(size);
         } else if (kind == "integers") {
             integers(size);
         } else if (kind == "outside") {

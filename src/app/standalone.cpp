@@ -93,8 +93,7 @@ void extract(const fs::path& root) {
 }
 
 #ifndef _WIN32
-// A signal handler sets these on whichever thread takes the signal, and
-// another thread reads them. An atomic without a lock is safe in a handler.
+// The signal handler sets these. An atomic without a lock is safe there.
 std::atomic<int> requested{0};
 std::atomic<int> reload{0};
 static_assert(std::atomic<int>::is_always_lock_free);

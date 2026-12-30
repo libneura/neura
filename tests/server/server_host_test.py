@@ -535,12 +535,12 @@ def test_worker_arena(args, image):
     # Where the chunks lie in their pages depends on the length of the image's
     # path, in steps of malloc's 16 bytes, and at some lengths unsorted chunks
     # or one more write stay within the limit. So the limit holds at each of
-    # five lengths, one step apart. A pair of pages counts once at one of them
-    # only: one that is there by chance is gone a step further.
+    # five lengths, one step apart. One pair of pages counts once, at one of
+    # them only: one that is there by chance is gone a step further.
     if args.fault_preload:
         def refused(*_):
             raise PermissionError
-        in_pairs = 0
+        above = 0
         for step in range(5):
             moved = Path(args.work) / ("arena-image-" + "x" * (16 * step))
             moved.unlink(missing_ok=True)
@@ -561,7 +561,8 @@ def test_worker_arena(args, image):
                 every, copied = copied_heap_pages(zygotes[0], workers[0])
                 print(f"heap pages a worker copied: {every}, a pair counted once {copied}", flush=True)
                 check(0 < copied <= 6, f"pages of the zygote's heap a worker copied, layout {step}: {copied}")
-                in_pairs += every > 6
+                check(every <= 7, f"pages of the zygote's heap a worker copied, layout {step}: {every} with every pair")
+                above += every > 6
                 without = copied_heap_pages(zygotes[0], workers[0], refused)
                 check(without == (every, every), f"without the processes' memory every page counts: {without} {every}")
                 os.kill(workers[0], signal.SIGKILL)
@@ -569,7 +570,7 @@ def test_worker_arena(args, image):
             finally:
                 host.stop()
                 moved.unlink()
-        check(in_pairs <= 1, f"pairs of copied pages at {in_pairs} of 5 layouts, which is not chance")
+        check(above <= 1, f"more than 6 copied pages at {above} of 5 layouts, which is not chance")
     # Under a data or address-space limit the region, which counts against
     # it in full, would leave a request less than it has without: none then.
     if args.fault_preload:  # A sanitizer build cannot run under such limits.

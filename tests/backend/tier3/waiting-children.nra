@@ -1,0 +1,149 @@
+// Children whose calls need more than the small stack a spawned task starts
+// with, before they wait or only afterwards. The first argument names which:
+//   after      wait, then make the wide calls
+//   inside     wait at the end of the wide calls
+//   sometimes  wait or not, then make the wide calls
+// tests/backend/tier3_task_tests.cpp counts how many start small.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
+
+let Tier3WaitingChildren = module:program.Entry (
+    // Its calls wait on every way through it, so it does as well.
+    let wait = func(gate: channels.Receiver<int>) -> int => match (gate.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Closed => 1,
+        channels.Received.Cancelled => 2,
+    };
+
+    let lower = func(gate: channels.Receiver<int>, x: int, waits: bool) -> int {
+        let a0 = x + 0;
+        let b0 = x ^ 1;
+        let c0 = x - 2;
+        let a1 = x + 7;
+        let b1 = x ^ 8;
+        let c1 = x - 9;
+        let a2 = x + 14;
+        let b2 = x ^ 15;
+        let c2 = x - 16;
+        let a3 = x + 21;
+        let b3 = x ^ 22;
+        let c3 = x - 23;
+        let a4 = x + 28;
+        let b4 = x ^ 29;
+        let c4 = x - 30;
+        let a5 = x + 35;
+        let b5 = x ^ 36;
+        let c5 = x - 37;
+        let got = if (waits) wait(gate) else 1;
+        for (let r = 0; r < got; r = r + 1) {
+            a0 = a0 ^ c1 + r;
+            b0 = b0 ^ a2 + r;
+            c0 = c0 ^ b2 + r;
+            a1 = a1 ^ c2 + r;
+            b1 = b1 ^ a3 + r;
+            c1 = c1 ^ b3 + r;
+            a2 = a2 ^ c3 + r;
+            b2 = b2 ^ a4 + r;
+            c2 = c2 ^ b4 + r;
+            a3 = a3 ^ c4 + r;
+            b3 = b3 ^ a5 + r;
+            c3 = c3 ^ b5 + r;
+            a4 = a4 ^ c5 + r;
+            b4 = b4 ^ a0 + r;
+            c4 = c4 ^ b0 + r;
+            a5 = a5 ^ c0 + r;
+            b5 = b5 ^ a1 + r;
+            c5 = c5 ^ b1 + r;
+        }
+        return (a0 + b0 + c0 + a1 + b1 + c1 + a2 + b2 + c2 + a3 + b3 + c3 + a4 + b4 + c4 + a5 + b5 + c5) & 1023;
+    };
+
+    let wide = func(gate: channels.Receiver<int>, x: int, waits: bool) -> int {
+        let a0 = x + 0;
+        let b0 = x ^ 1;
+        let c0 = x - 2;
+        let a1 = x + 7;
+        let b1 = x ^ 8;
+        let c1 = x - 9;
+        let a2 = x + 14;
+        let b2 = x ^ 15;
+        let c2 = x - 16;
+        let a3 = x + 21;
+        let b3 = x ^ 22;
+        let c3 = x - 23;
+        let a4 = x + 28;
+        let b4 = x ^ 29;
+        let c4 = x - 30;
+        let a5 = x + 35;
+        let b5 = x ^ 36;
+        let c5 = x - 37;
+        let got = lower(gate, x, waits) & 3;
+        for (let r = 0; r < got; r = r + 1) {
+            a0 = a0 ^ c1 + r;
+            b0 = b0 ^ a2 + r;
+            c0 = c0 ^ b2 + r;
+            a1 = a1 ^ c2 + r;
+            b1 = b1 ^ a3 + r;
+            c1 = c1 ^ b3 + r;
+            a2 = a2 ^ c3 + r;
+            b2 = b2 ^ a4 + r;
+            c2 = c2 ^ b4 + r;
+            a3 = a3 ^ c4 + r;
+            b3 = b3 ^ a5 + r;
+            c3 = c3 ^ b5 + r;
+            a4 = a4 ^ c5 + r;
+            b4 = b4 ^ a0 + r;
+            c4 = c4 ^ b0 + r;
+            a5 = a5 ^ c0 + r;
+            b5 = b5 ^ a1 + r;
+            c5 = c5 ^ b1 + r;
+        }
+        return (a0 + b0 + c0 + a1 + b1 + c1 + a2 + b2 + c2 + a3 + b3 + c3 + a4 + b4 + c4 + a5 + b5 + c5) & 1023;
+    };
+
+    let wait_if_even = func(gate: channels.Receiver<int>, x: int) -> int {
+        return if (x % 2 == 0) wait(gate) else 3;
+    };
+
+    let after = func(gate: channels.Receiver<int>, x: int) -> int {
+        last got = wait(gate);
+        return got + wide(gate, x, false);
+    };
+
+    let inside = func(gate: channels.Receiver<int>, x: int) -> int {
+        return wide(gate, x, true);
+    };
+
+    let sometimes = func(gate: channels.Receiver<int>, x: int) -> int {
+        last got = wait_if_even(gate, x);
+        return got + wide(gate, x, false);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kind = args[0];
+        let (sender, gate, closer) = channels.open<int>(0);
+        let total = 0;
+        scope {
+            let children: List<tasks.Task<int>> = new;
+            for (let i = 0; i < 8; i = i + 1) {
+                if (kind == "after") {
+                    children.append(spawn after(gate, i));
+                }
+                if (kind == "inside") {
+                    children.append(spawn inside(gate, i));
+                }
+                if (kind == "sometimes") {
+                    children.append(spawn sometimes(gate, i));
+                }
+            }
+            closer.close();
+            for (let child: tasks.Task<int> in children) {
+                total = total + child.join();
+            }
+        }
+        console.println("{} {}", kind, total);
+        return program.ExitCode.Ok;
+    };
+);

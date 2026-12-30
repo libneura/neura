@@ -508,10 +508,106 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     native_programs_ = std::make_unique<std::atomic<const tier3::Program*>[]>(native_capacity_ * tier3::variant_count);
     dispatch_records_ = std::make_unique<std::atomic<tier3::DispatchRecord*>[]>(native_capacity_);
     checked_starts_ = std::make_unique<std::atomic<std::uint32_t>[]>(image.functions.size());
+    find_wide_entries();
 #endif
     statistics_.blocks = total;
     statistics_.hinted = hints_.size();
 }
+
+#ifndef NEURA_WASM_RUNTIME
+void TierCache::find_wide_entries() {
+    const auto& functions = image_.functions;
+    std::vector<std::uint32_t> entries;
+    for (const auto& function : functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::Spawn) {
+                    entries.push_back(exit.target);
+                }
+            }
+        }
+    }
+    if (entries.empty()) return;
+    // Whether the task may not be done with this exit when its turn ends.
+    const auto waits = [](const nvr::Exit& exit) {
+        if (exit.kind == nvr::ExitKind::Host) return true;
+        if (exit.kind != nvr::ExitKind::Scheduler) return false;
+        switch (exit.scheduler) {
+        case nvr::SchedulerOp::ScopeExit: case nvr::SchedulerOp::Join: case nvr::SchedulerOp::ChannelSend:
+        case nvr::SchedulerOp::ChannelReceive: case nvr::SchedulerOp::TimerWait: case nvr::SchedulerOp::Select:
+        case nvr::SchedulerOp::GuardEnter: case nvr::SchedulerOp::ParallelStart: case nvr::SchedulerOp::ParallelFinish:
+        case nvr::SchedulerOp::RequestWait: return true;
+        default: return false;
+        }
+    };
+    // The slots of the widest chain of calls from each function visited, as
+    // far as it is reached without a wait, and whether the function can
+    // return without one. A function still being visited has no slots there
+    // and returns: a recursion counts it once. What a function inside a
+    // recursion has can be too little then, by which entry came first. Its
+    // tasks start small and a run finds out, as without this.
+    struct Reach {
+        std::size_t slots = 0;
+        bool returns = true, seen = false;
+    };
+    std::vector<Reach> reaches(functions.size());
+    struct Visit {
+        std::uint32_t function;
+        std::vector<std::uint32_t> blocks;  // Reached, in the order they were.
+        std::vector<bool> reached;
+        std::size_t block = 0, exit = 0;    // The next exit to look at.
+        std::size_t below = 0;
+        bool returns = false;
+    };
+    std::vector<Visit> visits;
+    const auto visit = [&](std::uint32_t index) {
+        reaches[index].seen = true;
+        Visit made{index, {0}, std::vector<bool>(functions[index].blocks.size())};
+        made.reached[0] = true;
+        visits.push_back(std::move(made));
+    };
+    wide_entries_.resize(functions.size());
+    for (const auto entry : entries) {
+        if (!reaches[entry].seen) visit(entry);
+        while (!visits.empty()) {
+            auto& top = visits.back();
+            const auto& function = functions[top.function];
+            if (top.block == top.blocks.size()) {
+                // More than enough is as good as the sum, and cannot overflow.
+                auto& reach = reaches[top.function];
+                reach.slots = std::min(small_stack_slots + 1, function.frame_types.size() + top.below);
+                reach.returns = top.returns;
+                visits.pop_back();
+                continue;
+            }
+            const auto& exits = function.blocks[top.blocks[top.block]].exits;
+            if (top.exit == exits.size()) {
+                ++top.block;
+                top.exit = 0;
+                continue;
+            }
+            const auto& exit = exits[top.exit];
+            bool goes_on = !waits(exit);
+            if (exit.kind == nvr::ExitKind::Call) {
+                const auto& callee = reaches[exit.target];
+                if (!callee.seen) {
+                    visit(exit.target);  // This exit again after it.
+                    continue;
+                }
+                top.below = std::max(top.below, callee.slots);
+                goes_on = callee.returns;
+            }
+            ++top.exit;
+            if (exit.kind == nvr::ExitKind::Return) top.returns = true;
+            if (exit.kind == nvr::ExitKind::Return || exit.kind == nvr::ExitKind::Trap ||
+                exit.kind == nvr::ExitKind::MessageTrap || !goes_on || top.reached[exit.resume]) continue;
+            top.reached[exit.resume] = true;
+            top.blocks.push_back(exit.resume);
+        }
+        wide_entries_[entry] = reaches[entry].slots > small_stack_slots;
+    }
+}
+#endif
 
 TierCache::~TierCache() {
     {

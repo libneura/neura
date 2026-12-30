@@ -2551,6 +2551,18 @@ NEURA_TEST(heap, a_table_is_extended_when_its_handles_are_used_up) {
         check(heap.extend_flat_table(), "extended with entries far apart");
         check(resident() < held + (std::uint64_t{50} << 20), "a table with few entries takes little memory");
         all_there(heap, handles, "entries far apart");
+        // Past the first table's end too, pages without an entry go back.
+        const auto extended = resident();
+        constexpr std::uint64_t page = 256, pages = 20 * 1024;
+        std::vector<std::uint64_t> passing;
+        for (std::uint64_t at = 1; at <= pages; ++at) {
+            heap.native_allocator()->last = first + at * page + 5;
+            passing.push_back(heap.create_object(1, 1));
+        }
+        check(resident() > extended + pages * page * sizeof(void*) / 2, "the larger table's pages are in memory");
+        for (const auto h : passing) heap.free(h);
+        check(resident() < extended + pages * page * sizeof(void*) / 2, "and go back with their entries");
+        all_there(heap, handles, "pages past the first table given back");
     }
     // A heap that was rewound to few handles gives its larger table back too.
     const auto addresses = [] {

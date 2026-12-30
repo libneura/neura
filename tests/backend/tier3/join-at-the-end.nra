@@ -1,0 +1,38 @@
+// Children that end at about the moment their parent starts to wait for them:
+// the child works a little and the parent works about as long, a bit more or
+// less from one round to the next.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const work = func(steps: int, start: int) -> int {
+    let value = start;
+    for (let i = 0; i < steps; i++) {
+        value = (value * 31 + 7) % 1009;
+    }
+    return value;
+};
+
+const join_many = func(rounds: int, start: int) -> int {
+    let sum = 0;
+    for (let i = 0; i < rounds; i++) {
+        scope {
+            let child = spawn work(40, start + i);
+            sum = sum + work(i % 64, i);
+            sum = (sum + child.join()) % 1000003;
+        }
+    }
+    return sum;
+};
+
+let Tier3JoinAtTheEnd = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum = 0;
+        scope {
+            let first = spawn join_many(4000, 1);
+            let second = spawn join_many(4000, 2);
+            sum = join_many(4000, 3) + first.join() + second.join();
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

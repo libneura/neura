@@ -348,7 +348,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - `DnsCache` with a TTL clamp above 2^32 - 1 seconds now traps when it is made.
 - `WebSocket.close_within` takes, in a four-argument form, how many discarded data messages end the closing handshake's wait (`CloseDrainLimit`, 64, in the other forms).
 - `FlatTable` and `FlatVector` are made only with the `ReadBudget` they share, so reading the same bytes under a new budget takes an explicit `root`, `root_within` or `ReadBudget`; the forms that started a default budget of their own are removed.
-- Lookups in maps and sets with longer text keys are faster on x86-64. Every `hash_code`, step count and iteration order is unchanged.
+- Lookups in maps and sets with text keys of five bytes or more are faster in native code on x86-64 processors with SSSE3. Every `hash_code`, step count and iteration order is unchanged.
 
 ### Removed
 - The anonymous class: `class (...)` in a type position and `new class (...)()` are E0298, whose fix writes an anonymous record for a body of exported `let` fields. E0530 to E0534 are retired with it. [E0298](docs/diagnostics/E0298.md)

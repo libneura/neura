@@ -2806,7 +2806,9 @@ struct ParallelScheduler::Impl {
         }
         // An operation can collect before it uses an argument, and the exit
         // may have overwritten the slot that kept it. While the task waits,
-        // the continuation makes the arguments roots.
+        // the continuation makes the arguments roots. The operations that wait
+        // (scope-exit, join and guard-enter) have no use for these roots when
+        // they resume; they are kept for one that would collect then.
         ScopedTempRoots roots(worker_scratches_[worker_id]);
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (nvr::is_reference(image_.types[exit.arguments[i].type].kind)) roots.push(args[i]);

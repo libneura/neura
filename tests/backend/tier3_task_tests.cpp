@@ -2038,6 +2038,31 @@ NEURA_TEST(tier3_tasks, a_question_that_tier_0_refuses_traps_in_native_code) {
     }
 }
 
+// A task that waits for a child holds the locks of both for a moment, in a join
+// and in a select. The answer is that of the reference scheduler: also where a
+// select waited for the child before, and where the child ends just when its
+// parent starts to wait.
+NEURA_TEST(tier3_tasks, a_parent_of_the_parallel_engine_waits_for_a_child_that_may_end_at_once) {
+    for (const std::string name : {"join-after-select", "join-at-the-end"}) {
+        const auto image = build_program({backend_dir(environment) / "tier3" / (name + ".nra")});
+        nvm::TierCache cache(image, native_options(Tier3::Native));
+        const auto expected = run_tasks(image, &cache, {}, [](nvm::RunLimits&) {});
+        check(expected.captured.result.completed, name + " completes");
+        for (const std::uint32_t workers : {1U, 2U, 4U}) {
+            for (int round = 0; round < 5; ++round) {
+                const auto parallel = run_tasks(image, &cache, {}, [&](nvm::RunLimits& limits) {
+                    limits.observer = nullptr;
+                    limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+                    limits.parallel_config.workers = workers;
+                });
+                const auto label = name + " with " + std::to_string(workers) + " workers";
+                check(parallel.captured.result.completed, label + " completes: " + parallel.captured.result.trap.detail);
+                check_equal(parallel.captured.output, expected.captured.output, label);
+            }
+        }
+    }
+}
+
 // The parallel engine runs no native program, so no native code asks beside
 // another thread that cancels. Its tasks still see the cancellation.
 NEURA_TEST(tier3_tasks, asking_tasks_of_the_parallel_engine_stay_out_of_native_code) {

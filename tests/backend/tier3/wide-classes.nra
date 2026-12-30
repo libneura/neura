@@ -248,6 +248,9 @@ let Wide = module:program.Entry (
             sum = below(meters, count);
         } else if (args[0] == "above") {
             sum = above(meters, count);
+        } else if (args[0] == "all") {
+            sum = one(meters, count) + two(meters, count) + three(meters, count);
+            sum += four(meters, count) + five(meters, count) + six(meters, count);
         }
         console.println("{}", sum);
         return program.ExitCode.Ok;

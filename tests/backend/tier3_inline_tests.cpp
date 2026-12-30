@@ -692,6 +692,33 @@ NEURA_TEST(tier3, code_whose_start_is_made_later_counts_where_it_leaves_targets_
     check(which.back() == 'k', "the last keeps every target: " + which);
 }
 
+// Where the start is served by the graph with every entry, its code comes with
+// the program, and counts there.
+NEURA_TEST(tier3, code_made_with_its_program_counts_where_it_leaves_targets_out) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    struct Refusal {
+        Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::Size); }
+        ~Refusal() { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+    } refusal;
+    nvm::TierCache cache(image, inline_options(4));
+    if (!cache.machine_code()) return;
+    compare_with_tier_0(image, cache, "one class", {"second", "400", "400"});
+    std::uint64_t expected = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        const auto* region = cache.program(f, 0).region;
+        if (!region) continue;
+        for (unsigned v = 0; v < t3::variant_count; ++v) {
+            const auto* code = cache.native_code(*region, static_cast<t3::Variant>(v));
+            if (!code || !code->replacement_room) continue;
+            check(!code->starts_apart(), "the start has no graph of its own");
+            expected += code->machine->size() * code->ir.entries.size();
+        }
+    }
+    check(expected > 0, "some code leaves targets out");
+    check_equal(cache.replaceable_bytes_for_testing(), expected, "what counts is the code made with the programs");
+}
+
 // Code that replaces one with targets left out is made in one piece with its
 // start, from the room set aside: also in the first run of a cache, and where
 // the stub that enters native code is missing and there is no other room. Where

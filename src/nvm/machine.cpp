@@ -3009,7 +3009,7 @@ private:
 
     private:
         struct Initial {
-            static constexpr std::size_t slots_per_task = 64;
+            static constexpr std::size_t slots_per_task = TierCache::small_stack_slots;
             FrameHeader headers[4];
             std::uint64_t slots[slots_per_task];
             std::uint8_t initialized[slots_per_task];
@@ -9464,7 +9464,7 @@ private:
         child.spawn_block = block;
         child.result_type = image_.functions[exit.target].result_type;
 #ifndef NEURA_WASM_RUNTIME
-        if (scheduler_->starts_small(exit.target)) {
+        if (!(tier_ && tier_->calls_need_more_slots(exit.target)) && scheduler_->starts_small(exit.target)) {
             child.continuation.suspended().prepare_child(exit.target, image_.functions[exit.target].frame_types.size());
         }
 #endif

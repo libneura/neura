@@ -1,0 +1,390 @@
+// Children, some of whose calls need more than the small stack a spawned task
+// starts with. The first argument names which way they go:
+//   after   wait, then a wide call
+//   maybe   wait or not, then a wide call
+//   rare    wide calls on ways that are not taken, then wait
+//   leave   end at once on one way, a wide call on the other
+//   alone   never wait, a wide call on a way that is not taken
+//   inside  wait in a wide call, then in a small one; the only other ways
+//           end in a trap
+//   either  one wide call or another, then a small one, then wait
+//   one     wait in a wide call or in a small one
+// tests/backend/tier3_task_tests.cpp counts how many start small.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
+import Std.Core.Failure as failure;
+
+let Tier3WaitingChildren = module:program.Entry (
+    // Its calls wait on every way through it, so it does as well.
+    let wait = func(gate: channels.Receiver<int>) -> int => match (gate.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Closed => 1,
+        channels.Received.Cancelled => 2,
+    };
+
+    let digits = func(x: int) -> int {
+        let count = 1;
+        for (let rest = x / 10; rest > 0; rest = rest / 10) {
+            count = count + 1;
+        }
+        return count;
+    };
+
+    // Always ends in a trap.
+    let refuse = func(x: int) -> int {
+        failure.trap("refused");
+        return x;
+    };
+
+    let wait_if_even = func(gate: channels.Receiver<int>, x: int) -> int {
+        return if (x % 2 == 0) wait(gate) else 3;
+    };
+
+    let wide = func(x: int) -> int {
+        let a0 = x + 0;
+        let b0 = x ^ 1;
+        let c0 = x - 2;
+        let a1 = x + 7;
+        let b1 = x ^ 8;
+        let c1 = x - 9;
+        let a2 = x + 14;
+        let b2 = x ^ 15;
+        let c2 = x - 16;
+        let a3 = x + 21;
+        let b3 = x ^ 22;
+        let c3 = x - 23;
+        let a4 = x + 28;
+        let b4 = x ^ 29;
+        let c4 = x - 30;
+        let a5 = x + 35;
+        let b5 = x ^ 36;
+        let c5 = x - 37;
+        let a6 = x + 42;
+        let b6 = x ^ 43;
+        let c6 = x - 44;
+        let a7 = x + 49;
+        let b7 = x ^ 50;
+        let c7 = x - 51;
+        let a8 = x + 56;
+        let b8 = x ^ 57;
+        let c8 = x - 58;
+        let a9 = x + 63;
+        let b9 = x ^ 64;
+        let c9 = x - 65;
+        let a10 = x + 70;
+        let b10 = x ^ 71;
+        let c10 = x - 72;
+        let a11 = x + 77;
+        let b11 = x ^ 78;
+        let c11 = x - 79;
+        let a12 = x + 84;
+        let b12 = x ^ 85;
+        let c12 = x - 86;
+        let a13 = x + 91;
+        let b13 = x ^ 92;
+        let c13 = x - 93;
+        let a14 = x + 98;
+        let b14 = x ^ 99;
+        let c14 = x - 100;
+        let a15 = x + 105;
+        let b15 = x ^ 106;
+        let c15 = x - 107;
+        let a16 = x + 112;
+        let b16 = x ^ 113;
+        let c16 = x - 114;
+        let a17 = x + 119;
+        let b17 = x ^ 120;
+        let c17 = x - 121;
+        let a18 = x + 126;
+        let b18 = x ^ 127;
+        let c18 = x - 128;
+        let a19 = x + 133;
+        let b19 = x ^ 134;
+        let c19 = x - 135;
+        let got = (x & 1) + 1;
+        for (let r = 0; r < got; r = r + 1) {
+            a0 = a0 ^ b2 + r;
+            b0 = b0 ^ c2 + r;
+            c0 = c0 ^ a3 + r;
+            a1 = a1 ^ b3 + r;
+            b1 = b1 ^ c3 + r;
+            c1 = c1 ^ a4 + r;
+            a2 = a2 ^ b4 + r;
+            b2 = b2 ^ c4 + r;
+            c2 = c2 ^ a5 + r;
+            a3 = a3 ^ b5 + r;
+            b3 = b3 ^ c5 + r;
+            c3 = c3 ^ a6 + r;
+            a4 = a4 ^ b6 + r;
+            b4 = b4 ^ c6 + r;
+            c4 = c4 ^ a7 + r;
+            a5 = a5 ^ b7 + r;
+            b5 = b5 ^ c7 + r;
+            c5 = c5 ^ a8 + r;
+            a6 = a6 ^ b8 + r;
+            b6 = b6 ^ c8 + r;
+            c6 = c6 ^ a9 + r;
+            a7 = a7 ^ b9 + r;
+            b7 = b7 ^ c9 + r;
+            c7 = c7 ^ a10 + r;
+            a8 = a8 ^ b10 + r;
+            b8 = b8 ^ c10 + r;
+            c8 = c8 ^ a11 + r;
+            a9 = a9 ^ b11 + r;
+            b9 = b9 ^ c11 + r;
+            c9 = c9 ^ a12 + r;
+            a10 = a10 ^ b12 + r;
+            b10 = b10 ^ c12 + r;
+            c10 = c10 ^ a13 + r;
+            a11 = a11 ^ b13 + r;
+            b11 = b11 ^ c13 + r;
+            c11 = c11 ^ a14 + r;
+            a12 = a12 ^ b14 + r;
+            b12 = b12 ^ c14 + r;
+            c12 = c12 ^ a15 + r;
+            a13 = a13 ^ b15 + r;
+            b13 = b13 ^ c15 + r;
+            c13 = c13 ^ a16 + r;
+            a14 = a14 ^ b16 + r;
+            b14 = b14 ^ c16 + r;
+            c14 = c14 ^ a17 + r;
+            a15 = a15 ^ b17 + r;
+            b15 = b15 ^ c17 + r;
+            c15 = c15 ^ a18 + r;
+            a16 = a16 ^ b18 + r;
+            b16 = b16 ^ c18 + r;
+            c16 = c16 ^ a19 + r;
+            a17 = a17 ^ b19 + r;
+            b17 = b17 ^ c19 + r;
+            c17 = c17 ^ a0 + r;
+            a18 = a18 ^ b0 + r;
+            b18 = b18 ^ c0 + r;
+            c18 = c18 ^ a1 + r;
+            a19 = a19 ^ b1 + r;
+            b19 = b19 ^ c1 + r;
+            c19 = c19 ^ a2 + r;
+        }
+        return (a0 + b0 + c0 + a1 + b1 + c1 + a2 + b2 + c2 + a3 + b3 + c3 +
+            a4 + b4 + c4 + a5 + b5 + c5 + a6 + b6 + c6 + a7 + b7 + c7 +
+            a8 + b8 + c8 + a9 + b9 + c9 + a10 + b10 + c10 + a11 + b11 + c11 +
+            a12 + b12 + c12 + a13 + b13 + c13 + a14 + b14 + c14 + a15 + b15 + c15 +
+            a16 + b16 + c16 + a17 + b17 + c17 + a18 + b18 + c18 + a19 + b19 + c19) & 1023;
+    };
+
+    let wide_wait = func(gate: channels.Receiver<int>, x: int) -> int {
+        let a0 = x + 0;
+        let b0 = x ^ 1;
+        let c0 = x - 2;
+        let a1 = x + 7;
+        let b1 = x ^ 8;
+        let c1 = x - 9;
+        let a2 = x + 14;
+        let b2 = x ^ 15;
+        let c2 = x - 16;
+        let a3 = x + 21;
+        let b3 = x ^ 22;
+        let c3 = x - 23;
+        let a4 = x + 28;
+        let b4 = x ^ 29;
+        let c4 = x - 30;
+        let a5 = x + 35;
+        let b5 = x ^ 36;
+        let c5 = x - 37;
+        let a6 = x + 42;
+        let b6 = x ^ 43;
+        let c6 = x - 44;
+        let a7 = x + 49;
+        let b7 = x ^ 50;
+        let c7 = x - 51;
+        let a8 = x + 56;
+        let b8 = x ^ 57;
+        let c8 = x - 58;
+        let a9 = x + 63;
+        let b9 = x ^ 64;
+        let c9 = x - 65;
+        let a10 = x + 70;
+        let b10 = x ^ 71;
+        let c10 = x - 72;
+        let a11 = x + 77;
+        let b11 = x ^ 78;
+        let c11 = x - 79;
+        let a12 = x + 84;
+        let b12 = x ^ 85;
+        let c12 = x - 86;
+        let a13 = x + 91;
+        let b13 = x ^ 92;
+        let c13 = x - 93;
+        let a14 = x + 98;
+        let b14 = x ^ 99;
+        let c14 = x - 100;
+        let a15 = x + 105;
+        let b15 = x ^ 106;
+        let c15 = x - 107;
+        let a16 = x + 112;
+        let b16 = x ^ 113;
+        let c16 = x - 114;
+        let a17 = x + 119;
+        let b17 = x ^ 120;
+        let c17 = x - 121;
+        let a18 = x + 126;
+        let b18 = x ^ 127;
+        let c18 = x - 128;
+        let a19 = x + 133;
+        let b19 = x ^ 134;
+        let c19 = x - 135;
+        let got = wait(gate);
+        for (let r = 0; r < got; r = r + 1) {
+            a0 = a0 ^ b2 + r;
+            b0 = b0 ^ c2 + r;
+            c0 = c0 ^ a3 + r;
+            a1 = a1 ^ b3 + r;
+            b1 = b1 ^ c3 + r;
+            c1 = c1 ^ a4 + r;
+            a2 = a2 ^ b4 + r;
+            b2 = b2 ^ c4 + r;
+            c2 = c2 ^ a5 + r;
+            a3 = a3 ^ b5 + r;
+            b3 = b3 ^ c5 + r;
+            c3 = c3 ^ a6 + r;
+            a4 = a4 ^ b6 + r;
+            b4 = b4 ^ c6 + r;
+            c4 = c4 ^ a7 + r;
+            a5 = a5 ^ b7 + r;
+            b5 = b5 ^ c7 + r;
+            c5 = c5 ^ a8 + r;
+            a6 = a6 ^ b8 + r;
+            b6 = b6 ^ c8 + r;
+            c6 = c6 ^ a9 + r;
+            a7 = a7 ^ b9 + r;
+            b7 = b7 ^ c9 + r;
+            c7 = c7 ^ a10 + r;
+            a8 = a8 ^ b10 + r;
+            b8 = b8 ^ c10 + r;
+            c8 = c8 ^ a11 + r;
+            a9 = a9 ^ b11 + r;
+            b9 = b9 ^ c11 + r;
+            c9 = c9 ^ a12 + r;
+            a10 = a10 ^ b12 + r;
+            b10 = b10 ^ c12 + r;
+            c10 = c10 ^ a13 + r;
+            a11 = a11 ^ b13 + r;
+            b11 = b11 ^ c13 + r;
+            c11 = c11 ^ a14 + r;
+            a12 = a12 ^ b14 + r;
+            b12 = b12 ^ c14 + r;
+            c12 = c12 ^ a15 + r;
+            a13 = a13 ^ b15 + r;
+            b13 = b13 ^ c15 + r;
+            c13 = c13 ^ a16 + r;
+            a14 = a14 ^ b16 + r;
+            b14 = b14 ^ c16 + r;
+            c14 = c14 ^ a17 + r;
+            a15 = a15 ^ b17 + r;
+            b15 = b15 ^ c17 + r;
+            c15 = c15 ^ a18 + r;
+            a16 = a16 ^ b18 + r;
+            b16 = b16 ^ c18 + r;
+            c16 = c16 ^ a19 + r;
+            a17 = a17 ^ b19 + r;
+            b17 = b17 ^ c19 + r;
+            c17 = c17 ^ a0 + r;
+            a18 = a18 ^ b0 + r;
+            b18 = b18 ^ c0 + r;
+            c18 = c18 ^ a1 + r;
+            a19 = a19 ^ b1 + r;
+            b19 = b19 ^ c1 + r;
+            c19 = c19 ^ a2 + r;
+        }
+        return (a0 + b0 + c0 + a1 + b1 + c1 + a2 + b2 + c2 + a3 + b3 + c3 +
+            a4 + b4 + c4 + a5 + b5 + c5 + a6 + b6 + c6 + a7 + b7 + c7 +
+            a8 + b8 + c8 + a9 + b9 + c9 + a10 + b10 + c10 + a11 + b11 + c11 +
+            a12 + b12 + c12 + a13 + b13 + c13 + a14 + b14 + c14 + a15 + b15 + c15 +
+            a16 + b16 + c16 + a17 + b17 + c17 + a18 + b18 + c18 + a19 + b19 + c19) & 1023;
+    };
+
+    let after = func(gate: channels.Receiver<int>, x: int) -> int {
+        last got = wait(gate);
+        return got + wide(x);
+    };
+
+    let maybe = func(gate: channels.Receiver<int>, x: int) -> int {
+        last got = wait_if_even(gate, x);
+        return got + wide(x);
+    };
+
+    let rare = func(gate: channels.Receiver<int>, x: int) -> int {
+        last before = if (x < 0) wide(x) else x;
+        last more = if (x >= 0) x + 1 else wide(x);
+        return before + more + wait(gate);
+    };
+
+    let leave = func(gate: channels.Receiver<int>, x: int) -> int {
+        if (x % 2 == 0) {
+            return x;
+        }
+        return wide(x) + wait(gate);
+    };
+
+    let alone = func(x: int) -> int {
+        return if (x < 0) wide(x) else x + 2;
+    };
+
+    let inside = func(gate: channels.Receiver<int>, x: int) -> int {
+        if (x < 0) {
+            return refuse(x);
+        }
+        return 1000 / (x + 1) + wide_wait(gate, x) + wait(gate);
+    };
+
+    let either = func(gate: channels.Receiver<int>, x: int) -> int {
+        last before = if (x % 2 == 0) wide(x) else wide_wait(gate, x);
+        return before + digits(x) + wait(gate);
+    };
+
+    let one = func(gate: channels.Receiver<int>, x: int) -> int {
+        return if (x % 2 == 0) wide_wait(gate, x) else wait(gate);
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kind = args[0];
+        let (sender, gate, closer) = channels.open<int>(0);
+        let total = 0;
+        scope {
+            let children: List<tasks.Task<int>> = new;
+            for (let i = 0; i < 8; i = i + 1) {
+                if (kind == "after") {
+                    children.append(spawn after(gate, i));
+                }
+                if (kind == "maybe") {
+                    children.append(spawn maybe(gate, i));
+                }
+                if (kind == "rare") {
+                    children.append(spawn rare(gate, i));
+                }
+                if (kind == "leave") {
+                    children.append(spawn leave(gate, i));
+                }
+                if (kind == "alone") {
+                    children.append(spawn alone(i));
+                }
+                if (kind == "inside") {
+                    children.append(spawn inside(gate, i));
+                }
+                if (kind == "either") {
+                    children.append(spawn either(gate, i));
+                }
+                if (kind == "one") {
+                    children.append(spawn one(gate, i));
+                }
+            }
+            closer.close();
+            for (let child: tasks.Task<int> in children) {
+                total = total + child.join();
+            }
+        }
+        console.println("{} {}", kind, total);
+        return program.ExitCode.Ok;
+    };
+);

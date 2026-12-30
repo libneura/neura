@@ -1,0 +1,31 @@
+// Appends of tuples with floats while other floats are live. Past 2 KiB every
+// growth of the list asks the allocator, which
+// tests/backend/tier3_heap_tests.cpp lets fail once at each of them: machine
+// code then leaves with the registers it saved for the growth still on its
+// stack.
+import Std.Program as program;
+
+let AppendRefused = module:program.Entry (
+    .NoInline
+    let fill = func(rows: List<(float64, float64, int64, float64)>, n: int) -> float64 {
+        let a = 0.5;
+        let b = 1.25;
+        for (let i = 0; i < n; i += 1) {
+            a = a + 0.25;
+            b = b * 1.0001 + a;
+            rows.append((a, b, i as int64, a - b));
+        }
+        return a + b;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let kept: List<List<(float64, float64, int64, float64)>> = new;
+        let sum = 0.0;
+        for (let round = 0; round < 6; round += 1) {
+            last rows: List<(float64, float64, int64, float64)> = new;
+            sum += fill(rows, 300);
+            kept.append(rows);
+        }
+        return if (sum > 0.0 && kept.length == 6) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

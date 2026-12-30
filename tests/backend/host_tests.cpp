@@ -256,7 +256,10 @@ NEURA_TEST(host, application_answers_replace_the_answer_before) {
         std::optional<nvm::ServerRequest> assigned;
         bool viewed = false; // As the server host does: next() is not asked then.
         std::optional<nvm::ServerRequest> next() override { return assigned; }
-        const nvm::ServerRequest* peek_next() override { return viewed && assigned ? &*assigned : nullptr; }
+        std::optional<nvm::ServerRequestView> peek_next() override {
+            if (!viewed || !assigned) return std::nullopt;
+            return nvm::ServerRequestView(*assigned);
+        }
         std::uint32_t read_body(std::size_t max, std::string& out) override {
             out = chunk.substr(0, max);
             return code;
@@ -5643,6 +5646,41 @@ NEURA_TEST(host, credential_headers_remember_only_credentials) {
     for (int i = 0; i < 100; ++i) check(slow.redact(text) == text, "no occurrence");
     check(slow.redact(text, true) == "[redacted]", "the cut text is the start of the value");
     check(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "the search is linear");
+}
+
+// Each header and each of the host's cookies by itself, so that one that
+// leaves its list is noticed. The part of a value that is the credential is
+// remembered, and a trace replaces the values of exactly these headers.
+NEURA_TEST(host, credential_headers_know_every_name) {
+    using nvm::CredentialHeaders;
+    struct Row {
+        std::string_view name, value;
+    };
+    static constexpr std::string_view secret = "secret-value-1";
+    static constexpr Row rows[] = {
+        {"authorization", "Bearer secret-value-1"},
+        {"proxy-authorization", "Basic secret-value-1"},
+        {"cookie", "other=x; __Host-neura_session=secret-value-1"},
+        {"cookie", "other=x; neura_session_dev=secret-value-1"},
+        {"cookie", "other=x; neura_session=secret-value-1; last=x"},
+        {"set-cookie", "neura_session_dev=secret-value-1; Path=/"},
+        {"x-api-key", "secret-value-1"},
+        {"x-auth-token", "secret-value-1"},
+        {"x-csrf-token", "secret-value-1"},
+    };
+    for (const auto& [name, value] : rows) {
+        const auto label = std::string(name) + ": " + std::string(value);
+        check(CredentialHeaders::field(name), label + ": a trace replaces it");
+        CredentialHeaders credentials;
+        credentials.collect_request(nvm::HeaderPairs{{std::string(name), std::string(value)}});
+        check_equal(credentials.redact("<" + std::string(secret) + ">"), std::string("<[redacted]>"), label);
+    }
+    for (const std::string_view name : {"accept", "host", "x-request-id", "authorization-info", "cookies"}) {
+        check(!CredentialHeaders::field(name), std::string(name) + " stays in a trace");
+        CredentialHeaders credentials;
+        credentials.collect_request(nvm::HeaderPairs{{std::string(name), std::string(secret)}});
+        check(credentials.empty(), std::string(name) + " is no credential");
+    }
 }
 
 // A forked worker copies the pages it writes, so the state of a service is in one.

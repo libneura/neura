@@ -48,7 +48,7 @@ struct Field {
     }
 };
 
-Field header(const nvm::ServerRequest& request, std::string_view name) {
+Field header(const nvm::ServerRequestView& request, std::string_view name) {
     Field found;
     for (const auto& [key, value] : request.headers)
         if (key == name) found.add(value);
@@ -67,7 +67,7 @@ void cookies(std::string_view text, Visit visit) {
     }
 }
 
-Field cookie(const nvm::ServerRequest& request, std::string_view name) {
+Field cookie(const nvm::ServerRequestView& request, std::string_view name) {
     Field found;
     for (const auto& [key, value] : request.headers) {
         if (key != "cookie") continue;
@@ -96,12 +96,13 @@ bool matches(std::string_view given, std::string_view expected) {
 }
 
 #ifdef NEURA_HAS_SQL
-bool same_origin(const nvm::ServerRequest& request, std::string_view origin, bool secure, bool action) {
+bool same_origin(const nvm::ServerRequestView& request, std::string_view origin, bool secure, bool action) {
     const auto host = header(request, "host");
     const auto source = header(request, "origin");
     const auto site = header(request, "sec-fetch-site");
     const auto version = header(request, "neura-version");
-    if (origin.empty() || host.count != 1 || origin != request.scheme + "://" + std::string(host.value)) return false;
+    if (origin.empty() || host.count != 1 ||
+        origin != std::string(request.scheme) + "://" + std::string(host.value)) return false;
     if (!secure && request.peer != "127.0.0.1" && request.peer != "::1") return false;
     if (site.count && (site.count != 1 || site.value != "same-origin")) return false;
     if (source.count && (source.count != 1 || source.value != origin)) return false;
@@ -114,7 +115,7 @@ bool same_origin(const nvm::ServerRequest& request, std::string_view origin, boo
 // on cross-site requests too. The same proof as the managed cookie's action
 // path: one Origin among the expected ones, a same-origin Sec-Fetch-Site when
 // present, and a Neura-Version header, which a cross-site form cannot set.
-bool ambient_origin(const nvm::ServerRequest& request, const std::vector<std::string>& expected) {
+bool ambient_origin(const nvm::ServerRequestView& request, const std::vector<std::string>& expected) {
     const auto source = header(request, "origin");
     const auto site = header(request, "sec-fetch-site");
     const auto version = header(request, "neura-version");
@@ -122,7 +123,7 @@ bool ambient_origin(const nvm::ServerRequest& request, const std::vector<std::st
     if (source.count != 1 || version.count != 1 || version.value.empty()) return false;
     if (!expected.empty()) return std::ranges::find(expected, source.value) != expected.end();
     const auto host = header(request, "host");
-    return host.count == 1 && source.value == request.scheme + "://" + std::string(host.value);
+    return host.count == 1 && source.value == std::string(request.scheme) + "://" + std::string(host.value);
 }
 
 std::string lower(std::string_view text) {
@@ -438,7 +439,8 @@ SessionHost::SessionHost(const Config& config, const std::filesystem::path& base
 
 SessionHost::~SessionHost() = default;
 
-SessionHost::Request::Request(SessionHost& host, const nvm::ServerRequest& request) : host_(host), request_(request) {}
+SessionHost::Request::Request(SessionHost& host, const nvm::ServerRequestView& request)
+    : host_(host), request_(request) {}
 
 bool SessionHost::allowed_host(std::string_view host) const {
     if (hosts_.empty()) return true;
@@ -454,7 +456,7 @@ bool SessionHost::static_token(std::string_view value) const {
     return found;
 }
 
-nvm::ServerRequest SessionHost::assignment(const nvm::ServerRequest& request) const {
+nvm::ServerRequest SessionHost::assignment(const nvm::ServerRequestView& request) const {
     bool needs_filter = false;
     for (const auto& [name, value] : request.headers) {
         if (name == "cookie" || name == "authorization") {
@@ -462,8 +464,8 @@ nvm::ServerRequest SessionHost::assignment(const nvm::ServerRequest& request) co
             break;
         }
     }
-    if (!needs_filter) return request;
-    auto assigned = request;
+    auto assigned = request.copy();
+    if (!needs_filter) return assigned;
     for (auto& [name, value] : assigned.headers) {
         if (name != "cookie") continue;
         std::string kept;
@@ -606,7 +608,8 @@ int SessionHost::Request::finish(std::uint32_t status, nvm::HeaderPairs& headers
     if (pending_ && status >= 200 && status < 300) {
         std::string cookie;
         try {
-            const auto code = host_.store_->change(host_, *pending_, digest_, policy_, identity_, request_.peer, cookie);
+            const auto code = host_.store_->change(host_, *pending_, digest_, policy_, identity_,
+                                                   std::string(request_.peer), cookie);
             if (code) return code;
         } catch (const std::runtime_error&) {
             return 503;

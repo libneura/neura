@@ -67,6 +67,14 @@ export const Accounts = module (
         return Result<bool>.Ok(true);
     };
 
+    // As /probe, once the body of the request has been read.
+    .[Endpoint("POST /note")]
+    export const noted = func(context: app.RequestContext, note: string) -> Result<string> {
+        context.log(app.LogLevel.Info, "note-marker " + context.principal + " authorization=" +
+            (context.request.header("authorization") ?? "") + " cookie=" + (context.request.header("cookie") ?? "") + " end-marker");
+        return Result<string>.Ok(context.principal + " " + note);
+    };
+
     .[Endpoint("POST /ping"), Public]
     export const ping = func(context: app.RequestContext) -> Result<bool> => Result<bool>.Ok(true);
 

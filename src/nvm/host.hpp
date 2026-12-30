@@ -2,7 +2,9 @@
 
 #include "nvr/image.hpp"
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -10,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -89,6 +92,57 @@ struct HostCompletion {
     static HostCompletion ok(HostValue value = {}) { return {true, std::move(value)}; }
     static HostCompletion failed(HostValue value = {}) { return {false, std::move(value)}; }
     static HostCompletion terminate(std::int32_t status) { return {true, {}, status}; }
+};
+
+// A host value where its bytes already are, for the shapes a service of
+// HostService::in_views() takes and gives: a number or a Boolean (`bits`),
+// text or a byte list (`bytes`), or a list of texts (`texts`). It owns
+// nothing and lasts no longer than the call it is made for.
+struct HostView {
+    std::uint64_t bits = 0;
+    std::string_view bytes{};
+    std::span<const std::string_view> texts{};
+};
+
+// An answer in views. The run owns it and clears it before and after each
+// call. What the views refer to must stay as it is until the run has
+// converted the answer, which it does before it does anything else.
+struct HostViewAnswer {
+    static constexpr std::size_t max_parts = 9;
+
+    bool success = true;
+    // The answer's type is a tuple, whose fields the parts are. Otherwise
+    // there is one part, the error code of a failure among them, or none
+    // for void.
+    bool tuple = false;
+    // Every text of the answer is known to be UTF-8.
+    bool utf8 = false;
+    std::size_t count = 0;
+    std::array<HostView, max_parts> parts{};
+    std::vector<std::string_view> texts; // Storage for a list of texts.
+    std::string bytes;                   // Storage for bytes that lie nowhere else.
+
+    // A success of `size` parts, all of them empty.
+    void succeed(std::size_t size, bool fields = false) {
+        clear();
+        count = size;
+        tuple = fields;
+    }
+    void fail(std::uint32_t code) {
+        clear();
+        success = false;
+        count = 1;
+        parts[0].bits = code;
+    }
+    void clear() {
+        for (std::size_t i = 0; i < count; ++i) parts[i] = {};
+        success = true;
+        tuple = utf8 = false;
+        count = 0;
+        texts.clear();
+        bytes.assign(bytes.size(), '\0'); // Nothing of it stays in the storage.
+        bytes.clear();
+    }
 };
 
 // Readiness of a descriptor. On Windows the descriptor is a Winsock SOCKET
@@ -268,6 +322,19 @@ public:
     // when it starts, so the answer must not change while a run is under way.
     // A wrapper that records or replays keeps the default.
     virtual bool in_place() const { return false; }
+    // Whether an in_place() service also answers in views (answer_views),
+    // which spares a request and its answer the copies in HostValue. Asked
+    // when in_place() is. Its signature uses the shapes of HostView only, and at
+    // most one of its parameters is a list of texts.
+    virtual bool in_views() const { return false; }
+    // Answers as invoke() would, with the same effects. False when it cannot
+    // answer this request so: then nothing has happened, and the run asks
+    // answer() instead. `answer` is clear when the call begins.
+    virtual bool answer_views(std::span<const HostView> arguments, HostViewAnswer& answer) {
+        static_cast<void>(arguments);
+        static_cast<void>(answer);
+        return false;
+    }
 };
 
 // The services a runner offers, keyed by name and interface version.

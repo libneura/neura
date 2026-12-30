@@ -46,6 +46,7 @@ namespace neura::jit::native {
 // processor has them. NEURA_TIER3_CPU=baseline uses none.
 struct Features {
     bool bmi = false;  // BMI1 and BMI2: andn, rorx
+    bool ssse3 = false;  // SSSE3: pmaddubsw, in the hash of a text
     bool avx = false;  // AVX, enabled by the system: scalar floats with three operands
 };
 const Features& features();
@@ -96,6 +97,12 @@ bool supported();
 // allocation is checked (mir::check), and a failure aborts the process with
 // the checker's report.
 Generated generate(const nvm::tier3::Function& function, bool verify);
+// Tests: how many register allocations this process has checked. The code is
+// the same with and without the check.
+std::uint64_t allocations_verified_for_testing();
+
+// The trampoline alone, for a program whose entries are all made later.
+Generated generate_trampoline();
 
 // The code of a `lazy` entry of `function`, at offset `entries[entry]`; no
 // trampoline (the one generate made enters it).

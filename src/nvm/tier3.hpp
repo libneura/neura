@@ -670,6 +670,12 @@ KeepChecks keep_checks();
 // NEURA_TIER3_TEST_POISON_REQUESTS: how many slots the runs of this process
 // have overwritten around host requests (State::tier3_poison_request).
 std::atomic<std::uint64_t>& poisoned_slots();
+
+// When it is not 0, the runs of this process assign only handles past this one
+// from their first native entry on: a test reaches the end of the heap's flat
+// table with few entries. And how many tables such runs have extended.
+std::atomic<std::uint64_t>& handles_from();
+std::atomic<std::uint64_t>& extended_tables();
 #endif
 
 struct Function {
@@ -823,10 +829,25 @@ struct WaitingGraphs {
     };
 };
 
-// Tests: every function entry built from now on is refused, as if its graph
-// were too large to count its polls, or as if the generator had refused it.
-enum class EntryFailure : std::uint8_t { None, Size, Code };
+// Tests: every function entry from now on is refused. Size: as if the graph
+// were too large to count its polls, so that one graph, optimized with the
+// program, serves every entry. Code: as if the generator had refused the
+// entry's own graph when a run enters there; the graph with every entry
+// serves it. Every: as if it had refused that as well; it gets no code.
+// Throws: the build of the entry's own graph throws. EveryThrows: that graph
+// is refused, and the build of the other throws.
+enum class EntryFailure : std::uint8_t { None, Size, Code, Every, Throws, EveryThrows };
 void set_function_entry_failure_for_testing(EntryFailure failure);
+
+// Tests: from now on every build of this kind for a loop entry throws at its
+// end; returns how many have thrown since the last call. Own: the graph
+// specialized to one entry. Nest: the graphs of a nest's loops. Generic: the
+// entry's code in the graph with every entry. Later: the code of a
+// specialized graph that had waited. Refused is no throw: the generator
+// refuses the entry's code in the graph with every entry, as it does code
+// that is too large, and the refusals are counted as the others are.
+enum class EntryBuild : std::uint8_t { None, Own, Nest, Generic, Later, Refused };
+std::uint64_t throw_in_entry_builds_for_testing(EntryBuild kind);
 
 // What making the code of an entry took (Program::entry): the size of the
 // code, why none could be made, and what the passes did to the generic graph
@@ -835,6 +856,10 @@ struct EntryWork {
     std::uint64_t bytes = 0;
     std::string failure;
     const std::map<std::string, std::uint64_t>* pass_counts = nullptr;
+    // The work on the program's start, where a refused entry asked for it.
+    std::unique_ptr<EntryWork> start;
+    // Whether the program's start was refused here, and with it the program.
+    bool refused = false;
 };
 
 // A native program: the IR of one function program and, where tier 3 has a
@@ -842,20 +867,41 @@ struct EntryWork {
 // Without code the IR interpreter runs the IR.
 struct Program {
     Function ir;
-    // The code of entry 0, read-only and executable; null without code.
+    // The code of entry 0 and the stub that enters code, read-only and
+    // executable; null without code. The stub alone where entry 0 has a graph
+    // of its own.
     std::shared_ptr<jit::Program> machine;
     // Entry zero may have its own graph, with all interpreter resume roots
-    // removed. It owns the same code mapping and uses its own IR metadata.
-    std::unique_ptr<Program> function_entry;
+    // removed, and its own code. Both are made when a run first enters there
+    // (entry): a function whose loops turned it native is often never called
+    // again. In a cache that serves its second run or a later one they are
+    // made with the program: a function of such an image is called again, and
+    // the run that calls it should not wait. So are those of the code without
+    // preflights (TierCache::checked_native). No arrivals are counted first, so that a function that is called
+    // has its code with that call. Set once, under lazy_mutex, before
+    // `start` says Made; read by others only after it does.
+    mutable std::unique_ptr<Program> function_entry;
+    // Shared: entry zero is served by this program, as every other entry is.
+    // Waits: no run has entered there. Failed: its code could not be made,
+    // and the program interpreter runs from there. That refuses the program
+    // (TierCache::withdraw_native): most entries reach much the same blocks,
+    // and each would be refused for the same reason. The first entry whose
+    // code is refused has the start's made, which decides it.
+    enum class Start : std::uint8_t { Shared, Waits, Made, Failed };
+    mutable std::atomic<Start> start = Start::Shared;
+    bool starts_apart() const { return start.load(std::memory_order_relaxed) != Start::Shared; }
+    // The published code this program was built to replace, or null.
+    const Program* replaces = nullptr;
     const Program& for_entry(std::uint32_t index) const {
-        return index == 0 && function_entry ? *function_entry : *this;
+        return index == 0 && start.load(std::memory_order_acquire) == Start::Made ? *function_entry : *this;
     }
-    // With a function entry, `ir` is the graph as it was built and inlined,
-    // from which the other entries' graphs are specialized. What serves the
-    // entries without one, the optimized graph with every entry (index for
-    // index those of `ir`), is made here, once, when one needs its code: many
-    // programs run in their specialized code alone. Without a function entry
-    // `ir` itself is optimized, and this is the program.
+    // With a graph of its own for entry zero, `ir` is the graph as it was
+    // built and inlined, from which every entry's own graph is specialized.
+    // What serves the entries without one, the optimized graph with every
+    // entry (index for index those of `ir`), is made here, once, when one
+    // needs its code: many programs run in their specialized code alone.
+    // Without a graph of entry zero's own `ir` itself is optimized, and this
+    // is the program.
     const Program& generic(const nvr::Image& image) const;
     // The offset in `machine` of each IR entry's code (Function::entries),
     // or jit::native::lazy for an entry whose code is made when a run first
@@ -872,6 +918,8 @@ struct Program {
     // What the code that replaces this one may map where a dispatch of this
     // one leaves targets out: room that no other code takes from it.
     std::shared_ptr<jit::CodeRoom> replacement_room;
+    // Whether the cache has counted it among such code. Under its mutex.
+    mutable bool replaceable_noted = false;
 
     struct EntryCode {
         const Program* program;
@@ -970,6 +1018,7 @@ struct Program {
     // that every run of a shared cache reaches is worth its code even when
     // each does so once, on the way into a long loop.
     bool wants_entry(std::uint32_t index, std::uint64_t run) const {
+        if (index == 0 && starts_apart()) return start.load(std::memory_order_relaxed) != Start::Failed;
         const auto& code = for_entry(index);
         return !code.machine || !code.lazy_entries || code.entry_code[index] != jit::native::lazy ||
                code.lazy_entries[index].address.load(std::memory_order_relaxed) != nullptr ||
@@ -996,6 +1045,8 @@ struct Program {
     std::vector<LoopSite> checked_loops;
     // generic(), under lazy_mutex, and in that program the one it belongs to.
     const Program& make_generic(const nvr::Image& image) const;
+    // Makes function_entry; null when it cannot be. Under lazy_mutex.
+    const Program* make_start(const nvr::Image& image, EntryWork& work) const;
     mutable std::unique_ptr<Program> generic_program;
     const Program* generic_of = nullptr;
     // The code of a specialization without a heap preflight is made once the
@@ -1497,6 +1548,8 @@ struct Context {
     // Inline allocations and appends made, for the statistics.
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists try_grow_list has grown.
+    std::uint64_t fast_growths = 0;
     // The heap's test-only text counters (Heap::TextCounters: entries made,
     // then payload bytes copied), which inline text allocation adds to.
     std::uint64_t* text_counters = nullptr;
@@ -1546,6 +1599,10 @@ struct Context {
         // are not in the frame stack yet stay as they are.
         std::uint64_t (*region_op)(Context*, std::uint32_t exit, const std::uint64_t* arguments, std::uint32_t count,
                                    const std::uint64_t* frame);
+        // As grow_list, when a block is at hand (Heap::try_grow_list_entry): 1,
+        // or 0 and nothing has changed. It touches neither a frame nor
+        // `status`, and cannot fail.
+        std::uint64_t (*try_grow_list)(Context*, void* entry) = [](Context*, void*) -> std::uint64_t { return 0; };
     } heap_functions{};
 
     // Execution-local counts. Only instrumented machine code writes them.
@@ -1754,6 +1811,8 @@ inline constexpr std::int32_t check_peak =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_peak));
 inline constexpr std::int32_t region_op =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, region_op));
+inline constexpr std::int32_t try_grow_list =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, try_grow_list));
 inline constexpr std::int32_t native_frame = static_cast<std::int32_t>(offsetof(Context, native_frame));
 inline constexpr std::int32_t flag_bias = static_cast<std::int32_t>(offsetof(Context, flag_bias));
 inline constexpr std::int32_t slot_end = static_cast<std::int32_t>(offsetof(Context, slot_end));

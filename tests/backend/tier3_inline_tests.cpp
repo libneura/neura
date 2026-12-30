@@ -19,12 +19,12 @@
 #include "util/stack_bounds.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
-#include <numeric>
 #include <set>
 #include <thread>
 
@@ -645,30 +645,124 @@ NEURA_TEST(tier3, only_so_much_code_leaves_targets_out) {
     if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
     const auto image = build_program({backend_dir(environment) / "tier3" / "wide-classes.nra"}, {}, false);
     auto options = inline_options(4);
-    options.native_code_bytes = std::uint64_t{8} << 20;
+    options.native_code_bytes = std::uint64_t{128} << 20;
     nvm::TierCache cache(image, options);
     if (!cache.machine_code()) return;
-    std::vector<std::uint64_t> narrowed;
+    const auto bound = options.native_code_bytes / 32;
+    std::size_t narrowed = 0;
     std::size_t whole = 0;
     for (const std::string function : {"one", "two", "three", "four", "five", "six"}) {
+        const auto before = cache.replaceable_bytes_for_testing();
         compare_with_tier_0(image, cache, function + ", one class", {function, "400", "no"});
         const auto* native = published(cache, function_named(image, function));
         check(native != nullptr, function + " is compiled");
         if (!native) return;
-        if (std::ranges::any_of(native->ir.states, [](const auto& state) { return state.outlined_call; })) {
-            check_equal(whole, std::size_t{0}, function + " leaves targets out after one that may not");
-            narrowed.push_back(native->machine->size() * native->ir.entries.size());
-        } else {
-            ++whole;
-        }
+        const bool leaves = std::ranges::any_of(native->ir.states, [](const auto& state) { return state.outlined_call; });
+        check_equal(leaves, before <= bound, function + " leaves targets out where such code is within the bound: " +
+                                                 std::to_string(before) + " of " + std::to_string(bound));
+        const auto after = cache.replaceable_bytes_for_testing();
+        check_equal(after > before, leaves, function + " counts where it leaves targets out");
+        ++(leaves ? narrowed : whole);
         compare_with_tier_0(image, cache, function + ", other classes", {function, "400", "late"});
     }
-    check(!narrowed.empty() && whole > 0, "some code leaves targets out and some does not: " +
-                                              std::to_string(narrowed.size()) + " and " + std::to_string(whole));
-    if (narrowed.empty()) return;
-    const auto before_last = std::accumulate(narrowed.begin(), narrowed.end() - 1, std::uint64_t{0});
-    check(before_last <= options.native_code_bytes / 32, "the last was built within the bound");
-    check(before_last + narrowed.back() > options.native_code_bytes / 32, "and the next is past it");
+    check(narrowed > 1 && whole > 0, "some code leaves targets out and some does not: " + std::to_string(narrowed) +
+                                         " and " + std::to_string(whole));
+}
+
+// The start of a program may get its code after the program is built. Such code
+// counts too: the functions here all come in the first run of the cache, in
+// which no start is made with its program.
+NEURA_TEST(tier3, code_whose_start_is_made_later_counts_where_it_leaves_targets_out) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "wide-classes.nra"}, {}, false);
+    auto options = inline_options(4);
+    options.native_code_bytes = std::uint64_t{8} << 20;
+    nvm::TierCache cache(image, options);
+    if (!cache.machine_code()) return;
+    compare_with_tier_0(image, cache, "all in one run", {"all", "4000", "no"});
+    std::string which;
+    for (const std::string function : {"one", "two", "three", "four", "five", "six"}) {
+        const auto* native = published(cache, function_named(image, function));
+        check(native != nullptr, function + " is compiled");
+        if (!native) return;
+        const bool leaves = std::ranges::any_of(native->ir.states, [](const auto& state) { return state.outlined_call; });
+        which += leaves ? 'l' : 'k';
+    }
+    check(which.front() == 'l', "the first leaves targets out: " + which);
+    check(which.back() == 'k', "the last keeps every target: " + which);
+}
+
+// Code that replaces one with targets left out is made in one piece with its
+// start, from the room set aside: also in the first run of a cache, and where
+// the stub that enters native code is missing and there is no other room. Where
+// its start is refused the build is, once, and the code before it stays.
+NEURA_TEST(tier3, code_that_replaces_one_with_targets_left_out_has_its_start_at_once) {
+    if (!programs_run() || !thresholds_kept() || nvm::tier_check_enabled() || !t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "late-classes.nra"}, {}, false);
+    const auto work = function_named(image, "work");
+    enum class Case : std::uint8_t { Plain, NoRoom, NoStub, Refused };
+    // Changes the conditions of the run once the first code is published.
+    struct Builds final : nvm::CompileObserver {
+        Builds(std::uint32_t function, Case kind) : function(function), kind(kind) {
+            // Every program built before then shares its start with its loops.
+            if (kind == Case::NoStub) t3::set_function_entry_failure_for_testing(t3::EntryFailure::Size);
+        }
+        ~Builds() override { t3::set_function_entry_failure_for_testing(t3::EntryFailure::None); }
+        void compilation(const nvm::CompileEvent& event) noexcept override {
+            if (event.function != function) return;
+            if (event.outcome != "published") {
+                if (event.kind == "call_exit_rebuild") ++refused;
+                return;
+            }
+            // Once the loop has the code that this run needs.
+            if (event.kind == "lazy_entry" && !changed) {
+                changed = true;
+                if (kind == Case::NoRoom || kind == Case::NoStub) cache->close_code_room_for_testing();
+                t3::set_function_entry_failure_for_testing(kind == Case::Refused ? t3::EntryFailure::Every
+                                                                                 : t3::EntryFailure::None);
+            }
+            if (event.kind == "call_exit_rebuild") ++replaced;
+        }
+        const std::uint32_t function;
+        const Case kind;
+        nvm::TierCache* cache = nullptr;
+        bool changed = false;
+        std::atomic<int> replaced = 0;
+        std::atomic<int> refused = 0;
+    };
+    for (const auto& [kind, name] : {std::pair{Case::Plain, "plain"}, std::pair{Case::NoRoom, "no other room"},
+                                     std::pair{Case::NoStub, "no stub"}, std::pair{Case::Refused, "refused"}}) {
+        const std::string label = name;
+        Builds builds(work, kind);
+        nvm::TierCache cache(image, inline_options(4));
+        if (!cache.machine_code()) return;
+        builds.cache = &cache;
+        cache.observe_compilation(&builds);
+        compare_with_tier_0(image, cache, label + ", the first run", {"second", "8000", "4000"});
+        const auto* code = published(cache, work);
+        check(code != nullptr, label + ": the function has code");
+        if (!code) return;
+        check(builds.changed, label + ": the conditions changed during the run");
+        const bool refused = kind == Case::Refused;
+        const auto leaves = [](const t3::Program& program) {
+            return std::ranges::any_of(program.ir.states, [](const auto& state) { return state.outlined_call; });
+        };
+        check(leaves(*code) == refused, label + (refused ? ": the code before stays" : ": the code is replaced"));
+        check_equal(builds.replaced.load(), refused ? 0 : 1, label + ": builds that are published");
+        check_equal(builds.refused.load(), refused ? 1 : 0, label + ": builds that are refused");
+        if (!refused) {
+            check(code->start.load() == t3::Program::Start::Made, label + ": its start has code before a run enters there");
+        }
+        // The code before has a start of its own to make now.
+        t3::set_function_entry_failure_for_testing(t3::EntryFailure::None);
+        const auto before = cache.statistics().native.exits;
+        for (int run = 0; run < 4; ++run) compare_with_tier_0(image, cache, label + ", later", {"second", "4000", "40"});
+        check(published(cache, work) == code, label + ": the code stays from then on");
+        check_equal(builds.replaced + builds.refused, 1, label + ": it is built again once");
+        const auto left = cache.statistics().native.exits - before;
+        if (refused) check(left > 64, label + ": it goes on leaving at the class: " + std::to_string(left));
+        else check(left <= 4 * 4, label + ": it no longer leaves at the class: " + std::to_string(left));
+    }
 }
 
 // The exit records the class, so the code built next inlines its method: where
@@ -828,12 +922,13 @@ NEURA_TEST(tier3, a_second_dispatch_on_the_same_tag_keeps_the_checks_between_cal
         check(resolved.region != nullptr, "repeat has a function program");
         auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
         if (!code) code = cache.native_code(*resolved.region, t3::Variant::Standard);
-        check(code && code->function_entry, "repeat has a separate graph for the direct entry");
+        const auto* start = start_graph(image, code);
+        check(start != nullptr, "repeat has a separate graph for the direct entry");
         const auto dispatches = [](const t3::Function& ir) {
             return std::count_if(ir.insts.begin(), ir.insts.end(),
                                  [](const t3::Inst& in) { return in.op == t3::Op::Dispatch; });
         };
-        const auto& direct = code->function_entry->ir;
+        const auto& direct = start->ir;
         check(direct.pass_counts.contains("thread.dispatch"), "an earlier dispatch decided the next one");
         check_equal(dispatches(direct), std::ptrdiff_t{1}, "only one dispatch at the direct entry");
         check_equal(dispatches(code->ir), std::ptrdiff_t{2}, "a resume between the two calls needs both");

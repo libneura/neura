@@ -1690,6 +1690,74 @@ NEURA_TEST(tier3_tasks, a_cancellation_is_seen_in_native_code_where_tier_0_sees_
     }
 }
 
+#ifdef NEURA_TEST_FRAME_HOOKS
+// A run that starts near the end of its heap's handle table gets a larger one
+// at a collection and goes on in native code, alone or beside tasks. While a
+// request deadline or a scope's is set it stays with the table it has.
+// The run starts near the end, not at its first handle: a program that uses up
+// all of them on its own takes too long here and is a check to make by hand.
+NEURA_TEST(tier3_tasks, a_run_at_the_end_of_its_handle_table_extends_it_when_no_deadline_waits) {
+    nvm::Heap heap;
+    heap.prepare_native_handles();
+    const auto end = heap.mapped_handles();
+    // A check of the whole heap after every change would walk every handle up to
+    // the table's end: NEURA_TIER3_VERIFY=code has the other checks.
+    if (end == 0 || nvm::tier_ceiling() < 2 || nvm::tier_shadow_enabled() || nvm::tier3::verify_heap_enabled()) return;
+    const auto alone = build_program({backend_dir(environment) / "tier" / "handle-table.nra"});
+    const auto tasks = build_program({backend_dir(environment) / "tier" / "handle-table-tasks.nra"});
+    const Adjust request = [](nvm::RunLimits& limits) {
+        limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      (std::chrono::steady_clock::now() + std::chrono::hours(1)).time_since_epoch()).count();
+    };
+    const struct {
+        const nvr::Image& image;
+        std::string mode;
+        Adjust adjust;
+        std::uint64_t extended;
+        std::string label;
+    } cases[] = {
+        {alone, "", {}, 1, "alone"},
+        {alone, "", request, 0, "a request deadline"},
+        {tasks, "tasks", {}, 1, "tasks"},
+        {tasks, "tasks", request, 0, "tasks and a request deadline"},
+        {tasks, "deadline", {}, 0, "a scope deadline"},
+        {tasks, "after", {}, 1, "after a scope deadline"},
+    };
+    struct Restore {
+        ~Restore() { nvm::tier3::handles_from() = 0; }
+    } restore;
+    for (const auto& c : cases) {
+        const Adjust adjust = [&c](nvm::RunLimits& limits) {
+            limits.max_heap_cells = 8'000;  // several collections in a short run
+            if (c.adjust) c.adjust(limits);
+        };
+        const auto expected = run_polls(c.image, nullptr, c.mode, 0, adjust);
+        check(expected.completed, c.label + ": the run completes");
+        for (const auto mode : {Tier3::Native, Tier3::Interp}) {
+            if (mode == Tier3::Native && !jit::native::supported()) continue;
+            const auto name = c.label + (mode == Tier3::Native ? ", machine code" : ", IR interpreter");
+            nvm::TierCache far(c.image, native_options(mode));
+            run_polls(c.image, &far, c.mode, 0, adjust);
+            nvm::TierCache cache(c.image, native_options(mode));
+            nvm::tier3::handles_from() = end - 500;
+            nvm::tier3::extended_tables() = 0;
+            const auto actual = run_polls(c.image, &cache, c.mode, 0, adjust);
+            nvm::tier3::handles_from() = 0;
+            check_equal(nvm::tier3::extended_tables().load(), c.extended, name + ": tables extended");
+            check_equal(actual.text, expected.text, name + ": the ending");
+            check_equal(actual.output, expected.output, name + ": output");
+            check_equal(actual.steps, expected.steps, name + ": steps");
+            check_equal(actual.peak_cells, expected.peak_cells, name + ": peak cells");
+            check_equal(actual.events, expected.events, name + ": scheduler events");
+            check(cache.statistics().native.steps > expected.steps / 2, name + ": blocks ran in native code");
+            // Code that still used the old table's address would find no
+            // entry there and deoptimize: the results would be the same.
+            check(cache.statistics().native_deopts == far.statistics().native_deopts, name + ": native code leaves at the same blocks");
+        }
+    }
+}
+#endif
+
 NEURA_TEST(tier3_tasks, asking_tasks_stop_where_tier_0_does_at_every_limit) {
     const auto image = task_polls(environment);
     for (const std::string mode : poll_modes) {

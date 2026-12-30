@@ -516,8 +516,10 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     }
     // Storage aliases exist only for objects. Two distinct list handles
     // cannot share an entry, so appending to one leaves the other's
-    // length and version unchanged. Guard just one pair per loop. The
-    // guard uses existing handles and runs before any hoisted read.
+    // length, version, elements and storage width where they are: a list's
+    // storage moves only when that list grows or widens, and is freed only
+    // with its entry, which no fast path frees. Guard just one pair per
+    // loop. The guard uses existing handles and runs before any hoisted read.
     std::uint32_t source = none;
     const auto stable_list = [&](std::uint32_t entry) {
         if (!one_destination || destination == none || widens || checked_kind[entry] != EntryKind::List) return false;
@@ -639,9 +641,11 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 case Op::LoadVersion:
                     moves = !safepoint ? checked_kind[in.operands[0]].has_value() : stable_list(in.operands[0]);
                     break;
-                case Op::LoadLength: moves = !safepoint || stable_list(in.operands[0]); break;
+                case Op::LoadLength:
                 case Op::LoadData:
-                case Op::LoadStorage: moves = !safepoint && !widens; break;
+                case Op::LoadStorage:
+                    moves = (!safepoint && (in.op == Op::LoadLength || !widens)) || stable_list(in.operands[0]);
+                    break;
                 case Op::LoadGlobal: moves = (!safepoint || in.type.type != Type::Ref) && !written(globals, in.imm); break;
                 case Op::LoadTag:
                 case Op::TestKind: moves = true; break;
@@ -725,18 +729,42 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     return true;
 }
 
-bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<const LoopSite> checked_loops) {
+bool guard_storage_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts, std::span<const LoopSite> checked_loops) {
     if (head_state(f, loop) == none || loop_preflight_disabled(f, loop, checked_loops)) return false;
     const Places places(f);
+    const auto handle_of = [&](std::uint32_t entry) {
+        return entry != none && f.insts[entry].op == Op::Lookup ? f.insts[entry].operands[0] : none;
+    };
+    std::vector<std::uint32_t> destinations;
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
-                in.op == Op::Append || in.op == Op::FastOp || in.op == Op::TextRun || in.op == Op::Widen) {
+                in.op == Op::FastOp || in.op == Op::TextRun || in.op == Op::Widen) {
                 return false;
+            }
+            if (in.op == Op::Append) {
+                destinations.push_back(handle_of(in.operands[1]));
             }
         }
     }
+    // An append leaves the width of another list alone: the loop needs the
+    // guard in front that tells its lists apart (stable_list() above).
+    const auto apart = [&](std::uint32_t storage) {
+        const auto source = handle_of(f.insts[storage].operands[0]);
+        return std::ranges::all_of(destinations, [&](std::uint32_t destination) {
+            if (source == none || destination == none) return false;
+            return std::ranges::any_of(f.insts, [&](const Inst& guard) {
+                const auto b = places.block[static_cast<std::size_t>(&guard - f.insts.data())];
+                if (guard.op != Op::Guard || b == none || loop.in_body[b] || !f.blocks[b].preheader ||
+                    !cfg.dominates(b, loop.header)) return false;
+                const auto& test = f.insts[guard.operands[0]];
+                return test.op == Op::Lift && test.lifted.op == lift::Opcode::NotEqual && test.lifted.width == 64 &&
+                       ((test.operands[0] == source && test.operands[1] == destination) ||
+                        (test.operands[0] == destination && test.operands[1] == source));
+            });
+        });
+    };
     std::map<std::pair<std::uint32_t, std::uint64_t>, std::vector<std::uint32_t>> specs;
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
@@ -745,7 +773,7 @@ bool guard_storage_one(Function& f, const Loop& loop, Counts& counts, std::span<
                 const auto s = in.operands[2];
                 if (s != none && f.insts[s].op == Op::LoadStorage) {
                     const auto sb = places.block[s];
-                    if (sb != none && !loop.in_body[sb]) specs[{s, in.imm}].push_back(id);
+                    if (sb != none && !loop.in_body[sb] && apart(s)) specs[{s, in.imm}].push_back(id);
                 }
             }
         }
@@ -801,7 +829,7 @@ bool guard_storage_widths(Function& f, Counts& counts, std::span<const LoopSite>
         const auto loops = find_loops(f, cfg);
         const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
         if (found == loops.end()) continue;
-        any |= guard_storage_one(f, *found, counts, checked_loops);
+        any |= guard_storage_one(f, cfg, *found, counts, checked_loops);
     }
     return any;
 }

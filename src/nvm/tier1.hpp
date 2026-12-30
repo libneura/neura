@@ -246,6 +246,9 @@ struct NativeCounts {
     // the reference state operation (a helper).
     std::uint64_t fast_allocations = 0;
     std::uint64_t fast_appends = 0;
+    // Lists that machine code grew into a block at hand
+    // (tier3::Context::HeapFunctions::try_grow_list).
+    std::uint64_t fast_growths = 0;
     std::uint64_t slow_allocations = 0;
     std::uint64_t slow_appends = 0;
     // Storage region operations made without the frames
@@ -261,6 +264,8 @@ struct NativeCounts {
     std::uint64_t native_calls = 0;
     // Host requests served from inside native code.
     std::uint64_t host_calls = 0;
+    // Those of them whose request and answer were views (HostService::in_views).
+    std::uint64_t host_views = 0;
     // Activations that went on in native code where one before them left,
     // without the dispatcher (State::tier3_go_on). `entered` and `left` do
     // not count them.
@@ -339,7 +344,9 @@ struct TierStatistics {
     // code ran the IR interpreter, the native programs made, their bytes of
     // code, the calls inlined into them and the dispatch sites given class
     // tests, the function programs that got none, and what the runs did in
-    // them.
+    // them. A program made in the first run whose start is refused when a run
+    // enters there counts as made and as failed: the two do not add up to the
+    // programs tried.
     std::string native_mode;
     std::string native_off;
     std::uint64_t native_programs = 0;
@@ -421,6 +428,11 @@ public:
     // As if other code had taken `bytes`, or had used the room up.
     bool take_code_room_for_testing(std::uint64_t bytes) { return code_room_->take(bytes); }
     void close_code_room_for_testing() { code_room_->take(~std::uint64_t{0}); }
+    // What the bound on code that leaves targets out has counted.
+    std::uint64_t replaceable_bytes_for_testing() const {
+        const std::lock_guard lock(mutex_);
+        return replaceable_bytes_;
+    }
 #endif
     bool hinted(std::uint32_t function, std::uint32_t block) const;
     // Executions of a block with neurons before it is first lifted.
@@ -609,7 +621,13 @@ public:
     void note_native(bool machine, const std::string& off);
     // A run made the code of an entry made on first use (tier3::Program::
     // entry), or could not.
-    void note_native_entry(const tier3::EntryWork& work, bool osr);
+    void note_native_entry(const tier3::Program& program, const tier3::EntryWork& work, bool osr);
+    // `program`'s start was refused, and with it the program. Where it is
+    // still published, the code that it replaced is published again, and
+    // without such code the function goes on without native code, as after a
+    // build that fails. The statistics count it as failed then, and still as
+    // made. Code published since stays, and nothing is counted.
+    void withdraw_native(const tier3::Program& program);
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts,
                            const NativeExits& exits);
@@ -881,6 +899,8 @@ private:
     std::shared_ptr<jit::CodeRoom> replacement_room_;
     std::uint64_t replaceable_bytes_ = 0;
     bool may_leave_targets_out();
+    // Counts such a program with the first code it gets, of `bytes`.
+    void note_replaceable(const tier3::Program& program, std::uint64_t bytes);
     std::map<std::pair<const tier2::Region*, tier3::Variant>, CheckedBuild> checked_builds_;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
                                          std::span<const tier3::LoopSite> checked_loops,
@@ -897,6 +917,12 @@ private:
     // Shared with the programs, which hold it as long as a graph waits.
     std::shared_ptr<tier3::WaitingGraphs> waiting_graphs_;
     std::shared_ptr<jit::CodeRoom> code_room_ = std::make_shared<jit::CodeRoom>(options_.native_code_bytes);
+    // The stub that enters native code, for the programs whose entries are
+    // all made later, with its offset. Under mutex_; null before the first.
+    std::shared_ptr<jit::Program> native_stub_;
+    std::uint32_t native_stub_offset_ = 0;
+    std::pair<std::shared_ptr<jit::Program>, std::uint32_t> native_stub(const std::shared_ptr<jit::CodeRoom>& room,
+                                                                       std::string& failure);
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

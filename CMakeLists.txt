@@ -1391,7 +1391,7 @@ option(NEURA_TEST_FRAME_HOOKS "Build Tier 3 frame replay and liveness audit hook
 if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_FRAME_HOOKS)
     set_property(SOURCE
         src/nvm/machine.cpp src/nvm/tier3_build.cpp src/nvm/tier3_range.cpp src/jit/tier3_emit.cpp
-        tests/backend/tier3_native_tests.cpp tests/backend/tier3_host_tests.cpp
+        tests/backend/tier3_native_tests.cpp tests/backend/tier3_host_tests.cpp tests/backend/tier3_task_tests.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_FRAME_HOOKS=1)
 endif()
 
@@ -2854,6 +2854,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME concurrency-parallel-scheduler COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/parallel-scheduler.py" "$<TARGET_FILE:neura>")
     set_tests_properties(concurrency-parallel-scheduler PROPERTIES TIMEOUT 180)
+    add_test(NAME concurrency-exit-order COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/exit-order.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(concurrency-exit-order PROPERTIES TIMEOUT 180)
     add_test(NAME concurrency-programs COMMAND ${CMAKE_COMMAND}
         "-DNEURA=$<TARGET_FILE:neura>"
         "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
@@ -4790,9 +4793,11 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}" a_refused_function_entry_leaves_the_specializations_as_they_are)
         set_tests_properties(backend-tier3-refused-entry PROPERTIES TIMEOUT 120 ENVIRONMENT NEURA_TIER3_VERIFY=1)
         # Under the check the bits that a kernel leaves open above its result are set.
-        add_test(NAME backend-tier3-kernel-results COMMAND neura_backend_tests tier3
-            "${CMAKE_CURRENT_SOURCE_DIR}" every_kernel_native_code_calls_directly_gives_what_its_helper_does)
-        set_tests_properties(backend-tier3-kernel-results PROPERTIES TIMEOUT 240 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        foreach(part RANGE 1 6)
+            add_test(NAME backend-tier3-kernel-results-${part} COMMAND neura_backend_tests tier3
+                "${CMAKE_CURRENT_SOURCE_DIR}" kernels_give_what_their_helper_does_part_${part})
+            set_tests_properties(backend-tier3-kernel-results-${part} PROPERTIES TIMEOUT 240 ENVIRONMENT NEURA_TIER3_VERIFY=1)
+        endforeach()
         # Without native frames a return to native code pops its frame in
         # place. Native frames hide some errors of that pop, so two of the
         # return tests run again without them.
@@ -4824,6 +4829,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --allocations ${neura_path_check})
         set_tests_properties(backend-tier3-allocation-paths PROPERTIES TIMEOUT 300)
+        add_test(NAME backend-tier3-append-paths COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
+            --appends ${neura_path_check})
+        set_tests_properties(backend-tier3-append-paths PROPERTIES TIMEOUT 300)
         add_test(NAME backend-tier3-construction-paths COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/tier3/fast-paths.py" "$<TARGET_FILE:neura>"
             --constructions ${neura_path_check})

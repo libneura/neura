@@ -123,6 +123,16 @@ std::atomic<std::uint64_t>& poisoned_slots() {
     static std::atomic<std::uint64_t> slots{0};
     return slots;
 }
+
+std::atomic<std::uint64_t>& handles_from() {
+    static std::atomic<std::uint64_t> handle{0};
+    return handle;
+}
+
+std::atomic<std::uint64_t>& extended_tables() {
+    static std::atomic<std::uint64_t> tables{0};
+    return tables;
+}
 #endif
 
 namespace {
@@ -3264,7 +3274,7 @@ static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Functi
 }
 
 const Program& Program::make_generic(const nvr::Image& image) const {
-    if (!function_entry) return *this;
+    if (!starts_apart()) return *this;
     if (generic_program) return *generic_program;
     auto generic = std::make_unique<Program>();
     generic->ir = ir;
@@ -3280,14 +3290,114 @@ const Program& Program::make_generic(const nvr::Image& image) const {
 }
 
 const Program& Program::generic(const nvr::Image& image) const {
-    if (!function_entry) return *this;
+    if (!starts_apart()) return *this;
     const std::lock_guard lock(lazy_mutex);
     return make_generic(image);
+}
+
+static std::atomic<EntryFailure> function_entry_failure{EntryFailure::None};
+void set_function_entry_failure_for_testing(EntryFailure failure) { function_entry_failure.store(failure); }
+
+static std::atomic<EntryBuild> throwing_build{EntryBuild::None};
+static std::atomic<std::uint64_t> builds_thrown{0};
+std::uint64_t throw_in_entry_builds_for_testing(EntryBuild kind) {
+    throwing_build.store(kind);
+    return builds_thrown.exchange(0);
+}
+static void entry_build_ends(EntryBuild kind) {
+    if (throwing_build.load(std::memory_order_relaxed) != kind) return;
+    builds_thrown.fetch_add(1);
+    throw std::runtime_error("thrown for a test");
+}
+
+const Program* Program::make_start(const nvr::Image& image, EntryWork& work) const {
+    const auto no_room = [&] {
+        if (!code_room || !code_room->closed()) return false;
+        work.failure = jit::no_code_room;
+        return true;
+    };
+    if (no_room()) {
+        work.refused = true;
+        start.store(Start::Failed, std::memory_order_release);
+        return nullptr;
+    }
+    CompileScope attempt(compile_observer, *ir.region, ir.variant, "function_entry", 0);
+    const auto refusal = function_entry_failure.load(std::memory_order_relaxed);
+    bool mapped = true; // Else the system refused the memory, as it would for the other graph.
+    const auto make = [&](std::unique_ptr<Program> own, bool refused) {
+        if (!own) return false;
+        if (refused || !detail::budgets_fit(own->ir)) {
+            work.failure = budgets_do_not_fit;
+            return false;
+        }
+        auto generated = jit::native::generate(own->ir, verify);
+        if (generated.failure.empty()) {
+            own->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
+            mapped = own->machine != nullptr;
+            if (!mapped) generated.failure = no_memory(generated.failure);
+        }
+        if (!own->machine) {
+            work.failure = std::move(generated.failure);
+            return false;
+        }
+        jit::native::profile(own->ir, 0, "entry", own->machine->address(), generated.code);
+        own->trampoline = generated.code.trampoline;
+        own->verify = verify;
+        own->entry_code = std::move(generated.code.entries);
+        work.failure.clear();
+        work.bytes = generated.code.bytes.size();
+        if (std::getenv("NEURA_TIER_DUMP")) {
+            std::string text = "entry 0 of " + describe(own->ir);
+            for (const auto& [name, count] : own->ir.pass_counts) {
+                text += "entry 0 pass " + name + " " + std::to_string(count) + "\n";
+            }
+            std::fprintf(stderr, "tier 3 program %u of function %u, first entered at its start:\n%s", ir.region->program_id,
+                         ir.function, text.c_str());
+        }
+        function_entry = std::move(own);
+        return true;
+    };
+    bool made = false;
+    try {
+        if (refusal == EntryFailure::Throws) throw std::runtime_error("thrown for a test");
+        made = make(specialize_entry(image, ir, 0, verify, checked_loops),
+                    refusal == EntryFailure::Code || refusal == EntryFailure::Every || refusal == EntryFailure::EveryThrows);
+        if (made) {
+            work.pass_counts = &function_entry->ir.pass_counts;
+        } else if (mapped) {
+            // No loop is reached from the start, or its code was refused: the
+            // graph with every entry serves it. Its passes count once, with
+            // the first entry that needs it.
+            if (refusal == EntryFailure::EveryThrows) throw std::runtime_error("thrown for a test");
+            const bool first = !generic_program;
+            auto whole = std::make_unique<Program>();
+            whole->ir = make_generic(image).ir;
+            if (first) work.pass_counts = &generic_program->ir.pass_counts;
+            made = make(std::move(whole), refusal == EntryFailure::Every);
+        }
+    } catch (const std::exception& error) {
+        // The run goes on without this code, as when the program's fails.
+        work.failure = std::string("internal error: ") + error.what();
+    }
+    work.refused = !made;
+    start.store(made ? Start::Made : Start::Failed, std::memory_order_release);
+    if (!made) return nullptr;
+    attempt.finish("published");
+    return function_entry.get();
 }
 
 Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, EntryWork& work) const {
     if (index >= entry_code.size() || !machine) return {this, nullptr, index};
     if (entry_code[index] != jit::native::lazy) return {this, machine->address() + entry_code[index], index};
+    if (index == 0 && starts_apart()) {
+        const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
+        const auto state = start.load(std::memory_order_relaxed);
+        const auto* made = state == Start::Waits  ? make_start(image, work)
+                           : state == Start::Made ? function_entry.get()
+                                                  : nullptr;
+        if (!made) return {this, nullptr, 0};
+        return {made, made->machine->address() + made->entry_code.front(), 0};
+    }
     auto& slot = lazy_entries[index];
     const auto cached = [&](const std::uint8_t* address) -> EntryCode {
         if (address == lazy_failed) return {this, nullptr, index};
@@ -3319,15 +3429,27 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
     const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
     if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
 
-    const auto refuse = [&](std::string reason) -> EntryCode {
+    // `ask`: whether the reason can hold for the whole program. Its start says
+    // so then. A want of memory is no such reason, and would be the start's too.
+    const auto refuse = [&](std::string reason, bool ask) -> EntryCode {
         work.failure = std::move(reason);
         slot.candidate.reset();
         slot.share.release();
         slot.address.store(lazy_failed, std::memory_order_release);
+        if (ask && start.load(std::memory_order_relaxed) == Start::Waits) {
+            work.start = std::make_unique<EntryWork>();
+            make_start(image, *work.start);
+        }
         return {this, nullptr, index};
     };
+    // Said each time: this program may have been published again since, as
+    // what a later one replaced.
+    if (start.load(std::memory_order_relaxed) == Start::Failed) {
+        work.refused = true;
+        return refuse({}, false);
+    }
     const auto no_room = [&] { return code_room && code_room->closed(); };
-    if (no_room()) return refuse(std::string(jit::no_code_room));
+    if (no_room()) return refuse(std::string(jit::no_code_room), false);
 
     bool tried_osr = false;
     if (osr_attempts < max_osr_attempts && std::ranges::binary_search(osr_entries, index)) {
@@ -3337,63 +3459,71 @@ Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, 
         std::unique_ptr<Program> osr;
         try {
             osr = specialize_entry(image, osr_template ? *osr_template : ir, index, verify, checked_loops);
-        } catch (const std::logic_error& error) {
+            // A rebuilt loop can cost more to run even when its graph is
+            // smaller: a value moved out of a loop holds a register in it. Only
+            // a specialized loop that hoists a heap preflight is published at
+            // once. Another one waits until the generic code has run for long.
+            if (osr && !detail::budgets_fit(osr->ir)) osr.reset();
+            if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
+                auto generated = jit::native::generate(osr->ir, verify);
+                if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
+                entry_build_ends(EntryBuild::Own);
+                if (osr->machine) {
+                    const auto* program = keep_osr(std::move(osr), index, generated.code);
+                    const auto* address = program->machine->address() + program->entry_code.front();
+                    work.bytes = generated.code.bytes.size();
+                    slot.program = program;
+                    slot.address.store(address, std::memory_order_release);
+                    attempt.finish("published");
+                    return {program, address, 0, true};
+                }
+                osr.reset();
+            }
+            if (osr) entry_build_ends(EntryBuild::Own);
+            if (osr && !slot.share.take(waiting_graphs, osr->ir.insts.size())) osr.reset();
+        } catch (const std::exception& error) {
+            osr.reset();
             if (std::getenv("NEURA_TIER_DUMP")) {
                 std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
             }
         }
-        // A rebuilt loop can cost more to run even when its graph is
-        // smaller: a value moved out of a loop holds a register in it. Only
-        // a specialized loop that hoists a heap preflight is published at
-        // once. Another one waits until the generic code has run for long.
-        if (osr && !detail::budgets_fit(osr->ir)) osr.reset();
-        if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
-            auto generated = jit::native::generate(osr->ir, verify);
-            if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
-            if (osr->machine) {
-                const auto* program = keep_osr(std::move(osr), index, generated.code);
-                const auto* address = program->machine->address() + program->entry_code.front();
-                work.bytes = generated.code.bytes.size();
-                slot.program = program;
-                slot.address.store(address, std::memory_order_release);
-                attempt.finish("published");
-                return {program, address, 0, true};
-            }
-            osr.reset();
-        }
-        if (osr && !slot.share.take(waiting_graphs, osr->ir.insts.size())) osr.reset();
         slot.candidate = std::move(osr);
         attempt.finish(slot.candidate ? "deferred" : "rejected");
     }
 
-    if (no_room()) return refuse(std::string(jit::no_code_room));
+    if (no_room()) return refuse(std::string(jit::no_code_room), false);
     CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
-    const bool made = function_entry && !generic_program;
-    const Program* generic = nullptr;
     try {
-        generic = &make_generic(image);
-    } catch (const std::logic_error& error) {
-        return refuse(std::string("internal error: ") + error.what());
+        const bool made = starts_apart() && !generic_program;
+        const auto* generic = &make_generic(image);
+        if (made) work.pass_counts = &generic->ir.pass_counts;
+        if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit), true);
+        auto generated = jit::native::generate_entry(generic->ir, index, verify);
+        if (throwing_build.load(std::memory_order_relaxed) == EntryBuild::Refused) {
+            generated.failure = "refused for a test";
+            builds_thrown.fetch_add(1);
+        }
+        const bool generates = generated.failure.empty();
+        std::unique_ptr<jit::Program> code;
+        if (generates) {
+            code = jit::Program::load(generated.code.bytes, generated.failure, code_room);
+            if (!code) generated.failure = no_memory(generated.failure);
+        }
+        entry_build_ends(EntryBuild::Generic);
+        if (!code) return refuse(std::move(generated.failure), !generates);
+        const auto* address = code->address() + generated.code.entries.at(index);
+        jit::native::profile(generic->ir, index, "lazy", code->address(), generated.code);
+        lazy_code.push_back(std::move(code));
+        work.bytes = generated.code.bytes.size();
+        slot.program = generic;
+        slot.generic_cost = generated.code.cost;
+        if (slot.candidate) slot.waiting.store(true, std::memory_order_relaxed);
+        slot.address.store(address, std::memory_order_release);
+        lazy.finish("published");
+        return {generic, address, index};
+    } catch (const std::exception& error) {
+        return refuse(std::string("internal error: ") + error.what(), true);
     }
-    if (made) work.pass_counts = &generic->ir.pass_counts;
-    if (!detail::budgets_fit(generic->ir)) return refuse(std::string(budgets_do_not_fit));
-    auto generated = jit::native::generate_entry(generic->ir, index, verify);
-    std::unique_ptr<jit::Program> code;
-    if (generated.failure.empty()) {
-        code = jit::Program::load(generated.code.bytes, generated.failure, code_room);
-        if (!code) generated.failure = no_memory(generated.failure);
-    }
-    if (!code) return refuse(std::move(generated.failure));
-    const auto* address = code->address() + generated.code.entries.at(index);
-    jit::native::profile(generic->ir, index, "lazy", code->address(), generated.code);
-    lazy_code.push_back(std::move(code));
-    work.bytes = generated.code.bytes.size();
-    slot.program = generic;
-    slot.generic_cost = generated.code.cost;
-    if (slot.candidate) slot.waiting.store(true, std::memory_order_relaxed);
-    slot.address.store(address, std::memory_order_release);
-    lazy.finish("published");
-    return {generic, address, index};
 }
 
 bool Program::count_arrival(std::uint32_t index, std::uint64_t run) const {
@@ -3411,32 +3541,33 @@ const Program* Program::leave_nest(const nvr::Image& image, std::uint32_t index,
         if (nest_attempts == max_nest_attempts || (code_room && code_room->closed())) return nullptr;
         ++nest_attempts;
         CompileScope attempt(compile_observer, *ir.region, ir.variant, end == none ? "nest" : "nest_end", entry);
-        std::unique_ptr<Program> own;
         try {
-            own = specialize_entry(image, osr_template ? *osr_template : ir, entry, verify, checked_loops, end);
-        } catch (const std::logic_error& error) {
+            auto own = specialize_entry(image, osr_template ? *osr_template : ir, entry, verify, checked_loops, end);
+            if (!own || !detail::budgets_fit(own->ir)) return nullptr;
+            auto generated = jit::native::generate(own->ir, verify);
+            if (generated.failure.empty()) own->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
+            entry_build_ends(EntryBuild::Nest);
+            if (!own->machine) {
+                if (std::getenv("NEURA_TIER_DUMP")) {
+                    std::fprintf(stderr, "tier 3 nest %u entry %u: %s\n", ir.region->program_id, entry, generated.failure.c_str());
+                }
+                return nullptr;
+            }
+            const auto* program = keep_osr(std::move(own), entry, generated.code);
+            // The entry's other code is not entered any more, and needs no better.
+            auto& slot = lazy_entries[entry];
+            slot.waiting.store(false, std::memory_order_relaxed);
+            slot.candidate.reset();
+            slot.share.release();
+            bytes += generated.code.bytes.size();
+            attempt.finish("published");
+            return program;
+        } catch (const std::exception& error) {
             if (std::getenv("NEURA_TIER_DUMP")) {
                 std::fprintf(stderr, "tier 3 nest %u entry %u: %s\n", ir.region->program_id, entry, error.what());
             }
-        }
-        if (!own || !detail::budgets_fit(own->ir)) return nullptr;
-        auto generated = jit::native::generate(own->ir, verify);
-        if (generated.failure.empty()) own->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
-        if (!own->machine) {
-            if (std::getenv("NEURA_TIER_DUMP")) {
-                std::fprintf(stderr, "tier 3 nest %u entry %u: %s\n", ir.region->program_id, entry, generated.failure.c_str());
-            }
             return nullptr;
         }
-        // The entry's other code is not entered any more, and needs no better.
-        auto& slot = lazy_entries[entry];
-        slot.waiting.store(false, std::memory_order_relaxed);
-        slot.candidate.reset();
-        slot.share.release();
-        const auto* program = keep_osr(std::move(own), entry, generated.code);
-        bytes += generated.code.bytes.size();
-        attempt.finish("published");
-        return program;
     };
     // The outermost loop first: without code of its own a graph that ends
     // there would go back to the interpreter every turn.
@@ -3478,15 +3609,20 @@ const Program* Program::replace_entry(std::uint32_t index, std::uint64_t& bytes)
     slot.share.release();
     if (!osr || (code_room && code_room->closed())) return nullptr;
     CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
-    auto generated = jit::native::generate(osr->ir, verify);
-    if (!generated.failure.empty() || generated.code.cost >= slot.generic_cost) return nullptr;
-    osr->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
-    if (!osr->machine) return nullptr;
-    const auto* program = keep_osr(std::move(osr), index, generated.code);
-    bytes = generated.code.bytes.size();
-    slot.replacement.store(program, std::memory_order_release);
-    attempt.finish("published");
-    return program;
+    try {
+        auto generated = jit::native::generate(osr->ir, verify);
+        if (!generated.failure.empty() || generated.code.cost >= slot.generic_cost) return nullptr;
+        osr->machine = jit::Program::load(generated.code.bytes, generated.failure, code_room);
+        if (!osr->machine) return nullptr;
+        entry_build_ends(EntryBuild::Later);
+        const auto* program = keep_osr(std::move(osr), index, generated.code);
+        bytes = generated.code.bytes.size();
+        slot.replacement.store(program, std::memory_order_release);
+        attempt.finish("published");
+        return program;
+    } catch (const std::exception&) {
+        return nullptr; // The generic code goes on serving the entry.
+    }
 }
 
 // As in jit::Program::run, the generated trampoline has no Clang
@@ -3560,9 +3696,6 @@ const char* verify_setting() {
 
 bool verify_enabled() { return *verify_setting() != '\0'; }
 
-static std::atomic<EntryFailure> function_entry_failure{EntryFailure::None};
-void set_function_entry_failure_for_testing(EntryFailure failure) { function_entry_failure.store(failure); }
-
 bool verify_heap_enabled() { return std::strcmp(verify_setting(), "1") == 0; }
 
 } // namespace neura::nvm::tier3
@@ -3579,7 +3712,7 @@ bool leaves_out_calls(const tier3::Program& program) {
     const auto any = [](const tier3::Function& f) {
         return std::ranges::any_of(f.states, [](const tier3::FrameState& state) { return state.outlined_call; });
     };
-    return any(program.ir) || (program.function_entry && any(program.function_entry->ir));
+    return any(program.ir);
 }
 
 } // namespace
@@ -3725,6 +3858,17 @@ const tier3::Program* TierCache::native_code(const tier2::Region& program, tier3
         native_programs_[program.program_id * tier3::variant_count + static_cast<unsigned>(variant)].load(
             std::memory_order_acquire);
     return found == nullptr || found == native_forming || found == native_failed ? nullptr : found;
+}
+
+std::pair<std::shared_ptr<jit::Program>, std::uint32_t> TierCache::native_stub(const std::shared_ptr<jit::CodeRoom>& room,
+                                                                            std::string& failure) {
+    const std::lock_guard lock(mutex_);
+    if (!native_stub_) {
+        const auto generated = jit::native::generate_trampoline();
+        native_stub_ = jit::Program::load(generated.code.bytes, failure, room);
+        native_stub_offset_ = generated.code.trampoline;
+    }
+    return {native_stub_, native_stub_offset_};
 }
 
 const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant) {
@@ -3911,6 +4055,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;
     std::map<std::string, std::uint64_t> inline_refusals;
     std::uint64_t bytes = 0;
+    const std::map<std::string, std::uint64_t>* start_passes = nullptr;
     std::optional<jit::native::Generated> generated;
     try {
         // Profile and Checkable retain every call and return.
@@ -4037,7 +4182,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             };
             if (options_.native_passes && tier3::passes_enabled()) {
                 if (machine_code_ && tier3::inline_overwrites(variant) && original.entries.size() > 1) {
-                    built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
+                    built.program->start.store(tier3::Program::Start::Waits, std::memory_order_relaxed);
                     built.program->osr_entries = tier3::osr_candidate_entries(original);
                     built.program->nest_of = tier3::loop_nests(original);
                     built.program->nest_steps = std::uint64_t{64} * options_.native_after * original.insts.size();
@@ -4045,23 +4190,14 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     built.program->osr_blocks = std::uint64_t{4} * options_.native_after;
                 }
             }
-            // Beside the code of a function entry the graph with every entry
-            // is optimized when an entry first needs it (Program::generic).
-            auto& entry = built.program->function_entry;
-            const auto refusal = tier3::function_entry_failure.load(std::memory_order_relaxed);
-            if (entry && (refusal == tier3::EntryFailure::Size ||
-                          !(tier3::detail::budgets_fit(entry->ir) && tier3::detail::budgets_fit(original)))) entry.reset();
-            if (entry) {
-                generated = jit::native::generate(entry->ir, verify);
-                if (refusal == tier3::EntryFailure::Code) generated->failure = "refused for a test";
-                if (!generated->failure.empty()) {
-                    CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);
-                    entry.reset();
-                    finish_original();
-                    generated = jit::native::generate(original, verify);
-                    fallback.finish(generated->failure.empty() ? "generated" : "rejected");
-                }
-            } else {
+            // Where entry 0 has a graph of its own, that one and the graph with
+            // every entry are optimized when a run first needs them
+            // (Program::entry, Program::generic).
+            if (tier3::function_entry_failure.load(std::memory_order_relaxed) == tier3::EntryFailure::Size ||
+                !tier3::detail::budgets_fit(original)) {
+                built.program->start.store(tier3::Program::Start::Shared, std::memory_order_relaxed);
+            }
+            if (!built.program->starts_apart()) {
                 finish_original();
                 if (machine_code_ && tier3::detail::budgets_fit(original)) generated = jit::native::generate(original, verify);
             }
@@ -4077,34 +4213,44 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             native.code_room = code_room;
             // None where a program turns native at once.
             native.entry_arrivals = (std::max<std::uint64_t>(options_.native_after, 1) - 1) * native.ir.insts.size() / 1024;
-            auto* entry = native.function_entry.get();
-            if (generated->failure.empty()) {
-                built.program->machine = jit::Program::load(generated->code.bytes, generated->failure, code_room);
-                if (!built.program->machine) generated->failure = tier3::no_memory(generated->failure);
+            std::string failure;
+            if (native.starts_apart()) {
+                std::tie(native.machine, native.trampoline) = native_stub(code_room, failure);
+            } else if (generated->failure.empty()) {
+                native.machine = jit::Program::load(generated->code.bytes, failure, code_room);
+                native.trampoline = generated->code.trampoline;
+            } else {
+                failure = generated->failure;
             }
-            if (!generated->failure.empty()) {
-                built.reason = generated->failure;
+            if (!native.machine) {
+                built.reason = generated && !generated->failure.empty() ? failure : tier3::no_memory(failure);
                 built.program.reset();
             } else {
-                jit::native::profile(entry ? entry->ir : native.ir, 0, "entry", native.machine->address(), generated->code);
-                native.trampoline = generated->code.trampoline;
                 native.verify = tier3::verify_enabled();
-                if (entry) {
-                    entry->machine = native.machine;
-                    entry->trampoline = native.trampoline;
-                    entry->verify = native.verify;
-                    entry->entry_code = std::move(generated->code.entries);
+                if (native.starts_apart()) {
                     native.entry_code.assign(native.ir.entries.size(), jit::native::lazy);
                 } else {
+                    jit::native::profile(native.ir, 0, "entry", native.machine->address(), generated->code);
                     native.entry_code = std::move(generated->code.entries);
+                    bytes = generated->code.bytes.size();
                 }
                 native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
-                bytes = generated->code.bytes.size();
-                if (replaceable.value_or(false)) {
-                    // Each entry can get code of its own later.
-                    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
-                    native.replacement_room = replacement_room_;
-                    replaceable_bytes_ += bytes * native.ir.entries.size();
+                if (replaceable.value_or(false)) native.replacement_room = replacement_room_;
+                // A cache that serves a second run will serve more, and one of
+                // them would only wait for this code in the middle of its work.
+                // The code without preflights is for runs that start with it.
+                // Code that replaces one with targets left out is built once:
+                // were its start refused later, that one would come back.
+                if (native.starts_apart() && (replacement || retires || runs_.load(std::memory_order_relaxed) > 1)) {
+                    tier3::EntryWork work;
+                    native.make_start(image_, work);
+                    if (work.refused) {
+                        built.reason = std::move(work.failure);
+                        built.program.reset();
+                    } else {
+                        bytes = work.bytes;
+                        start_passes = work.pass_counts;
+                    }
                 }
             }
         }
@@ -4115,18 +4261,15 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     const tier3::Program* published = nullptr;
     if (std::getenv("NEURA_TIER_DUMP")) {
         std::string text = "no native program: " + built.reason + "\n";
-        if (built.program) {
+        if (built.program) try {
+            // Built only to be shown: without it the program is as good.
             const auto& ir = built.program->generic(image_).ir;
             text = tier3::describe(ir);
             for (const auto& [name, count] : ir.pass_counts) {
                 text += "pass " + name + " " + std::to_string(count) + "\n";
             }
-            if (const auto& entry = built.program->function_entry) {
-                text += "entry 0 of " + tier3::describe(entry->ir);
-                for (const auto& [name, count] : entry->ir.pass_counts) {
-                    text += "entry 0 pass " + name + " " + std::to_string(count) + "\n";
-                }
-            }
+        } catch (const std::exception& error) {
+            text = std::string("its graph cannot be shown: ") + error.what() + "\n";
         }
         const char* suffix = ":\n";
         if (replacement) {
@@ -4149,13 +4292,12 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             settled_during_build = nothing_to_wait_for(pending, program.function);
             built.program->pending_callees = std::move(pending);
             published = built.program.get();
-            auto pass_counts = built.program->ir.pass_counts;
-            if (const auto& entry = built.program->function_entry) {
-                for (const auto& [name, count] : entry->ir.pass_counts) pass_counts[name] += count;
-            }
-            note_passes(pass_counts);
+            note_passes(built.program->ir.pass_counts);
+            if (start_passes != nullptr) note_passes(*start_passes);
+            note_replaceable(*built.program, bytes);
             statistics_.native_inlined += built.program->ir.inlined_calls;
             statistics_.native_class_tests += built.program->ir.class_tested_dispatches;
+            built.program->replaces = previous;
             if (replacement) *replacement = std::move(built.program);
             else native_owned_.push_back(std::move(built.program));
             ++statistics_.native_programs;
@@ -4186,6 +4328,18 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     work.finish(published ? (replacement ? "built" : "published") : "rejected");
     if (settled_during_build) return compile_native(program, variant, {}, nullptr, waiting);
     return published ? published : previous;
+}
+
+void TierCache::withdraw_native(const tier3::Program& program) {
+    const std::lock_guard lock(mutex_);
+    const auto* earlier = program.replaces;
+    // A full store says nothing about the program: its loops keep their code.
+    if (earlier == nullptr && code_room_->closed()) return;
+    auto& slot = native_programs_[program.ir.region->program_id * tier3::variant_count + static_cast<unsigned>(program.ir.variant)];
+    const auto* expected = &program;
+    if (slot.compare_exchange_strong(expected, earlier != nullptr ? earlier : native_failed, std::memory_order_acq_rel)) {
+        ++statistics_.native_failed;
+    }
 }
 
 tier3::DispatchRecord* TierCache::dispatch_record(const tier2::Region& program, std::uint32_t table) const {
@@ -4229,8 +4383,17 @@ void TierCache::note_passes(const std::map<std::string, std::uint64_t>& pass_cou
     }
 }
 
-void TierCache::note_native_entry(const tier3::EntryWork& work, bool osr) {
+// Under mutex_.
+void TierCache::note_replaceable(const tier3::Program& program, std::uint64_t bytes) {
+    if (!program.replacement_room || bytes == 0 || std::exchange(program.replaceable_noted, true)) return;
+    // Each entry can get code of its own later. The first is taken as the
+    // measure of them all, though that of a loop says less than the start's.
+    replaceable_bytes_ += bytes * program.ir.entries.size();
+}
+
+void TierCache::note_native_entry(const tier3::Program& program, const tier3::EntryWork& work, bool osr) {
     const std::lock_guard lock(mutex_);
+    note_replaceable(program, work.bytes);
     statistics_.native_bytes += work.bytes;
     if (work.pass_counts != nullptr) note_passes(*work.pass_counts);
     ++native_lazy_entries_;
@@ -4267,6 +4430,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.kernel_helpers += counts.kernel_helpers;
     total.fast_allocations += counts.fast_allocations;
     total.fast_appends += counts.fast_appends;
+    total.fast_growths += counts.fast_growths;
     total.slow_allocations += counts.slow_allocations;
     total.slow_appends += counts.slow_appends;
     total.fast_regions += counts.fast_regions;
@@ -4275,6 +4439,7 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.cell_entries += counts.cell_entries;
     total.native_calls += counts.native_calls;
     total.host_calls += counts.host_calls;
+    total.host_views += counts.host_views;
     total.continued += counts.continued;
     total.finished += counts.finished;
     total.clock_reads += counts.clock_reads;

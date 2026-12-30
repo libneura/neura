@@ -1,0 +1,127 @@
+// Loops that read one list and append to another. The elements and the
+// storage width of the list that is read can be read once in front of the
+// loop, but only while the lists differ: `packed` and `onward` get the same
+// list twice in a late call, whose storage then moves under the loop.
+// `once` and `both` enter the machine code in the middle of the loop.
+// tests/backend/tier3_heap_tests.cpp replaces the one constant 201 in the
+// image with a uint32 of 300, which widens the source of `packed` in front of
+// the loop and that of `marked` in it. No loop reads such an element: its
+// value is no uint8.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+.NoInline
+const packed = func(source: List<uint8>, target: List<uint8>) -> int {
+    let value: uint32 = 0;
+    let digits = 0;
+    for (let i = 4; i < source.length && i < 300; i += 1) {
+        last octet = source[i];
+        if (octet % 8 == 2) {
+            target.append(((value >> 24) & 255) as uint8);
+            target.append(((value >> 16) & 255) as uint8);
+            target.append(((value >> 8) & 255) as uint8);
+            target.append((value & 255) as uint8);
+            value = 0;
+            digits = 0;
+        } else {
+            value = value * 10 + ((octet as uint32) & 15);
+            digits += 1;
+            if (digits > 6) {
+                value = value & 65535;
+            }
+        }
+    }
+    return target.length * 100 + digits;
+};
+
+// The source has no other owner than this frame.
+.NoInline
+const onward = func(source: List<int>, target: List<int>, n: int) -> int64 {
+    let sum: int64 = 0;
+    for (let i = 0; i < n && i < source.length; i += 1) {
+        last value = source[i];
+        sum += value as int64;
+        if (value % 3 != 0) {
+            target.append(value + 5);
+        }
+    }
+    return sum;
+};
+
+// In that image the store widens the source, so its elements move in a turn.
+.NoInline
+const marked = func(source: List<uint8>, target: List<uint8>) {
+    for (let i = 4; i < source.length && i < 200; i += 1) {
+        target.append(source[i]);
+        if (i % 7 == 6) {
+            source[i / 2] = 201;
+        }
+    }
+};
+
+.NoInline
+const numbers = func(n: int) -> List<int> {
+    last items: List<int> = new;
+    for (let i = 0; i < n; i += 1) {
+        items.append(i * 7 - 60);
+    }
+    return items;
+};
+
+.NoInline
+const octets = func(n: int, wide: bool) -> List<uint8> {
+    last items: List<uint8> = new;
+    for (let i = 0; i < n; i += 1) {
+        items.append((i % 64) as uint8);
+    }
+    if (wide) {
+        items[3] = 201;
+    }
+    return items;
+};
+
+const total = func(items: List<uint8>) -> int64 {
+    let sum: int64 = 0;
+    for (let item in items) {
+        sum = (sum * 3 + (item as int64)) % 1000003;
+    }
+    return sum;
+};
+
+let AppendSource = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last both = args[0] == "both";
+        last alias = args[0] == "alias" || both;
+        last wide = args[0] == "wide";
+        last once = args[0] == "once" || both;
+        last turns = if (once) 1 else 40;
+        last n = if (once) 6000 else 45;
+        let sum: int64 = 0;
+        for (let turn = 0; turn < turns; turn += 1) {
+            last bytes = octets(n, wide && turn > 30);
+            let out: List<uint8> = new;
+            if (alias && (once || turn > 36)) {
+                out = bytes;
+            }
+            sum += packed(bytes, out) as int64;
+            sum += total(out);
+            last copy: List<uint8> = new;
+            marked(bytes, copy);
+            sum += total(copy);
+            last kept = numbers(n);
+            last ends: List<int> = if (alias && (once || turn > 36)) kept else new;
+            sum += onward(kept, ends, n * 3);
+            last more: List<int> = new;
+            sum += onward(numbers(n + turn), more, n);
+            sum += (ends.length + more.length) as int64;
+            if (more.length > 4) {
+                sum += more[4] as int64;
+            }
+            if (ends.length > 4) {
+                sum += ends[ends.length - 1] as int64;
+            }
+        }
+        console.print_line(sum.to_string());
+        return program.ExitCode.Ok;
+    };
+);

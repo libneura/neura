@@ -117,13 +117,14 @@ public:
     // subtree immediately after the parent or preceding sibling. Keep the
     // remaining edges (including edges out of the cohort) in the row. Do
     // not discard back edges: a new root can enter a cycle at any point.
-    // `stop` is asked once in slice_rows rows; true leaves a forest that must
-    // not be applied, and the result is false.
+    // `stop` is asked once in slice_rows steps, each of which follows an edge
+    // or finishes a row: a chain finishes none before its end. True leaves a
+    // forest that must not be applied, and the result is false.
     template<class Stop>
     bool trace(const Stop& stop) {
         struct Frame { Index row, next, keep; };
         std::vector<Frame> stack;
-        Index left = 0;
+        Index steps = 0;
         const auto discover = [&](Id id) {
             const auto at = lookup(id);
             if (at == absent || rows_[at].preorder != absent) return false;
@@ -136,10 +137,10 @@ public:
         for (auto id : roots_) {
             if (!discover(id)) continue;
             while (!stack.empty()) {
+                if (++steps % slice_rows == 0 && stop()) return false;
                 auto& frame = stack.back();
                 auto& row = rows_[frame.row];
                 if (frame.next == row.end) {
-                    if (++left % slice_rows == 0 && stop()) return false;
                     row.end = frame.keep;
                     order_[row.preorder].after = static_cast<Index>(order_.size());
                     stack.pop_back();

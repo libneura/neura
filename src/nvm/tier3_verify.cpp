@@ -2721,21 +2721,43 @@ private:
         return true;
     }
 
+    // What a guard compares: its terms, without a constant, are at most (`below`) or at least
+    // `limit`.
+    struct End {
+        std::uint32_t guard = none;
+        bool below = false;
+        std::map<std::uint32_t, std::int64_t> terms;
+        std::int64_t limit = 0;
+    };
+    mutable std::vector<End> ends_;
+    mutable bool ends_read_ = false;
+
+    // Reads each such guard of the function once: every access asks for several of them.
+    void read_ends() const {
+        ends_read_ = true;
+        for (std::uint32_t g = 0; g < f_.insts.size(); ++g) {
+            const auto& guard = f_.insts[g];
+            if (guard.op != Op::Guard || (guard.flags & SumBound) == 0 || block_of_[g] == none) continue;
+            const auto& test = f_.insts[guard.operands[0]];
+            if (test.op != Op::Lift || test.lifted.width != 64 || !test.lifted.is_signed) continue;
+            const bool below = test.lifted.op == lift::Opcode::LessEqual;
+            if (!below && test.lifted.op != lift::Opcode::GreaterEqual) continue;
+            Sum left, right;
+            const auto no = [](std::uint32_t) { return false; };
+            if (!add_to_sum(left, test.operands[0], 1, 64, no) || !add_to_sum(right, test.operands[1], 1, 64, no) ||
+                !right.terms.empty()) continue;
+            ends_.push_back({g, below, std::move(left.terms), right.constant - left.constant});
+        }
+    }
+
     // Whether a guard in front of the access shows `sum` to be at least (`below` false) or at most
     // (`below` true) `limit`.
     bool shown(const Sum& sum, bool below, std::int64_t limit, std::uint32_t block, std::size_t position) const {
         if (sum.terms.empty()) return below ? sum.constant <= limit : sum.constant >= limit;
-        for (std::uint32_t g = 0; g < f_.insts.size(); ++g) {
-            const auto& guard = f_.insts[g];
-            if (guard.op != Op::Guard || (guard.flags & SumBound) == 0 || block_of_[g] == none || !available(g, block, position)) continue;
-            const auto& test = f_.insts[guard.operands[0]];
-            if (test.op != Op::Lift || test.lifted.width != 64 || !test.lifted.is_signed ||
-                test.lifted.op != (below ? lift::Opcode::LessEqual : lift::Opcode::GreaterEqual)) continue;
-            Sum left, right;
-            const auto no = [](std::uint32_t) { return false; };
-            if (!add_to_sum(left, test.operands[0], 1, 64, no) || !add_to_sum(right, test.operands[1], 1, 64, no) ||
-                !right.terms.empty() || left.terms != sum.terms) continue;
-            const auto known = right.constant - left.constant + sum.constant;
+        if (!ends_read_) read_ends();
+        for (const auto& end : ends_) {
+            if (end.below != below || end.terms != sum.terms || !available(end.guard, block, position)) continue;
+            const auto known = end.limit + sum.constant;
             if (below ? known <= limit : known >= limit) return true;
         }
         return false;

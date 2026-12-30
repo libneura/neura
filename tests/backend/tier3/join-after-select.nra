@@ -1,0 +1,42 @@
+// A select waits for a child and for a message at once. The message comes
+// first, since the child gets what it waits for only afterwards. Then the
+// parent joins the same child: both waits are for the same two tasks.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const value_of = func(r: channels.Received<int>) -> int => match (r) {
+    channels.Received.Value(value) => value,
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -2,
+};
+
+const pass_on = func(incoming: channels.Receiver<int>) -> int => value_of(incoming.receive());
+
+const send_one = func(out: channels.Sender<int>) -> void {
+    out.send(1);
+};
+
+let Tier3JoinAfterSelect = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let sum = 0;
+        for (let round = 0; round < 50; round++) {
+            let (go_out, go_in, go_close) = channels.open<int>(1);
+            let (tick_out, tick_in, tick_close) = channels.open<int>(0);
+            scope {
+                let child = spawn pass_on(go_in);
+                spawn send_one(tick_out);
+                select {
+                    let joined = child.join() => { sum = sum + joined + 100000; },
+                    let tick = tick_in.receive() => { sum = sum + value_of(tick); },
+                }
+                go_out.send(round);
+                sum = sum + child.join();
+            }
+            go_close.close();
+            tick_close.close();
+        }
+        console.println("{}", sum);
+        return program.ExitCode.Ok;
+    };
+);

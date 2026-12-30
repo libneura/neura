@@ -749,6 +749,10 @@ bool guard_storage_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& co
     }
     // An append leaves the width of another list alone: the loop needs the
     // guard in front that tells its lists apart (stable_list() above).
+    // No valid program is refused here today: hoist_one() moves a width read
+    // out of such a loop only behind that guard, and value numbering reads the
+    // width again after an append. The narrow access relies on it, so it is
+    // checked here as well.
     const auto apart = [&](std::uint32_t storage) {
         const auto source = handle_of(f.insts[storage].operands[0]);
         return std::ranges::all_of(destinations, [&](std::uint32_t destination) {

@@ -1,0 +1,91 @@
+// A step can pass on a variable's value and change the variable. What it
+// passes on is the value from before the step, whichever scheduler runs it.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Rounds: int = 2000;
+
+// The loops keep these from being inlined.
+const same = func(value: int) -> int {
+    let copy = 0;
+    for (let i = 0; i < value; i++) {
+        copy++;
+    }
+    return copy;
+};
+
+const id = func(value: int) -> int {
+    return value;
+};
+
+const call = func(start: int) -> string {
+    let value = start;
+    if (start == 99) {
+        value = 1;
+    }
+    let passed = same(value++);
+    return $"call {passed} {value}";
+};
+
+const store = func(start: int) -> string {
+    let value = start;
+    if (start == 99) {
+        value = 1;
+    }
+    let cells: int[] = [0, 0];
+    cells[1] = value++;
+    return $"store {cells[1]} {value}";
+};
+
+const start = func(first: int) -> string {
+    let value = first;
+    if (first == 99) {
+        value = 1;
+    }
+    let result = 0;
+    scope {
+        let task = spawn same(value++);
+        result = task.join();
+    }
+    return $"spawn {result} {value}";
+};
+
+const produce = func(out: channels.Sender<int>) {
+    let next = 0;
+    while (next < Rounds) {
+        out.send(next++);
+    }
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let first = args.length + 7;
+        console.print_line(call(first));
+        console.print_line(store(first));
+        console.print_line(start(first));
+        let (out, incoming, _) = channels.open<int>(0);
+        let sent: int64 = 0;
+        let turns: int64 = 0;
+        let turn = 0;
+        scope {
+            spawn produce(out);
+            for (let i: int = 0; i < Rounds; i++) {
+                match (incoming.receive()) {
+                    channels.Received.Value(value) => {
+                        if (turn == 3) {
+                            turn = 0;
+                        }
+                        turns = turns * 3 % 1000003 + id(turn++) as int64;
+                        sent += value as int64;
+                    },
+                    _ => {
+                        return program.ExitCode.Failure;
+                    },
+                }
+            }
+        }
+        console.print_line($"send {sent} turns {turns}");
+        return program.ExitCode.Ok;
+    };
+);

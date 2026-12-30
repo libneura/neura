@@ -475,13 +475,12 @@ NEURA_TEST(tier3, a_second_dispatch_on_the_same_tag_keeps_the_checks_between_cal
         check(resolved.region != nullptr, "repeat has a function program");
         auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
         if (!code) code = cache.native_code(*resolved.region, t3::Variant::Standard);
-        const auto* start = start_graph(image, code);
-        check(start != nullptr, "repeat has a separate graph for the direct entry");
+        check(code && code->function_entry, "repeat has a separate graph for the direct entry");
         const auto dispatches = [](const t3::Function& ir) {
             return std::count_if(ir.insts.begin(), ir.insts.end(),
                                  [](const t3::Inst& in) { return in.op == t3::Op::Dispatch; });
         };
-        const auto& direct = start->ir;
+        const auto& direct = code->function_entry->ir;
         check(direct.pass_counts.contains("thread.dispatch"), "an earlier dispatch decided the next one");
         check_equal(dispatches(direct), std::ptrdiff_t{1}, "only one dispatch at the direct entry");
         check_equal(dispatches(code->ir), std::ptrdiff_t{2}, "a resume between the two calls needs both");

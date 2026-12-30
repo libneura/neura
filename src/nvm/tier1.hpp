@@ -579,9 +579,11 @@ public:
     // A run's preflights at `site` in `function` failed too often: the runs
     // after it start with the checked code of the function.
     void note_failed_loop(std::uint32_t function, tier3::LoopSite site);
+#ifndef NEURA_WASM_RUNTIME
     bool starts_checked(std::uint32_t function) const {
         return checked_starts_[function].load(std::memory_order_relaxed) != 0;
     }
+#endif
     // The checked code of `program` for a run that starts with it, and the
     // loops it is for. Null while another thread builds it, and for one run in
     // `checked_start_runs`: it and those after it start with the preflights
@@ -868,11 +870,6 @@ private:
     // Shared with the programs, which hold it as long as a graph waits.
     std::shared_ptr<tier3::WaitingGraphs> waiting_graphs_;
     std::shared_ptr<jit::CodeRoom> code_room_ = std::make_shared<jit::CodeRoom>(options_.native_code_bytes);
-    // The stub that enters native code, for the programs whose entries are
-    // all made later, with its offset. Under mutex_; null before the first.
-    std::shared_ptr<jit::Program> native_stub_;
-    std::uint32_t native_stub_offset_ = 0;
-    std::pair<std::shared_ptr<jit::Program>, std::uint32_t> native_stub(std::string& failure);
 #endif
     CompileObserver* compile_observer_ = nullptr;
     std::uint64_t native_lazy_entries_ = 0;

@@ -3803,6 +3803,190 @@ NEURA_TEST(tier3, a_loop_that_appends_to_its_own_source_reads_the_length_it_ends
     });
 }
 
+// --- Subscripts that are sums --------------------------------------------------------------------
+
+// The functions of tests/backend/tier3/sum-subscripts.nra, and whether a loop
+// there has guards in front of it on the ends of its subscripts.
+const std::vector<std::pair<std::string, bool>> sum_subscript_cases{
+    {"smooth", true},    {"grid", true},      {"falling", true},  {"striding", true}, {"mirrored", true},
+    {"ending", true},    {"skipping", true},  {"fixed", true},   {"leaving", true},   {"unsigned", false},
+    {"wavering", false}, {"growing", false},  {"replaced", false}, {"few", false},     {"reading", false},
+};
+
+NEURA_TEST(tier3, subscripts_that_are_sums_are_bounded_in_front_of_the_loop) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "sum-subscripts.nra"});
+    constexpr std::int64_t least = std::numeric_limits<std::int32_t>::min();
+    constexpr std::int64_t most = std::numeric_limits<std::int32_t>::max();
+    // Around both ends of the lists, no turn at all, and next to where an
+    // int32 wraps: some of them trap, at the element tier 0 traps at.
+    std::vector<std::pair<std::int64_t, std::int64_t>> bounds;
+    for (const auto to : {most, std::int64_t{39}, std::int64_t{0}, std::int64_t{8}, std::int64_t{9}, std::int64_t{19},
+                          std::int64_t{20}, std::int64_t{37}, std::int64_t{38}, std::int64_t{40}, most - 1, most - 2, least}) {
+        bounds.emplace_back(2, to);
+    }
+    for (const auto from : {least, std::int64_t{1}, std::int64_t{0}, std::int64_t{-1}, std::int64_t{9}, most}) {
+        bounds.emplace_back(from, 6);
+    }
+    bounds.emplace_back(most - 5, most);
+    bounds.emplace_back(most - 40, most - 1);
+    in_each_mode([&] {
+        for (const auto& [name, guarded] : sum_subscript_cases) {
+            const auto label = [&](std::int64_t from, std::int64_t to) {
+                return name + " from " + std::to_string(from) + " to " + std::to_string(to);
+            };
+            // Those that keep their checks need no more than a few.
+            for (std::size_t k = 0; k < bounds.size(); k += guarded ? 1 : 6) {
+                const auto [from, to] = bounds[k];
+                nvm::TierCache cache(image, heap_options());
+                same_as_tier_0(image, cache, label(from, to), {name, std::to_string(from), std::to_string(to)});
+            }
+            nvm::TierCache cache(image, heap_options());
+            const std::vector<std::string> fits{name, "3", "7"};
+            const auto run = same_as_tier_0(image, cache, label(3, 7), fits);
+            bool found = false;
+            for (const auto* ir : native_functions(image, cache)) {
+                check(!ir->pass_counts.contains("guard.heap_refused"), name + " has guards that do not prove its accesses");
+                if (t3::standard_variant(ir->variant)) found |= ir->pass_counts.contains("guard.heap_linear");
+            }
+            if (t3::passes_enabled()) check_equal(found, guarded, name + " has guards on its sums");
+            // A limit inside the loop stops at the same step.
+            for (std::uint64_t steps = run.result.steps / 2; steps <= run.result.steps + 1; steps += 1 + run.result.steps / 17) {
+                same_as_tier_0(image, cache, name + " with step limit " + std::to_string(steps), fits,
+                               [steps](nvm::RunLimits& limits) { limits.max_steps = steps; });
+            }
+        }
+    });
+}
+
+// Rule V19 makes the ends of such a subscript again and refuses each of the
+// changes that could let an access leave its list. Guards on each end are
+// exact: they cannot go, and they cannot let one more value in.
+NEURA_TEST(tier3, the_verifier_rejects_a_sum_that_its_guards_do_not_bound) {
+    if (!t3::passes_enabled()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "sum-subscripts.nra"});
+    std::map<std::string, std::size_t> refused;
+    std::set<std::string> reasons;
+    // The functions with a guard on the greatest sum, on the least and on the
+    // last step that is needed as it is. (Of two lists with the same
+    // variables, one's guard can imply the other's or be the same.)
+    std::set<std::string> above, below, last_steps;
+    for (const auto& [name, guarded] : sum_subscript_cases) {
+        if (!guarded) continue;
+        nvm::TierCache cache(image, heap_options());
+        same_as_tier_0(image, cache, name, {name, "2", "7"});
+        for (const auto* ir : native_functions(image, cache)) {
+            if (!t3::standard_variant(ir->variant) || !ir->pass_counts.contains("guard.heap_linear")) continue;
+            const auto valid = t3::verify(image, *ir);
+            check(valid.empty(), valid.empty() ? "" : valid.front());
+            const auto rejected = [&](const t3::Function& broken) {
+                bool found = false;
+                for (const auto& violation : t3::verify(image, broken)) {
+                    if (!violation.starts_with("V19:")) continue;
+                    found = true;
+                    // Without the names of the values.
+                    std::string reason;
+                    for (const char c : violation) if (!std::isdigit(static_cast<unsigned char>(c))) reason += c;
+                    reasons.insert(reason);
+                }
+                return found;
+            };
+            // Puts a constant in front of the use `operand` of `id`.
+            const auto constant = [](t3::Function& broken, std::uint32_t id, unsigned operand, std::int64_t value) {
+                t3::Inst in;
+                in.op = t3::Op::Const;
+                in.type = {t3::Type::Int, broken.insts[id].lifted.width};
+                in.imm = in.type.width == 64 ? static_cast<std::uint64_t>(value) : static_cast<std::uint32_t>(value);
+                const auto fresh = static_cast<std::uint32_t>(broken.insts.size());
+                broken.insts.push_back(in);
+                broken.insts[id].operands[operand] = fresh;
+                for (auto& block : broken.blocks) {
+                    const auto at = std::ranges::find(block.insts, id);
+                    if (at == block.insts.end()) continue;
+                    block.insts.insert(at, fresh);
+                    return;
+                }
+            };
+            using enum lift::Opcode;
+            for (std::uint32_t b = 0; b < ir->blocks.size(); ++b) {
+                for (const auto id : ir->blocks[b].insts) {
+                    const auto& in = ir->insts[id];
+                    if (in.op == t3::Op::Guard && (in.flags & t3::SumBound) != 0) {
+                        const auto compare = in.operands[0];
+                        const auto op = ir->insts[compare].lifted.op;
+                        const auto label = name + " %" + std::to_string(id);
+                        const auto& end = ir->insts[ir->insts[compare].operands[1]];
+                        auto plain = *ir;
+                        plain.insts[compare].lifted.is_signed = false;
+                        auto gone = *ir;
+                        std::erase(gone.blocks[b].insts, id);
+                        if ((op == LessEqual && end.imm != std::numeric_limits<std::int32_t>::max()) ||
+                            (op == GreaterEqual && end.imm != 0)) {
+                            // The guard on a step from the last value. In
+                            // some loops the guard on an end implies it.
+                            if (rejected(plain) && rejected(gone)) last_steps.insert(name);
+                            continue;
+                        }
+                        if (op == Less) {
+                            auto later = *ir;
+                            later.insts[compare].lifted.op = LessEqual;
+                            check(rejected(plain) && rejected(later), label + " is a signed test for less");
+                            continue;
+                        }
+                        check(op == LessEqual || op == GreaterEqual, label + " compares its sum");
+                        check(end.op == t3::Op::Const, label + " compares with a constant");
+                        auto wider = *ir;
+                        constant(wider, compare, 1, static_cast<std::int64_t>(end.imm) + (op == LessEqual ? 1 : -1));
+                        auto turned = *ir;
+                        turned.insts[compare].lifted.op = op == LessEqual ? GreaterEqual : LessEqual;
+                        if (rejected(plain) && rejected(gone) && rejected(wider) && rejected(turned)) {
+                            (op == LessEqual ? above : below).insert(name);
+                        }
+                        continue;
+                    }
+                    if (in.op != t3::Op::Lift || in.lifted.width != 32) continue;
+                    // The tests and the sums of the loop, all of them: some
+                    // belong to no such subscript.
+                    const auto op = in.lifted.op;
+                    if (op == Less || op == LessEqual || op == Greater || op == GreaterEqual) {
+                        auto other = *ir;
+                        other.insts[id].lifted.op = op == Less ? LessEqual : op == LessEqual ? Less : op == Greater ? GreaterEqual : Greater;
+                        refused["a test that lets one more in"] += rejected(other);
+                        auto turned = *ir;
+                        std::swap(turned.insts[id].operands[0], turned.insts[id].operands[1]);
+                        refused["a test the other way"] += rejected(turned);
+                        auto without = *ir;
+                        without.insts[id].lifted.is_signed = false;
+                        refused["an unsigned test"] += rejected(without);
+                    }
+                    if (op != Add && op != AddWrapping && op != Subtract && op != SubtractWrapping) continue;
+                    if (ir->insts[in.operands[1]].op != t3::Op::Const) continue;
+                    for (const auto value : {-9, 0, 9}) {
+                        auto moved = *ir;
+                        constant(moved, id, 1, value);
+                        refused["another constant " + std::to_string(value)] += rejected(moved);
+                    }
+                }
+            }
+        }
+    }
+    for (const auto* what : {"a test that lets one more in",
+                             "a test the other way", "an unsigned test", "another constant -9", "another constant 0",
+                             "another constant 9"}) {
+        check(refused[what] >= 5, std::string(what) + ": refused " + std::to_string(refused[what]) + " times");
+    }
+    check(above.size() >= 4, "guards on the greatest sum are needed: " + std::to_string(above.size()));
+    check(below.size() >= 4, "guards on the least sum are needed: " + std::to_string(below.size()));
+    for (const auto* name : {"striding", "ending", "skipping"}) {
+        check(last_steps.contains(name), std::string(name) + " needs its guard on a step from the last value");
+    }
+    check(std::ranges::any_of(reasons, [](const auto& one) { return one.find("(lift)") != std::string::npos; }),
+          "an Index op without a check of its own is refused by itself");
+    for (const auto* reason : {"is not below the length", "may reach the length", "may be too large for its  bits", "may be below ",
+                               "whose step may wrap", "which no test stops", "which does not count one way"}) {
+        check(std::ranges::any_of(reasons, [&](const auto& one) { return one.ends_with(reason); }), std::string("no sum ") + reason);
+    }
+}
+
 // --- The verifier on heap operations --------------------------------------------------------
 
 NEURA_TEST(tier3, the_verifier_rejects_pointers_where_they_must_not_be) {
@@ -3898,9 +4082,8 @@ void a_storage_width_is_tested_once_for_all_the_loops_that_keep_it(const Environ
             if (!resolved.region) return guards;
             for (unsigned v = 0; v < t3::variant_count; ++v) {
                 const auto* code = cache.native_code(*resolved.region, static_cast<t3::Variant>(v));
-                const auto* start = start_graph(image, code);
-                if (!start) continue;
-                const auto& counts = start->ir.pass_counts;
+                if (!code || !code->function_entry) continue;
+                const auto& counts = code->function_entry->ir.pass_counts;
                 const auto found = counts.find("licm.storage_guard");
                 if (found != counts.end()) guards = found->second;
             }

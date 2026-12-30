@@ -23639,8 +23639,8 @@ private:
     std::map<std::pair<std::uint32_t, tier3::LoopSite>, unsigned> tier3_preflight_failures_;
     // Exits at left-out calls by function, and the functions whose code the
     // next entry replaces for them.
-    std::map<std::uint32_t, unsigned> tier3_call_exits_;
-    std::set<std::uint32_t> tier3_retiring_;
+    std::map<std::pair<std::uint32_t, tier3::LeftOut>, unsigned> tier3_call_exits_;
+    std::set<std::pair<std::uint32_t, tier3::LeftOut>> tier3_retiring_;
     std::map<std::uint32_t, CheckedNativeLoops> tier3_checked_loops_;
     const tier2::Region* tier3_plan_region_ = nullptr;
     BlockPlan* tier3_plan_ = nullptr;

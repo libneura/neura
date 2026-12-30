@@ -509,7 +509,7 @@ TierCache::TierCache(const nvr::Image& image, TierOptions options, lift::HintTab
     native_programs_ = std::make_unique<std::atomic<const tier3::Program*>[]>(native_capacity_ * tier3::variant_count);
     dispatch_records_ = std::make_unique<std::atomic<tier3::DispatchRecord*>[]>(native_capacity_);
     checked_starts_ = std::make_unique<std::atomic<std::uint32_t>[]>(image.functions.size());
-    call_exits_ = std::make_unique<CallExits[]>(image.functions.size());
+    call_exits_ = std::make_unique<CallExits[]>(2 * image.functions.size());
 #endif
     statistics_.blocks = total;
     statistics_.hinted = hints_.size();

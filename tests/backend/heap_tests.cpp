@@ -1567,27 +1567,31 @@ NEURA_TEST(heap, a_reserved_run_in_parts_leaves_the_list_that_one_in_one_piece_l
     check(widened != 0, "some lists are widened");
 }
 
+// The entry of a live handle, as machine code has it: also where the heap has
+// no flat handle table.
+void* live_entry(const Heap& heap, std::uint64_t handle) {
+    const auto ref = live(heap, handle);
+    void* entry = nullptr;
+    static_assert(sizeof ref == sizeof entry && std::is_trivially_copyable_v<Heap::Ref>);
+    std::memcpy(&entry, &ref, sizeof entry);
+    return entry;
+}
+
 // Whether the entry of a live handle carries the flag of an old one.
 bool is_old(Heap& heap, std::uint64_t handle) {
-    std::uint64_t entry = 0;
-    std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
-    const auto* flags = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(entry)) + Heap::flags_offset();
+    const auto* flags = static_cast<const std::uint8_t*>(live_entry(heap, handle)) + Heap::flags_offset();
     return (*flags & Heap::old_gen_flag_mask()) != 0;
 }
 
 // Machine code grows a list by try_grow_list_entry where it can. The list, the
 // blocks handed out and the free ones are then those the growth of append()
-// leaves, and a refusal changes nothing. A concurrent mark that has copied the
+// leaves, and a refusal changes nothing. Without native allocation, as under
+// AddressSanitizer, it always refuses. A concurrent mark that has copied the
 // list before (which clears its flag) finds it written to after a growth alone.
 NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
-    const auto entry_of = [](Heap& heap, std::uint64_t handle) {
-        void* entry = nullptr;
-        std::memcpy(&entry, static_cast<const void*>(heap.handle_table()->flat + handle), sizeof entry);
-        return entry;
-    };
-    const auto capacity_of = [&](Heap& heap, std::uint64_t handle) {
+    const auto capacity_of = [](Heap& heap, std::uint64_t handle) {
         std::uint64_t capacity = 0;
-        std::memcpy(&capacity, static_cast<const unsigned char*>(entry_of(heap, handle)) + Heap::list_capacity_offset(), sizeof capacity);
+        std::memcpy(&capacity, static_cast<const unsigned char*>(live_entry(heap, handle)) + Heap::list_capacity_offset(), sizeof capacity);
         return static_cast<std::size_t>(capacity);
     };
     // The last: a list of bytes that an element has widened to eight.
@@ -1622,7 +1626,7 @@ NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
                 const auto before = heaps[0].snapshot();
                 check(before == heaps[1].snapshot(), what + ": equal at first");
                 const auto capacity = capacity_of(heaps[0], lists[0]);
-                const bool grown = heaps[0].try_grow_list_entry(entry_of(heaps[0], lists[0]));
+                const bool grown = heaps[0].try_grow_list_entry(live_entry(heaps[0], lists[0]));
                 const auto next = std::max(2 * capacity, Heap::initial_list_capacity(w));
                 check(grown == (Heap::native_allocation() && next * w <= 2048), what + ": when it grows");
                 if (!grown) {
@@ -1633,7 +1637,7 @@ NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
                 }
                 check(!is_old(heaps[0], lists[0]) && heaps[0].old_gen_dirty() && heaps[0].gc_dirty(live(heaps[0], lists[0])),
                       what + ": the write is noted");
-                heaps[1].grow_list_entry(entry_of(heaps[1], lists[1]));
+                heaps[1].grow_list_entry(live_entry(heaps[1], lists[1]));
                 check(heaps[0].snapshot() == heaps[1].snapshot(), what + ": the heap that growth leaves");
                 check(elements_of(heaps[0], live(heaps[0], lists[0])) == values, what + ": the elements");
                 check(heaps[0].check().empty(), what + ": " + heaps[0].check());
@@ -1647,7 +1651,7 @@ NEURA_TEST(heap, a_list_grown_into_a_block_at_hand_is_the_one_append_grows) {
         heap.flag_old_through(list);
         heap.clear_gc_dirty(live(heap, list));
         const auto before = heap.snapshot();
-        check(!heap.try_grow_list_entry(entry_of(heap, list)), "no block at hand");
+        check(!heap.try_grow_list_entry(live_entry(heap, list)), "no block at hand");
         check(heap.snapshot() == before && is_old(heap, list) && !heap.gc_dirty(live(heap, list)), "nothing is changed");
     }
 }

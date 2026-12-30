@@ -470,7 +470,11 @@ def test_basic(args, image):
 
 def copied_heap_pages(zygote, worker):
     """How many pages of the zygote's malloc heap a worker has its own copy of: the present pages of that range
-    that no other process maps (bit 56 of the page map)."""
+    that no other process maps (bit 56 of the page map).
+
+    A block of memory whose size word is the last word of a page lies on the next one, so a write to that block
+    alone copies both. Whether a block falls so is chance: the length of a path moves it. Such a pair counts once.
+    A page in which anything else was written, or whose next page was not copied, counts by itself."""
     def heap(pid):
         for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
             if line.endswith("[heap]"):
@@ -481,7 +485,18 @@ def copied_heap_pages(zygote, worker):
     with open(f"/proc/{worker}/pagemap", "rb") as pages:
         pages.seek(begin // page * 8)
         entries = pages.read((end - begin) // page * 8)
-    return sum(1 for (entry,) in struct.iter_unpack("=Q", entries) if entry >> 63 & 1 and entry >> 56 & 1)
+    copied = [index for index, (entry,) in enumerate(struct.iter_unpack("=Q", entries))
+              if entry >> 63 & 1 and entry >> 56 & 1]
+
+    def contents(pid, index):
+        with open(f"/proc/{pid}/mem", "rb") as memory:
+            memory.seek(begin + index * page)
+            return memory.read(page)
+
+    def only_last_word(index):
+        before, after = contents(zygote, index), contents(worker, index)
+        return before[:-8] == after[:-8] and before[-8:] != after[-8:]
+    return sum(1 for index in copied if not (index + 1 in copied and only_last_word(index)))
 
 
 def test_worker_arena(args, image):

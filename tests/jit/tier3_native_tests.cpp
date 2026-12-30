@@ -37,8 +37,10 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <csignal>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#include <ucontext.h>
 #include <unistd.h>
 #endif
 
@@ -2925,13 +2927,9 @@ NEURA_TEST(jit, tier_3_the_baseline_setting_leaves_the_processors_features_out) 
 #endif
 }
 
-// The hash of a text of every length up to 300 bytes at every alignment, and
-// with its last byte the last before a page that cannot be read, on the code
-// for this processor and on the baseline's.
-NEURA_TEST(jit, tier_3_the_hash_of_a_text_reads_its_bytes_and_no_others) {
 #if defined(__linux__) && defined(__x86_64__)
-    using H = nvm::Heap;
-    if (!native_runs()) return;
+// A function that leaves with the hash of the text in slot 0 in slot 1.
+t3::Function hash_of_a_text() {
     Builder b(2);
     const auto text = b.value(0, t3::Op::EntryLoad, 64, 0);
     b.f.insts[text].type = b.f.slot_types[0] = {t3::Type::Ptr, 0};
@@ -2962,7 +2960,42 @@ NEURA_TEST(jit, tier_3_the_hash_of_a_text_reads_its_bytes_and_no_others) {
     leave.operands[0] = counter;
     leave.imm = 9;
     b.add(1, leave);
-    const auto compiled = compile(std::move(b.f));
+    return std::move(b.f);
+}
+
+// The loads that native code makes from a text, counted one instruction at a
+// time: SIGTRAP comes after each while the processor's trap flag is set.
+struct LoadCount {
+    std::uintptr_t begin = 0;
+    std::uintptr_t end = 0;
+    std::uint64_t instructions = 0;
+    std::uint64_t bytes = 0;  // movzx of a byte
+    std::uint64_t wide = 0;   // movss and movsd
+};
+LoadCount loads;
+
+void count_load(int, siginfo_t*, void* context) {
+    const auto at = static_cast<std::uintptr_t>(static_cast<ucontext_t*>(context)->uc_mcontext.gregs[REG_RIP]);
+    if (at < loads.begin || at + 8 > loads.end) return;
+    ++loads.instructions;
+    const auto* code = reinterpret_cast<const std::uint8_t*>(at);
+    const bool scalar = *code == 0xF3 || *code == 0xF2;
+    if (scalar) ++code;
+    if ((*code & 0xF0) == 0x40) ++code;  // REX
+    if (code[0] != 0x0F || code[2] >= 0xC0) return;  // another opcode, or a register
+    if (scalar && code[1] == 0x10) ++loads.wide;
+    if (!scalar && code[1] == 0xB6) ++loads.bytes;
+}
+#endif
+
+// The hash of a text of every length up to 300 bytes at every alignment, and
+// with its last byte the last before a page that cannot be read, on the code
+// for this processor and on the baseline's.
+NEURA_TEST(jit, tier_3_the_hash_of_a_text_reads_its_bytes_and_no_others) {
+#if defined(__linux__) && defined(__x86_64__)
+    using H = nvm::Heap;
+    if (!native_runs()) return;
+    const auto compiled = compile(hash_of_a_text());
     check(compiled.program != nullptr, "the hash compiles: " + compiled.failure);
 
     const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
@@ -3005,6 +3038,51 @@ NEURA_TEST(jit, tier_3_the_hash_of_a_text_reads_its_bytes_and_no_others) {
     int status = 0;
     check(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
           "the hashes with the baseline's instructions");
+#endif
+}
+
+// Which loads the hash of a text makes, at the length where the wide ones
+// begin: up to eight bytes it makes none.
+NEURA_TEST(jit, tier_3_the_hash_of_a_text_reads_up_to_eight_bytes_in_pairs) {
+#if defined(__linux__) && defined(__x86_64__)
+    using H = nvm::Heap;
+    if (!native_runs()) return;
+    const auto compiled = compile(hash_of_a_text());
+    check(compiled.program != nullptr, "the hash compiles: " + compiled.failure);
+    const auto begin = reinterpret_cast<std::uintptr_t>(compiled.program->machine->address());
+    struct sigaction action {};
+    struct sigaction before {};
+    action.sa_sigaction = &count_load;
+    action.sa_flags = SA_SIGINFO;
+    check(::sigaction(SIGTRAP, &action, &before) == 0, "a handler for each instruction");
+    const auto counted = [&](std::uint64_t length) {
+        std::vector<std::uint64_t> entry((H::inline_data_offset() + length) / 8 + 2, 0x6161616161616161ULL);
+        std::memcpy(reinterpret_cast<char*>(entry.data()) + H::length_offset(), &length, sizeof(length));
+        loads = {begin, begin + compiled.bytes.size()};
+        __asm__ volatile("leaq -128(%%rsp), %%rsp\n\tpushfq\n\torq $0x100, (%%rsp)\n\tpopfq\n\tleaq 128(%%rsp), %%rsp"
+                         : : : "cc", "memory");
+        const auto fake = run(*compiled.program, {reinterpret_cast<std::uintptr_t>(entry.data()), 0});
+        __asm__ volatile("leaq -128(%%rsp), %%rsp\n\tpushfq\n\tandq $~0x100, (%%rsp)\n\tpopfq\n\tleaq 128(%%rsp), %%rsp"
+                         : : : "cc", "memory");
+        check_equal(fake.left_at, 9U, "the frame leaves");
+        return loads;
+    };
+    const auto none = counted(0);
+    std::array<LoadCount, 41> of{};
+    for (std::uint64_t length = 1; length < of.size(); ++length) of[length] = counted(length);
+    ::sigaction(SIGTRAP, &before, nullptr);
+
+    check(none.instructions > 0, "the instructions are counted");
+    for (std::uint64_t length = 1; length < of.size(); ++length) {
+        const auto text = std::to_string(length) + " bytes";
+        const bool wide = jit::native::features().ssse3 && length > 8;
+        // The first byte is read before the parity is known, and again in a
+        // pair if the length is even, but not in a text of two bytes. Wide
+        // loads leave at most one pair, and take four bytes at most once.
+        const auto alone = length <= 2 ? length : 1 + (wide ? length & 2 : length / 2 * 2);
+        check_equal(of[length].bytes - none.bytes, alone, "bytes read alone of " + text);
+        check_equal(of[length].wide, wide ? length / 4 % 2 + length / 8 : 0, "wide loads of " + text);
+    }
 #endif
 }
 

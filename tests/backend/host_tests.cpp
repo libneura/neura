@@ -5648,6 +5648,41 @@ NEURA_TEST(host, credential_headers_remember_only_credentials) {
     check(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "the search is linear");
 }
 
+// Each header and each of the host's cookies by itself, so that one that
+// leaves its list is noticed. The part of a value that is the credential is
+// remembered, and a trace replaces the values of exactly these headers.
+NEURA_TEST(host, credential_headers_know_every_name) {
+    using nvm::CredentialHeaders;
+    struct Row {
+        std::string_view name, value;
+    };
+    static constexpr std::string_view secret = "secret-value-1";
+    static constexpr Row rows[] = {
+        {"authorization", "Bearer secret-value-1"},
+        {"proxy-authorization", "Basic secret-value-1"},
+        {"cookie", "other=x; __Host-neura_session=secret-value-1"},
+        {"cookie", "other=x; neura_session_dev=secret-value-1"},
+        {"cookie", "other=x; neura_session=secret-value-1; last=x"},
+        {"set-cookie", "neura_session_dev=secret-value-1; Path=/"},
+        {"x-api-key", "secret-value-1"},
+        {"x-auth-token", "secret-value-1"},
+        {"x-csrf-token", "secret-value-1"},
+    };
+    for (const auto& [name, value] : rows) {
+        const auto label = std::string(name) + ": " + std::string(value);
+        check(CredentialHeaders::field(name), label + ": a trace replaces it");
+        CredentialHeaders credentials;
+        credentials.collect_request(nvm::HeaderPairs{{std::string(name), std::string(value)}});
+        check_equal(credentials.redact("<" + std::string(secret) + ">"), std::string("<[redacted]>"), label);
+    }
+    for (const std::string_view name : {"accept", "host", "x-request-id", "authorization-info", "cookies"}) {
+        check(!CredentialHeaders::field(name), std::string(name) + " stays in a trace");
+        CredentialHeaders credentials;
+        credentials.collect_request(nvm::HeaderPairs{{std::string(name), std::string(secret)}});
+        check(credentials.empty(), std::string(name) + " is no credential");
+    }
+}
+
 // A forked worker copies the pages it writes, so the state of a service is in one.
 template <std::size_t size> void check_states_in_one_page() {
     struct State {

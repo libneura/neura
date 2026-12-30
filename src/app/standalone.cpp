@@ -9,6 +9,7 @@
 #include "util/sha256.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <csignal>
 #include <fstream>
 #include <iostream>
@@ -92,11 +93,13 @@ void extract(const fs::path& root) {
 }
 
 #ifndef _WIN32
-volatile std::sig_atomic_t requested = 0;
-volatile std::sig_atomic_t reload = 0;
+// The signal handler sets these. An atomic without a lock is safe there.
+std::atomic<int> requested{0};
+std::atomic<int> reload{0};
+static_assert(std::atomic<int>::is_always_lock_free);
 void on_signal(int signal) {
-    if (signal == SIGHUP) reload = 1;
-    else requested = signal;
+    if (signal == SIGHUP) reload.store(1, std::memory_order_relaxed);
+    else requested.store(signal, std::memory_order_relaxed);
 }
 #endif
 
@@ -119,17 +122,17 @@ int run(const std::vector<std::string>& arguments) {
 #ifdef _WIN32
     return child.wait()->shell_status();
 #else
-    while (!requested) {
+    while (!requested.load(std::memory_order_relaxed)) {
         if (const auto status = child.wait(std::chrono::milliseconds(100))) return status->shell_status();
-        if (reload) {
-            reload = 0;
+        if (reload.load(std::memory_order_relaxed)) {
+            reload.store(0, std::memory_order_relaxed);
             // The host reloads its TLS files and continues serving.
             child.terminate(SIGHUP);
         }
     }
     // The host owns the configured drain timeout and worker cleanup.
     // A shorter launcher deadline would abort requests during a drain.
-    child.terminate(requested);
+    child.terminate(requested.load(std::memory_order_relaxed));
     return child.wait()->shell_status();
 #endif
 }

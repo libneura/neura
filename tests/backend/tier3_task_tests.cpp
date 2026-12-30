@@ -132,13 +132,13 @@ struct Subject {
     }
 };
 
-// Whether a run has machine code that a dispatch, or a call left out, leaves.
+// Whether a run has machine code that a dispatch leaves at a target left out.
 bool leaves_native_code(nvm::TierCache& cache) {
     for (std::uint32_t function = 0; function < cache.image().functions.size(); ++function) {
         const auto resolved = cache.program(function, 0);
         const auto* code = resolved.region ? cache.native_code(*resolved.region, nvm::tier3::Variant::Tasks) : nullptr;
         if (code && !code->ir.dispatch_tables.empty() &&
-            std::ranges::any_of(code->ir.states, [](const auto& state) { return state.outlined_call; })) return true;
+            std::ranges::any_of(code->ir.states, [](const auto& state) { return state.outlined_target; })) return true;
     }
     return false;
 }

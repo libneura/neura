@@ -318,6 +318,48 @@ void budgets() {
     require(!forest.compatible(g.heap), "transient alias did not revoke capture");
 }
 
+// A trace that nobody will take ends within one slice of rows, wherever it is
+// asked to; until then it goes on as if it had not been asked.
+void stopped_trace() {
+    Graph g;
+    constexpr unsigned rows = 10 * TraceForest::slice_rows;
+    for (unsigned i = 0; i < rows; ++i) g.add();
+    for (Id i = 1; i < rows; ++i) g.write(i, i % 2, i + 1);
+    g.roots = {1};
+    for (unsigned at = 1; at <= rows / TraceForest::slice_rows; ++at) {
+        TraceForest forest;
+        g.capture(forest);
+        unsigned asked = 0;
+        require(!forest.trace([&] { return ++asked == at; }), "a stopped trace passed for a whole one");
+        require(asked == at, "a stopped trace went on");
+        g.capture(forest);
+        asked = 0;
+        require(forest.trace([&] { return ++asked == 0; }), "a trace stopped on its own");
+        require(asked == rows / TraceForest::slice_rows, "a trace asks once in a slice");
+        g.compare(forest);
+    }
+}
+
+// The end of an execution can meet its helper before, in and after a trace.
+void close_while_tracing() {
+    Graph g;
+    for (unsigned i = 0; i < 20'000; ++i) g.add();
+    for (Id i = 1; i < 20'000; ++i) g.write(i, 0, i + 1);
+    for (int i = 0; i < 40; ++i) {
+        detail::ConcurrentGC gc;
+        while (!gc.stats.started)
+            gc.advance(g.heap, [](auto offer) { offer(1); }, [&](auto ref, auto offer) { g.edges(ref, offer); });
+        std::this_thread::sleep_for(std::chrono::microseconds(20 * (i % 20)));
+        const auto bytes = detail::RetiredBlocks::minimum_block;
+        require(gc.staging().add(detail::allocate_unpooled(bytes), bytes), "staging failed");
+        gc.flush();
+        gc.close();
+        require(!gc.tracing(), "a closed helper still traces");
+        require(gc.stats.released == gc.stats.submitted, "release drain at the end");
+    }
+    require(g.heap.check().empty(), "a closed helper changed the heap");
+}
+
 void wide_row() {
     Graph g;
     for (int i = 0; i < 3; ++i) g.add();
@@ -373,6 +415,8 @@ int main() {
     cache();
     fallback_merges_completed_sweep();
     budgets();
+    stopped_trace();
+    close_while_tracing();
     wide_row();
     handoff();
 }

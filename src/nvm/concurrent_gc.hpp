@@ -117,9 +117,13 @@ public:
     // subtree immediately after the parent or preceding sibling. Keep the
     // remaining edges (including edges out of the cohort) in the row. Do
     // not discard back edges: a new root can enter a cycle at any point.
-    void trace() {
+    // `stop` is asked once in slice_rows rows; true leaves a forest that must
+    // not be applied, and the result is false.
+    template<class Stop>
+    bool trace(const Stop& stop) {
         struct Frame { Index row, next, keep; };
         std::vector<Frame> stack;
+        Index left = 0;
         const auto discover = [&](Id id) {
             const auto at = lookup(id);
             if (at == absent || rows_[at].preorder != absent) return false;
@@ -135,6 +139,7 @@ public:
                 auto& frame = stack.back();
                 auto& row = rows_[frame.row];
                 if (frame.next == row.end) {
+                    if (++left % slice_rows == 0 && stop()) return false;
                     row.end = frame.keep;
                     order_[row.preorder].after = static_cast<Index>(order_.size());
                     stack.pop_back();
@@ -145,7 +150,10 @@ public:
                 if (!discover(edge)) edges_[frame.keep++] = edge;
             }
         }
+        return true;
     }
+
+    void trace() { trace([] { return false; }); }
 
     std::size_t size() const noexcept { return order_.size(); }
 
@@ -259,8 +267,9 @@ class ConcurrentGC {
             }
             if (work & Trace) {
                 try {
-                    forest_.trace();
-                    traced_ = forest_.size() != 0;
+                    // The end of the execution waits for this thread, and
+                    // nothing takes a trace after it.
+                    traced_ = forest_.trace([this] { return busy(Close); }) && forest_.size() != 0;
                 } catch (const std::bad_alloc&) { traced_ = false; }
                 jobs_.fetch_and(~Trace, std::memory_order_release);
             }

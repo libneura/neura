@@ -668,14 +668,6 @@ NEURA_TEST(boundary, public_library_members_hand_out_only_the_listed_internal_ty
                    // A route's and a group's middleware: the program built every layer in the list.
                    "field Http.Route.layers: Http.Layer",
                    "field Http.Routes.layers: Http.Layer",
-                   // Sequence's internal constructor form: Pull is a one-variant argument that only keeps the
-                   // type of the library's callbacks apart from `func() -> T`. A program receives Pull.Next and
-                   // can only pass it back.
-                   "callback-parameter Sequence.Sequence.init(more): Sequence.Pull",
-                   "callback-parameter Sequence.Sequence.init(pull): Sequence.Pull",
-                   // The same family: the value a program passes back here is the Pull the library handed its
-                   // callbacks above.
-                   "replay-parameter Sequence.Sequence.init(request): Sequence.Pull",
                },
                "the public standard library");
 }

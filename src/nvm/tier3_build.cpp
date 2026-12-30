@@ -123,6 +123,16 @@ std::atomic<std::uint64_t>& poisoned_slots() {
     static std::atomic<std::uint64_t> slots{0};
     return slots;
 }
+
+std::atomic<std::uint64_t>& handles_from() {
+    static std::atomic<std::uint64_t> handle{0};
+    return handle;
+}
+
+std::atomic<std::uint64_t>& extended_tables() {
+    static std::atomic<std::uint64_t> tables{0};
+    return tables;
+}
 #endif
 
 namespace {

@@ -1390,7 +1390,7 @@ option(NEURA_TEST_FRAME_HOOKS "Build Tier 3 frame replay and liveness audit hook
 if(BUILD_TESTING AND NEURA_SDK AND NEURA_TEST_FRAME_HOOKS)
     set_property(SOURCE
         src/nvm/machine.cpp src/nvm/tier3_build.cpp src/nvm/tier3_range.cpp src/jit/tier3_emit.cpp
-        tests/backend/tier3_native_tests.cpp tests/backend/tier3_host_tests.cpp
+        tests/backend/tier3_native_tests.cpp tests/backend/tier3_host_tests.cpp tests/backend/tier3_task_tests.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS NEURA_TEST_FRAME_HOOKS=1)
 endif()
 

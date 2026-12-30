@@ -5917,6 +5917,9 @@ private:
             (!scheduler_ || scheduler_->deadlines.empty()) && heap_.extend_flat_table()) {
             tier3_context_.flat_handles = heap_.handle_table()->flat;
             tier3_context_.flat_capacity = heap_.mapped_handles();
+#ifdef NEURA_TEST_FRAME_HOOKS
+            ++tier3::extended_tables();
+#endif
         }
         if (resident_scope_ && resident_scope_->stats.resident_field_pair_waves)
             ++resident_scope_->stats.resident_field_collections_after_pair;

@@ -2372,7 +2372,7 @@ void check_heap_bound(Arithmetic arithmetic, bool bounded, BackOff backed_off) {
     std::vector<t3::LoopSite> sites;
     if (backed_off != BackOff::None) sites.push_back({0, 1, backed_off == BackOff::Inputs});
     const bool applied = bounded && backed_off != BackOff::Loop;
-    check_equal(d3::guard_heap_bounds(ir.f, ir.counts, sites), applied, "whether the heap bounds pass applies");
+    check_equal(d3::guard_heap_bounds(ir.image, ir.f, ir.counts, sites), applied, "whether the heap bounds pass applies");
     ir.expect_valid("after guarded heap bounds");
     check_equal(ir.present(check_id), !applied, "unproven index checks stay in the loop");
     check_equal(ir.count_of(affine ? "guard.heap_affine" : "guard.heap_bounds"), std::uint64_t{applied},

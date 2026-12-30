@@ -2044,7 +2044,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         });
     }
     bool heap_guarded = false;
-    run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(f, counts, checked_loops); });
+    run("guarded heap bounds", [&] { heap_guarded = guard_heap_bounds(image, f, counts, checked_loops); });
     if (heap_guarded) {
         run("check elimination", [&] { eliminate_checks(image, f, counts, checked_loops); });
         run("fold and propagate", [&] { simplify(f, counts); });

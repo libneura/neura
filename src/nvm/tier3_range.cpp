@@ -1687,6 +1687,268 @@ bool available_at_header(const Function& f, const Cfg& cfg, const Places& places
            (block != none && block != loop.header && !loop.in_body[block] && cfg.dominates(block, loop.header));
 }
 
+// A 32-bit subscript as a sum: `constant` and each term's value times its
+// factor, a value being a variable of the loop's head or one from outside the
+// loop. The sum is over the integers; the subscript is its low 32 bits, since
+// it is made of sums, differences and products with constants of that width.
+struct LinearIndex {
+    std::map<std::uint32_t, std::int64_t> terms;
+    std::int64_t constant = 0;
+};
+
+// Factors and constants stay small, and the terms few, so that a sum of them
+// over 32-bit values is far from 64 bits.
+constexpr std::int64_t most_factor = std::int64_t{1} << 20;
+constexpr std::size_t most_terms = 6;
+
+bool add_linear(const Function& f, const Cfg& cfg, const Places& places, const Loop& loop, std::uint32_t value,
+                std::int64_t factor, LinearIndex& sum, unsigned depth = 0) {
+    if (value == none || depth > 12 || factor > most_factor || factor < -most_factor) return false;
+    const auto& in = f.insts[value];
+    const auto word = [](std::uint64_t bits) { return static_cast<std::int64_t>(lift::sign_extend(bits, 32)); };
+    // One constant stands for all of its value, whatever their widths.
+    if (in.op == Op::Const) {
+        const auto constant = word(in.imm);
+        if (constant > most_factor || constant < -most_factor) return false;
+        sum.constant += factor * constant;
+        return true;
+    }
+    if (in.type.type != Type::Int || in.type.width != 32) return false;
+    if (available_at_header(f, cfg, places, loop, value) || (in.op == Op::Phi && places.block[value] == loop.header)) {
+        sum.terms[value] += factor;
+        return true;
+    }
+    if (in.op != Op::Lift || in.lifted.width != 32) return false;
+    const auto add = [&](std::uint32_t v, std::int64_t k) {
+        return add_linear(f, cfg, places, loop, v, k, sum, depth + 1);
+    };
+    switch (in.lifted.op) {
+    case lift::Opcode::Add:
+    case lift::Opcode::AddWrapping: return add(in.operands[0], factor) && add(in.operands[1], factor);
+    case lift::Opcode::Subtract:
+    case lift::Opcode::SubtractWrapping: return add(in.operands[0], factor) && add(in.operands[1], -factor);
+    case lift::Opcode::Multiply:
+        for (unsigned side = 0; side < 2; ++side) {
+            const auto& scale = f.insts[in.operands[side]];
+            if (scale.op != Op::Const) continue;
+            const auto by = word(scale.imm);
+            return by <= most_factor && by >= -most_factor && add(in.operands[1 - side], factor * by);
+        }
+        return false;
+    default: return false;
+    }
+}
+
+// What the head's variable `phi` grows by on every turn, a constant below 0
+// when it falls, and the one furthest from 0 when the ways round differ; 0
+// when it is no such variable. The sum may wrap: the bound sees to that.
+std::int64_t step_of(const Function& f, const Loop& loop, std::uint32_t phi) {
+    std::int64_t step = 0;
+    const auto& preds = f.blocks[loop.header].preds;
+    for (std::uint32_t k = 0; k < preds.size(); ++k) {
+        if (!loop.in_body[preds[k]]) continue;
+        const auto& in = f.insts[f.extras[f.insts[phi].extra + k]];
+        if (in.op != Op::Lift || in.lifted.width != 32 || in.operands[0] != phi) return 0;
+        const bool minus = in.lifted.op == lift::Opcode::Subtract || in.lifted.op == lift::Opcode::SubtractWrapping;
+        if (!minus && in.lifted.op != lift::Opcode::Add && in.lifted.op != lift::Opcode::AddWrapping) return 0;
+        const auto& constant = f.insts[in.operands[1]];
+        if (constant.op != Op::Const) return 0;
+        const auto by = static_cast<std::int64_t>(lift::sign_extend(constant.imm, 32)) * (minus ? -1 : 1);
+        if (by == 0 || (step != 0 && (by > 0) != (step > 0))) return 0;
+        step = by > 0 ? std::max(step, by) : std::min(step, by);
+    }
+    return step;
+}
+
+// The value a test on every way to the edge `from` -> `to` keeps `value` from
+// passing on its way `up` or down: a signed comparison with a value from
+// outside the loop.
+struct Reach {
+    std::uint32_t value = none;
+    bool inclusive = false;
+    auto operator<=>(const Reach&) const = default;
+};
+
+Reach reach_of(const Function& f, const Cfg& cfg, const Places& places, const Loop& loop, std::uint32_t value, bool up,
+               std::uint32_t from, std::uint32_t to) {
+    using enum lift::Opcode;
+    for (;;) {
+        const auto& block = f.blocks[from];
+        const auto& last = f.insts[block.insts.back()];
+        if (last.op == Op::Branch && block.succs.size() == 2 && block.succs[0] != block.succs[1]) {
+            const auto& test = f.insts[last.operands[0]];
+            const bool sense = block.succs[0] == to;
+            for (unsigned side = 0; side < 2 && test.op == Op::Lift && test.lifted.width == 32 && test.lifted.is_signed; ++side) {
+                const auto op = test.lifted.op;
+                if (op != Less && op != LessEqual && op != Greater && op != GreaterEqual) break;
+                const auto limit = test.operands[1 - side];
+                if (test.operands[side] != value || !available_at_header(f, cfg, places, loop, limit) ||
+                    (f.insts[limit].op != Op::Const && f.insts[limit].type != ValueType{Type::Int, 32})) continue;
+                const bool below = ((op == Less || op == LessEqual) == (side == 0)) == sense;
+                if (below != up) continue;
+                return {limit, (op == LessEqual || op == GreaterEqual) == sense};
+            }
+        }
+        // Up to the next block on every way here that has one way in.
+        for (;;) {
+            if (from == loop.header || !loop.in_body[from]) return {};
+            to = from;
+            from = cfg.idom[from];
+            if (from == none) return {};
+            if (f.blocks[to].preds.size() == 1 && f.blocks[to].preds[0] == from) break;
+        }
+    }
+}
+
+// How a variable of the loop's head moves, and how far. Its test stands on
+// every way round the loop, so a value it moves on from has passed it.
+struct Course {
+    std::int64_t step = 0;
+    Reach reach;
+    auto operator<=>(const Course&) const = default;
+};
+
+// The accesses of a loop whose subscripts differ in their constant alone.
+struct LinearBound {
+    std::uint32_t length = none;
+    std::map<std::uint32_t, std::int64_t> terms;
+    std::map<std::uint32_t, Course> courses;  // the variables among them
+    auto operator<=>(const LinearBound&) const = default;
+};
+
+struct LinearPlan {
+    std::vector<std::uint32_t> checks;
+    std::int64_t least = 0;
+    std::int64_t most = 0;
+};
+
+// The bound that the check of `index` against `length` in `block` needs before
+// `loop`, and the constant of its sum; none when a turn may go without it.
+std::optional<std::pair<LinearBound, std::int64_t>> linear_bound(const Function& f, const Cfg& cfg, const Places& places,
+                                                                 const Loop& loop, std::uint32_t index,
+                                                                 std::uint32_t length, std::uint32_t block) {
+    for (const auto p : f.blocks[loop.header].preds) {
+        if (loop.in_body[p] && !cfg.dominates(block, p)) return std::nullopt;
+    }
+    LinearIndex sum;
+    if (!add_linear(f, cfg, places, loop, index_input(f, index), 1, sum)) return std::nullopt;
+    std::erase_if(sum.terms, [](const auto& term) { return term.second == 0; });
+    if (sum.terms.size() > most_terms) return std::nullopt;
+    LinearBound bound{length, std::move(sum.terms), {}};
+    for (const auto& [value, factor] : bound.terms) {
+        if (factor > most_factor || factor < -most_factor) return std::nullopt;
+        if (places.block[value] != loop.header) continue;
+        const auto step = step_of(f, loop, value);
+        if (step == 0 || block == loop.header || f.blocks[block].preds.size() != 1) return std::nullopt;
+        const auto reach = reach_of(f, cfg, places, loop, value, step > 0, f.blocks[block].preds[0], block);
+        if (reach.value == none) return std::nullopt;
+        bound.courses[value] = {step, reach};
+    }
+    if (bound.courses.empty()) return std::nullopt;
+    return std::pair{std::move(bound), sum.constant};
+}
+
+// The guards of a plan: the sum at the end where it is greatest is below the
+// length, and at the other end it is not below 0. Between them it is in the
+// list on every turn, and so are the low 32 bits of it, which the loop takes.
+// Returns the guard of the accesses.
+std::uint32_t insert_linear_bound(Function& f, const Loop& loop, const LinearBound& bound, const LinearPlan& plan,
+                                  std::uint32_t preheader, std::uint32_t state) {
+    const auto literal = [&](std::int64_t v) {
+        Inst in;
+        in.op = Op::Const;
+        in.type = {Type::Int, 64};
+        in.imm = static_cast<std::uint64_t>(v);
+        return add_inst(f, preheader, in);
+    };
+    const auto lifted = [&](lift::Opcode op, std::uint32_t a, std::uint32_t b) {
+        Inst in;
+        in.op = Op::Lift;
+        in.type = {Type::Int, 64};
+        in.lifted.op = op;
+        in.lifted.width = 64;
+        in.operands[0] = a;
+        in.operands[1] = b;
+        return add_inst(f, preheader, in);
+    };
+    const auto wide = [&](std::uint32_t v) {
+        if (f.insts[v].op == Op::Const) {
+            return literal(static_cast<std::int64_t>(lift::sign_extend(f.insts[v].imm, 32)));
+        }
+        Inst in;
+        in.op = Op::Lift;
+        in.type = {Type::Int, 64};
+        in.lifted.op = lift::Opcode::ConvertInteger;
+        in.lifted.width = 32;
+        in.lifted.is_signed = true;
+        in.lifted.to_width = 64;
+        in.lifted.to_signed = true;
+        in.operands[0] = v;
+        return add_inst(f, preheader, in);
+    };
+    const auto guard = [&](lift::Opcode op, std::uint32_t a, std::uint32_t b) {
+        Inst compare;
+        compare.op = Op::Lift;
+        compare.type = {Type::Int, 1};
+        compare.lifted.op = op;
+        compare.lifted.width = 64;
+        compare.lifted.is_signed = true;
+        compare.operands[0] = a;
+        compare.operands[1] = b;
+        Inst check;
+        check.op = Op::Guard;
+        check.operands[0] = add_inst(f, preheader, compare);
+        check.state = state;
+        check.flags = Checked | SumBound;
+        return add_inst(f, preheader, check);
+    };
+    struct Ends {
+        std::uint32_t first = none, last = none;
+    };
+    std::map<std::uint32_t, Ends> ends;
+    for (const auto& [value, factor] : bound.terms) {
+        const auto found = bound.courses.find(value);
+        if (found == bound.courses.end()) {
+            const auto v = wide(value);
+            ends[value] = {v, v};
+            continue;
+        }
+        const auto& course = found->second;
+        Ends e;
+        e.first = wide(entry_operand(f, loop, value));
+        const auto limit = wide(course.reach.value);
+        const bool up = course.step > 0;
+        e.last = course.reach.inclusive ? limit
+                                        : lifted(up ? lift::Opcode::SubtractWrapping : lift::Opcode::AddWrapping, limit, literal(1));
+        // One step on from the last value fits in 32 bits, as it does from
+        // the last before a limit by one: the loop's sum does not wrap.
+        if (course.reach.inclusive || (up ? course.step : -course.step) != 1) {
+            guard(up ? lift::Opcode::LessEqual : lift::Opcode::GreaterEqual, e.last, literal((up ? smax(32) : smin(32)) - course.step));
+        }
+        ends[value] = e;
+    }
+    const auto sum = [&](bool most) {
+        auto total = none;
+        for (const auto& [value, factor] : bound.terms) {
+            const auto found = bound.courses.find(value);
+            const bool last = found != bound.courses.end() && ((found->second.step > 0) == (factor > 0)) == most;
+            auto term = last ? ends[value].last : ends[value].first;
+            const auto size = factor < 0 ? -factor : factor;
+            if (size != 1) term = lifted(lift::Opcode::Multiply, term, literal(size));
+            if (total == none) total = factor > 0 ? term : lifted(lift::Opcode::SubtractWrapping, literal(0), term);
+            else total = lifted(factor > 0 ? lift::Opcode::AddWrapping : lift::Opcode::SubtractWrapping, total, term);
+        }
+        const auto constant = most ? plan.most : plan.least;
+        return constant == 0 ? total : lifted(lift::Opcode::AddWrapping, total, literal(constant));
+    };
+    guard(lift::Opcode::GreaterEqual, sum(false), literal(0));
+    const auto top = sum(true);
+    // The loop's subscript is a 32-bit number, whatever the length. Without
+    // a turn the sum may be below 0 here.
+    guard(lift::Opcode::LessEqual, top, literal(smax(32)));
+    return guard(lift::Opcode::Less, top, bound.length);
+}
+
 // `limit_state` is the state of the guard on `factor_limit`, and none without
 // one: the access rests on the other guards alone.
 std::uint32_t insert_heap_bound(Function& f, const HeapBound& proof, std::uint32_t preheader, std::uint32_t state,
@@ -2253,7 +2515,7 @@ bool guard_value_ranges(Function& f, Counts& counts, std::span<const LoopSite> c
     return true;
 }
 
-bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
+bool guard_heap_bounds(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
     if (std::none_of(f.insts.begin(), f.insts.end(), [](const Inst& in) { return in.op == Op::CheckIndex; })) return false;
     const Cfg cfg(f);
     auto loops = find_loops(f, cfg);
@@ -2274,6 +2536,7 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
         std::uint64_t factor_limit = 0;
     };
     std::map<std::uint32_t, std::map<HeapBound, Plan>> plans;
+    std::map<std::uint32_t, std::map<LinearBound, LinearPlan>> linear_plans;
     for (const auto block : cfg.rpo) {
         auto node = analysis.start_node(block);
         for (const auto id : f.blocks[block].insts) {
@@ -2299,11 +2562,35 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
                     plans[loop.header][*affine].checks.push_back(id);
                     break;
                 }
+                if (loop_preflight_disabled(f, loop, checked_loops, true)) continue;
+                const auto linear = linear_bound(f, cfg, places, loop, index, length, block);
+                if (!linear) continue;
+                const auto& [bound, constant] = *linear;
+                auto& plan = linear_plans[loop.header][bound];
+                plan.least = plan.checks.empty() ? constant : std::min(plan.least, constant);
+                plan.most = plan.checks.empty() ? constant : std::max(plan.most, constant);
+                plan.checks.push_back(id);
+                break;
             }
         }
     }
 
-    if (plans.empty()) return false;
+    // The guards cost about as much as the checks of two turns, and many
+    // loops make only a few. A loop that writes no element keeps its checks
+    // too: the emitter makes several turns of such a sum at once, by them.
+    std::erase_if(linear_plans, [&](const auto& plan) {
+        const auto loop = std::ranges::find(loops, plan.first, &Loop::header);
+        std::size_t checks = 0;
+        for (const auto& [bound, accesses] : plan.second) checks += accesses.checks.size();
+        const bool innermost = std::ranges::none_of(loops, [&](const Loop& other) {
+            return other.header != loop->header && loop->in_body[other.header];
+        });
+        const bool writes = std::ranges::any_of(loop->body, [&](std::uint32_t b) {
+            return std::ranges::any_of(f.blocks[b].insts, [&](std::uint32_t id) { return f.insts[id].op == Op::StoreElement; });
+        });
+        return !innermost || !writes || checks < 3 || checks <= plan.second.size();
+    });
+    if (plans.empty() && linear_plans.empty()) return false;
     // Try a single dynamic bound per loop before modifying its graph.
     for (const auto& loop : loops) {
         const auto found = plans.find(loop.header);
@@ -2345,15 +2632,61 @@ bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> ch
             }
         }
     }
-    // Value numbering can share the removed check with accesses in other blocks.
-    for (auto& in : f.insts) {
-        if (bounds_access(in) && in.guard < guard_of.size() &&
-            guard_of[in.guard] != none) {
-            in.guard = guard_of[in.guard];
+    // A sum's ends are worked out again by the verifier's own rule, in every
+    // run: what it does not find proved goes back to the checks of the loop.
+    struct Before {
+        Function f;
+        Counts counts;
+        std::vector<std::uint32_t> guard_of;
+    };
+    std::optional<Before> before;
+    if (!linear_plans.empty()) before.emplace(f, counts, guard_of);
+    for (const auto& [header, group] : linear_plans) {
+        const auto current = find_loops(f, Cfg(f));
+        const auto loop = std::ranges::find(current, header, &Loop::header);
+        if (loop == current.end()) continue;
+        const auto preheader = make_preheader(f, *loop);
+        const auto state = preheader_state(f, *loop, preheader);
+        // Like a limit on a product, a subscript's sum can lie behind a way
+        // out: these guards too are backed off without those on lengths.
+        f.states[state].loop_preflight = true;
+        f.states[state].input_preflight = true;
+        for (const auto& [bound, plan] : group) {
+            const auto guard = insert_linear_bound(f, *loop, bound, plan, preheader, state);
+            ++counts["guard.heap_linear"];
+            for (const auto check : plan.checks) {
+                guard_of[check] = guard;
+                ++counts["elim.bounds"];
+                auto& index = f.insts[f.insts[check].operands[0]];
+                if (index.op != Op::Lift || index.lifted.op != lift::Opcode::Index || (index.flags & Checked) == 0 ||
+                    places.block[f.insts[check].operands[0]] != places.block[check]) continue;
+                index.flags = static_cast<std::uint16_t>(index.flags & ~Checked);
+                index.lifted.reason = 0;
+                index.lifted.trap_exit = lift::no_exit;
+                index.state = none;
+                index.guard = guard;
+            }
         }
     }
-    for (auto& block : f.blocks) {
-        std::erase_if(block.insts, [&](std::uint32_t id) { return id < guard_of.size() && guard_of[id] != none; });
+    const auto remove_checks = [&] {
+        // Value numbering can share the removed check with accesses in other blocks.
+        for (auto& in : f.insts) {
+            if (bounds_access(in) && in.guard < guard_of.size() &&
+                guard_of[in.guard] != none) {
+                in.guard = guard_of[in.guard];
+            }
+        }
+        for (auto& block : f.blocks) {
+            std::erase_if(block.insts, [&](std::uint32_t id) { return id < guard_of.size() && guard_of[id] != none; });
+        }
+    };
+    remove_checks();
+    if (before && !guards_hold(image, f)) {
+        f = std::move(before->f);
+        counts = std::move(before->counts);
+        guard_of = std::move(before->guard_of);
+        remove_checks();
+        ++counts["guard.heap_refused"];
     }
     return true;
 }

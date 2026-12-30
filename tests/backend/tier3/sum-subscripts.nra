@@ -1,0 +1,247 @@
+// Loops whose subscripts are sums of loop variables and values from in front
+// of the loop. Guards there on the least and the greatest of them replace the
+// checks of every turn in the first nine functions. The others keep their
+// checks: a variable is unsigned or goes both ways, the list grows or is
+// another one in the loop, a turn has too few of them, a subscript starts
+// below 0, or no element is written.
+// tests/backend/tier3_heap_tests.cpp calls each with bounds in and around the
+// lists after some calls that fit.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+.NoInline
+const smooth = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 1) {
+        y[i] = (x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+};
+
+// A grid of rows of eight.
+.NoInline
+const grid = func(a: List<uint8>, b: List<uint8>, from: int, to: int) {
+    for (let row = 1; row < 4; row += 1) {
+        for (let column = from; column < to; column += 1) {
+            last c = row * 8 + column;
+            last sum = (a[c - 8] as int) + (a[c - 1] as int) + (a[c + 1] as int) + (a[c + 8] as int);
+            if (sum % 3 != 0) {
+                b[c] = (sum / 4) as uint8;
+            }
+        }
+    }
+};
+
+.NoInline
+const falling = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = to; i >= from; i -= 1) {
+        y[i] = (x[i - 1] + x[i] * 5 + x[i + 1] + x[i + 2]) % 1009;
+    }
+};
+
+// A step from the last value can pass the largest int.
+.NoInline
+const striding = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i <= to; i += 3) {
+        y[i] = (x[2 * i - 1] + x[2 * i] * 3 + x[2 * i + 1] + x[2 * i - 4]) % 1009;
+    }
+};
+
+.NoInline
+const mirrored = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = 0; i < from; i += 1) {
+        y[i] = (x[to - i] + x[to - i - 1] * 3 + x[to - i - 2] * 5) % 1009;
+    }
+};
+
+// The subscripts stay in the list also where a step on from `to` wraps.
+.NoInline
+const ending = func(x: List<int>, from: int, to: int) {
+    for (let i = from; i <= to; i += 1) {
+        x[to - i] = (x[to - i] + x[to - i + 1] * 3 + x[to - i + 2] * 5) % 1009;
+    }
+};
+
+// The test that is nearest to the subscripts bounds the wrong side of them.
+.NoInline
+const skipping = func(x: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 2) {
+        if (i < 2) {
+            return;
+        }
+        x[to - i] = (x[to - i - 1] + x[to - i + 1] * 3 + x[to - i + 2] * 5) % 1009;
+    }
+};
+
+// Both ends of the variable are constants.
+.NoInline
+const fixed = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = 0; i < 12; i += 1) {
+        y[i + from] = (x[i + from - 2] + x[i + from - 1] * 3 + x[to + 1] * 3 + x[i + from + 2]) % 1009;
+    }
+};
+
+.NoInline
+const leaving = func(x: List<int>, y: List<int>, from: int, to: int) {
+    let i = from;
+    while (true) {
+        if (i >= to) {
+            break;
+        }
+        y[i] = (x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2]) % 1009;
+        i += 1;
+    }
+};
+
+.NoInline
+const unsigned = func(x: List<int>, y: List<int>, from: uint32, to: uint32) {
+    for (let i = from; i < to; i += 1) {
+        y[i] = (x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+};
+
+// One turn goes back.
+.NoInline
+const wavering = func(x: List<int>, y: List<int>, from: int, to: int) {
+    let turn = 5;
+    let i = from;
+    while (i < to) {
+        y[i] = (x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2] + y[i]) % 1009;
+        if (i == turn) {
+            turn = -1;
+            i -= 1;
+            continue;
+        }
+        if (i % 4 == 2) {
+            i += 1;
+            continue;
+        }
+        i += 1;
+    }
+};
+
+.NoInline
+const growing = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 1) {
+        y[i] = (x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2]) % 1009;
+        if (i % 4 == 1) {
+            x.append(i);
+        }
+    }
+};
+
+.NoInline
+const replaced = func(x: List<int>, y: List<int>, from: int, to: int) {
+    let source = x;
+    for (let i = from; i < to; i += 1) {
+        y[i] = (source[i - 2] + source[i - 1] * 3 + source[i + 1] * 3 + source[i + 2]) % 1009;
+        if (i == 9) {
+            source = y;
+        }
+    }
+};
+
+.NoInline
+const few = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = from; i < to; i += 1) {
+        y[i] = x[i + 1] + 1;
+    }
+};
+
+.NoInline
+const early = func(x: List<int>, y: List<int>, from: int, to: int) {
+    for (let i = 0; i < to; i += 1) {
+        y[i + from] = (x[i - 1] + x[i - 2] + x[i + 1] + x[i + 2]) % 1009;
+    }
+};
+
+.NoInline
+const reading = func(x: List<int>, from: int, to: int) -> int {
+    let sum = 0;
+    for (let i = from; i < to; i += 1) {
+        sum = (sum + x[i - 2] + x[i - 1] * 3 + x[i + 1] * 3 + x[i + 2]) % 1009;
+    }
+    return sum;
+};
+
+.NoInline
+const numbers = func(n: int) -> List<int> {
+    last items: List<int> = new;
+    for (let i = 0; i < n; i += 1) {
+        items.append(i * 7 % 101);
+    }
+    return items;
+};
+
+.NoInline
+const octets = func(n: int) -> List<uint8> {
+    last items: List<uint8> = new;
+    for (let i = 0; i < n; i += 1) {
+        items.append((i * 7 % 101) as uint8);
+    }
+    return items;
+};
+
+let SumSubscripts = module:program.Entry (
+    let call = func(name: string, from: int, to: int) -> int64 {
+        last x = numbers(40);
+        last y = numbers(40);
+        last a = octets(40);
+        last b = octets(40);
+        let sum: int64 = 0;
+        if (name == "smooth") {
+            smooth(x, y, from, to);
+        } else if (name == "grid") {
+            grid(a, b, from, to);
+        } else if (name == "falling") {
+            falling(x, y, from, to);
+        } else if (name == "striding") {
+            striding(x, y, from, to);
+        } else if (name == "mirrored") {
+            mirrored(x, y, from, to);
+        } else if (name == "ending") {
+            ending(x, from, to);
+        } else if (name == "skipping") {
+            skipping(x, from, to);
+        } else if (name == "fixed") {
+            fixed(x, y, from, to);
+        } else if (name == "leaving") {
+            leaving(x, y, from, to);
+        } else if (name == "unsigned") {
+            unsigned(x, y, from as uint32, to as uint32);
+        } else if (name == "wavering") {
+            wavering(x, y, from, to);
+        } else if (name == "growing") {
+            growing(x, y, from, to);
+        } else if (name == "replaced") {
+            replaced(x, y, from, to);
+        } else if (name == "few") {
+            few(x, y, from, to);
+        } else if (name == "early") {
+            early(x, y, from, to - 7);
+        } else {
+            sum = reading(x, from, to) as int64;
+        }
+        for (let item in x) {
+            sum = (sum * 3 + (item as int64)) % 1000003;
+        }
+        for (let item in y) {
+            sum = (sum * 3 + (item as int64)) % 1000003;
+        }
+        for (let item in b) {
+            sum = (sum * 3 + (item as int64)) % 1000003;
+        }
+        return sum;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last from = result.value_or<int32>(int32s.parse(args[1]), 0);
+        last to = result.value_or<int32>(int32s.parse(args[2]), 0);
+        for (let round = 0; round < 5; round += 1) {
+            console.print_line(call(args[0], 2, 6 + round % 2).to_string());
+        }
+        console.print_line(call(args[0], from, to).to_string());
+        console.print_line(call(args[0], 2, 6).to_string());
+        return program.ExitCode.Ok;
+    };
+);
